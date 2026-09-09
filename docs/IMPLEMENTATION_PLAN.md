@@ -18,7 +18,7 @@ Status legend: **done** · **in progress** · **not started**
 | 3. Database                          | done        | full ERD as migrations, constraints enforced in the database    |
 | 4. Auth and authorization            | done        | RLS plus API-layer matrix, both proven independently            |
 | 5. Shared business rules             | done        | money, time, state machines, plans, overage, scheduling         |
-| 6. First vertical slice              | in progress | backend complete and tested end to end; app screens still shells |
+| 6. First vertical slice              | in progress | backend done; Admin web wired to the real API; mobile apps pending |
 | 7. Scheduling                        | not started | generator is written and tested; endpoints and jobs pending      |
 | 8. Technician app                    | not started |                                                                 |
 | 9. Offline                           | not started |                                                                 |
@@ -26,7 +26,7 @@ Status legend: **done** · **in progress** · **not started**
 | 11. Overage                          | not started | schema, state machine and approval rules in place                |
 | 12. Finance                          | not started | schema, invariants and financial rules in place                  |
 | 13. Notifications                    | not started | events and delivery records are written; adapters pending        |
-| 14. Admin interface                  | not started |                                                                 |
+| 14. Admin interface                  | not started | tickets list, ticket detail and assignment exist from the slice   |
 | 15. Customer app                     | not started |                                                                 |
 | 16. Hardening                        | not started |                                                                 |
 
@@ -63,6 +63,12 @@ online.
 office assigns a technician, the technician works and closes it with the
 mandatory photo, and the customer sees the result. Every step goes through the
 real router, authorization check, state machine, transaction and audit trail.
+
+**The Admin web reads that flow through the real API.** Sign-in against Supabase
+Auth, a tickets list with status filters, a ticket detail page with its
+attachments and their upload state, and technician assignment. Pages render on
+the server and read through the shared typed client, so the access token never
+reaches the browser. No mock data anywhere.
 
 ---
 

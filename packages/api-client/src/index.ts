@@ -1,1 +1,2 @@
-export const API_CLIENT_PACKAGE = '@argaman/api-client' as const;
+export * from './client.ts';
+export * from './resources.ts';
