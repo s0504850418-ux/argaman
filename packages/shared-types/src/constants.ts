@@ -1,0 +1,80 @@
+/**
+ * Business constants confirmed in PRE_IMPLEMENTATION_CHECKLIST.md section 2
+ * and Doc 2. These are policy values, not tuning knobs: changing one changes
+ * what a customer is charged or when they may cancel, so they live in code
+ * under test rather than in an environment variable.
+ */
+
+/** Doc 2 section 7 — storage is UTC, business display is Jerusalem. */
+export const BUSINESS_TIMEZONE = 'Asia/Jerusalem';
+
+/** Doc 2 section 7 — Sunday through Thursday, 07:00 to 21:00 local. */
+export const BUSINESS_DAYS = [0, 1, 2, 3, 4] as const;
+export const BUSINESS_HOURS_START_LOCAL = '07:00';
+export const BUSINESS_HOURS_END_LOCAL = '21:00';
+
+/**
+ * A visit may run over by up to this many minutes before it counts as an
+ * overage at all ("standard deviation" tolerance, confirmed).
+ */
+export const OVERAGE_TOLERANCE_MINUTES = 20;
+
+/** SOS arrival SLA, measured from `requested_at`. */
+export const SOS_ARRIVAL_SLA_HOURS = 3;
+
+/**
+ * From the fourth hour onward a late arrival flags the eventual charge for
+ * compensation. The amount itself is an owner_admin judgement per incident,
+ * recorded as a `credit_notes` row (ERD.md section 8).
+ */
+export const SOS_LATE_ARRIVAL_COMPENSATION_FROM_HOUR = 4;
+
+/** A customer may cancel a visit only this many days or more ahead. */
+export const VISIT_CUSTOMER_CANCELLATION_MIN_DAYS_AHEAD = 7;
+
+/**
+ * A customer may cancel a ticket until 16:00 local on the day before its
+ * visit. Hard cutoff, no override path.
+ */
+export const TICKET_CUSTOMER_CANCELLATION_DAYS_AHEAD = 1;
+export const TICKET_CUSTOMER_CANCELLATION_CUTOFF_LOCAL_HOUR = 16;
+
+/** A standard plan change takes effect no sooner than 30 days out. */
+export const PLAN_CHANGE_NOTICE_DAYS = 30;
+
+/** Freeze defaults, overridable per site. */
+export const FREEZE_DEFAULT_PRICE_RATIO = 0.5;
+export const FREEZE_DEFAULT_MIN_VISITS_GUARANTEED = 2;
+
+/** Visits are generated this far forward, rolling (Doc 2 section 11). */
+export const VISIT_GENERATION_HORIZON_MONTHS = 6;
+
+/** Israeli VAT rate applied to charges. */
+export const VAT_RATE = 0.18;
+
+/** OFFLINE_SYNC_SPEC.md section 2 — today plus the next two calendar days. */
+export const OFFLINE_ROLLING_WINDOW_DAYS = 3;
+export const OFFLINE_CACHE_PURGE_AFTER_HOURS = 48;
+
+/** API_CONTRACTS.md section 5 — idempotency replay window. */
+export const IDEMPOTENCY_RETENTION_HOURS = 24;
+
+/** Doc 2 section 19.8 / checklist section 8 — upload limits. */
+export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+export const ALLOWED_UPLOAD_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/heic',
+  'image/webp',
+  'application/pdf',
+] as const;
+export type AllowedUploadMimeType = (typeof ALLOWED_UPLOAD_MIME_TYPES)[number];
+
+/** API_CONTRACTS.md section 6 — cursor pagination. */
+export const DEFAULT_PAGE_SIZE = 50;
+export const MAX_PAGE_SIZE = 200;
+
+/** Money is NUMERIC(12,2) throughout (ERD.md conventions). */
+export const MONEY_SCALE = 2;
+export const MONEY_PRECISION = 12;
+export const DEFAULT_CURRENCY = 'ILS';

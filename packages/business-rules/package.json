@@ -1,0 +1,17 @@
+{
+  "name": "@argaman/business-rules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure business logic: state machines, money arithmetic, plan versioning, overage calculation, visit generation, cancellation windows and financial invariants. No I/O.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@argaman/shared-types": "workspace:*"
+  }
+}

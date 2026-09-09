@@ -1,0 +1,74 @@
+import type { AuthUserId, CustomerId, CustomerUserId, EmployeeId, SiteId } from './branded.ts';
+import type { CustomerUserRole, EmployeeRole } from './enums.ts';
+
+/**
+ * The resolved caller.
+ *
+ * API_CONTRACTS.md section 3: middleware turns the Supabase JWT into an actor
+ * plus a tenant context before any handler runs. Handlers never see a raw JWT
+ * and never resolve identity themselves.
+ */
+
+export interface EmployeeActor {
+  kind: 'employee';
+  authUserId: AuthUserId;
+  employeeId: EmployeeId;
+  role: EmployeeRole;
+  fullName: string;
+  /**
+   * True only when the hardened super-admin flag is enabled for this actor.
+   * Off by default. Every request made with it set is written to `audit_log`
+   * (Doc 2 section 19.18).
+   */
+  tenantBoundaryOverrideEnabled: boolean;
+}
+
+export interface CustomerActor {
+  kind: 'customer_user';
+  authUserId: AuthUserId;
+  customerUserId: CustomerUserId;
+  customerId: CustomerId;
+  role: CustomerUserRole;
+  fullName: string;
+}
+
+export type Actor = EmployeeActor | CustomerActor;
+
+/**
+ * The set of sites the actor may touch, resolved once per request.
+ *
+ * For an employee this is the whole tenant (Argaman operates one tenant today,
+ * bounded by territory), expressed as `allSites: true`. For a customer user it
+ * is the explicit list derived from `customer_user_site_access`, which is what
+ * every customer-side RLS policy and every handler check keys off.
+ */
+export interface TenantContext {
+  allSites: boolean;
+  siteIds: readonly SiteId[];
+  customerId: CustomerId | null;
+}
+
+export interface RequestContext {
+  requestId: string;
+  actor: Actor;
+  tenant: TenantContext;
+  /** Server clock at the moment the request entered the API layer, UTC. */
+  now: Date;
+  idempotencyKey: string | null;
+}
+
+export function isEmployeeActor(actor: Actor): actor is EmployeeActor {
+  return actor.kind === 'employee';
+}
+
+export function isCustomerActor(actor: Actor): actor is CustomerActor {
+  return actor.kind === 'customer_user';
+}
+
+export function actorRole(actor: Actor): EmployeeRole | CustomerUserRole {
+  return actor.role;
+}
+
+export function actorId(actor: Actor): EmployeeId | CustomerUserId {
+  return actor.kind === 'employee' ? actor.employeeId : actor.customerUserId;
+}

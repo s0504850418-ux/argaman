@@ -1,0 +1,167 @@
+/**
+ * Every enumerated domain value in ERD.md, in one place.
+ *
+ * These are the single source of the string literals used by the database
+ * enums, the Zod schemas, the state machines and the three client apps. If a
+ * value is added here it must also be added to the corresponding Postgres
+ * enum via a migration — the integration suite asserts the two are in sync.
+ */
+
+export const CUSTOMER_STATUSES = ['active', 'frozen', 'cancelled'] as const;
+export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
+
+export const SITE_STATUSES = ['active', 'frozen', 'cancelled'] as const;
+export type SiteStatus = (typeof SITE_STATUSES)[number];
+
+export const CUSTOMER_USER_ROLES = ['primary_account_owner', 'site_employee'] as const;
+export type CustomerUserRole = (typeof CUSTOMER_USER_ROLES)[number];
+
+export const CUSTOMER_USER_STATUSES = ['active', 'disabled'] as const;
+export type CustomerUserStatus = (typeof CUSTOMER_USER_STATUSES)[number];
+
+export const EMPLOYEE_ROLES = [
+  'owner_admin',
+  'senior_technician',
+  'office_staff',
+  'technician',
+] as const;
+export type EmployeeRole = (typeof EMPLOYEE_ROLES)[number];
+
+export const EMPLOYEE_STATUSES = ['active', 'disabled'] as const;
+export type EmployeeStatus = (typeof EMPLOYEE_STATUSES)[number];
+
+export const PLAN_TYPES = ['standard', 'frozen'] as const;
+export type PlanType = (typeof PLAN_TYPES)[number];
+
+export const VISIT_FREQUENCIES = ['weekly', 'biweekly', 'custom'] as const;
+export type VisitFrequency = (typeof VISIT_FREQUENCIES)[number];
+
+/** STATE_MACHINES.md §2 */
+export const VISIT_STATUSES = ['scheduled', 'in_progress', 'completed', 'cancelled'] as const;
+export type VisitStatus = (typeof VISIT_STATUSES)[number];
+
+export const VISIT_ASSIGNMENT_ROLES = ['primary', 'assisting'] as const;
+export type VisitAssignmentRole = (typeof VISIT_ASSIGNMENT_ROLES)[number];
+
+export const WAITLIST_STATUSES = ['pending', 'fulfilled', 'expired'] as const;
+export type WaitlistStatus = (typeof WAITLIST_STATUSES)[number];
+
+/** STATE_MACHINES.md §1 */
+export const TICKET_STATUSES = [
+  'open',
+  'assigned_to_visit',
+  'in_progress',
+  'done',
+  'incomplete',
+  'cancelled',
+] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+export const TICKET_PRIORITIES = ['low', 'normal', 'high', 'sos'] as const;
+export type TicketPriority = (typeof TICKET_PRIORITIES)[number];
+
+export const ACTOR_TYPES = ['customer_user', 'employee'] as const;
+export type ActorType = (typeof ACTOR_TYPES)[number];
+
+export const ATTACHMENT_TAGS = ['before', 'after', 'general'] as const;
+export type AttachmentTag = (typeof ATTACHMENT_TAGS)[number];
+
+/** STATE_MACHINES.md §3 */
+export const SOS_STATUSES = ['open', 'claimed', 'en_route', 'escalated', 'resolved'] as const;
+export type SosStatus = (typeof SOS_STATUSES)[number];
+
+export const SOS_EVENT_TYPES = [
+  'created',
+  'reminder_sent',
+  'escalated_by_technician',
+  'claimed',
+  'resolved',
+] as const;
+export type SosEventType = (typeof SOS_EVENT_TYPES)[number];
+
+/** STATE_MACHINES.md §4 */
+export const OVERAGE_STATUSES = [
+  'pending_customer_approval',
+  'pending_manual_approval',
+  'approved',
+  'rejected',
+  'management_reviewed',
+] as const;
+export type OverageStatus = (typeof OVERAGE_STATUSES)[number];
+
+export const APPROVAL_CHANNELS = ['customer_digital', 'manual_by_staff'] as const;
+export type ApprovalChannel = (typeof APPROVAL_CHANNELS)[number];
+
+export const APPROVAL_DECISIONS = ['approved', 'rejected'] as const;
+export type ApprovalDecision = (typeof APPROVAL_DECISIONS)[number];
+
+export const QUOTE_SOURCES = ['technician_identified', 'customer_requested'] as const;
+export type QuoteSource = (typeof QUOTE_SOURCES)[number];
+
+/** STATE_MACHINES.md §5 */
+export const QUOTE_OUTCOMES = ['pending', 'accepted', 'declined'] as const;
+export type QuoteOutcome = (typeof QUOTE_OUTCOMES)[number];
+
+export const CHARGE_TYPES = ['plan_monthly', 'sos', 'overage', 'quote_work'] as const;
+export type ChargeType = (typeof CHARGE_TYPES)[number];
+
+/** STATE_MACHINES.md §6 — binary only, no `partially_paid` in MVP. */
+export const CHARGE_STATUSES = ['unpaid', 'paid'] as const;
+export type ChargeStatus = (typeof CHARGE_STATUSES)[number];
+
+export const EXPENSE_SOURCES = ['manual', 'excel_import'] as const;
+export type ExpenseSource = (typeof EXPENSE_SOURCES)[number];
+
+export const IMPORT_BATCH_STATUSES = [
+  'uploaded',
+  'validated',
+  'previewed',
+  'confirmed',
+  'imported',
+  'failed',
+] as const;
+export type ImportBatchStatus = (typeof IMPORT_BATCH_STATUSES)[number];
+
+export const NOTIFICATION_RECIPIENT_TYPES = ['employee', 'customer_user'] as const;
+export type NotificationRecipientType = (typeof NOTIFICATION_RECIPIENT_TYPES)[number];
+
+export const NOTIFICATION_CHANNELS = ['in_app', 'push', 'whatsapp', 'sms', 'email'] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+export const NOTIFICATION_DELIVERY_STATUSES = ['pending', 'sent', 'failed', 'delivered'] as const;
+export type NotificationDeliveryStatus = (typeof NOTIFICATION_DELIVERY_STATUSES)[number];
+
+/**
+ * Business event types (ERD.md §11). The event is what happened; delivery over
+ * a channel is a separate record (Doc 2 §10).
+ */
+export const BUSINESS_EVENT_TYPES = [
+  'visit_scheduled',
+  'visit_cancelled',
+  'visit_completed',
+  'technician_en_route',
+  'ticket_created',
+  'ticket_assigned_to_visit',
+  'ticket_completed',
+  'ticket_incomplete',
+  'ticket_cancelled',
+  'sos_created',
+  'sos_claimed',
+  'sos_en_route',
+  'sos_escalated',
+  'sos_resolved',
+  'sos_reminder_due',
+  'overage_approval_needed',
+  'overage_customer_decided',
+  'overage_management_reviewed',
+  'quote_recorded',
+  'charge_created',
+  'charge_paid',
+  'credit_note_issued',
+  'plan_changed',
+  'plan_frozen',
+] as const;
+export type BusinessEventType = (typeof BUSINESS_EVENT_TYPES)[number];
+
+export const CHECKLIST_ITEM_RESULTS = ['pass', 'fail', 'not_applicable'] as const;
+export type ChecklistItemResult = (typeof CHECKLIST_ITEM_RESULTS)[number];

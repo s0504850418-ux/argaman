@@ -1,0 +1,175 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { Client, Pool } from 'pg';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = path.resolve(HERE, '..', '..');
+export const MIGRATIONS_DIR = path.join(REPO_ROOT, 'supabase', 'migrations');
+export const SUPABASE_BOOTSTRAP_SQL = path.join(
+  REPO_ROOT,
+  'tests',
+  'fixtures',
+  'supabase-bootstrap.sql',
+);
+export const SEED_SQL = path.join(REPO_ROOT, 'supabase', 'seed.sql');
+
+/**
+ * How the integration suite got its database.
+ *
+ * `provided`  — an existing Postgres named by TEST_DATABASE_URL or
+ *               SUPABASE_DB_URL. This is the canonical path, and the one CI
+ *               uses: `supabase start` gives a database identical to the one
+ *               production runs on.
+ * `embedded`  — a throwaway PostgreSQL 17 server this process starts itself.
+ *               Used on developer machines without Docker. Same real Postgres,
+ *               same real RLS engine; only the surrounding Supabase services
+ *               are absent, which is why `supabase-bootstrap.sql` recreates
+ *               the `auth` schema those services would have provided.
+ */
+export type DatabaseProvisioning = 'provided' | 'embedded';
+
+export interface ProvisionedDatabase {
+  connectionString: string;
+  provisioning: DatabaseProvisioning;
+  shutdown: () => Promise<void>;
+}
+
+const EMBEDDED_PORT = Number(process.env['ARGAMAN_TEST_PG_PORT'] ?? 55432);
+const EMBEDDED_DATABASE = 'argaman_test';
+
+function configuredConnectionString(): string | null {
+  const explicit = process.env['TEST_DATABASE_URL']?.trim();
+  if (explicit) return explicit;
+  const supabase = process.env['SUPABASE_DB_URL']?.trim();
+  if (supabase) return supabase;
+  return null;
+}
+
+/**
+ * Refuses to run against anything that looks like a real environment. The
+ * suite drops and recreates the schema on every run, so pointing it at a
+ * shared database would destroy data.
+ */
+export function assertDisposableDatabase(connectionString: string): void {
+  const url = new URL(connectionString);
+  const host = url.hostname.toLowerCase();
+  const isLocalHost =
+    host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === 'db';
+  if (!isLocalHost) {
+    throw new Error(
+      `Refusing to run the integration suite against a non-local database host "${host}". ` +
+        'The suite recreates the schema on every run. Point TEST_DATABASE_URL at local ' +
+        'Supabase or leave it unset to use an ephemeral embedded Postgres.',
+    );
+  }
+}
+
+export async function provisionDatabase(): Promise<ProvisionedDatabase> {
+  const configured = configuredConnectionString();
+  if (configured) {
+    assertDisposableDatabase(configured);
+    return {
+      connectionString: configured,
+      provisioning: 'provided',
+      shutdown: async () => {
+        /* Not ours to stop. */
+      },
+    };
+  }
+
+  const { default: EmbeddedPostgres } = await import('embedded-postgres');
+  const databaseDir = mkdtempSync(path.join(tmpdir(), 'argaman-pg-'));
+  const server = new EmbeddedPostgres({
+    databaseDir,
+    user: 'postgres',
+    password: 'postgres',
+    port: EMBEDDED_PORT,
+    persistent: false,
+  });
+
+  await server.initialise();
+  await server.start();
+  await server.createDatabase(EMBEDDED_DATABASE);
+
+  const connectionString = `postgresql://postgres:postgres@127.0.0.1:${EMBEDDED_PORT}/${EMBEDDED_DATABASE}`;
+
+  return {
+    connectionString,
+    provisioning: 'embedded',
+    shutdown: async () => {
+      await server.stop();
+      rmSync(databaseDir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function readSqlFile(file: string): Promise<string> {
+  return readFile(file, 'utf8');
+}
+
+export async function listMigrationFiles(): Promise<string[]> {
+  const entries = await readdir(MIGRATIONS_DIR);
+  return entries
+    .filter((name) => name.endsWith('.sql'))
+    .sort((a, b) => a.localeCompare(b, 'en'))
+    .map((name) => path.join(MIGRATIONS_DIR, name));
+}
+
+/**
+ * Applies the schema from zero: bootstrap (embedded only), then every
+ * migration in filename order, inside one transaction per migration so a
+ * failure names the file that broke.
+ */
+export async function applySchema(
+  connectionString: string,
+  provisioning: DatabaseProvisioning,
+): Promise<void> {
+  const client = new Client({ connectionString });
+  await client.connect();
+  try {
+    if (provisioning === 'embedded') {
+      await client.query(await readSqlFile(SUPABASE_BOOTSTRAP_SQL));
+    }
+
+    for (const file of await listMigrationFiles()) {
+      const sql = await readSqlFile(file);
+      try {
+        await client.query('begin');
+        await client.query(sql);
+        await client.query('commit');
+      } catch (error) {
+        await client.query('rollback');
+        throw new Error(`Migration failed: ${path.basename(file)}\n${String(error)}`);
+      }
+    }
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * Drops everything the migrations created, so a run always starts from zero
+ * and a migration that only works on an already-migrated database is caught.
+ */
+export async function resetSchema(connectionString: string): Promise<void> {
+  const client = new Client({ connectionString });
+  await client.connect();
+  try {
+    await client.query(`
+      drop schema if exists argaman cascade;
+      drop schema if exists public cascade;
+      create schema public;
+      grant usage on schema public to public;
+    `);
+  } finally {
+    await client.end();
+  }
+}
+
+export function createPool(connectionString: string): Pool {
+  return new Pool({ connectionString, max: 8 });
+}

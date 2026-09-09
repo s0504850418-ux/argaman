@@ -1,0 +1,18 @@
+{
+  "name": "@argaman/shared-validation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zod schemas shared by Edge Function request validation and client-side forms, so validation rules cannot drift between server and client.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@argaman/shared-types": "workspace:*",
+    "zod": "^4.5.4"
+  }
+}

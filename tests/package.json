@@ -1,0 +1,21 @@
+{
+  "name": "@argaman/tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cross-cutting test suites: integration (real Postgres + RLS), permission matrix, state machines and offline sync.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@argaman/business-rules": "workspace:*",
+    "@argaman/server-core": "workspace:*",
+    "@argaman/shared-types": "workspace:*",
+    "@argaman/shared-validation": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10",
+    "embedded-postgres": "17.10.0-beta.17",
+    "pg": "^8.13.1"
+  }
+}

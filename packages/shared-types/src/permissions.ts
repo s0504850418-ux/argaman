@@ -1,0 +1,489 @@
+import type { CustomerUserRole, EmployeeRole } from './enums.ts';
+
+/**
+ * PERMISSION_MATRIX.md, transcribed as data.
+ *
+ * This file is the single machine-readable copy of the matrix. Three things
+ * read it and must never disagree:
+ *   1. the API-layer authorization middleware,
+ *   2. the RLS policy migrations (asserted against this table by the
+ *      integration suite),
+ *   3. the data-driven permission test suite, which generates a positive, a
+ *      negative and — where relevant — a cross-tenant case from every entry.
+ *
+ * Because the tests are generated from here rather than hand-written, the
+ * matrix document and the enforcement cannot silently drift apart.
+ */
+
+export const PERMISSION_RESOURCES = [
+  'sites',
+  'site_plans',
+  'visits',
+  'tickets',
+  'sos_requests',
+  'time_overages',
+  'quotes',
+  'charges',
+  'payments',
+  'expenses',
+  'credit_notes',
+  'financial_dashboard',
+  'internal_notes',
+  'employees',
+  'audit_log',
+  'customer_users',
+  'customer_user_site_access',
+  'global_search',
+  'maintenance_checklist_templates',
+  'tenant_boundary',
+] as const;
+export type PermissionResource = (typeof PERMISSION_RESOURCES)[number];
+
+export const PERMISSION_ACTIONS = [
+  'read',
+  'create',
+  'update',
+  'delete',
+  'cancel',
+  'assign',
+  'claim',
+  'escalate',
+  'update_status',
+  'create_on_behalf',
+  'create_standard',
+  'create_non_standard',
+  'approve_customer',
+  'approve_manual',
+  'approve_management_review',
+  'approve_non_standard',
+  'record_payment',
+  'import',
+  'manage',
+  'view_financials',
+  'override',
+] as const;
+export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
+
+/**
+ * `all`  — every record inside the actor's tenant scope (matrix check mark)
+ * `own`  — only records the actor is personally attached to (matrix check*)
+ * `none` — no access at all (matrix cross)
+ *
+ * `all` is never global: it is always bounded by tenant isolation. The only
+ * escape hatch is the `tenant_boundary/override` entry, which is off by
+ * default and always audited (Doc 2 section 19.18).
+ */
+export const PERMISSION_SCOPES = ['all', 'own', 'none'] as const;
+export type PermissionScope = (typeof PERMISSION_SCOPES)[number];
+
+export interface EmployeePermissionEntry {
+  resource: PermissionResource;
+  action: PermissionAction;
+  scopes: Readonly<Record<EmployeeRole, PermissionScope>>;
+  /** Verbatim qualifier from the matrix, kept so the two stay traceable. */
+  note?: string;
+}
+
+export interface CustomerPermissionEntry {
+  resource: PermissionResource;
+  action: PermissionAction;
+  scopes: Readonly<Record<CustomerUserRole, PermissionScope>>;
+  note?: string;
+}
+
+const N = 'none' as const;
+const A = 'all' as const;
+const O = 'own' as const;
+
+/** PERMISSION_MATRIX.md — "Argaman-side resources". */
+export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
+  {
+    resource: 'sites',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: O },
+    note: 'technician: sites with a visit assigned to them',
+  },
+  {
+    resource: 'sites',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'sites',
+    action: 'update',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'office_staff limited to the non-financial column allow-list (SITE_NON_FINANCIAL_COLUMNS)',
+  },
+  {
+    resource: 'sites',
+    action: 'delete',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'soft-delete / cancel',
+  },
+  {
+    resource: 'site_plans',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'site_plans',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'plan change / freeze — always a new version row, never an in-place update',
+  },
+  {
+    resource: 'visits',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: O },
+  },
+  {
+    resource: 'visits',
+    action: 'assign',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: N },
+  },
+  {
+    resource: 'visits',
+    action: 'cancel',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'tickets',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: O },
+  },
+  {
+    resource: 'tickets',
+    action: 'create_on_behalf',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'tickets',
+    action: 'update_status',
+    scopes: { owner_admin: A, senior_technician: O, office_staff: N, technician: O },
+    note: 'senior_technician: only tickets escalated to them. technician: own assigned tickets',
+  },
+  {
+    resource: 'tickets',
+    action: 'cancel',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'non-customer-initiated cancellation',
+  },
+  {
+    resource: 'sos_requests',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: O },
+  },
+  {
+    resource: 'sos_requests',
+    action: 'claim',
+    scopes: { owner_admin: N, senior_technician: A, office_staff: N, technician: O },
+    note: 'owner_admin views only',
+  },
+  {
+    resource: 'sos_requests',
+    action: 'escalate',
+    scopes: { owner_admin: N, senior_technician: N, office_staff: N, technician: O },
+    note: 'technician-initiated only, on their own claimed request (STATE_MACHINES.md section 3)',
+  },
+  {
+    resource: 'time_overages',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: O },
+  },
+  {
+    resource: 'time_overages',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: O },
+    note: 'technician: from their own ticket/visit/SOS only',
+  },
+  {
+    resource: 'time_overages',
+    action: 'approve_manual',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'time_overages',
+    action: 'approve_management_review',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'quotes',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'quotes',
+    action: 'create_standard',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'quotes',
+    action: 'create_non_standard',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'office_staff may create but not approve',
+  },
+  {
+    resource: 'quotes',
+    action: 'approve_non_standard',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'charges',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'charges',
+    action: 'view_financials',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'payments',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'payments',
+    action: 'record_payment',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'owner_admin only — no partial payments exist in MVP',
+  },
+  {
+    resource: 'expenses',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'expenses',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'expenses',
+    action: 'view_financials',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'expenses',
+    action: 'import',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'credit_notes',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'credit_notes',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'financial_dashboard',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'financial_dashboard',
+    action: 'view_financials',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'internal_notes',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: N },
+  },
+  {
+    resource: 'internal_notes',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: N },
+  },
+  {
+    resource: 'employees',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: N },
+  },
+  {
+    resource: 'employees',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'employees',
+    action: 'update',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'includes role changes',
+  },
+  {
+    resource: 'audit_log',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'audit_log',
+    action: 'update',
+    scopes: { owner_admin: N, senior_technician: N, office_staff: N, technician: N },
+    note: 'nobody — append-only, enforced at DB grant level',
+  },
+  {
+    resource: 'audit_log',
+    action: 'delete',
+    scopes: { owner_admin: N, senior_technician: N, office_staff: N, technician: N },
+    note: 'nobody — append-only, enforced at DB grant level',
+  },
+  {
+    resource: 'customer_users',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'customer_users',
+    action: 'manage',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'reset access, disable — never view passwords',
+  },
+  {
+    resource: 'global_search',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: N },
+  },
+  {
+    resource: 'maintenance_checklist_templates',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: A },
+    note: 'technicians must be able to read the checklist they are asked to fill in',
+  },
+  {
+    resource: 'maintenance_checklist_templates',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'maintenance_checklist_templates',
+    action: 'update',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'tenant_boundary',
+    action: 'override',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'off by default; requires the hardened super-admin flag; always audited',
+  },
+];
+
+/**
+ * PERMISSION_MATRIX.md — "Customer-side resources".
+ * Every `all` here is still bounded by `customer_user_site_access`.
+ */
+export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
+  {
+    resource: 'visits',
+    action: 'read',
+    scopes: { primary_account_owner: A, site_employee: A },
+    note: 'accessible sites only',
+  },
+  { resource: 'tickets', action: 'read', scopes: { primary_account_owner: A, site_employee: A } },
+  { resource: 'tickets', action: 'create', scopes: { primary_account_owner: A, site_employee: A } },
+  {
+    resource: 'tickets',
+    action: 'cancel',
+    scopes: { primary_account_owner: A, site_employee: A },
+    note: 'only inside the cancellation window',
+  },
+  {
+    resource: 'tickets',
+    action: 'view_financials',
+    scopes: { primary_account_owner: A, site_employee: N },
+    note: 'cost implications shown to the account owner only',
+  },
+  { resource: 'charges', action: 'read', scopes: { primary_account_owner: A, site_employee: N } },
+  {
+    resource: 'charges',
+    action: 'view_financials',
+    scopes: { primary_account_owner: A, site_employee: N },
+  },
+  { resource: 'payments', action: 'read', scopes: { primary_account_owner: A, site_employee: N } },
+  {
+    resource: 'site_plans',
+    action: 'read',
+    scopes: { primary_account_owner: A, site_employee: N },
+    note: 'own current plan and summary',
+  },
+  {
+    resource: 'time_overages',
+    action: 'approve_customer',
+    scopes: { primary_account_owner: A, site_employee: N },
+    note: 'site_employee cannot approve spend',
+  },
+  {
+    resource: 'customer_user_site_access',
+    action: 'manage',
+    scopes: { primary_account_owner: A, site_employee: N },
+    note: 'manages the users of their own organisation',
+  },
+  {
+    resource: 'internal_notes',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'hard rule — never visible to any customer role',
+  },
+  {
+    resource: 'internal_notes',
+    action: 'create',
+    scopes: { primary_account_owner: N, site_employee: N },
+  },
+  { resource: 'audit_log', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
+  { resource: 'employees', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
+  { resource: 'expenses', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
+  {
+    resource: 'credit_notes',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'credits reach the customer through the balance the account owner already sees, not as a managed resource',
+  },
+  {
+    resource: 'global_search',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'admin only',
+  },
+];
+
+/**
+ * The concrete column allow-list behind "office_staff may update sites, limited
+ * to non-financial fields". PERMISSION_MATRIX.md flags this as a detail to pin
+ * down at implementation time; anything not listed here is owner_admin-only.
+ */
+export const SITE_NON_FINANCIAL_COLUMNS = [
+  'name',
+  'address',
+  'service_area',
+  'contact_name',
+  'contact_phone',
+  'contact_email',
+  'access_notes',
+] as const;
+export type SiteNonFinancialColumn = (typeof SITE_NON_FINANCIAL_COLUMNS)[number];
+
+export function employeePermissionScope(
+  role: EmployeeRole,
+  resource: PermissionResource,
+  action: PermissionAction,
+): PermissionScope {
+  const entry = EMPLOYEE_PERMISSION_MATRIX.find(
+    (candidate) => candidate.resource === resource && candidate.action === action,
+  );
+  // Default-deny: an action with no matrix row is forbidden, never permitted.
+  return entry ? entry.scopes[role] : 'none';
+}
+
+export function customerPermissionScope(
+  role: CustomerUserRole,
+  resource: PermissionResource,
+  action: PermissionAction,
+): PermissionScope {
+  const entry = CUSTOMER_PERMISSION_MATRIX.find(
+    (candidate) => candidate.resource === resource && candidate.action === action,
+  );
+  return entry ? entry.scopes[role] : 'none';
+}
