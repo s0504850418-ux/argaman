@@ -1,0 +1,107 @@
+import type {
+  AttachmentTag,
+  CustomerUserRole,
+  EmployeeRole,
+  SiteStatus,
+  SosStatus,
+  TicketPriority,
+  TicketStatus,
+  VisitAssignmentRole,
+  VisitStatus,
+} from './enums.ts';
+
+/**
+ * What each enum value is called in the interface.
+ *
+ * The whole product is in Hebrew, and every one of these values is shown to
+ * somebody — a technician reading a day list, a customer reading their own
+ * ticket, the office reading a queue. Keeping the names beside the enum they
+ * belong to means one wording per value across the Admin web and both apps,
+ * instead of three screens each inventing their own word for `incomplete`.
+ *
+ * Written as exhaustive records rather than lookups with a fallback: adding a
+ * value to an enum without naming it is then a compile error rather than a
+ * screen that shows a raw identifier to a customer.
+ */
+
+export const TICKET_STATUS_LABELS: Readonly<Record<TicketStatus, string>> = {
+  open: 'פתוחה',
+  assigned_to_visit: 'משויכת לביקור',
+  in_progress: 'בטיפול',
+  done: 'הושלמה',
+  incomplete: 'לא הושלמה',
+  cancelled: 'בוטלה',
+};
+
+export const TICKET_PRIORITY_LABELS: Readonly<Record<TicketPriority, string>> = {
+  low: 'נמוכה',
+  normal: 'רגילה',
+  high: 'גבוהה',
+  sos: 'חירום',
+};
+
+export const VISIT_STATUS_LABELS: Readonly<Record<VisitStatus, string>> = {
+  scheduled: 'מתוכנן',
+  in_progress: 'בביצוע',
+  completed: 'הושלם',
+  cancelled: 'בוטל',
+};
+
+export const VISIT_ASSIGNMENT_ROLE_LABELS: Readonly<Record<VisitAssignmentRole, string>> = {
+  primary: 'טכנאי ראשי',
+  assisting: 'טכנאי מסייע',
+};
+
+export const SOS_STATUS_LABELS: Readonly<Record<SosStatus, string>> = {
+  open: 'פתוחה',
+  claimed: 'נלקחה',
+  en_route: 'בדרך',
+  escalated: 'הוסלמה',
+  resolved: 'טופלה',
+};
+
+export const EMPLOYEE_ROLE_LABELS: Readonly<Record<EmployeeRole, string>> = {
+  owner_admin: 'הנהלה',
+  senior_technician: 'טכנאי בכיר',
+  office_staff: 'משרד',
+  technician: 'טכנאי',
+};
+
+export const CUSTOMER_USER_ROLE_LABELS: Readonly<Record<CustomerUserRole, string>> = {
+  primary_account_owner: 'בעל חשבון',
+  site_employee: 'עובד באתר',
+};
+
+export const SITE_STATUS_LABELS: Readonly<Record<SiteStatus, string>> = {
+  active: 'פעיל',
+  frozen: 'מוקפא',
+  cancelled: 'בוטל',
+};
+
+export const ATTACHMENT_TAG_LABELS: Readonly<Record<AttachmentTag, string>> = {
+  before: 'לפני',
+  after: 'אחרי',
+  general: 'כללי',
+};
+
+/**
+ * The upload states OFFLINE_SYNC_SPEC.md section 6 asks the interface to keep
+ * visible: a ticket can be closed with its photo still on the device, and the
+ * person who closed it needs to be able to see that.
+ */
+export const UPLOAD_STATUS_LABELS: Readonly<Record<string, string>> = {
+  pending: 'ממתין להעלאה',
+  uploaded: 'הועלה',
+  failed: 'ההעלאה נכשלה',
+};
+
+/**
+ * Names a value that arrived as a plain string.
+ *
+ * Some responses serialise an enum as text, so the compiler cannot prove the
+ * value is in range. Falling back to the raw value keeps a screen readable
+ * rather than blank if the server ever ships a value this client predates.
+ */
+export function labelFor(labels: Readonly<Record<string, string>>, value: string): string {
+  return labels[value] ?? value;
+}

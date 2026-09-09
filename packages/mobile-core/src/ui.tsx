@@ -1,0 +1,180 @@
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { ReactNode } from 'react';
+
+/**
+ * The handful of states every screen in both apps has to render.
+ *
+ * Not a design system — there is no theme, no tokens and no variants. It is
+ * the four outcomes a remote read can have, written once so that no screen
+ * quietly forgets one of them and shows a blank page when a request fails.
+ *
+ * Everything is right-aligned: the entire interface is Hebrew.
+ */
+
+export function Screen({ children }: { children: ReactNode }) {
+  return <View style={styles.screen}>{children}</View>;
+}
+
+export function SectionTitle({ children }: { children: ReactNode }) {
+  return <Text style={styles.sectionTitle}>{children}</Text>;
+}
+
+export function Loading({ label = 'טוען…' }: { label?: string }) {
+  return (
+    <View style={styles.centred}>
+      <ActivityIndicator />
+      <Text style={styles.muted}>{label}</Text>
+    </View>
+  );
+}
+
+export function Empty({ label }: { label: string }) {
+  return (
+    <View style={styles.centred}>
+      <Text style={styles.muted}>{label}</Text>
+    </View>
+  );
+}
+
+/**
+ * A failed read, with the request id and a way to try again.
+ *
+ * The reference is shown rather than hidden: it is what ties a technician's
+ * "it did not work" to a specific line in the server log, and asking them to
+ * reproduce the failure later is worse than showing eight characters now.
+ */
+export function ErrorPanel({
+  message,
+  reference,
+  onRetry,
+}: {
+  message: string;
+  reference?: string | null;
+  onRetry?: (() => void) | undefined;
+}) {
+  return (
+    <View style={styles.errorPanel}>
+      <Text style={styles.errorText}>{message}</Text>
+      {reference == null || reference === '' ? null : (
+        <Text style={styles.reference}>מזהה תקלה: {reference.slice(0, 8)}</Text>
+      )}
+      {onRetry === undefined ? null : <Button label="נסו שוב" onPress={onRetry} tone="secondary" />}
+    </View>
+  );
+}
+
+export function Button({
+  label,
+  onPress,
+  disabled = false,
+  tone = 'primary',
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  tone?: 'primary' | 'secondary' | 'danger';
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.button,
+        TONE_STYLE[tone],
+        disabled ? styles.buttonDisabled : null,
+        pressed && !disabled ? styles.buttonPressed : null,
+      ]}
+    >
+      <Text style={[styles.buttonLabel, tone === 'secondary' ? styles.buttonLabelDark : null]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** One labelled value in a detail view. */
+export function Row({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={styles.rowValue}>{value}</Text>
+    </View>
+  );
+}
+
+/** A short status word, so a list can be scanned rather than read. */
+export function Badge({ label }: { label: string }) {
+  return (
+    <View style={styles.badge}>
+      <Text style={styles.badgeText}>{label}</Text>
+    </View>
+  );
+}
+
+export function Card({ children, onPress }: { children: ReactNode; onPress?: () => void }) {
+  if (onPress === undefined) return <View style={styles.card}>{children}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.card, pressed ? styles.cardPressed : null]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+const TONE_STYLE = StyleSheet.create({
+  primary: { backgroundColor: '#4c1d95' },
+  secondary: { backgroundColor: '#ede9fe' },
+  danger: { backgroundColor: '#b91c1c' },
+});
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, padding: 16, gap: 12, backgroundColor: '#faf9fb' },
+  sectionTitle: { fontSize: 17, fontWeight: '600', textAlign: 'right', marginTop: 8 },
+  centred: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
+  muted: { fontSize: 15, textAlign: 'center', opacity: 0.6 },
+  errorPanel: {
+    gap: 8,
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#fca5a5',
+    backgroundColor: '#fef2f2',
+  },
+  errorText: { fontSize: 15, textAlign: 'right', color: '#7f1d1d' },
+  reference: { fontSize: 12, textAlign: 'right', color: '#7f1d1d', opacity: 0.7 },
+  button: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center' },
+  buttonPressed: { opacity: 0.8 },
+  buttonDisabled: { opacity: 0.45 },
+  buttonLabel: { fontSize: 15, fontWeight: '600', color: '#ffffff' },
+  buttonLabelDark: { color: '#4c1d95' },
+  row: {
+    flexDirection: 'row-reverse',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 4,
+  },
+  rowLabel: { fontSize: 14, opacity: 0.6, textAlign: 'right' },
+  rowValue: { fontSize: 15, textAlign: 'left', flexShrink: 1 },
+  badge: {
+    alignSelf: 'flex-end',
+    paddingVertical: 2,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    backgroundColor: '#ede9fe',
+  },
+  badgeText: { fontSize: 12, color: '#4c1d95', fontWeight: '600' },
+  card: {
+    gap: 6,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e9e5ef',
+    backgroundColor: '#ffffff',
+  },
+  cardPressed: { opacity: 0.75 },
+});

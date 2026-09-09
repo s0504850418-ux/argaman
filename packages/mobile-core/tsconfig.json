@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "jsx": "react-jsx",
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    /* Matches both app tsconfigs. React Native 0.87 publishes two type
+       entrypoints and the Expo react-native-web augmentations are written
+       against the legacy one; resolving the other replaces the style types
+       with augmentation stubs. */
+    "customConditions": ["react-native-legacy-deep-imports", "react-native"],
+    "types": ["react"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

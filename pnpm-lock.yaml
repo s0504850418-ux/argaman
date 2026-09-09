@@ -99,6 +99,9 @@ importers:
       '@argaman/business-rules':
         specifier: workspace:*
         version: link:../../packages/business-rules
+      '@argaman/mobile-core':
+        specifier: workspace:*
+        version: link:../../packages/mobile-core
       '@argaman/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -163,6 +166,9 @@ importers:
       '@argaman/business-rules':
         specifier: workspace:*
         version: link:../../packages/business-rules
+      '@argaman/mobile-core':
+        specifier: workspace:*
+        version: link:../../packages/mobile-core
       '@argaman/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -245,6 +251,30 @@ importers:
       '@argaman/shared-types':
         specifier: workspace:*
         version: link:../shared-types
+
+  packages/mobile-core:
+    dependencies:
+      '@argaman/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@argaman/business-rules':
+        specifier: workspace:*
+        version: link:../business-rules
+      '@argaman/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      '@supabase/supabase-js':
+        specifier: ^2.116.0
+        version: 2.116.0
+      expo-secure-store:
+        specifier: ^15.0.7
+        version: 15.0.8(expo@57.0.21)
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
+      react-native:
+        specifier: 0.87.1
+        version: 0.87.1(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.0)
 
   packages/server-core:
     dependencies:
