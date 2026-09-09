@@ -55,11 +55,20 @@ export type ClientChangeId = Branded<Uuid, 'ClientChangeId'>;
 /** Server-authoritative optimistic-concurrency counter (OFFLINE_SYNC_SPEC.md §3). */
 export type EntityVersion = number;
 
-/** An ISO-8601 timestamp in UTC. All timestamps are stored UTC (Doc 2 §7). */
-export type IsoUtcTimestamp = string;
+/**
+ * An ISO-8601 timestamp in UTC. All timestamps are stored UTC (Doc 2 section 7).
+ * Branded so it cannot be confused with a calendar date or a display string.
+ */
+export type IsoUtcTimestamp = Branded<string, 'IsoUtcTimestamp'>;
 
-/** A calendar date, `YYYY-MM-DD`, interpreted in the business timezone. */
-export type IsoDate = string;
+/**
+ * A calendar date, `YYYY-MM-DD`, read in the business timezone.
+ *
+ * Branded for the same reason money is: a date and a timestamp are both
+ * strings, and the cancellation windows are exactly where mixing them up would
+ * be both easy and expensive.
+ */
+export type IsoDate = Branded<string, 'IsoDate'>;
 
 /**
  * A monetary amount, carried as a decimal string, never a JS number.
