@@ -1,0 +1,128 @@
+# ARGAMAN — local Supabase configuration.
+#
+# This file describes the LOCAL development stack only. Dev, Staging and
+# Production are three separate Supabase projects with their own settings and
+# their own secrets (PRE_IMPLEMENTATION_CHECKLIST.md section 3); nothing here
+# is ever applied to them.
+
+project_id = "argaman"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+# Doc 2 section 19.16 — every list is paginated; this is the hard ceiling a
+# forgotten limit would otherwise blow through.
+max_rows = 200
+
+[db]
+port = 54322
+shadow_port = 54320
+# Matches the PostgreSQL major version the hosted projects run.
+major_version = 17
+
+[db.pooler]
+enabled = false
+
+[db.migrations]
+enabled = true
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[realtime]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+api_url = "http://127.0.0.1"
+
+# Captures outbound mail locally so password-reset and invitation flows can be
+# exercised without sending anything to a real address.
+[inbucket]
+enabled = true
+port = 54324
+
+[storage]
+enabled = true
+# Doc 2 section 19.8 — size limit enforced by the platform as well as by the
+# Edge Function that accepts the upload.
+file_size_limit = "15MiB"
+
+# Private by design. Reads go through short-lived signed URLs issued after an
+# authorization check; there are no public object URLs (Doc 2 section 13).
+[storage.buckets.ticket-attachments]
+public = false
+file_size_limit = "15MiB"
+allowed_mime_types = ["image/jpeg", "image/png", "image/heic", "image/webp", "application/pdf"]
+
+[storage.buckets.expense-imports]
+public = false
+file_size_limit = "15MiB"
+allowed_mime_types = [
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "text/csv",
+]
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+additional_redirect_urls = [
+  "http://127.0.0.1:3000",
+  "argaman-technician://",
+  "argaman-customer://",
+]
+# Short access-token lifetime plus refresh-token rotation, so a stolen token is
+# useful for minutes rather than days (PRE_IMPLEMENTATION_CHECKLIST.md
+# section 8).
+jwt_expiry = 1800
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+# Accounts are created by Argaman, never self-registered.
+enable_signup = false
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enable_signup = false
+double_confirm_changes = true
+enable_confirmations = true
+secure_password_change = true
+# Supabase enforces its own minimum; this is the policy ARGAMAN applies.
+[auth.email.template.invite]
+subject = "הזמנה למערכת ארגמן"
+
+[auth.sms]
+enable_signup = false
+enable_confirmations = false
+
+# Baseline abuse protection on the authentication entry points. Sensitive
+# custom endpoints add their own throttling inside the Edge Functions
+# (Doc 2 section 19.1).
+[auth.rate_limit]
+email_sent = 10
+sms_sent = 10
+anonymous_users = 0
+token_refresh = 150
+sign_in_sign_ups = 30
+token_verifications = 30
+
+[auth.mfa]
+# Doc 2 section 19.2 — required for management and super-admin, driven by how
+# much those roles can reach rather than by scale.
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[edge_runtime]
+enabled = true
+policy = "oneshot"
+inspector_port = 8083
+
+[analytics]
+enabled = false

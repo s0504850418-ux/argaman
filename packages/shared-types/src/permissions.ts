@@ -454,15 +454,7 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
  * to non-financial fields". PERMISSION_MATRIX.md flags this as a detail to pin
  * down at implementation time; anything not listed here is owner_admin-only.
  */
-export const SITE_NON_FINANCIAL_COLUMNS = [
-  'name',
-  'address',
-  'service_area',
-  'contact_name',
-  'contact_phone',
-  'contact_email',
-  'access_notes',
-] as const;
+export const SITE_NON_FINANCIAL_COLUMNS = ['name', 'address', 'service_area'] as const;
 export type SiteNonFinancialColumn = (typeof SITE_NON_FINANCIAL_COLUMNS)[number];
 
 export function employeePermissionScope(

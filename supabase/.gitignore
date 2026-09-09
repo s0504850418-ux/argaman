@@ -1,0 +1,4 @@
+# Supabase CLI local runtime artefacts.
+.branches
+.temp
+.env
