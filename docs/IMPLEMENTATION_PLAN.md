@@ -22,7 +22,7 @@ Status legend: **done** · **in progress** · **not started**
 | 7. Scheduling                        | done        | plan versioning, freeze, and the rolling generation job          |
 | 8. Technician app                    | done        | day view, visit and ticket flow, completion photo, offline       |
 | 9. Offline                           | done        | encrypted cache, both queues, conflict handling, section 9 tests |
-| 10. SOS                              | not started | schema, state machine and escalation log in place                |
+| 10. SOS                              | done        | dispatch, claim, escalate, arrival SLA and the broadcast fan-out |
 | 11. Overage                          | not started | schema, state machine and approval rules in place                |
 | 12. Finance                          | not started | schema, invariants and financial rules in place                  |
 | 13. Notifications                    | not started | events and delivery records are written; adapters pending        |
@@ -99,7 +99,7 @@ technician with no signal close a job they have genuinely finished.
 
 ## Interpretations applied
 
-Four places where the specification left something for implementation time.
+Six places where the specification left something for implementation time.
 Each was resolved in the narrowest way consistent with every document, and each
 is marked in the code.
 
@@ -146,6 +146,39 @@ Applied: read, bounded by the customer's site access list. Create, update and
 delete stay absent and therefore denied. It reveals nothing new — a site's name
 and address already come back inside every visit the customer may read.
 
+### 5. Neither half of the matrix has an `sos_requests` create row
+
+`API_CONTRACTS.md` section 4 defines `POST /api/v1/sos`, and `ERD.md` section 6
+gives the row both a `created_by_customer_user_id` and a
+`created_by_employee_id` — so somebody must be able to open one.
+`PERMISSION_MATRIX.md` has no create row on either side, and default-deny would
+have left the endpoint unreachable by anyone at all.
+
+Applied: customer roles may raise one for a site they already reach, because
+the only thing the matrix withholds from a `site_employee` is spend and an
+emergency is not spend. On the staff side it mirrors
+`tickets.create_on_behalf` — `owner_admin` and `office_staff`, the two roles who
+answer the telephone. A technician still cannot open one; they claim.
+
+### 6. "The site's regular technician" has no column
+
+`ERD.md` section 6 makes `assigned_employee_id` the default routing target and
+calls it the site's regular technician, but nothing in the schema records who
+that is.
+
+Applied: derived from the assignment history — whoever was most recently sent
+to that site, preferring the primary technician on the visit. It is only a
+default: the broadcast reaches every senior technician and management too, and
+any senior may take the call. A site nobody has ever visited has no regular
+technician, and opening an SOS there is refused with a message telling the
+caller to contact the office, rather than routing an emergency to an arbitrary
+person. Staff opening one on behalf of a customer may name the technician
+themselves.
+
+**Open for confirmation:** whether that refusal is the behaviour the business
+wants for a brand-new site, or whether such a call should fall back to a
+duty roster. Nothing else depends on the answer.
+
 ---
 
 ## Endpoints added under the additive rule
@@ -177,6 +210,16 @@ section 11 calls for the job; section 4 has no endpoint for invoking one.
 Authorized as `site_plans` / create, which is the same row that permits
 changing a plan in the first place — generating a site's visits is the schedule
 half of applying one, not a new permission.
+
+**`GET /sos`, `GET /sos/:id`, `PATCH /sos/:id/status` and `POST /sos/:id/arrived`.**
+Section 4 lists creation, claim and escalation. Reading is required by the
+matrix's own `sos_requests (R)` row; `en_route` and `resolved` are transitions
+`STATE_MACHINES.md` section 3 defines with no endpoint to reach them, and are
+authorized under `claim` because working a call you have taken is the same
+authority as taking it. Arrival is not a state at all — section 3 has none —
+but `technician_arrived_at` is what the three-hour SLA is measured against and
+nothing else could set it, so it is a timestamp action rather than a
+transition.
 
 ---
 

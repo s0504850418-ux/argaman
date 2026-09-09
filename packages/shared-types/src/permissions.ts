@@ -186,6 +186,18 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
   },
   {
     resource: 'sos_requests',
+    action: 'create_on_behalf',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note:
+      'Derived, not transcribed. PERMISSION_MATRIX.md has no create row for sos_requests on ' +
+      'either side, but API_CONTRACTS.md section 4 defines POST /api/v1/sos and ERD.md section ' +
+      '6 gives the row both a created_by_customer_user_id and a created_by_employee_id — so a ' +
+      'default-deny here would make the endpoint unreachable by anyone. Filled in by mirroring ' +
+      'tickets.create_on_behalf, which is the same act: staff raising a request for a customer ' +
+      'who telephoned. A technician still cannot open one; they claim.',
+  },
+  {
+    resource: 'sos_requests',
     action: 'claim',
     scopes: { owner_admin: N, senior_technician: A, office_staff: N, technician: O },
     note: 'owner_admin views only',
@@ -407,6 +419,22 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
     action: 'read',
     scopes: { primary_account_owner: A, site_employee: A },
     note: 'accessible sites only',
+  },
+  {
+    resource: 'sos_requests',
+    action: 'create',
+    scopes: { primary_account_owner: A, site_employee: A },
+    note:
+      'Derived, not transcribed, for the same reason as the staff row above. Both customer ' +
+      'roles, because the only thing the matrix withholds from a site_employee is spend — ' +
+      'raising an emergency is not spend, and tickets (C) is granted to both. Bounded by the ' +
+      'site access list, so it can only ever be raised for a site they already reach.',
+  },
+  {
+    resource: 'sos_requests',
+    action: 'read',
+    scopes: { primary_account_owner: A, site_employee: A },
+    note: 'A customer who raised an emergency can see what happened to it.',
   },
   { resource: 'tickets', action: 'read', scopes: { primary_account_owner: A, site_employee: A } },
   { resource: 'tickets', action: 'create', scopes: { primary_account_owner: A, site_employee: A } },

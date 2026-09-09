@@ -6,6 +6,7 @@ import { meRoutes } from './me.ts';
 import { planRoutes } from './plans.ts';
 import { schedulingRoutes } from './scheduling.ts';
 import { siteRoutes } from './sites.ts';
+import { sosRoutes } from './sos.ts';
 import { ticketRoutes } from './tickets.ts';
 import { visitRoutes } from './visits.ts';
 
@@ -15,6 +16,7 @@ export * from './me.ts';
 export * from './plans.ts';
 export * from './scheduling.ts';
 export * from './sites.ts';
+export * from './sos.ts';
 export * from './tickets.ts';
 export * from './visits.ts';
 
@@ -24,6 +26,7 @@ export const allRoutes = [
   ...siteRoutes,
   ...planRoutes,
   ...schedulingRoutes,
+  ...sosRoutes,
   ...ticketRoutes,
   ...visitRoutes,
   ...attachmentRoutes,
