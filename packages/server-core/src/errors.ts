@@ -15,25 +15,31 @@ export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number;
   readonly field: string | undefined;
+  /** Current server state, for a version conflict. See ApiErrorBody.current. */
+  readonly current: unknown;
   override readonly cause: unknown;
 
   constructor(
     code: ApiErrorCode,
     message: string,
-    options: { field?: string; cause?: unknown } = {},
+    options: { field?: string; cause?: unknown; current?: unknown } = {},
   ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = API_ERROR_HTTP_STATUS[code];
     this.field = options.field;
+    this.current = options.current;
     this.cause = options.cause;
   }
 
   toBody(): ApiErrorBody {
-    return this.field === undefined
-      ? { code: this.code, message: this.message }
-      : { code: this.code, message: this.message, field: this.field };
+    return {
+      code: this.code,
+      message: this.message,
+      ...(this.field === undefined ? {} : { field: this.field }),
+      ...(this.current === undefined ? {} : { current: this.current }),
+    };
   }
 
   static isApiError(value: unknown): value is ApiError {

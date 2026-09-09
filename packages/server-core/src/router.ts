@@ -152,7 +152,13 @@ export class Router {
             return { status: response.status, body: response.body };
           },
         );
-        return { status: result.status, body: result.body };
+        // A replayed response is reported as replayed. The body is byte for
+        // byte what the first call returned, so the flag rides on meta rather
+        // than changing what was stored.
+        return {
+          status: result.status,
+          body: result.replayed ? withReplayFlag(result.body) : result.body,
+        };
       }
 
       return await run();
@@ -230,3 +236,16 @@ function serialiseCause(cause: unknown): unknown {
 }
 
 export { success };
+
+/**
+ * Marks a response as an idempotent replay.
+ *
+ * The stored body is not rewritten — it is what the original call produced and
+ * must stay comparable — so the flag is added to the envelope's meta on the way
+ * out.
+ */
+function withReplayFlag(body: unknown): unknown {
+  if (typeof body !== 'object' || body === null) return body;
+  const envelope = body as { meta?: Record<string, unknown> };
+  return { ...envelope, meta: { ...(envelope.meta ?? {}), replayed: true } };
+}

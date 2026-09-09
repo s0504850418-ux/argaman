@@ -209,6 +209,31 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
       ownership: { isOwnRecord: isAttached },
     });
 
+    /*
+     * The version check runs before the transition is judged.
+     *
+     * OFFLINE_SYNC_SPEC.md §4 compares the submitted base version first, and §5
+     * makes the reason concrete: if the office cancelled this ticket while the
+     * technician was offline, their queued "done" is not an illegal transition
+     * they got wrong — it is a conflict with something that happened without
+     * them. Judging legality first would tell them their own change was
+     * invalid, which is both untrue and unhelpful.
+     *
+     * The current server state travels with the refusal, so a device that has
+     * been offline learns what it lost to without a second round trip on the
+     * connection that just failed.
+     */
+    if (body.expected_version != null && ticket.version !== body.expected_version) {
+      throw new ApiError(
+        API_ERROR_CODES.VERSION_CONFLICT,
+        'הקריאה עודכנה במקום אחר. רעננו ונסו שוב.',
+        {
+          current: serialiseTicket(ticket),
+          cause: `expected version ${String(body.expected_version)}, server has ${String(ticket.version)}`,
+        },
+      );
+    }
+
     const targetVisitId = body.visit_id ?? ticket.visit_id;
 
     const verdict = evaluateTicketTransition({
@@ -268,10 +293,15 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
 
       const row = rows[0];
       if (row === undefined) {
+        // Reached only when another request committed between the check
+        // above and this statement.
         throw new ApiError(
           API_ERROR_CODES.VERSION_CONFLICT,
           'הקריאה עודכנה במקום אחר. רעננו ונסו שוב.',
-          { cause: `expected version ${String(body.expected_version)} for ticket ${ticket.id}` },
+          {
+            current: serialiseTicket(ticket),
+            cause: `expected version ${String(body.expected_version)} for ticket ${ticket.id}`,
+          },
         );
       }
 

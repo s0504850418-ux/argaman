@@ -413,6 +413,24 @@ export const updateVisitStatusRoute: RouteDefinition<UpdateVisitStatusInput, nev
       ownership: { isOwnRecord: isAssigned },
     });
 
+    // Version first, then legality — see the note on the ticket route.
+    if (body.expected_version != null && visit.version !== body.expected_version) {
+      throw new ApiError(
+        API_ERROR_CODES.VERSION_CONFLICT,
+        'הביקור עודכן במקום אחר. רעננו ונסו שוב.',
+        {
+          current: {
+            id: visit.id,
+            site_id: visit.site_id,
+            status: visit.status,
+            version: visit.version,
+            scheduled_date: visit.scheduled_date,
+          },
+          cause: `expected version ${String(body.expected_version)}, server has ${String(visit.version)}`,
+        },
+      );
+    }
+
     const verdict = evaluateVisitTransition({
       from: visit.status,
       to: body.status,
@@ -449,9 +467,20 @@ export const updateVisitStatusRoute: RouteDefinition<UpdateVisitStatusInput, nev
 
       const row = rows[0];
       if (row === undefined) {
+        // Reached only when another request committed between the check
+        // above and this statement.
         throw new ApiError(
           API_ERROR_CODES.VERSION_CONFLICT,
           'הביקור עודכן במקום אחר. רעננו ונסו שוב.',
+          {
+            current: {
+              id: visit.id,
+              site_id: visit.site_id,
+              status: visit.status,
+              version: visit.version,
+              scheduled_date: visit.scheduled_date,
+            },
+          },
         );
       }
 

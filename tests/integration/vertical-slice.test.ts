@@ -530,7 +530,13 @@ describe('what an error reveals', () => {
       as: world.accountOwner.authUserId,
     });
     const body = response.body as { error: Record<string, unknown> };
-    expect(Object.keys(body.error).sort()).toEqual(['code', 'message']);
+    // The allowed keys, not an exact set: a version conflict also carries
+    // `current`, which OFFLINE_SYNC_SPEC.md section 4 requires. Everything
+    // else — the cause, the SQL, the stack — stays server-side.
+    for (const key of Object.keys(body.error)) {
+      expect(['code', 'message', 'field', 'current']).toContain(key);
+    }
+    expect(body.error['cause']).toBeUndefined();
     expect(JSON.stringify(body)).not.toContain('at ');
     expect(JSON.stringify(body)).not.toContain('select ');
   });
