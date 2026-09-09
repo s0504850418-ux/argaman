@@ -19,11 +19,21 @@ export class ApiClientError extends Error {
   readonly field: string | undefined;
   /** Correlates with the server log entry for the same request. */
   readonly requestId: string | undefined;
+  /**
+   * The entity as the server currently holds it.
+   *
+   * Present on a version conflict, where OFFLINE_SYNC_SPEC.md section 4 has the
+   * current server state travel with the refusal. A device that has been
+   * offline needs it to show the technician what their change collided with,
+   * and fetching it separately would be a second round trip on the connection
+   * that just failed.
+   */
+  readonly current: unknown;
 
   constructor(
     code: ApiErrorCode | 'NETWORK_ERROR' | 'MALFORMED_RESPONSE',
     message: string,
-    options: { status?: number; field?: string; requestId?: string } = {},
+    options: { status?: number; field?: string; requestId?: string; current?: unknown } = {},
   ) {
     super(message);
     this.name = 'ApiClientError';
@@ -31,6 +41,7 @@ export class ApiClientError extends Error {
     this.status = options.status ?? 0;
     this.field = options.field;
     this.requestId = options.requestId;
+    this.current = options.current;
   }
 }
 
@@ -134,6 +145,7 @@ export class ApiClient {
         status: response.status,
         ...(payload.error.field ? { field: payload.error.field } : {}),
         ...(payload.meta?.request_id ? { requestId: payload.meta.request_id } : {}),
+        ...(payload.error.current === undefined ? {} : { current: payload.error.current }),
       });
     }
 

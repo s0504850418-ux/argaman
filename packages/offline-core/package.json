@@ -1,0 +1,20 @@
+{
+  "name": "@argaman/offline-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The offline outbound queue, photo queue and sync algorithm from OFFLINE_SYNC_SPEC.md.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@argaman/api-client": "workspace:*",
+    "@argaman/business-rules": "workspace:*",
+    "@argaman/shared-types": "workspace:*"
+  }
+}

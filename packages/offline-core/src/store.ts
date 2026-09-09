@@ -1,0 +1,64 @@
+import type { CachedDay, ConflictRecord, QueuedChange, QueuedPhoto } from './types.ts';
+
+/**
+ * Where the offline layer keeps everything, as a port.
+ *
+ * On a device this is SQLite with SQLCipher, per OFFLINE_SYNC_SPEC.md §2 —
+ * encrypted, not AsyncStorage. The port exists so the sync algorithm can be
+ * driven under Node against the real API, which is what §9 asks to be tested;
+ * the algorithm is the part that loses a technician's work when it is wrong,
+ * and it must not be reachable only through a simulator.
+ *
+ * Deliberately domain operations rather than a generic SQL surface. A store
+ * that took arbitrary SQL would put queue semantics in the caller, where every
+ * caller could get the ordering wrong differently.
+ *
+ * Every method is expected to be atomic per record (§7): a device losing power
+ * mid-write recovers either the old value or the new one, never a partial.
+ */
+export interface LocalStore {
+  // --- outbound change queue (§3) ---
+
+  /** Appends to the queue. The store assigns the next sequence number. */
+  enqueueChange: (
+    change: Omit<QueuedChange, 'sequence' | 'status' | 'attempts' | 'nextAttemptAt' | 'lastError'>,
+  ) => Promise<QueuedChange>;
+  /** Everything not yet synced, oldest first. Includes failed items, which stay visible. */
+  listChanges: () => Promise<QueuedChange[]>;
+  updateChange: (id: string, patch: Partial<QueuedChange>) => Promise<void>;
+  removeChange: (id: string) => Promise<void>;
+
+  // --- photo queue (§6), independent of the above ---
+
+  enqueuePhoto: (
+    photo: Omit<
+      QueuedPhoto,
+      'status' | 'attempts' | 'nextAttemptAt' | 'lastError' | 'attachmentId'
+    >,
+  ) => Promise<QueuedPhoto>;
+  listPhotos: () => Promise<QueuedPhoto[]>;
+  updatePhoto: (id: string, patch: Partial<QueuedPhoto>) => Promise<void>;
+  removePhoto: (id: string) => Promise<void>;
+
+  // --- the cached rolling window (§2) ---
+
+  putDay: (day: CachedDay) => Promise<void>;
+  getDay: (date: string) => Promise<CachedDay | null>;
+  listDays: () => Promise<CachedDay[]>;
+  removeDay: (date: string) => Promise<void>;
+
+  // --- conflict log (§5) ---
+
+  recordConflict: (conflict: ConflictRecord) => Promise<void>;
+  listConflicts: () => Promise<ConflictRecord[]>;
+  acknowledgeConflict: (id: string) => Promise<void>;
+
+  /**
+   * §2/§7. Wipes everything.
+   *
+   * Called on logout and on detecting that the account was disabled. A device
+   * that is no longer a technician's must not still hold a customer's site
+   * addresses and job notes.
+   */
+  clearAll: () => Promise<void>;
+}

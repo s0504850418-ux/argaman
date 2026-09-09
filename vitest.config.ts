@@ -73,8 +73,16 @@ export default defineConfig({
           name: 'offline',
           environment: 'node',
           include: ['tests/offline/**/*.test.ts'],
-          hookTimeout: 60_000,
-          testTimeout: 30_000,
+          /*
+           * The offline suite runs the real sync engine against the real API
+           * and a real database, so it needs one of its own. Section 9 asks
+           * about behaviour that only exists where the two meet — a queued
+           * change colliding with an online edit is not a question a stubbed
+           * server can answer.
+           */
+          globalSetup: ['tests/helpers/global-database-setup.ts'],
+          hookTimeout: 120_000,
+          testTimeout: 60_000,
         },
       },
     ],

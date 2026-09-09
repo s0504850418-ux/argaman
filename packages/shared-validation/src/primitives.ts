@@ -51,13 +51,25 @@ export const moneySchema = z
 export const nonEmptyText = (max: number, label: string) =>
   z.string().trim().min(1, `${label} הוא שדה חובה.`).max(max, `${label} ארוך מדי.`);
 
+/**
+ * Optional free text, normalised to null.
+ *
+ * Accepts absent, null and empty alike, because all three mean the same thing
+ * and a caller has no way to know which one this field wants. A schema that
+ * took only `undefined` would reject the very shape the rest of the API uses:
+ * every other optional field here is nullish, an offline queue serialises a
+ * missing value as null through JSON, and a form binding an empty input sends
+ * one too.
+ *
+ * Everything downstream then sees exactly one representation of "nothing".
+ */
 export const optionalText = (max: number) =>
   z
     .string()
     .trim()
     .max(max)
-    .optional()
-    .transform((value) => (value === undefined || value === '' ? null : value));
+    .nullish()
+    .transform((value) => (value == null || value === '' ? null : value));
 
 export const positiveInteger = (label: string) =>
   z.number().int(`${label} חייב להיות מספר שלם.`).positive(`${label} חייב להיות גדול מאפס.`);

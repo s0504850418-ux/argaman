@@ -8,7 +8,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@argaman/api-client": "workspace:*",
     "@argaman/business-rules": "workspace:*",
+    "@argaman/offline-core": "workspace:*",
     "@argaman/server-core": "workspace:*",
     "@argaman/shared-types": "workspace:*",
     "@argaman/shared-validation": "workspace:*"
