@@ -1,0 +1,151 @@
+# ARGAMAN — Implementation Plan and Status
+
+This document tracks implementation against the frozen specification. The
+specification files in this directory are the contract and are never edited to
+fit the code; where this document interprets something they left open, it says
+so explicitly and says why.
+
+Status legend: **done** · **in progress** · **not started**
+
+---
+
+## Phase status
+
+| Phase                                | Status      | Notes                                                          |
+| ------------------------------------ | ----------- | -------------------------------------------------------------- |
+| 1. Repository and foundation         | done        | pnpm workspaces, strict TypeScript, ESLint, Prettier, CI        |
+| 2. Supabase local foundation         | done        | config, migrations directory, seed, no production credentials   |
+| 3. Database                          | done        | full ERD as migrations, constraints enforced in the database    |
+| 4. Auth and authorization            | done        | RLS plus API-layer matrix, both proven independently            |
+| 5. Shared business rules             | done        | money, time, state machines, plans, overage, scheduling         |
+| 6. First vertical slice              | in progress | backend complete and tested end to end; app screens still shells |
+| 7. Scheduling                        | not started | generator is written and tested; endpoints and jobs pending      |
+| 8. Technician app                    | not started |                                                                 |
+| 9. Offline                           | not started |                                                                 |
+| 10. SOS                              | not started | schema, state machine and escalation log in place                |
+| 11. Overage                          | not started | schema, state machine and approval rules in place                |
+| 12. Finance                          | not started | schema, invariants and financial rules in place                  |
+| 13. Notifications                    | not started | events and delivery records are written; adapters pending        |
+| 14. Admin interface                  | not started |                                                                 |
+| 15. Customer app                     | not started |                                                                 |
+| 16. Hardening                        | not started |                                                                 |
+
+---
+
+## What exists today
+
+**One repository, five shared packages, three application shells.** Workspace
+packages are consumed as TypeScript source rather than build output, so one
+definition of every type reaches the Edge Functions, the Admin web app and both
+mobile apps with no intermediate build to keep in sync.
+
+**The schema, with its rules in the database.** Money is `numeric(12,2)`
+throughout and no float column exists anywhere. Timestamps are all
+`timestamptz`. Audit, status history, escalation log, approvals, payments and
+credit notes reject `UPDATE` and `DELETE` at the table. Charges never delete and
+a paid charge never returns to unpaid. Terminal states cannot be left. Plan
+versions for one site cannot overlap. A charge resolves its polymorphic source
+and refuses one belonging to another site. A payment settles its charge in full.
+
+**Authorization enforced twice, independently.** RLS is the data layer, the API
+middleware is the second, and both read the same machine-readable copy of the
+permission matrix. The test suites are generated from that table rather than
+hand-written, so the document and the enforcement cannot drift apart.
+
+**The business rules, shared.** State machines, money arithmetic, plan
+versioning, cancellation windows, overage tolerance and visit generation live in
+one pure package used by the server, the web forms and — when it is built — the
+technician app's offline queue. That last one is the reason they are shared: a
+change made with no signal has to be judged by the same rules as one made
+online.
+
+**One flow, end to end, with no fake backend.** A customer opens a ticket, the
+office assigns a technician, the technician works and closes it with the
+mandatory photo, and the customer sees the result. Every step goes through the
+real router, authorization check, state machine, transaction and audit trail.
+
+---
+
+## Interpretations applied
+
+Three places where the specification left something for implementation time.
+Each was resolved in the narrowest way consistent with every document, and each
+is marked in the code.
+
+### 1. `visits.update_status` has no matrix row
+
+`PERMISSION_MATRIX.md` covers reading, assigning and cancelling a visit, but not
+moving one between `scheduled`, `in_progress` and `completed`.
+`STATE_MACHINES.md` section 2 has the technician doing exactly that, so
+default-deny would make the machine unreachable.
+
+Applied: the technicians assigned to the visit, plus `owner_admin`.
+`office_staff` is excluded, matching their exclusion from `tickets.update_status`.
+Recorded in `packages/shared-types/src/permissions.ts` as derived, not
+transcribed.
+
+### 2. "Tickets escalated to them" for a senior technician
+
+The matrix gives `senior_technician` ticket status authority over
+"escalated-to-them tickets". The schema has no ticket escalation mechanism —
+escalation exists only on SOS requests.
+
+Applied: a senior technician may work tickets on visits they are assigned to,
+which is own-scope in both readings and never broader than the matrix allows.
+
+### 3. Downgrade means service level, not price
+
+"Upgrade only, no downgrade" is confirmed, but the schema carries both a service
+level and a price. Reading it as price would block the office from applying a
+discount, which they are allowed to do.
+
+Applied: a downgrade is fewer visits a month or shorter visits. Price may move
+either way at the same service level. A freeze is explicitly lateral.
+
+---
+
+## Deliberately not computed
+
+Two numbers the system does not invent, because inventing them would put a
+figure in front of a customer that nobody chose.
+
+**The overage cost.** The technician estimates the extra time and its cost, and
+that is the figure the customer approves. No hourly rate is stored anywhere in
+the schema. The approval snapshot records the rate implied by the quote, so the
+snapshot can never disagree with what the customer saw.
+
+**The SOS compensation amount.** A late arrival from the fourth hour onward
+flags the charge; the amount is an `owner_admin` judgement per incident,
+recorded as a credit note. `ERD.md` section 8 states this explicitly.
+
+---
+
+## Open question
+
+**Leads and CRM.** `PRE_IMPLEMENTATION_CHECKLIST.md` section 2 lists
+"Leads/CRM included in MVP — confirmed". No other document mentions it: `ERD.md`
+has no leads table, `PERMISSION_MATRIX.md` has no leads resource,
+`API_CONTRACTS.md` has no leads endpoints, and the agreed build order has no
+leads phase.
+
+Building it would add tables, permissions and screens beyond the frozen schema.
+Not building it leaves a confirmed MVP item unbuilt. Either way the MVP boundary
+moves, so this is a decision rather than an implementation detail.
+
+It blocks nothing before the Admin interface phase, so work continues in the
+meantime.
+
+---
+
+## Local development notes
+
+The integration and permission suites need a real PostgreSQL. They use
+`TEST_DATABASE_URL` or `SUPABASE_DB_URL` when either is set, which is how CI
+runs them against local Supabase started by the Supabase CLI. With neither set
+they start a throwaway PostgreSQL 17 of their own, so the suites still run on a
+machine without Docker; `tests/fixtures/supabase-bootstrap.sql` recreates the
+`auth` schema the Supabase services would otherwise provide. Both paths use the
+real RLS engine.
+
+Test files run one at a time, because the database-backed suites truncate
+between cases.
