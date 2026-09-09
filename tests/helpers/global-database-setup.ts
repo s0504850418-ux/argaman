@@ -1,6 +1,6 @@
 import type { TestProject } from 'vitest/node';
 
-import { applySchema, provisionDatabase, resetSchema } from './database.ts';
+import { acquireDatabase, releaseDatabase } from './shared-database.ts';
 
 /**
  * Vitest global setup for the `integration` and `permissions` projects.
@@ -15,22 +15,12 @@ import { applySchema, provisionDatabase, resetSchema } from './database.ts';
  * fails here rather than in staging.
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const database = await provisionDatabase();
-
-  try {
-    await resetSchema(database.connectionString);
-    await applySchema(database.connectionString, database.provisioning);
-  } catch (error) {
-    await database.shutdown();
-    throw error;
-  }
+  const database = await acquireDatabase();
 
   project.provide('databaseUrl', database.connectionString);
   project.provide('databaseProvisioning', database.provisioning);
 
-  return async () => {
-    await database.shutdown();
-  };
+  return releaseDatabase;
 }
 
 declare module 'vitest' {

@@ -38,8 +38,38 @@ export interface ProvisionedDatabase {
   shutdown: () => Promise<void>;
 }
 
-const EMBEDDED_PORT = Number(process.env['ARGAMAN_TEST_PG_PORT'] ?? 55432);
 const EMBEDDED_DATABASE = 'argaman_test';
+
+/**
+ * Asks the OS for a free port rather than assuming one.
+ *
+ * A fixed port collides with a previous run whose server has not finished
+ * shutting down, and with a developer who happens to have something else
+ * listening. Both failures look like an unrelated connection error much later
+ * in the run.
+ */
+async function freePort(): Promise<number> {
+  if (process.env['ARGAMAN_TEST_PG_PORT']) {
+    return Number(process.env['ARGAMAN_TEST_PG_PORT']);
+  }
+  const { createServer } = await import('node:net');
+  return new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        server.close();
+        reject(new Error('Could not determine a free port for the test database.'));
+        return;
+      }
+      const { port } = address;
+      server.close(() => {
+        resolve(port);
+      });
+    });
+  });
+}
 
 function configuredConnectionString(): string | null {
   const explicit = process.env['TEST_DATABASE_URL']?.trim();
@@ -83,11 +113,12 @@ export async function provisionDatabase(): Promise<ProvisionedDatabase> {
 
   const { default: EmbeddedPostgres } = await import('embedded-postgres');
   const databaseDir = mkdtempSync(path.join(tmpdir(), 'argaman-pg-'));
+  const port = await freePort();
   const server = new EmbeddedPostgres({
     databaseDir,
     user: 'postgres',
     password: 'postgres',
-    port: EMBEDDED_PORT,
+    port,
     persistent: false,
   });
 
@@ -95,7 +126,7 @@ export async function provisionDatabase(): Promise<ProvisionedDatabase> {
   await server.start();
   await server.createDatabase(EMBEDDED_DATABASE);
 
-  const connectionString = `postgresql://postgres:postgres@127.0.0.1:${EMBEDDED_PORT}/${EMBEDDED_DATABASE}`;
+  const connectionString = `postgresql://postgres:postgres@127.0.0.1:${port}/${EMBEDDED_DATABASE}`;
 
   return {
     connectionString,
