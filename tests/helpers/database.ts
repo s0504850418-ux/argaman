@@ -182,25 +182,6 @@ export async function applySchema(
   }
 }
 
-/**
- * Drops everything the migrations created, so a run always starts from zero
- * and a migration that only works on an already-migrated database is caught.
- */
-export async function resetSchema(connectionString: string): Promise<void> {
-  const client = new Client({ connectionString });
-  await client.connect();
-  try {
-    await client.query(`
-      drop schema if exists argaman cascade;
-      drop schema if exists public cascade;
-      create schema public;
-      grant usage on schema public to public;
-    `);
-  } finally {
-    await client.end();
-  }
-}
-
 export function createPool(connectionString: string): Pool {
   return new Pool({ connectionString, max: 8 });
 }

@@ -1,0 +1,468 @@
+import { evaluateVisitTransition } from '@argaman/business-rules';
+import type { TransitionActor } from '@argaman/business-rules';
+import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
+import type { IsoDate, RequestContext, SiteId } from '@argaman/shared-types';
+import {
+  assignVisitSchema,
+  cancelVisitSchema,
+  listVisitsQuerySchema,
+  technicianDayQuerySchema,
+  updateVisitStatusSchema,
+} from '@argaman/shared-validation';
+import type {
+  AssignVisitInput,
+  ListVisitsQuery,
+  UpdateVisitStatusInput,
+} from '@argaman/shared-validation';
+import type { z } from 'zod';
+
+import { assertAuthorized } from '../authorization.ts';
+import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
+import { ApiError } from '../errors.ts';
+import { queueNotifications, recordBusinessEvent } from '../events.ts';
+import { success } from '../http.ts';
+import { isAssignedToVisit, loadVisit } from '../repositories.ts';
+import type { VisitRecord } from '../repositories.ts';
+import type { RouteDefinition } from '../router.ts';
+
+/**
+ * Visit endpoints.
+ *
+ * The technician day view is the read the offline cache is built from, so it
+ * returns everything a technician needs to work a day with no connectivity:
+ * the visits, their site and address, and the tickets on each one.
+ */
+
+function transitionActor(context: RequestContext, isAssigned: boolean): TransitionActor {
+  return context.actor.kind === 'employee'
+    ? { kind: 'employee', role: context.actor.role, isAssignedToRecord: isAssigned }
+    : { kind: 'customer_user', role: context.actor.role };
+}
+
+interface VisitListRow {
+  id: string;
+  site_id: string;
+  site_name: string;
+  site_address: string;
+  scheduled_date: IsoDate;
+  scheduled_start_time: string;
+  planned_duration_minutes: number;
+  status: string;
+  version: number;
+  actual_start_at: Date | null;
+  actual_end_at: Date | null;
+}
+
+export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
+  method: 'GET',
+  pattern: '/visits',
+  querySchema: listVisitsQuerySchema,
+  handle: async ({ context, database, query, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'visits',
+      action: 'read',
+      ...(query.site_id ? { siteId: asBranded<SiteId>(query.site_id) } : {}),
+      ownership: { isOwnRecord: true },
+    });
+
+    const rows = await database.query<VisitListRow>(
+      `select v.id, v.site_id, s.name as site_name, s.address as site_address,
+              v.scheduled_date, v.scheduled_start_time, v.planned_duration_minutes,
+              v.status::text as status, v.version, v.actual_start_at, v.actual_end_at
+         from public.visits v
+         join public.sites s on s.id = v.site_id
+        where v.deleted_at is null
+          and ($1::uuid is null or v.site_id = $1::uuid)
+          and ($2::date is null or v.scheduled_date >= $2::date)
+          and ($3::date is null or v.scheduled_date <= $3::date)
+          and ($4::text is null or v.status::text = $4::text)
+          and ($5::boolean or v.site_id = any($6::uuid[]))
+          and (
+            $7::uuid is null
+            or exists (
+              select 1 from public.visit_assignments va
+               where va.visit_id = v.id and va.employee_id = $7::uuid and va.deleted_at is null
+            )
+          )
+        order by v.scheduled_date, v.scheduled_start_time, v.id
+        limit $8`,
+      [
+        query.site_id ?? null,
+        query.from ?? null,
+        query.to ?? null,
+        query.status ?? null,
+        context.tenant.allSites,
+        context.tenant.allSites ? [] : context.tenant.siteIds,
+        technicianScopeId(context),
+        query.limit,
+      ],
+    );
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        data: { items: rows.map(serialiseVisit) },
+        meta: { ...meta, next_cursor: null },
+      },
+    };
+  },
+};
+
+/**
+ * The technician's day, with everything the offline cache needs in one read.
+ *
+ * OFFLINE_SYNC_SPEC.md section 2 caches today plus the next two days, so this
+ * endpoint returns nested tickets rather than making the app fetch each visit
+ * separately: a device about to lose connectivity should need one round trip,
+ * not one per visit.
+ */
+export const technicianDayRoute: RouteDefinition<
+  never,
+  z.infer<typeof technicianDayQuerySchema>
+> = {
+  method: 'GET',
+  pattern: '/technicians/:id/day',
+  querySchema: technicianDayQuerySchema,
+  handle: async ({ context, database, params, query, meta }) => {
+    const employeeId = params['id']!;
+
+    if (context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.FORBIDDEN, 'אין לך הרשאה לצפות ביום עבודה של טכנאי.');
+    }
+
+    // A technician reads their own day and nobody else's. Management and the
+    // office read anyone's, which is how dispatch works.
+    const isSelf = context.actor.employeeId === employeeId;
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'visits',
+      action: 'read',
+      ownership: { isOwnRecord: isSelf },
+    });
+
+    const visits = await database.query<VisitListRow>(
+      `select v.id, v.site_id, s.name as site_name, s.address as site_address,
+              v.scheduled_date, v.scheduled_start_time, v.planned_duration_minutes,
+              v.status::text as status, v.version, v.actual_start_at, v.actual_end_at
+         from public.visits v
+         join public.sites s on s.id = v.site_id
+         join public.visit_assignments va on va.visit_id = v.id
+        where va.employee_id = $1
+          and va.deleted_at is null
+          and v.deleted_at is null
+          and v.scheduled_date = $2::date
+          and v.status <> 'cancelled'
+        order by v.scheduled_start_time, v.id`,
+      [employeeId, query.date],
+    );
+
+    const visitIds = visits.map((visit) => visit.id);
+    const tickets =
+      visitIds.length === 0
+        ? []
+        : await database.query<{
+            id: string;
+            visit_id: string;
+            title: string;
+            description: string | null;
+            status: string;
+            priority: string;
+            version: number;
+            has_after_photo: boolean;
+          }>(
+            `select t.id, t.visit_id, t.title, t.description, t.status::text as status,
+                    t.priority::text as priority, t.version,
+                    exists (
+                      select 1 from public.ticket_attachments a
+                       where a.ticket_id = t.id and a.tag = 'after'
+                         and a.deleted_at is null and a.upload_status <> 'failed'
+                    ) as has_after_photo
+               from public.tickets t
+              where t.visit_id = any($1::uuid[])
+                and t.deleted_at is null
+                and t.status <> 'cancelled'
+              order by t.priority desc, t.created_at`,
+            [visitIds],
+          );
+
+    return {
+      status: 200,
+      body: success(
+        {
+          date: query.date,
+          visits: visits.map((visit) => ({
+            ...serialiseVisit(visit),
+            tickets: tickets
+              .filter((ticket) => ticket.visit_id === visit.id)
+              .map((ticket) => ({
+                id: ticket.id,
+                title: ticket.title,
+                description: ticket.description,
+                status: ticket.status,
+                priority: ticket.priority,
+                version: ticket.version,
+                has_after_photo: ticket.has_after_photo,
+              })),
+          })),
+        },
+        meta,
+      ),
+    };
+  },
+};
+
+export const assignVisitRoute: RouteDefinition<AssignVisitInput, never> = {
+  method: 'POST',
+  pattern: '/visits/:id/assign',
+  bodySchema: assignVisitSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const visit = await loadVisit(database, params['id']!);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'visits',
+      action: 'assign',
+      siteId: asBranded<SiteId>(visit.site_id),
+    });
+
+    const assigned = await database.transaction(async (tx) => {
+      const employeeIds = body.assignments.map((assignment) => assignment.employee_id);
+
+      const valid = await tx.query<{ id: string }>(
+        `select id from public.employees
+          where id = any($1::uuid[])
+            and status = 'active'
+            and deleted_at is null
+            and role in ('technician', 'senior_technician')`,
+        [employeeIds],
+      );
+      if (valid.length !== employeeIds.length) {
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'ניתן לשבץ רק טכנאים פעילים.', {
+          field: 'assignments',
+        });
+      }
+
+      const previous = await tx.query<{ employee_id: string }>(
+        `select employee_id from public.visit_assignments
+          where visit_id = $1 and deleted_at is null`,
+        [visit.id],
+      );
+
+      // The request carries the full set, so removals are expressed by
+      // absence. Soft-deleting rather than deleting keeps the history of who
+      // was once on the job.
+      await tx.query(
+        `update public.visit_assignments
+            set deleted_at = now()
+          where visit_id = $1 and deleted_at is null and employee_id <> all($2::uuid[])`,
+        [visit.id, employeeIds],
+      );
+
+      for (const assignment of body.assignments) {
+        await tx.query(
+          `insert into public.visit_assignments
+             (visit_id, employee_id, role_on_visit, assigned_by_employee_id)
+           values ($1, $2, $3, $4)
+           on conflict (visit_id, employee_id) do update
+             set role_on_visit = excluded.role_on_visit,
+                 assigned_by_employee_id = excluded.assigned_by_employee_id,
+                 assigned_at = now(),
+                 deleted_at = null`,
+          [
+            visit.id,
+            assignment.employee_id,
+            assignment.role_on_visit,
+            context.actor.kind === 'employee' ? context.actor.employeeId : null,
+          ],
+        );
+      }
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.VISIT_ASSIGNED,
+        entityType: 'visits',
+        entityId: visit.id,
+        siteId: asBranded<SiteId>(visit.site_id),
+        previousValue: { employee_ids: previous.map((row) => row.employee_id) },
+        newValue: { employee_ids: employeeIds },
+      });
+
+      const eventId = await recordBusinessEvent(tx, {
+        type: 'visit_scheduled',
+        relatedEntityType: 'visits',
+        relatedEntityId: visit.id,
+        siteId: asBranded<SiteId>(visit.site_id),
+        payload: { employee_ids: employeeIds, scheduled_date: visit.scheduled_date },
+      });
+
+      await queueNotifications(tx, {
+        businessEventId: eventId,
+        title: 'שובצת לביקור',
+        body: `ביקור בתאריך ${visit.scheduled_date}`,
+        recipients: employeeIds.map((id) => ({
+          type: 'employee' as const,
+          id,
+          channels: ['in_app' as const],
+        })),
+      });
+
+      return employeeIds;
+    });
+
+    return {
+      status: 200,
+      body: success({ visit_id: visit.id, employee_ids: assigned }, meta),
+    };
+  },
+};
+
+export const updateVisitStatusRoute: RouteDefinition<UpdateVisitStatusInput, never> = {
+  method: 'PATCH',
+  pattern: '/visits/:id/status',
+  bodySchema: updateVisitStatusSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const visit = await loadVisit(database, params['id']!);
+    const isAssigned =
+      context.actor.kind === 'employee' &&
+      (await isAssignedToVisit(database, visit.id, context.actor.employeeId));
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'visits',
+      action: body.status === 'cancelled' ? 'cancel' : 'update_status',
+      siteId: asBranded<SiteId>(visit.site_id),
+      ownership: { isOwnRecord: isAssigned },
+    });
+
+    const verdict = evaluateVisitTransition({
+      from: visit.status,
+      to: body.status,
+      actor: transitionActor(context, isAssigned),
+      scheduledDate: visit.scheduled_date,
+      allTicketsTerminal: visit.all_tickets_terminal,
+      now: context.now,
+    });
+
+    if (!verdict.ok) {
+      throw new ApiError(verdict.code, verdict.message, {
+        ...(verdict.field ? { field: verdict.field } : {}),
+      });
+    }
+
+    const updated = await database.transaction(async (tx) => {
+      const rows = await tx.query<VisitRecord>(
+        `update public.visits
+            set status = $2::public.visit_status,
+                actual_start_at = case
+                  when $2::text = 'in_progress' and actual_start_at is null then now()
+                  else actual_start_at
+                end,
+                actual_end_at = case when $2::text = 'completed' then now() else actual_end_at end,
+                cancelled_at = case when $2::text = 'cancelled' then now() else cancelled_at end
+          where id = $1
+            and deleted_at is null
+            and ($3::int is null or version = $3::int)
+          returning id, site_id, site_plan_id, scheduled_date, scheduled_start_time,
+                    planned_duration_minutes, status, version, actual_start_at, actual_end_at,
+                    true as all_tickets_terminal`,
+        [visit.id, body.status, body.expected_version ?? null],
+      );
+
+      const row = rows[0];
+      if (row === undefined) {
+        throw new ApiError(
+          API_ERROR_CODES.VERSION_CONFLICT,
+          'הביקור עודכן במקום אחר. רעננו ונסו שוב.',
+        );
+      }
+
+      await writeAuditEntry(tx, context, {
+        action:
+          body.status === 'cancelled'
+            ? AUDIT_ACTIONS.VISIT_CANCELLED
+            : AUDIT_ACTIONS.VISIT_STATUS_CHANGED,
+        entityType: 'visits',
+        entityId: visit.id,
+        siteId: asBranded<SiteId>(visit.site_id),
+        previousValue: { status: visit.status },
+        newValue: { status: body.status },
+      });
+
+      await recordBusinessEvent(tx, {
+        type: body.status === 'cancelled' ? 'visit_cancelled' : 'visit_completed',
+        relatedEntityType: 'visits',
+        relatedEntityId: visit.id,
+        siteId: asBranded<SiteId>(visit.site_id),
+        payload: { from: visit.status, to: body.status },
+      });
+
+      return row;
+    });
+
+    return {
+      status: 200,
+      body: success(
+        {
+          id: updated.id,
+          site_id: updated.site_id,
+          status: updated.status,
+          version: updated.version,
+        },
+        meta,
+      ),
+    };
+  },
+};
+
+export const cancelVisitRoute: RouteDefinition<z.infer<typeof cancelVisitSchema>, never> = {
+  method: 'POST',
+  pattern: '/visits/:id/cancel',
+  bodySchema: cancelVisitSchema,
+  idempotent: true,
+  handle: async (args) =>
+    updateVisitStatusRoute.handle({
+      ...args,
+      body: {
+        status: 'cancelled',
+        expected_version: null,
+        client_change_id: args.body.client_change_id ?? null,
+      },
+    }),
+};
+
+function technicianScopeId(context: RequestContext): string | null {
+  return context.actor.kind === 'employee' && context.actor.role === 'technician'
+    ? context.actor.employeeId
+    : null;
+}
+
+function serialiseVisit(visit: VisitListRow) {
+  return {
+    id: visit.id,
+    site_id: visit.site_id,
+    site_name: visit.site_name,
+    site_address: visit.site_address,
+    scheduled_date: visit.scheduled_date,
+    scheduled_start_time: visit.scheduled_start_time,
+    planned_duration_minutes: visit.planned_duration_minutes,
+    status: visit.status,
+    version: visit.version,
+    actual_start_at: visit.actual_start_at?.toISOString() ?? null,
+    actual_end_at: visit.actual_end_at?.toISOString() ?? null,
+  };
+}
+
+export const visitRoutes = [
+  listVisitsRoute,
+  technicianDayRoute,
+  assignVisitRoute,
+  updateVisitStatusRoute,
+  cancelVisitRoute,
+];

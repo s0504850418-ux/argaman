@@ -1,0 +1,95 @@
+import type { BusinessEventType, SiteId } from '@argaman/shared-types';
+
+import type { SqlExecutor } from './database.ts';
+
+/**
+ * Business events, separate from their delivery.
+ *
+ * Doc 2 section 10 keeps these two apart on purpose: "a visit was scheduled" is
+ * a fact about the business, while "a WhatsApp message was sent to this number
+ * and failed twice" is a fact about a delivery attempt. One event fans out to
+ * several channels, each with its own outcome and retry state, and the event
+ * stays true even when every channel fails.
+ *
+ * Events are recorded inside the same transaction as the change that caused
+ * them, so an event never describes something that was rolled back. Delivery
+ * happens afterwards, outside the transaction, because a slow provider must
+ * never hold a database lock open.
+ */
+
+export interface BusinessEventInput {
+  type: BusinessEventType;
+  relatedEntityType: string;
+  relatedEntityId: string;
+  siteId?: SiteId | null;
+  payload?: Record<string, unknown>;
+}
+
+export async function recordBusinessEvent(
+  sql: SqlExecutor,
+  event: BusinessEventInput,
+): Promise<string> {
+  const rows = await sql.query<{ id: string }>(
+    `insert into public.business_events
+       (event_type, related_entity_type, related_entity_id, site_id, payload)
+     values ($1, $2, $3, $4, $5)
+     returning id`,
+    [
+      event.type,
+      event.relatedEntityType,
+      event.relatedEntityId,
+      event.siteId ?? null,
+      JSON.stringify(event.payload ?? {}),
+    ],
+  );
+  return rows[0]!.id;
+}
+
+export interface NotificationRecipient {
+  type: 'employee' | 'customer_user';
+  id: string;
+  channels: readonly ('in_app' | 'push' | 'whatsapp' | 'sms' | 'email')[];
+}
+
+/**
+ * Queues one delivery row per recipient per channel.
+ *
+ * Rows start `pending` and are picked up by the delivery worker. Writing them
+ * here rather than sending inline means a provider outage delays a
+ * notification instead of failing the business operation that triggered it —
+ * a customer's ticket should not fail to be created because WhatsApp is down.
+ */
+export async function queueNotifications(
+  sql: SqlExecutor,
+  input: {
+    businessEventId: string;
+    title: string;
+    body: string;
+    recipients: readonly NotificationRecipient[];
+  },
+): Promise<number> {
+  let queued = 0;
+
+  for (const recipient of input.recipients) {
+    for (const channel of recipient.channels) {
+      await sql.query(
+        `insert into public.notification_deliveries
+           (business_event_id, recipient_type, recipient_employee_id,
+            recipient_customer_user_id, channel, title, body)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          input.businessEventId,
+          recipient.type,
+          recipient.type === 'employee' ? recipient.id : null,
+          recipient.type === 'customer_user' ? recipient.id : null,
+          channel,
+          input.title,
+          input.body,
+        ],
+      );
+      queued += 1;
+    }
+  }
+
+  return queued;
+}

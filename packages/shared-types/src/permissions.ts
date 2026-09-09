@@ -147,6 +147,17 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
   },
   {
+    resource: 'visits',
+    action: 'update_status',
+    scopes: { owner_admin: A, senior_technician: O, office_staff: N, technician: O },
+    note:
+      'Derived, not transcribed. PERMISSION_MATRIX.md has no row for moving a visit between ' +
+      'scheduled, in_progress and completed, but STATE_MACHINES.md section 2 has the technician ' +
+      'doing it, so default-deny would make the state machine unreachable. Filled in the ' +
+      'narrowest way consistent with both: the technicians on the job, plus owner_admin. ' +
+      'office_staff is excluded to match their exclusion from tickets.update_status.',
+  },
+  {
     resource: 'tickets',
     action: 'read',
     scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: O },

@@ -1,0 +1,15 @@
+{
+  "imports": {
+    "postgres": "npm:postgres@3.4.5",
+    "zod": "npm:zod@4.5.4",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.116.0",
+    "@argaman/business-rules": "../../../packages/business-rules/src/index.ts",
+    "@argaman/server-core": "../../../packages/server-core/src/index.ts",
+    "@argaman/shared-types": "../../../packages/shared-types/src/index.ts",
+    "@argaman/shared-validation": "../../../packages/shared-validation/src/index.ts"
+  },
+  "compilerOptions": {
+    "lib": ["deno.window", "dom"],
+    "strict": true
+  }
+}

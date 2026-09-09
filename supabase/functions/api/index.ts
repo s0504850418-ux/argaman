@@ -1,0 +1,158 @@
+// deno-lint-ignore-file no-explicit-any
+import postgres from 'postgres';
+import { createClient } from '@supabase/supabase-js';
+
+import { Router, allRoutes } from '@argaman/server-core';
+import type { Database, SqlExecutor } from '@argaman/server-core';
+
+/**
+ * The /api/v1 surface, running on Supabase Edge Functions.
+ *
+ * This file is deliberately thin. Everything that decides anything — routing,
+ * identity resolution, the permission matrix, the state machines, the
+ * transactions and the audit trail — lives in @argaman/server-core, which is
+ * plain TypeScript with no Deno dependency. That is what lets the integration
+ * suite exercise the same code under Node against a real database, instead of
+ * testing a reimplementation of it.
+ *
+ * What is here and nowhere else: the Deno database driver, JWT verification
+ * against Supabase Auth, and the HTTP plumbing.
+ */
+
+declare const Deno: {
+  env: { get(key: string): string | undefined };
+  serve(handler: (request: Request) => Promise<Response>): void;
+};
+
+function requireEnv(name: string): string {
+  const value = Deno.env.get(name);
+  if (value === undefined || value === '') {
+    throw new Error(`Missing required environment variable ${name}.`);
+  }
+  return value;
+}
+
+const SUPABASE_URL = requireEnv('SUPABASE_URL');
+const SUPABASE_ANON_KEY = requireEnv('SUPABASE_ANON_KEY');
+/**
+ * The service role connection. It bypasses RLS, which is exactly why every
+ * handler performs its own authorization check first: RLS is the second layer,
+ * and this path deliberately steps around it to do work no client could.
+ */
+const DATABASE_URL = requireEnv('SUPABASE_DB_URL');
+
+const sql = postgres(DATABASE_URL, {
+  // Edge Functions are short-lived and many can run at once, so each instance
+  // holds a small pool rather than competing for the database's connection
+  // budget.
+  max: 4,
+  idle_timeout: 20,
+  connect_timeout: 10,
+  prepare: false,
+});
+
+const database: Database = {
+  query: async <TRow>(text: string, params: readonly unknown[] = []) =>
+    (await sql.unsafe(text, params as any[])) as unknown as TRow[],
+  transaction: async <T>(work: (tx: SqlExecutor) => Promise<T>): Promise<T> =>
+    sql.begin(async (tx: any) => {
+      const executor: SqlExecutor = {
+        query: async <TRow>(text: string, params: readonly unknown[] = []) =>
+          (await tx.unsafe(text, params as any[])) as unknown as TRow[],
+      };
+      return work(executor);
+    }) as Promise<T>,
+};
+
+/**
+ * Verifies the bearer token against Supabase Auth.
+ *
+ * Decoding the token locally would be faster, but it would also accept a token
+ * that has been revoked — and revoking access the moment an employee leaves is
+ * a stated requirement, not a nicety. Asking the auth server is what makes
+ * "rejected on their next request" true.
+ */
+const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+async function authenticate(headers: Headers): Promise<string | null> {
+  const header = headers.get('Authorization');
+  if (header === null || !header.startsWith('Bearer ')) return null;
+
+  const token = header.slice('Bearer '.length).trim();
+  if (token === '') return null;
+
+  const { data, error } = await authClient.auth.getUser(token);
+  if (error !== null || data.user === null) return null;
+  return data.user.id;
+}
+
+const router = new Router({
+  database,
+  authenticate,
+  newRequestId: () => crypto.randomUUID(),
+  log: (entry) => {
+    // Structured, single-line, and already redacted by the router. Supabase
+    // collects stdout into the project logs.
+    console.log(JSON.stringify(entry));
+  },
+});
+
+for (const route of allRoutes) router.register(route);
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Headers': 'authorization, content-type, idempotency-key',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  'Access-Control-Max-Age': '86400',
+};
+
+const API_PREFIX = '/api/v1';
+
+Deno.serve(async (request: Request): Promise<Response> => {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  const url = new URL(request.url);
+  // Supabase routes to this function by name, so the invocation path may be
+  // prefixed with /functions/v1/api. Both shapes are normalised to the
+  // versioned API path the router knows about.
+  const path = url.pathname
+    .replace(/^\/functions\/v1\/api/, '')
+    .replace(new RegExp(`^${API_PREFIX}`), '');
+
+  let body: unknown = undefined;
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    const raw = await request.text();
+    if (raw !== '') {
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        return json(400, {
+          success: false,
+          error: { code: 'VALIDATION_FAILED', message: 'גוף הבקשה אינו JSON תקין.' },
+          meta: { request_id: crypto.randomUUID() },
+        });
+      }
+    }
+  }
+
+  const response = await router.handle({
+    method: request.method,
+    path: path === '' ? '/' : path,
+    query: url.searchParams,
+    body,
+    headers: request.headers,
+  });
+
+  return json(response.status, response.body);
+});
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
+  });
+}

@@ -1,0 +1,152 @@
+import type { RequestContext, SiteId } from '@argaman/shared-types';
+
+import type { SqlExecutor } from './database.ts';
+
+/**
+ * Audit logging.
+ *
+ * Doc 2 section 9 requires an append-only record of every plan change, price
+ * change, overage, approval, permission change, assignment, charge,
+ * cancellation and freeze, written by the server and never trusted from a
+ * client. The table refuses UPDATE and DELETE outright, so the only thing this
+ * has to get right is writing the entry at all.
+ *
+ * Every write takes the same transaction handle as the change it describes.
+ * That is deliberate: an audit entry that survives a rolled-back change would
+ * describe something that never happened, and a change that commits without
+ * its entry is invisible.
+ */
+
+export const AUDIT_ACTIONS = {
+  SITE_CREATED: 'site.created',
+  SITE_UPDATED: 'site.updated',
+  SITE_CANCELLED: 'site.cancelled',
+  PLAN_CHANGED: 'plan.changed',
+  PLAN_FROZEN: 'plan.frozen',
+  VISIT_ASSIGNED: 'visit.assigned',
+  VISIT_UNASSIGNED: 'visit.unassigned',
+  VISIT_CANCELLED: 'visit.cancelled',
+  VISIT_STATUS_CHANGED: 'visit.status_changed',
+  TICKET_CREATED: 'ticket.created',
+  TICKET_STATUS_CHANGED: 'ticket.status_changed',
+  TICKET_CANCELLED: 'ticket.cancelled',
+  SOS_CREATED: 'sos.created',
+  SOS_STATUS_CHANGED: 'sos.status_changed',
+  OVERAGE_CREATED: 'overage.created',
+  OVERAGE_APPROVED: 'overage.approved',
+  OVERAGE_REJECTED: 'overage.rejected',
+  OVERAGE_MANAGEMENT_REVIEWED: 'overage.management_reviewed',
+  QUOTE_RECORDED: 'quote.recorded',
+  CHARGE_CREATED: 'charge.created',
+  CHARGE_PAID: 'charge.paid',
+  CREDIT_NOTE_ISSUED: 'credit_note.issued',
+  EXPENSE_IMPORTED: 'expense.imported',
+  ROLE_CHANGED: 'role.changed',
+  CUSTOMER_USER_DISABLED: 'customer_user.disabled',
+  TENANT_BOUNDARY_OVERRIDE_USED: 'tenant_boundary.override_used',
+} as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
+
+export interface AuditEntry {
+  action: AuditAction;
+  entityType: string;
+  entityId: string | null;
+  siteId?: SiteId | null;
+  previousValue?: unknown;
+  newValue?: unknown;
+}
+
+export async function writeAuditEntry(
+  sql: SqlExecutor,
+  context: RequestContext,
+  entry: AuditEntry,
+): Promise<void> {
+  const actorType = context.actor.kind;
+  const employeeId = context.actor.kind === 'employee' ? context.actor.employeeId : null;
+  const customerUserId =
+    context.actor.kind === 'customer_user' ? context.actor.customerUserId : null;
+  const overrideUsed =
+    context.actor.kind === 'employee' && context.actor.tenantBoundaryOverrideEnabled;
+
+  await sql.query(
+    `insert into public.audit_log
+       (actor_type, actor_employee_id, actor_customer_user_id, action, entity_type, entity_id,
+        site_id, previous_value, new_value, request_id, tenant_boundary_override_used)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [
+      actorType,
+      employeeId,
+      customerUserId,
+      entry.action,
+      entry.entityType,
+      entry.entityId,
+      entry.siteId ?? null,
+      entry.previousValue === undefined ? null : JSON.stringify(entry.previousValue),
+      entry.newValue === undefined ? null : JSON.stringify(entry.newValue),
+      context.requestId,
+      overrideUsed,
+    ],
+  );
+}
+
+/**
+ * Records the ticket's own status history alongside the audit entry.
+ *
+ * ERD.md gives tickets a dedicated history table as well as the audit log,
+ * because the two answer different questions: the audit log is for
+ * investigating what someone did, the history table is what the ticket screen
+ * shows the office and what the state machine is reconstructed from.
+ */
+export async function writeTicketStatusHistory(
+  sql: SqlExecutor,
+  context: RequestContext,
+  input: {
+    ticketId: string;
+    fromStatus: string | null;
+    toStatus: string;
+    note?: string | null;
+  },
+): Promise<void> {
+  await sql.query(
+    `insert into public.ticket_status_history
+       (ticket_id, from_status, to_status, changed_by_type,
+        changed_by_customer_user_id, changed_by_employee_id, note)
+     values ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      input.ticketId,
+      input.fromStatus,
+      input.toStatus,
+      context.actor.kind,
+      context.actor.kind === 'customer_user' ? context.actor.customerUserId : null,
+      context.actor.kind === 'employee' ? context.actor.employeeId : null,
+      input.note ?? null,
+    ],
+  );
+}
+
+export async function writeSosEscalationEvent(
+  sql: SqlExecutor,
+  context: RequestContext,
+  input: {
+    sosRequestId: string;
+    eventType: string;
+    previousState: string | null;
+    newState: string | null;
+    detail?: string | null;
+  },
+): Promise<void> {
+  await sql.query(
+    `insert into public.sos_escalation_log
+       (sos_request_id, event_type, actor_employee_id, previous_state, new_state, detail)
+     values ($1, $2, $3, $4, $5, $6)`,
+    [
+      input.sosRequestId,
+      input.eventType,
+      context.actor.kind === 'employee' ? context.actor.employeeId : null,
+      input.previousState,
+      input.newState,
+      input.detail ?? null,
+    ],
+  );
+}

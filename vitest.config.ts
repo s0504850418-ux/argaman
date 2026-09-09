@@ -17,6 +17,17 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     globals: true,
+    /*
+     * Test files run one at a time.
+     *
+     * The database-backed suites truncate between cases, so two files running
+     * at once wipe each other's fixtures mid-test — which surfaces as a
+     * wrong-looking authorization failure rather than as the plumbing problem
+     * it is. Vitest only accepts this at the root, not per project, and the
+     * run is dominated by starting PostgreSQL rather than by the tests, so
+     * serialising costs little.
+     */
+    fileParallelism: false,
     projects: [
       {
         extends: true,
@@ -43,9 +54,6 @@ export default defineConfig({
           globalSetup: ['tests/helpers/global-database-setup.ts'],
           hookTimeout: 120_000,
           testTimeout: 60_000,
-          // A shared database with RLS session state cannot be driven from
-          // several worker processes at once without cross-talk.
-          fileParallelism: false,
         },
       },
       {
@@ -57,7 +65,6 @@ export default defineConfig({
           globalSetup: ['tests/helpers/global-database-setup.ts'],
           hookTimeout: 120_000,
           testTimeout: 60_000,
-          fileParallelism: false,
         },
       },
       {

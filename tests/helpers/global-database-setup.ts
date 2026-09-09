@@ -15,7 +15,7 @@ import { acquireDatabase, releaseDatabase } from './shared-database.ts';
  * fails here rather than in staging.
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const database = await acquireDatabase();
+  const database = await acquireDatabase(project.name);
 
   project.provide('databaseUrl', database.connectionString);
   project.provide('databaseProvisioning', database.provisioning);

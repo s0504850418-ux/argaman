@@ -1,0 +1,223 @@
+import { API_ERROR_CODES, MAX_UPLOAD_BYTES, asBranded } from '@argaman/shared-types';
+import type { SiteId } from '@argaman/shared-types';
+import { createTicketAttachmentSchema } from '@argaman/shared-validation';
+import type { CreateTicketAttachmentInput } from '@argaman/shared-validation';
+
+import { assertAuthorized } from '../authorization.ts';
+import { ApiError } from '../errors.ts';
+import { success } from '../http.ts';
+import { isAttachedToTicket, loadTicket } from '../repositories.ts';
+import type { RouteDefinition } from '../router.ts';
+
+/**
+ * Ticket attachments.
+ *
+ * The metadata row and the binary are created separately on purpose. A
+ * technician photographing completed work may have no connectivity: the record
+ * is created immediately so the mandatory-photo rule can be satisfied, and the
+ * image follows through the photo queue, which
+ * OFFLINE_SYNC_SPEC.md section 6 keeps apart from the data queue so a slow
+ * upload never blocks a status change.
+ *
+ * The response carries the storage key the client uploads to. Objects are
+ * private; reads happen through short-lived signed URLs issued after an
+ * authorization check, and there is no public URL anywhere in the system.
+ */
+
+/**
+ * Storage keys are generated here, never taken from the client.
+ *
+ * Doc 2 section 19.8 requires safe file names. Using the original would let a
+ * caller pick the path, which is both a traversal risk and a collision
+ * waiting to happen between two photos called image.jpg.
+ */
+function storageKeyFor(ticketId: string, attachmentId: string, mimeType: string): string {
+  const extension = EXTENSION_BY_MIME[mimeType] ?? 'bin';
+  return `tickets/${ticketId}/${attachmentId}.${extension}`;
+}
+
+const EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/heic': 'heic',
+  'image/webp': 'webp',
+  'application/pdf': 'pdf',
+};
+
+export const createTicketAttachmentRoute: RouteDefinition<CreateTicketAttachmentInput, never> = {
+  method: 'POST',
+  pattern: '/tickets/:id/attachments',
+  bodySchema: createTicketAttachmentSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const ticket = await loadTicket(database, params['id']!);
+    const isAttached = await isAttachedToTicket(database, context, ticket);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'tickets',
+      // Attaching evidence to a ticket is part of working it, so it is gated
+      // by the same authority as changing its status rather than by a weaker
+      // read permission.
+      action: context.actor.kind === 'customer_user' ? 'create' : 'update_status',
+      siteId: asBranded<SiteId>(ticket.site_id),
+      ownership: { isOwnRecord: isAttached },
+    });
+
+    if (body.file_size_bytes > MAX_UPLOAD_BYTES) {
+      throw new ApiError(API_ERROR_CODES.FILE_TOO_LARGE, 'הקובץ גדול מדי.', {
+        field: 'file_size_bytes',
+      });
+    }
+
+    const created = await database.transaction(async (tx) => {
+      const rows = await tx.query<{ id: string }>(
+        `insert into public.ticket_attachments
+           (ticket_id, uploaded_by_customer_user_id, uploaded_by_employee_id,
+            file_path, file_type, file_size_bytes, tag, upload_status, client_change_id)
+         values ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)
+         returning id`,
+        [
+          ticket.id,
+          context.actor.kind === 'customer_user' ? context.actor.customerUserId : null,
+          context.actor.kind === 'employee' ? context.actor.employeeId : null,
+          // Placeholder, replaced below now that the id exists.
+          `tickets/${ticket.id}/pending`,
+          body.declared_mime_type,
+          body.file_size_bytes,
+          body.tag,
+          body.client_change_id ?? null,
+        ],
+      );
+
+      const attachmentId = rows[0]!.id;
+      const filePath = storageKeyFor(ticket.id, attachmentId, body.declared_mime_type);
+
+      await tx.query(`update public.ticket_attachments set file_path = $2 where id = $1`, [
+        attachmentId,
+        filePath,
+      ]);
+
+      return { id: attachmentId, file_path: filePath };
+    });
+
+    return {
+      status: 201,
+      body: success(
+        {
+          id: created.id,
+          ticket_id: ticket.id,
+          // The client uploads the bytes to this key and then confirms.
+          upload_path: created.file_path,
+          upload_status: 'pending',
+          tag: body.tag,
+        },
+        meta,
+      ),
+    };
+  },
+};
+
+/**
+ * Confirms that the bytes actually arrived.
+ *
+ * Until this runs, a "done" ticket is not fully synced: the record exists and
+ * the state machine is satisfied, but the evidence is still on the device.
+ * OFFLINE_SYNC_SPEC.md section 6 asks the interface to show that distinction,
+ * which it can only do if the server tracks it.
+ */
+export const confirmTicketAttachmentRoute: RouteDefinition<never, never> = {
+  method: 'POST',
+  pattern: '/tickets/:id/attachments/:attachmentId/confirm',
+  handle: async ({ context, database, params, meta }) => {
+    const ticket = await loadTicket(database, params['id']!);
+    const isAttached = await isAttachedToTicket(database, context, ticket);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'tickets',
+      action: context.actor.kind === 'customer_user' ? 'create' : 'update_status',
+      siteId: asBranded<SiteId>(ticket.site_id),
+      ownership: { isOwnRecord: isAttached },
+    });
+
+    const rows = await database.query<{ id: string; upload_status: string }>(
+      `update public.ticket_attachments
+          set upload_status = 'uploaded', uploaded_at = now()
+        where id = $1 and ticket_id = $2 and deleted_at is null
+        returning id, upload_status::text as upload_status`,
+      [params['attachmentId'], ticket.id],
+    );
+
+    const attachment = rows[0];
+    if (attachment === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקובץ המצורף לא נמצא.');
+    }
+
+    return { status: 200, body: success(attachment, meta) };
+  },
+};
+
+export const listTicketAttachmentsRoute: RouteDefinition<never, never> = {
+  method: 'GET',
+  pattern: '/tickets/:id/attachments',
+  handle: async ({ context, database, params, meta }) => {
+    const ticket = await loadTicket(database, params['id']!);
+    const isAttached = await isAttachedToTicket(database, context, ticket);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'tickets',
+      action: 'read',
+      siteId: asBranded<SiteId>(ticket.site_id),
+      ownership: { isOwnRecord: isAttached },
+    });
+
+    const rows = await database.query<{
+      id: string;
+      file_path: string;
+      file_type: string;
+      file_size_bytes: string;
+      tag: string;
+      upload_status: string;
+      created_at: Date;
+    }>(
+      `select id, file_path, file_type, file_size_bytes, tag::text as tag,
+              upload_status::text as upload_status, created_at
+         from public.ticket_attachments
+        where ticket_id = $1 and deleted_at is null
+        order by created_at`,
+      [ticket.id],
+    );
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        data: {
+          items: rows.map((row) => ({
+            id: row.id,
+            // The storage key, not a URL. A signed URL is issued on demand by
+            // the download endpoint, after its own authorization check.
+            storage_key: row.file_path,
+            file_type: row.file_type,
+            file_size_bytes: Number(row.file_size_bytes),
+            tag: row.tag,
+            upload_status: row.upload_status,
+            created_at: row.created_at.toISOString(),
+          })),
+        },
+        meta: { ...meta, next_cursor: null },
+      },
+    };
+  },
+};
+
+export const attachmentRoutes = [
+  createTicketAttachmentRoute,
+  confirmTicketAttachmentRoute,
+  listTicketAttachmentsRoute,
+];

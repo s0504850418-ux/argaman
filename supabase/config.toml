@@ -126,3 +126,14 @@ inspector_port = 8083
 
 [analytics]
 enabled = false
+
+# The single API function. Business-logic-sensitive endpoints live behind it;
+# simple reads go direct through the Supabase client and RLS (Doc 2 section 14).
+#
+# verify_jwt is off because the function verifies the token itself and returns
+# the standard error envelope. Letting the platform reject first would give
+# clients a different failure shape for one case out of many.
+[functions.api]
+enabled = true
+verify_jwt = false
+import_map = "./functions/api/deno.json"
