@@ -1,0 +1,129 @@
+name: CI
+
+# PRE_IMPLEMENTATION_CHECKLIST.md section 10: lint, typecheck, unit and
+# integration (including the permission-matrix and state-machine suites) must
+# all pass before a merge. The integration suites run against a real Supabase
+# started in the runner, never a mock, because tenant isolation has to be
+# proven against the real RLS engine.
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main, staging]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '9.15.4'
+
+jobs:
+  static:
+    name: Lint, format and typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run format:check
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+
+  unit:
+    name: Unit and state-machine tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:unit
+      - run: pnpm exec vitest run --project statemachine
+      - run: pnpm run test:offline
+
+  database:
+    name: Integration, RLS and permission-matrix tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Starting from an empty database proves the migrations apply cleanly
+      # from zero, which is the same check the staging pipeline relies on.
+      - name: Start local Supabase
+        run: supabase start --exclude studio,realtime,storage-api,imgproxy,inbucket,edge-runtime
+
+      - name: Integration and permission tests
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          pnpm run test:integration
+          pnpm run test:permissions
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build admin web and type-check the mobile bundles
+        env:
+          NEXT_PUBLIC_ARGAMAN_ENV: staging
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+          NEXT_PUBLIC_API_BASE_URL: https://placeholder.supabase.co/functions/v1
+        run: pnpm run build
+
+  dependencies:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    # Non-blocking until the current tree is clean, then promoted to required
+    # (PRE_IMPLEMENTATION_CHECKLIST.md section 8).
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level high

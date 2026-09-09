@@ -1,0 +1,106 @@
+# ARGAMAN
+
+Field-service management system: an Admin/Desktop web interface, an installed
+Technician app, an installed Customer app, and a Supabase backend behind all
+three.
+
+The binding specification lives in [`docs/`](docs/) and was frozen before any
+code was written. Those documents are the contract, not a sketch: where code
+and document disagree, the document wins and the code is wrong.
+
+| Document                                                                       | What it fixes                                                  |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| [`docs/ERD.md`](docs/ERD.md)                                                   | Tables, keys, constraints, tenant ownership, soft-delete rules |
+| [`docs/STATE_MACHINES.md`](docs/STATE_MACHINES.md)                             | Every legal status transition, and the terminal states         |
+| [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md)                               | Response envelope, error codes, idempotency, pagination        |
+| [`docs/PERMISSION_MATRIX.md`](docs/PERMISSION_MATRIX.md)                       | Role x resource x action, both Argaman-side and customer-side  |
+| [`docs/OFFLINE_SYNC_SPEC.md`](docs/OFFLINE_SYNC_SPEC.md)                       | The full offline algorithm, conflict resolution, edge cases    |
+| [`docs/PRE_IMPLEMENTATION_CHECKLIST.md`](docs/PRE_IMPLEMENTATION_CHECKLIST.md) | Frozen stack, environments, secrets, migrations, test strategy |
+
+## Layout
+
+```
+apps/
+  admin-web/         Next.js — management and office staff
+  technician-app/    Expo — technician, works offline
+  customer-app/      Expo — customer portal
+packages/
+  shared-types/      Domain types, enums, error codes, the permission matrix as data
+  shared-validation/ Zod schemas shared by server validation and client forms
+  business-rules/    State machines, money, plan versioning, scheduling. Pure, no I/O
+  api-client/        Typed client for /api/v1, used by all three apps
+  server-core/       Routing, auth middleware, services. Runs on Deno and under Vitest
+supabase/
+  migrations/        The single source of schema truth
+  functions/         Edge Functions — the business-logic-sensitive API surface
+  seed.sql           Development and staging fixtures. Never runs against production
+tests/               Integration, permission-matrix, state-machine and offline suites
+docs/                The frozen specification
+```
+
+Workspace packages are consumed as TypeScript source rather than build output,
+so there is no intermediate build step to keep in sync and one definition of
+every type reaches the server, the web app and both mobile apps.
+
+## Getting started
+
+Requires Node 20+ and pnpm 9 (`corepack enable`).
+
+```bash
+pnpm install
+cp .env.example .env.local
+cp apps/admin-web/.env.example apps/admin-web/.env.local
+```
+
+Start the local backend, which applies every migration and the seed data:
+
+```bash
+pnpm db:start
+pnpm db:reset
+```
+
+Then run whichever surface you are working on:
+
+```bash
+pnpm --filter @argaman/admin-web dev
+pnpm --filter @argaman/technician-app start
+pnpm --filter @argaman/customer-app start
+```
+
+## Checks
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm verify          # all of the above, in the order CI runs them
+```
+
+Test suites map onto the gates in the checklist:
+
+```bash
+pnpm test:unit           # pure business logic
+pnpm test:integration    # real Postgres, real migrations, real RLS
+pnpm test:permissions    # generated from the permission matrix
+pnpm test:offline        # the offline sync scenarios
+```
+
+The integration and permission suites need a real PostgreSQL. They use
+`TEST_DATABASE_URL` or `SUPABASE_DB_URL` when either is set, which is how CI
+runs them against local Supabase. With neither set they start a throwaway
+PostgreSQL 17 of their own, so the suites still run on a machine without
+Docker. Both paths use the real RLS engine; nothing about authorization is
+simulated. They refuse to run against a non-local host.
+
+## Environments
+
+Development, staging and production are three separate Supabase projects with
+separate databases, auth instances, storage buckets and keys. Client apps only
+ever receive the anon key; the service role key never leaves the Edge Functions
+runtime. Nothing secret is committed — `.env.example` files document the shape,
+values live in `.env.local` and in Supabase project secrets.
+
+Schema changes are migrations, reviewed like code and applied through the
+pipeline. There is no ad hoc production SQL access, and seed data never runs
+against production.
