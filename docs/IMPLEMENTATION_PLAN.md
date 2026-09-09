@@ -23,7 +23,7 @@ Status legend: **done** · **in progress** · **not started**
 | 8. Technician app                    | done        | day view, visit and ticket flow, completion photo, offline       |
 | 9. Offline                           | done        | encrypted cache, both queues, conflict handling, section 9 tests |
 | 10. SOS                              | done        | dispatch, claim, escalate, arrival SLA and the broadcast fan-out |
-| 11. Overage                          | not started | schema, state machine and approval rules in place                |
+| 11. Overage                          | done        | tolerance, both approval routes, and the management review gate  |
 | 12. Finance                          | not started | schema, invariants and financial rules in place                  |
 | 13. Notifications                    | not started | events and delivery records are written; adapters pending        |
 | 14. Admin interface                  | not started | tickets list, ticket detail and assignment exist from the slice   |

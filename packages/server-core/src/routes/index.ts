@@ -3,6 +3,7 @@ import type { RouteDefinition } from '../router.ts';
 import { attachmentRoutes } from './attachments.ts';
 import { employeeRoutes } from './employees.ts';
 import { meRoutes } from './me.ts';
+import { overageRoutes } from './overages.ts';
 import { planRoutes } from './plans.ts';
 import { schedulingRoutes } from './scheduling.ts';
 import { siteRoutes } from './sites.ts';
@@ -13,6 +14,7 @@ import { visitRoutes } from './visits.ts';
 export * from './attachments.ts';
 export * from './employees.ts';
 export * from './me.ts';
+export * from './overages.ts';
 export * from './plans.ts';
 export * from './scheduling.ts';
 export * from './sites.ts';
@@ -27,6 +29,7 @@ export const allRoutes = [
   ...planRoutes,
   ...schedulingRoutes,
   ...sosRoutes,
+  ...overageRoutes,
   ...ticketRoutes,
   ...visitRoutes,
   ...attachmentRoutes,
