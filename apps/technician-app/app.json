@@ -24,7 +24,8 @@
           "useSQLCipher": true
         }
       ],
-      "expo-camera"
+      "expo-camera",
+      "expo-image-picker"
     ],
     "experiments": {
       "typedRoutes": true

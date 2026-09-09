@@ -7,6 +7,7 @@ import { buildRequestContext } from './context.ts';
 import { ApiError } from './errors.ts';
 import { redact, success, toErrorResponse } from './http.ts';
 import { withIdempotency } from './idempotency.ts';
+import type { StoragePort } from './storage.ts';
 
 /**
  * The request pipeline.
@@ -39,6 +40,14 @@ export interface RouteResponse {
 export interface HandlerArguments<TBody, TQuery> {
   context: RequestContext;
   database: Database;
+  /**
+   * The object store, when the deployment has one.
+   *
+   * Null in an environment configured without storage — a handler that needs
+   * it says so rather than assuming, so a missing configuration is a clear
+   * refusal instead of a crash.
+   */
+  storage: StoragePort | null;
   body: TBody;
   query: TQuery;
   params: Readonly<Record<string, string>>;
@@ -61,6 +70,7 @@ export interface RouteDefinition<TBody = unknown, TQuery = unknown> {
 
 export interface RouterOptions {
   database: Database;
+  storage?: StoragePort;
   /** Verifies the bearer token and returns the auth user id, or null. */
   authenticate: (headers: Headers) => Promise<string | null>;
   newRequestId: () => string;
@@ -125,6 +135,7 @@ export class Router {
         definition.handle({
           context,
           database: this.options.database,
+          storage: this.options.storage ?? null,
           body: body as never,
           query: query as never,
           params: match.params,

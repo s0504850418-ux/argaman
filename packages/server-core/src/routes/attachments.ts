@@ -8,6 +8,7 @@ import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { isAttachedToTicket, loadTicket } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
+import { SIGNED_DOWNLOAD_TTL_SECONDS } from '../storage.ts';
 
 /**
  * Ticket attachments.
@@ -49,7 +50,7 @@ export const createTicketAttachmentRoute: RouteDefinition<CreateTicketAttachment
   pattern: '/tickets/:id/attachments',
   bodySchema: createTicketAttachmentSchema,
   idempotent: true,
-  handle: async ({ context, database, body, params, meta }) => {
+  handle: async ({ context, database, storage, body, params, meta }) => {
     const ticket = await loadTicket(database, params['id']!);
     const isAttached = await isAttachedToTicket(database, context, ticket);
 
@@ -102,14 +103,34 @@ export const createTicketAttachmentRoute: RouteDefinition<CreateTicketAttachment
       return { id: attachmentId, file_path: filePath };
     });
 
+    /*
+     * The signed upload URL travels with the record.
+     *
+     * Issuing it here, after the authorization check that just ran, is what
+     * keeps the bucket private and the permission matrix in one place: the
+     * device never holds credentials that let it write to storage on its own
+     * account, only a short-lived URL for this one key.
+     *
+     * A deployment with no storage configured still creates the record. The
+     * record is what STATE_MACHINES.md section 1 requires to close a ticket,
+     * and refusing it because the bytes have nowhere to go would block the
+     * work rather than the upload.
+     */
+    const upload =
+      storage === null
+        ? null
+        : await storage.createSignedUploadUrl(created.file_path, body.declared_mime_type);
+
     return {
       status: 201,
       body: success(
         {
           id: created.id,
           ticket_id: ticket.id,
-          // The client uploads the bytes to this key and then confirms.
+          // The storage key. Generated server-side, never taken from the client.
           upload_path: created.file_path,
+          upload_url: upload?.url ?? null,
+          upload_token: upload?.token ?? null,
           upload_status: 'pending',
           tag: body.tag,
         },
@@ -157,6 +178,67 @@ export const confirmTicketAttachmentRoute: RouteDefinition<never, never> = {
     }
 
     return { status: 200, body: success(attachment, meta) };
+  },
+};
+
+/**
+ * A short-lived link to one attachment's bytes.
+ *
+ * Objects are private and there is no public URL anywhere in the system, so
+ * this is the only way to see a photo — and it runs the same read
+ * authorization the ticket itself does, every time. A link that outlived the
+ * permission that produced it would be a permission that cannot be revoked,
+ * so it expires in minutes.
+ */
+export const getTicketAttachmentUrlRoute: RouteDefinition<never, never> = {
+  method: 'GET',
+  pattern: '/tickets/:id/attachments/:attachmentId/url',
+  handle: async ({ context, database, storage, params, meta }) => {
+    const ticket = await loadTicket(database, params['id']!);
+    const isAttached = await isAttachedToTicket(database, context, ticket);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'tickets',
+      action: 'read',
+      siteId: asBranded<SiteId>(ticket.site_id),
+      ownership: { isOwnRecord: isAttached },
+    });
+
+    const rows = await database.query<{ file_path: string; upload_status: string }>(
+      `select file_path, upload_status::text as upload_status
+         from public.ticket_attachments
+        where id = $1 and ticket_id = $2 and deleted_at is null`,
+      [params['attachmentId'], ticket.id],
+    );
+
+    const attachment = rows[0];
+    if (attachment === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקובץ המצורף לא נמצא.');
+    }
+
+    // A record whose bytes never arrived has nothing to link to. Saying so is
+    // more useful than a URL that 404s at the storage layer.
+    if (attachment.upload_status !== 'uploaded') {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקובץ עדיין לא הועלה.');
+    }
+
+    if (storage === null) {
+      throw new ApiError(API_ERROR_CODES.INTERNAL_ERROR, 'שירות הקבצים אינו זמין כרגע.', {
+        cause: 'no storage port configured',
+      });
+    }
+
+    const url = await storage.createSignedDownloadUrl(
+      attachment.file_path,
+      SIGNED_DOWNLOAD_TTL_SECONDS,
+    );
+
+    return {
+      status: 200,
+      body: success({ url, expires_in: SIGNED_DOWNLOAD_TTL_SECONDS }, meta),
+    };
   },
 };
 
@@ -219,5 +301,6 @@ export const listTicketAttachmentsRoute: RouteDefinition<never, never> = {
 export const attachmentRoutes = [
   createTicketAttachmentRoute,
   confirmTicketAttachmentRoute,
+  getTicketAttachmentUrlRoute,
   listTicketAttachmentsRoute,
 ];

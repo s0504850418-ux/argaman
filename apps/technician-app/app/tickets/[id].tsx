@@ -1,0 +1,313 @@
+import { useCallback, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { getTicket, listTicketAttachments, updateTicketStatus } from '@argaman/api-client';
+import { evaluateTicketTransition } from '@argaman/business-rules';
+import {
+  Badge,
+  Button,
+  Card,
+  ErrorPanel,
+  Loading,
+  Row,
+  SectionTitle,
+  displayMessage,
+  errorReference,
+  formatInstant,
+  formatIsoDateLong,
+  newClientChangeId,
+  useAsync,
+  useSession,
+} from '@argaman/mobile-core';
+import {
+  ATTACHMENT_TAG_LABELS,
+  TICKET_PRIORITY_LABELS,
+  TICKET_STATUS_LABELS,
+  UPLOAD_STATUS_LABELS,
+  labelFor,
+} from '@argaman/shared-types';
+import type { IsoDate } from '@argaman/shared-types';
+
+import { capturePhoto, preparePhoto, uploadPhoto } from '@/lib/photos';
+
+/**
+ * The screen a technician actually works from.
+ *
+ * Three things happen here and nowhere else in the app: starting the work,
+ * photographing it, and closing the ticket. The photo is not decoration —
+ * STATE_MACHINES.md section 1 requires it before `in_progress` may become
+ * `done`, so the close button stays disabled until an "after" attachment
+ * exists.
+ *
+ * "Exists" means the record, not the finished upload. A technician standing in
+ * a basement has photographed the work; making them wait for a bar of signal
+ * before they can close the job would be enforcing the rule against the wrong
+ * person. The upload state is shown instead, so nobody has to wonder.
+ */
+export default function TicketScreen() {
+  const { api, supabase, actor } = useSession();
+  const params = useLocalSearchParams<{ id: string }>();
+  const ticketId = params.id;
+
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionReference, setActionReference] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [incompleteReason, setIncompleteReason] = useState('');
+  const [showIncomplete, setShowIncomplete] = useState(false);
+
+  const load = useCallback(async () => {
+    const [ticket, attachments] = await Promise.all([
+      getTicket(api, ticketId),
+      listTicketAttachments(api, ticketId),
+    ]);
+    return { ticket, attachments };
+  }, [api, ticketId]);
+
+  const state = useAsync(load, [api, ticketId]);
+
+  if (state.loading) return <Loading />;
+
+  if (state.error !== null || state.data === null) {
+    return (
+      <View style={styles.padded}>
+        <ErrorPanel
+          message={state.error ?? 'הקריאה לא נמצאה.'}
+          reference={state.errorReference}
+          onRetry={state.reload}
+        />
+      </View>
+    );
+  }
+
+  const { ticket, attachments } = state.data;
+
+  // The record is what the rule needs; a failed upload does not count, because
+  // those bytes are not coming.
+  const hasAfterPhoto = attachments.some(
+    (attachment) => attachment.tag === 'after' && attachment.upload_status !== 'failed',
+  );
+
+  const transitionActor =
+    actor?.actor_type === 'employee'
+      ? { kind: 'employee' as const, role: actor.role, isAssignedToRecord: true }
+      : null;
+
+  const canMoveTo = (to: 'in_progress' | 'done' | 'incomplete'): boolean => {
+    if (transitionActor === null) return false;
+    return evaluateTicketTransition({
+      from: ticket.status,
+      to,
+      actor: transitionActor,
+      hasAfterPhoto,
+      incompleteReason: to === 'incomplete' ? incompleteReason || 'placeholder' : null,
+      visitDate: ticket.visit_scheduled_date as IsoDate | null,
+      targetVisitId: ticket.visit_id,
+      now: new Date(),
+    }).ok;
+  };
+
+  const move = (to: 'in_progress' | 'done' | 'incomplete', reason?: string) => {
+    if (busy) return;
+    setBusy(true);
+    setActionError(null);
+    setActionReference(null);
+    setNotice(null);
+
+    updateTicketStatus(api, ticket.id, {
+      status: to,
+      incomplete_reason: reason ?? null,
+      expected_version: ticket.version,
+      client_change_id: newClientChangeId(),
+    })
+      .then(() => {
+        setShowIncomplete(false);
+        setIncompleteReason('');
+        state.reload();
+      })
+      .catch((thrown: unknown) => {
+        setActionError(displayMessage(thrown));
+        setActionReference(errorReference(thrown));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
+  const takePhoto = () => {
+    if (busy) return;
+    setBusy(true);
+    setActionError(null);
+    setNotice(null);
+
+    void (async () => {
+      try {
+        const captured = await capturePhoto();
+        if (captured.kind === 'denied') {
+          setActionError('אין הרשאה למצלמה. אפשרו גישה בהגדרות המכשיר.');
+          return;
+        }
+        if (captured.kind === 'cancelled') return;
+
+        const prepared = await preparePhoto(captured.uri);
+        const result = await uploadPhoto({
+          api,
+          supabase,
+          ticketId: ticket.id,
+          photo: prepared,
+          tag: 'after',
+          clientChangeId: newClientChangeId(),
+        });
+
+        // The record exists either way, so the ticket is closable either way.
+        // Saying which happened is the honest version of "saved".
+        setNotice(
+          result.uploaded
+            ? 'התמונה נשמרה והועלתה.'
+            : (result.uploadError ?? 'התמונה נשמרה, ההעלאה תושלם מאוחר יותר.'),
+        );
+        state.reload();
+      } catch (thrown: unknown) {
+        setActionError(displayMessage(thrown));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  };
+
+  const confirmDone = () => {
+    Alert.alert('סגירת הקריאה', 'לסמן את הקריאה כהושלמה?', [
+      { text: 'חזרה', style: 'cancel' },
+      { text: 'סגירה', onPress: () => move('done') },
+    ]);
+  };
+
+  const submitIncomplete = () => {
+    if (incompleteReason.trim().length === 0) {
+      setActionError('יש לציין מדוע הקריאה לא הושלמה.');
+      return;
+    }
+    move('incomplete', incompleteReason.trim());
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.title}>{ticket.title}</Text>
+      <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
+
+      <Card>
+        <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
+        <Row label="נפתחה" value={formatInstant(ticket.created_at)} />
+        {ticket.visit_scheduled_date === null ? null : (
+          <Row label="ביקור" value={formatIsoDateLong(ticket.visit_scheduled_date)} />
+        )}
+        {ticket.incomplete_reason === null ? null : (
+          <Row label="סיבה" value={ticket.incomplete_reason} />
+        )}
+      </Card>
+
+      {ticket.description === null || ticket.description === '' ? null : (
+        <Card>
+          <Text style={styles.body}>{ticket.description}</Text>
+        </Card>
+      )}
+
+      {actionError === null ? null : (
+        <ErrorPanel message={actionError} reference={actionReference} />
+      )}
+      {notice === null ? null : <Text style={styles.notice}>{notice}</Text>}
+
+      <SectionTitle>תיעוד</SectionTitle>
+      {attachments.length === 0 ? (
+        <Text style={styles.hint}>עדיין לא צורף תיעוד.</Text>
+      ) : (
+        attachments.map((attachment) => (
+          <Card key={attachment.id}>
+            <Row label="סוג" value={labelFor(ATTACHMENT_TAG_LABELS, attachment.tag)} />
+            <Row
+              label="מצב העלאה"
+              value={labelFor(UPLOAD_STATUS_LABELS, attachment.upload_status)}
+            />
+            <Row label="צולם" value={formatInstant(attachment.created_at)} />
+          </Card>
+        ))
+      )}
+
+      {ticket.status === 'in_progress' ? (
+        <Button label={busy ? 'רגע…' : 'צילום תיעוד'} onPress={takePhoto} disabled={busy} />
+      ) : null}
+
+      {canMoveTo('in_progress') ? (
+        <Button
+          label={busy ? 'מעדכן…' : 'התחלת טיפול'}
+          onPress={() => move('in_progress')}
+          disabled={busy}
+        />
+      ) : null}
+
+      {ticket.status === 'in_progress' ? (
+        <>
+          <Button
+            label={busy ? 'מעדכן…' : 'סיום הקריאה'}
+            onPress={confirmDone}
+            disabled={busy || !hasAfterPhoto}
+          />
+          {hasAfterPhoto ? null : (
+            <Text style={styles.hint}>לא ניתן לסגור קריאה ללא צילום תיעוד.</Text>
+          )}
+
+          {showIncomplete ? (
+            <>
+              <SectionTitle>הקריאה לא הושלמה</SectionTitle>
+              <TextInput
+                style={styles.input}
+                value={incompleteReason}
+                onChangeText={setIncompleteReason}
+                placeholder="מדוע לא ניתן היה להשלים?"
+                multiline
+                editable={!busy}
+                maxLength={2000}
+              />
+              <Button
+                label={busy ? 'מעדכן…' : 'שמירה כלא הושלמה'}
+                tone="danger"
+                onPress={submitIncomplete}
+                disabled={busy}
+              />
+              <Button label="ביטול" tone="secondary" onPress={() => setShowIncomplete(false)} />
+            </>
+          ) : (
+            <Button
+              label="לא ניתן היה להשלים"
+              tone="secondary"
+              onPress={() => setShowIncomplete(true)}
+              disabled={busy}
+            />
+          )}
+        </>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  padded: { flex: 1, padding: 16 },
+  title: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
+  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+  notice: { fontSize: 14, textAlign: 'right', color: '#166534' },
+  input: {
+    borderWidth: 1,
+    borderColor: '#d8d3e0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    textAlign: 'right',
+    minHeight: 90,
+    textAlignVertical: 'top',
+    backgroundColor: '#ffffff',
+  },
+});

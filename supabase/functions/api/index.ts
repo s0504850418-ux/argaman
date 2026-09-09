@@ -2,8 +2,8 @@
 import postgres from 'postgres';
 import { createClient } from '@supabase/supabase-js';
 
-import { Router, allRoutes } from '@argaman/server-core';
-import type { Database, SqlExecutor } from '@argaman/server-core';
+import { Router, TICKET_ATTACHMENTS_BUCKET, allRoutes } from '@argaman/server-core';
+import type { Database, SignedUpload, SqlExecutor, StoragePort } from '@argaman/server-core';
 
 /**
  * The /api/v1 surface, running on Supabase Edge Functions.
@@ -86,6 +86,44 @@ const database: Database = {
 };
 
 /**
+ * The object store.
+ *
+ * Signed with the service role, because that is the whole point: the device
+ * never holds a credential that lets it write to the bucket. It receives a URL
+ * for one key, valid for a few minutes, issued only after the API layer has
+ * checked the permission matrix for the ticket the object belongs to.
+ *
+ * Supabase injects SUPABASE_SERVICE_ROLE_KEY into the Edge Functions runtime.
+ * It must never appear anywhere else — not in a NEXT_PUBLIC_ or EXPO_PUBLIC_
+ * variable, and not in any bundle (PRE_IMPLEMENTATION_CHECKLIST.md section 4).
+ */
+const storageClient = createClient(SUPABASE_URL, requireEnv('SUPABASE_SERVICE_ROLE_KEY'), {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+const storage: StoragePort = {
+  createSignedUploadUrl: async (key: string, _contentType: string): Promise<SignedUpload> => {
+    const { data, error } = await storageClient.storage
+      .from(TICKET_ATTACHMENTS_BUCKET)
+      .createSignedUploadUrl(key);
+    if (error !== null || data === null) {
+      throw new Error(`could not sign an upload for ${key}: ${error?.message ?? 'no data'}`);
+    }
+    return { url: data.signedUrl, token: data.token };
+  },
+
+  createSignedDownloadUrl: async (key: string, expiresInSeconds: number): Promise<string> => {
+    const { data, error } = await storageClient.storage
+      .from(TICKET_ATTACHMENTS_BUCKET)
+      .createSignedUrl(key, expiresInSeconds);
+    if (error !== null || data === null) {
+      throw new Error(`could not sign a download for ${key}: ${error?.message ?? 'no data'}`);
+    }
+    return data.signedUrl;
+  },
+};
+
+/**
  * Verifies the bearer token against Supabase Auth.
  *
  * Decoding the token locally would be faster, but it would also accept a token
@@ -111,6 +149,7 @@ async function authenticate(headers: Headers): Promise<string | null> {
 
 const router = new Router({
   database,
+  storage,
   authenticate,
   newRequestId: () => crypto.randomUUID(),
   log: (entry) => {

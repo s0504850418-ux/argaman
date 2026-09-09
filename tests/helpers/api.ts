@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { Router, allRoutes } from '@argaman/server-core';
-import type { Database, SqlExecutor } from '@argaman/server-core';
+import type { Database, SqlExecutor, StoragePort } from '@argaman/server-core';
 
 /**
  * The real API, wired to the real database.
@@ -52,6 +52,52 @@ export function pgDatabase(pool: Pool): Database {
   };
 }
 
+/**
+ * The object store, recorded rather than contacted.
+ *
+ * This is the one substitution in the suite that is not backed by the real
+ * thing, and the reason is worth stating plainly: Supabase Storage cannot be
+ * run on a machine without Docker, and there is no offline stand-in for its
+ * URL signing.
+ *
+ * What that costs, and what it does not: every decision this system makes
+ * about an attachment is still exercised for real — the permission matrix, the
+ * ticket lookup, the upload state, the storage key derived server-side, and
+ * the refusal to link to bytes that never arrived. What is not exercised is
+ * whether Supabase produces a working URL from a key, which is Supabase's
+ * behaviour rather than this system's.
+ *
+ * The recorder makes the keys assertable, so a handler that signed the wrong
+ * object still fails here.
+ */
+export interface RecordedStorage extends StoragePort {
+  uploads: { key: string; contentType: string }[];
+  downloads: { key: string; expiresInSeconds: number }[];
+}
+
+export function recordingStorage(): RecordedStorage {
+  const uploads: { key: string; contentType: string }[] = [];
+  const downloads: { key: string; expiresInSeconds: number }[] = [];
+
+  return {
+    uploads,
+    downloads,
+    createSignedUploadUrl: (key, contentType) => {
+      uploads.push({ key, contentType });
+      return Promise.resolve({
+        url: `https://storage.test/upload/${key}`,
+        token: `token-for-${key}`,
+      });
+    },
+    createSignedDownloadUrl: (key, expiresInSeconds) => {
+      downloads.push({ key, expiresInSeconds });
+      return Promise.resolve(
+        `https://storage.test/download/${key}?expires=${String(expiresInSeconds)}`,
+      );
+    },
+  };
+}
+
 export interface ApiClientOptions {
   /** The Supabase auth user the request is made as; null is unauthenticated. */
   as: string | null;
@@ -66,6 +112,7 @@ export interface ApiCall {
 }
 
 export interface TestApi {
+  storage: RecordedStorage;
   get: (path: string, options: ApiClientOptions) => Promise<ApiCall>;
   post: (path: string, body: unknown, options: ApiClientOptions) => Promise<ApiCall>;
   patch: (path: string, body: unknown, options: ApiClientOptions) => Promise<ApiCall>;
@@ -74,11 +121,13 @@ export interface TestApi {
 
 export function createTestApi(pool: Pool): TestApi {
   const database = pgDatabase(pool);
+  const storage = recordingStorage();
   const logs: Record<string, unknown>[] = [];
   let clock: Date | undefined;
 
   const router = new Router({
     database,
+    storage,
     // Resolves the header to an auth user id. Production verifies the token
     // against Supabase Auth; everything downstream of identity is identical.
     authenticate: (headers) => {
@@ -123,6 +172,7 @@ export function createTestApi(pool: Pool): TestApi {
 
   return {
     logs,
+    storage,
     get: (path, options) => call('GET', path, undefined, options),
     post: (path, body, options) =>
       call('POST', path, body, {

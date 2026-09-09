@@ -77,16 +77,37 @@ export interface ListResult<T> {
  * is how an app learns whether it is holding a technician or a customer, and
  * which sites that identity may reach.
  */
-export interface CurrentActor {
-  actor_type: 'employee' | 'customer_user';
+interface ActorCommon {
   id: string;
   full_name: string;
-  role: EmployeeRole | CustomerUserRole;
-  customer_id: string | null;
-  customer_name: string | null;
+  /** The tenant scope the server resolved: every site, or a named list. */
   all_sites: boolean;
   site_ids: string[];
 }
+
+export interface CurrentEmployee extends ActorCommon {
+  actor_type: 'employee';
+  role: EmployeeRole;
+  customer_id: null;
+  customer_name: null;
+}
+
+export interface CurrentCustomerUser extends ActorCommon {
+  actor_type: 'customer_user';
+  role: CustomerUserRole;
+  customer_id: string;
+  customer_name: string | null;
+}
+
+/**
+ * A union rather than one shape with a widened `role`.
+ *
+ * An identity is staff or a customer, never both — the schema enforces it and
+ * the server resolves it that way — so the type says so too. Otherwise every
+ * screen that needs an employee role has to widen or assert one, and an
+ * assertion is exactly how a customer role reaches a staff-only code path.
+ */
+export type CurrentActor = CurrentEmployee | CurrentCustomerUser;
 
 export async function getMe(
   client: ApiClient,

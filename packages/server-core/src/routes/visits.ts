@@ -53,6 +53,52 @@ interface VisitListRow {
   actual_end_at: Date | null;
 }
 
+interface DayTicketRow {
+  id: string;
+  visit_id: string;
+  title: string;
+  description: string | null;
+  status: string;
+  priority: string;
+  version: number;
+  has_after_photo: boolean;
+}
+
+/**
+ * The tickets on a set of visits, as the technician's screens need them.
+ *
+ * `has_after_photo` reports whether the attachment record exists, not whether
+ * its bytes arrived: STATE_MACHINES.md section 1 requires the photo to close a
+ * ticket, and OFFLINE_SYNC_SPEC.md section 6 has the image following the
+ * status change through a separate queue. A technician who photographed the
+ * work with no signal has satisfied the rule.
+ */
+const TICKETS_ON_VISITS_SQL = `
+  select t.id, t.visit_id, t.title, t.description, t.status::text as status,
+         t.priority::text as priority, t.version,
+         exists (
+           select 1 from public.ticket_attachments a
+            where a.ticket_id = t.id and a.tag = 'after'
+              and a.deleted_at is null and a.upload_status <> 'failed'
+         ) as has_after_photo
+    from public.tickets t
+   where t.visit_id = any($1::uuid[])
+     and t.deleted_at is null
+     and t.status <> 'cancelled'
+   order by t.priority desc, t.created_at`;
+
+function serialiseDayTicket(ticket: DayTicketRow) {
+  return {
+    id: ticket.id,
+    title: ticket.title,
+    description: ticket.description,
+    status: ticket.status,
+    priority: ticket.priority,
+    version: ticket.version,
+    has_after_photo: ticket.has_after_photo,
+  };
+}
+
 export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
   method: 'GET',
   pattern: '/visits',
@@ -164,30 +210,7 @@ export const technicianDayRoute: RouteDefinition<
     const tickets =
       visitIds.length === 0
         ? []
-        : await database.query<{
-            id: string;
-            visit_id: string;
-            title: string;
-            description: string | null;
-            status: string;
-            priority: string;
-            version: number;
-            has_after_photo: boolean;
-          }>(
-            `select t.id, t.visit_id, t.title, t.description, t.status::text as status,
-                    t.priority::text as priority, t.version,
-                    exists (
-                      select 1 from public.ticket_attachments a
-                       where a.ticket_id = t.id and a.tag = 'after'
-                         and a.deleted_at is null and a.upload_status <> 'failed'
-                    ) as has_after_photo
-               from public.tickets t
-              where t.visit_id = any($1::uuid[])
-                and t.deleted_at is null
-                and t.status <> 'cancelled'
-              order by t.priority desc, t.created_at`,
-            [visitIds],
-          );
+        : await database.query<DayTicketRow>(TICKETS_ON_VISITS_SQL, [visitIds]);
 
     return {
       status: 200,
@@ -198,16 +221,65 @@ export const technicianDayRoute: RouteDefinition<
             ...serialiseVisit(visit),
             tickets: tickets
               .filter((ticket) => ticket.visit_id === visit.id)
-              .map((ticket) => ({
-                id: ticket.id,
-                title: ticket.title,
-                description: ticket.description,
-                status: ticket.status,
-                priority: ticket.priority,
-                version: ticket.version,
-                has_after_photo: ticket.has_after_photo,
-              })),
+              .map(serialiseDayTicket),
           })),
+        },
+        meta,
+      ),
+    };
+  },
+};
+
+/**
+ * One visit, with the work on it.
+ *
+ * The tickets come nested for the same reason they do in the day view: the
+ * screen that shows a visit always shows its tickets, and two requests for one
+ * screen is one more chance to be halfway through when the signal goes.
+ *
+ * Added under the additive rule in API_CONTRACTS.md section 7. Section 4 lists
+ * the visit list and the technician day but no single-visit read, and a
+ * technician arriving at a site has a visit id and nothing else.
+ */
+export const getVisitRoute: RouteDefinition<never, never> = {
+  method: 'GET',
+  pattern: '/visits/:id',
+  handle: async ({ context, database, params, meta }) => {
+    const visit = await loadVisit(database, params['id']!);
+    const isAssigned =
+      context.actor.kind === 'employee' &&
+      (await isAssignedToVisit(database, visit.id, context.actor.employeeId));
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'visits',
+      action: 'read',
+      siteId: asBranded<SiteId>(visit.site_id),
+      // Customer users reach a visit through their tenant scope; the office and
+      // management have full scope; a technician needs the assignment.
+      ownership: { isOwnRecord: context.actor.kind === 'customer_user' || isAssigned },
+    });
+
+    const rows = await database.query<VisitListRow>(
+      `select v.id, v.site_id, s.name as site_name, s.address as site_address,
+              v.scheduled_date, v.scheduled_start_time, v.planned_duration_minutes,
+              v.status::text as status, v.version, v.actual_start_at, v.actual_end_at
+         from public.visits v
+         join public.sites s on s.id = v.site_id
+        where v.id = $1`,
+      [visit.id],
+    );
+
+    const tickets = await database.query<DayTicketRow>(TICKETS_ON_VISITS_SQL, [[visit.id]]);
+
+    return {
+      status: 200,
+      body: success(
+        {
+          ...serialiseVisit(rows[0]!),
+          all_tickets_terminal: visit.all_tickets_terminal,
+          tickets: tickets.map(serialiseDayTicket),
         },
         meta,
       ),
@@ -461,6 +533,7 @@ function serialiseVisit(visit: VisitListRow) {
 
 export const visitRoutes = [
   listVisitsRoute,
+  getVisitRoute,
   technicianDayRoute,
   assignVisitRoute,
   updateVisitStatusRoute,

@@ -61,6 +61,15 @@ export const IDEMPOTENCY_RETENTION_HOURS = 24;
 
 /** Doc 2 section 19.8 / checklist section 8 — upload limits. */
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+
+/**
+ * The private bucket ticket attachments live in.
+ *
+ * Declared in supabase/config.toml as non-public. Named here so the API layer
+ * that signs URLs and the app that uploads to them cannot disagree about which
+ * bucket they mean.
+ */
+export const TICKET_ATTACHMENTS_BUCKET = 'ticket-attachments';
 export const ALLOWED_UPLOAD_MIME_TYPES = [
   'image/jpeg',
   'image/png',

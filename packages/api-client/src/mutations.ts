@@ -110,8 +110,15 @@ export interface CreateAttachmentBody {
 export interface CreatedAttachment {
   id: string;
   ticket_id: string;
-  /** The storage key to upload the bytes to. Generated server-side, never chosen here. */
+  /** The storage key. Generated server-side, never chosen here. */
   upload_path: string;
+  /**
+   * A short-lived URL to PUT the bytes to, and the vendor token that goes with
+   * it. Null in a deployment configured without an object store, where the
+   * record still exists so the ticket can still be closed.
+   */
+  upload_url: string | null;
+  upload_token: string | null;
   upload_status: string;
   tag: string;
 }
@@ -210,5 +217,40 @@ export async function getTechnicianDay(
     ...options,
     query: { date },
   });
+  return response.data;
+}
+
+/** One visit with the work on it, as the technician's visit screen shows it. */
+export interface VisitDetail extends DayVisit {
+  /** Every ticket on the visit has reached done, incomplete or cancelled. */
+  all_tickets_terminal: boolean;
+}
+
+export async function getVisit(
+  client: ApiClient,
+  visitId: string,
+  options: RequestOptions = {},
+): Promise<VisitDetail> {
+  const response = await client.get<VisitDetail>(`/visits/${visitId}`, options);
+  return response.data;
+}
+
+/**
+ * A short-lived link to an attachment's bytes.
+ *
+ * Issued per request, after the same read check the ticket itself gets. There
+ * is no durable URL to cache: a link that outlived the permission that
+ * produced it would be a permission that cannot be revoked.
+ */
+export async function getTicketAttachmentUrl(
+  client: ApiClient,
+  ticketId: string,
+  attachmentId: string,
+  options: RequestOptions = {},
+): Promise<{ url: string; expires_in: number }> {
+  const response = await client.get<{ url: string; expires_in: number }>(
+    `/tickets/${ticketId}/attachments/${attachmentId}/url`,
+    options,
+  );
   return response.data;
 }
