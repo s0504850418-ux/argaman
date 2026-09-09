@@ -18,16 +18,16 @@ Status legend: **done** · **in progress** · **not started**
 | 3. Database                          | done        | full ERD as migrations, constraints enforced in the database    |
 | 4. Auth and authorization            | done        | RLS plus API-layer matrix, both proven independently            |
 | 5. Shared business rules             | done        | money, time, state machines, plans, overage, scheduling         |
-| 6. First vertical slice              | in progress | backend done; Admin web wired to the real API; mobile apps pending |
+| 6. First vertical slice              | done        | one flow end to end through all three clients on the real API    |
 | 7. Scheduling                        | not started | generator is written and tested; endpoints and jobs pending      |
-| 8. Technician app                    | not started |                                                                 |
-| 9. Offline                           | not started |                                                                 |
+| 8. Technician app                    | in progress | day view, visit and ticket flow, completion photo; offline pending |
+| 9. Offline                           | not started | photo queue state is visible; encrypted cache and queue pending  |
 | 10. SOS                              | not started | schema, state machine and escalation log in place                |
 | 11. Overage                          | not started | schema, state machine and approval rules in place                |
 | 12. Finance                          | not started | schema, invariants and financial rules in place                  |
 | 13. Notifications                    | not started | events and delivery records are written; adapters pending        |
 | 14. Admin interface                  | not started | tickets list, ticket detail and assignment exist from the slice   |
-| 15. Customer app                     | not started |                                                                 |
+| 15. Customer app                     | in progress | tickets, visits and ticket creation on the real API              |
 | 16. Hardening                        | not started |                                                                 |
 
 ---
@@ -69,6 +69,21 @@ Auth, a tickets list with status filters, a ticket detail page with its
 attachments and their upload state, and technician assignment. Pages render on
 the server and read through the shared typed client, so the access token never
 reaches the browser. No mock data anywhere.
+
+**All three clients, on the same API.** The customer opens a ticket from their
+phone, the office assigns it, the technician works it from theirs and closes it
+with the photo, and the customer sees the result — each through the same
+router, matrix and state machine. One shared session layer serves both installed
+apps: Supabase Auth with the session in the platform keychain, identity resolved
+through `GET /me`, and every business read and write through the typed client
+rather than through direct table access.
+
+**Attachments move through signed URLs.** A storage port sits beside the
+database port, so the vendor call lives only in the Deno entrypoint. A device
+never holds a storage credential — it receives a URL for one key, valid for
+minutes, issued only after the same permission check the ticket itself gets.
+The attachment record and its bytes stay separate, which is what lets a
+technician with no signal close a job they have genuinely finished.
 
 ---
 
@@ -139,6 +154,14 @@ governs business resources, and your own name is not one of them.
 **`GET /employees`** is the staff list behind the assignment form, and is the
 existing `employees (R)` row and nothing wider.
 
+**`GET /visits/:id`** is one visit with its tickets nested. Section 4 lists the
+visit list and the technician day but no single-visit read, and a technician
+arriving at a site has a visit id and nothing else.
+
+**`GET /tickets/:id/attachments/:attachmentId/url`** issues the short-lived
+signed link that section 4's `POST .../attachments` implies but does not name.
+Objects are private, so without it an uploaded photo could never be looked at.
+
 ---
 
 ## Deliberately not computed
@@ -186,3 +209,12 @@ real RLS engine.
 
 Test files run one at a time, because the database-backed suites truncate
 between cases.
+
+**What the suite does not reach.** Supabase Storage has no offline stand-in and
+cannot run without Docker, so the storage port is recorded rather than
+contacted. Everything this system decides about an attachment is still
+exercised for real — the permission check, the ticket lookup, the upload state,
+the key derived server-side, and the refusal to link to bytes that never
+arrived. What is unproven locally is whether Supabase returns a working URL for
+a key, which is Supabase's behaviour rather than this system's, and which the
+CI path against a real project does cover.
