@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "ARGAMAN Customer",
+    "slug": "argaman-customer",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "argaman-customer",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "co.il.argaman.argamancustomer"
+    },
+    "android": {
+      "package": "co.il.argaman.argamancustomer",
+      "edgeToEdgeEnabled": true
+    },
+    "plugins": ["expo-router", "expo-secure-store", "expo-image-picker"],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "argamanEnv": "local"
+    }
+  }
+}
