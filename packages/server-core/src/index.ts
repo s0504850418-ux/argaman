@@ -9,5 +9,6 @@ export * from './idempotency.ts';
 export * from './pagination.ts';
 export * from './repositories.ts';
 export * from './router.ts';
+export * from './scheduling-service.ts';
 export * from './storage.ts';
 export * from './routes/index.ts';

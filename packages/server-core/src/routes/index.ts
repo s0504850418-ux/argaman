@@ -3,6 +3,8 @@ import type { RouteDefinition } from '../router.ts';
 import { attachmentRoutes } from './attachments.ts';
 import { employeeRoutes } from './employees.ts';
 import { meRoutes } from './me.ts';
+import { planRoutes } from './plans.ts';
+import { schedulingRoutes } from './scheduling.ts';
 import { siteRoutes } from './sites.ts';
 import { ticketRoutes } from './tickets.ts';
 import { visitRoutes } from './visits.ts';
@@ -10,6 +12,8 @@ import { visitRoutes } from './visits.ts';
 export * from './attachments.ts';
 export * from './employees.ts';
 export * from './me.ts';
+export * from './plans.ts';
+export * from './scheduling.ts';
 export * from './sites.ts';
 export * from './tickets.ts';
 export * from './visits.ts';
@@ -18,6 +22,8 @@ export * from './visits.ts';
 export const allRoutes = [
   ...meRoutes,
   ...siteRoutes,
+  ...planRoutes,
+  ...schedulingRoutes,
   ...ticketRoutes,
   ...visitRoutes,
   ...attachmentRoutes,

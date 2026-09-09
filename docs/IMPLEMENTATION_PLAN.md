@@ -19,7 +19,7 @@ Status legend: **done** · **in progress** · **not started**
 | 4. Auth and authorization            | done        | RLS plus API-layer matrix, both proven independently            |
 | 5. Shared business rules             | done        | money, time, state machines, plans, overage, scheduling         |
 | 6. First vertical slice              | done        | one flow end to end through all three clients on the real API    |
-| 7. Scheduling                        | not started | generator is written and tested; endpoints and jobs pending      |
+| 7. Scheduling                        | done        | plan versioning, freeze, and the rolling generation job          |
 | 8. Technician app                    | in progress | day view, visit and ticket flow, completion photo; offline pending |
 | 9. Offline                           | not started | photo queue state is visible; encrypted cache and queue pending  |
 | 10. SOS                              | not started | schema, state machine and escalation log in place                |
@@ -161,6 +161,12 @@ arriving at a site has a visit id and nothing else.
 **`GET /tickets/:id/attachments/:attachmentId/url`** issues the short-lived
 signed link that section 4's `POST .../attachments` implies but does not name.
 Objects are private, so without it an uploaded photo could never be looked at.
+
+**`POST /scheduling/generate`** moves the rolling six-month window along. Doc 2
+section 11 calls for the job; section 4 has no endpoint for invoking one.
+Authorized as `site_plans` / create, which is the same row that permits
+changing a plan in the first place — generating a site's visits is the schedule
+half of applying one, not a new permission.
 
 ---
 
