@@ -20,8 +20,8 @@ Status legend: **done** · **in progress** · **not started**
 | 5. Shared business rules             | done        | money, time, state machines, plans, overage, scheduling         |
 | 6. First vertical slice              | done        | one flow end to end through all three clients on the real API    |
 | 7. Scheduling                        | done        | plan versioning, freeze, and the rolling generation job          |
-| 8. Technician app                    | in progress | day view, visit and ticket flow, completion photo; offline pending |
-| 9. Offline                           | not started | photo queue state is visible; encrypted cache and queue pending  |
+| 8. Technician app                    | done        | day view, visit and ticket flow, completion photo, offline       |
+| 9. Offline                           | done        | encrypted cache, both queues, conflict handling, section 9 tests |
 | 10. SOS                              | not started | schema, state machine and escalation log in place                |
 | 11. Overage                          | not started | schema, state machine and approval rules in place                |
 | 12. Finance                          | not started | schema, invariants and financial rules in place                  |
@@ -77,6 +77,16 @@ router, matrix and state machine. One shared session layer serves both installed
 apps: Supabase Auth with the session in the platform keychain, identity resolved
 through `GET /me`, and every business read and write through the typed client
 rather than through direct table access.
+
+**Work survives a bad signal.** The outbound queue, the separate photo queue
+and the sync algorithm live in one pure package, so all fifteen scenarios
+OFFLINE_SYNC_SPEC.md section 9 names run against the real router, the real
+matrix and a real database rather than through a simulator. Conflicts are
+decided by version and never by a clock; a refusal becomes a visible item
+carrying the server's own words; nothing is discarded without a person
+choosing it. On the device the cache is SQLite with SQLCipher, and a keystore
+that will not open degrades to memory and says so rather than writing a
+customer's addresses somewhere unencrypted.
 
 **Attachments move through signed URLs.** A storage port sits beside the
 database port, so the vendor call lives only in the Deno entrypoint. A device
