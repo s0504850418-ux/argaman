@@ -21,6 +21,7 @@
     "@supabase/supabase-js": "^2.116.0",
     "expo": "^57.0.21",
     "expo-constants": "^18.0.9",
+    "expo-crypto": "^15.0.7",
     "expo-image-picker": "^17.0.10",
     "expo-linking": "^8.0.8",
     "expo-router": "^57.0.20",

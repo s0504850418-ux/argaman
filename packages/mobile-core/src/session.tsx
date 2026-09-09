@@ -7,6 +7,7 @@ import { ApiClient, getMe } from '@argaman/api-client';
 import type { CurrentActor } from '@argaman/api-client';
 
 import { displayMessage, isSessionEnded } from './errors.ts';
+import { newClientChangeId } from './ids.ts';
 import { createMobileSupabaseClient } from './supabase.ts';
 import type { MobileSupabaseClient } from './supabase.ts';
 
@@ -83,6 +84,10 @@ export function SessionProvider(props: SessionProviderProps) {
           const { data } = await supabase.auth.getSession();
           return data.session?.access_token ?? null;
         },
+        // React Native does not guarantee globalThis.crypto.randomUUID, and a
+        // missing idempotency key is a rejected request rather than a
+        // degraded one.
+        newIdempotencyKey: newClientChangeId,
       }),
     [apiBaseUrl, supabase],
   );

@@ -41,7 +41,28 @@ const SUPABASE_ANON_KEY = requireEnv('SUPABASE_ANON_KEY');
  */
 const DATABASE_URL = requireEnv('SUPABASE_DB_URL');
 
+/*
+ * A DATE is a business date, and it stays a string.
+ *
+ * Both drivers parse a `date` column into a JavaScript Date by default, which
+ * attaches a time and a timezone to a value that has neither. The damage is
+ * not cosmetic: an IsoDate is what the cancellation windows and the visit
+ * generator are written against, and they read it by splitting on the dash.
+ * Handing them a Date is a runtime failure at the exact moment a customer
+ * tries to cancel.
+ *
+ * Overridden here rather than converted per query, because per query is one
+ * place per query to forget.
+ */
+const ISO_DATE_TYPE = {
+  to: 1082,
+  from: [1082],
+  serialize: (value: unknown) => value,
+  parse: (value: string) => value,
+};
+
 const sql = postgres(DATABASE_URL, {
+  types: { date: ISO_DATE_TYPE },
   // Edge Functions are short-lived and many can run at once, so each instance
   // holds a small pool rather than competing for the database's connection
   // budget.

@@ -39,6 +39,8 @@ export interface TicketRecord {
   created_at: Date;
   /** The date of the visit this ticket sits on, for the cancellation window. */
   visit_scheduled_date: IsoDate | null;
+  /** Its start time, so a client need not fetch the visit to show one line. */
+  visit_scheduled_start_time: string | null;
   /** An "after" attachment exists, whether or not its upload has finished. */
   has_after_photo: boolean;
 }
@@ -49,6 +51,7 @@ export async function loadTicket(sql: SqlExecutor, ticketId: string): Promise<Ti
             t.version, t.created_by_customer_user_id, t.created_by_employee_id,
             t.incomplete_reason, t.created_at,
             v.scheduled_date as visit_scheduled_date,
+            v.scheduled_start_time as visit_scheduled_start_time,
             exists (
               select 1 from public.ticket_attachments a
                where a.ticket_id = t.id

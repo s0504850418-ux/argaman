@@ -553,3 +553,196 @@ describe('what an error reveals', () => {
     expect(serialised).not.toContain('Bearer');
   });
 });
+
+describe('the visit a ticket sits on, carried with the ticket', () => {
+  /**
+   * The cancellation window is measured from the visit date, so a client
+   * holding a ticket but not its visit cannot tell whether the customer may
+   * still cancel. Making it fetch the site's visits to find one date is a
+   * request that grows with the site's history, so the date travels with the
+   * ticket instead.
+   */
+  it('is present the moment the ticket is created', async () => {
+    const created = await api.post(
+      '/tickets',
+      { site_id: world.customer.siteId, title: 'מקרר לא מקרר' },
+      { as: world.accountOwner.authUserId },
+    );
+
+    const ticket = expectData<{
+      visit_id: string | null;
+      visit_scheduled_date: string | null;
+      visit_scheduled_start_time: string | null;
+    }>(created);
+
+    expect(ticket.visit_id).toBe(world.visitId);
+    expect(ticket.visit_scheduled_date).toBe(today());
+    expect(ticket.visit_scheduled_start_time).toMatch(/^09:00/);
+  });
+
+  it('is null while the ticket has no visit', async () => {
+    // A site whose only visit is in the past has no next scheduled visit, so
+    // a new ticket opens unattached.
+    const lonelySite = await createSite(pool, world.customer.customerId, 'Bakery annex');
+    await createSitePlan(pool, lonelySite, world.ownerAdmin.employeeId);
+
+    const created = await api.post(
+      '/tickets',
+      { site_id: lonelySite, title: 'ללא ביקור' },
+      { as: world.officeStaff.authUserId },
+    );
+
+    const ticket = expectData<{
+      visit_id: string | null;
+      visit_scheduled_date: string | null;
+    }>(created);
+    expect(ticket.visit_id).toBeNull();
+    expect(ticket.visit_scheduled_date).toBeNull();
+  });
+
+  it('follows the ticket when management attaches it to a visit', async () => {
+    // A site with no scheduled visit, so the new ticket opens unattached and
+    // the attachment below is a real transition rather than a no-op.
+    const site = await createSite(pool, world.customer.customerId, 'Bakery depot');
+    const plan = await createSitePlan(pool, site, world.ownerAdmin.employeeId);
+
+    const created = await api.post(
+      '/tickets',
+      { site_id: site, title: 'לשייך לביקור' },
+      { as: world.officeStaff.authUserId },
+    );
+
+    // Scheduled only now, so the ticket above could not have picked it up as
+    // the site's next visit.
+    const later = await createVisit(pool, site, plan, { scheduledDate: '2027-01-04' });
+    const ticket = expectData<{ id: string; visit_scheduled_date: string | null }>(created);
+    expect(ticket.visit_scheduled_date).toBeNull();
+
+    // Attaching a ticket to a visit is a management action: the matrix gives
+    // office_staff cancel but not update_status on tickets.
+    const moved = await api.patch(
+      `/tickets/${ticket.id}/status`,
+      { status: 'assigned_to_visit', visit_id: later },
+      { as: world.ownerAdmin.authUserId },
+    );
+
+    expect(expectData<{ visit_scheduled_date: string }>(moved).visit_scheduled_date).toBe(
+      '2027-01-04',
+    );
+  });
+
+  it('appears on the list as well as on the single read', async () => {
+    await api.post(
+      '/tickets',
+      { site_id: world.customer.siteId, title: 'ברשימה גם כן' },
+      { as: world.accountOwner.authUserId },
+    );
+
+    const list = expectData<{ items: { visit_scheduled_date: string | null }[] }>(
+      await api.get('/tickets', { as: world.accountOwner.authUserId }),
+    );
+
+    expect(list.items[0]!.visit_scheduled_date).toBe(today());
+  });
+});
+
+describe('the customer cancellation window, through the API', () => {
+  /**
+   * STATE_MACHINES.md section 1: a customer may self-cancel a ticket until
+   * 16:00 on the day before its visit, "enforced at API layer, not DB". The
+   * deadline is a wall-clock time in a country that changes its UTC offset
+   * twice a year, so these cases pin the instant, not the elapsed hours.
+   *
+   * They also stand as the regression test for a defect this suite previously
+   * could not see: the driver returned `scheduled_date` as a Date, and the
+   * rule reads a business date by splitting it on the dash, so the window was
+   * never evaluated at all.
+   */
+  async function ticketOnVisitDated(date: string): Promise<string> {
+    const visitId = await createVisit(pool, world.customer.siteId, world.customer.sitePlanId, {
+      scheduledDate: date,
+    });
+    const created = await api.post(
+      '/tickets',
+      { site_id: world.customer.siteId, visit_id: visitId, title: 'לבדיקת חלון הביטול' },
+      { as: world.accountOwner.authUserId },
+    );
+    return expectData<{ id: string }>(created).id;
+  }
+
+  it('lets the customer cancel before 16:00 on the day before', async () => {
+    const ticketId = await ticketOnVisitDated('2027-01-04');
+
+    const response = await api.post(
+      `/tickets/${ticketId}/cancel`,
+      { reason: 'כבר לא נדרש' },
+      // 13:00Z is 15:00 in Israel in January — an hour inside the window.
+      { as: world.accountOwner.authUserId, now: new Date('2027-01-03T13:00:00.000Z') },
+    );
+
+    expect(response.status).toBe(200);
+    expect(expectData<{ status: string }>(response).status).toBe('cancelled');
+  });
+
+  it('refuses the customer once 16:00 on the day before has passed', async () => {
+    const ticketId = await ticketOnVisitDated('2027-01-04');
+
+    const response = await api.post(
+      `/tickets/${ticketId}/cancel`,
+      { reason: 'מאוחר מדי' },
+      // 14:00Z is exactly 16:00 in Israel in January: the deadline itself.
+      { as: world.accountOwner.authUserId, now: new Date('2027-01-03T14:00:00.000Z') },
+    );
+
+    expect(response.status).toBe(409);
+    expect(errorCode(response)).toBe('CANCELLATION_WINDOW_CLOSED');
+  });
+
+  it('measures the deadline in wall-clock time across the summer offset', async () => {
+    const ticketId = await ticketOnVisitDated('2027-07-05');
+
+    // 13:00Z is 16:00 in Israel in July, when the offset is +03:00. The same
+    // instant is inside the window in January and outside it in July, which is
+    // exactly what a fixed-offset implementation would get wrong.
+    const response = await api.post(
+      `/tickets/${ticketId}/cancel`,
+      { reason: 'קיץ' },
+      { as: world.accountOwner.authUserId, now: new Date('2027-07-04T13:00:00.000Z') },
+    );
+
+    expect(errorCode(response)).toBe('CANCELLATION_WINDOW_CLOSED');
+  });
+
+  it('does not apply the window to the office, which may cancel at any time', async () => {
+    const ticketId = await ticketOnVisitDated('2027-01-04');
+
+    const response = await api.post(
+      `/tickets/${ticketId}/cancel`,
+      { reason: 'ביטול מהמשרד' },
+      { as: world.officeStaff.authUserId, now: new Date('2027-01-03T20:00:00.000Z') },
+    );
+
+    expect(response.status).toBe(200);
+  });
+
+  it('keeps a ticket with no visit cancellable, having nothing to be late for', async () => {
+    const lonelySite = await createSite(pool, world.customer.customerId, 'Bakery kiosk');
+    await createSitePlan(pool, lonelySite, world.ownerAdmin.employeeId);
+    const created = await api.post(
+      '/tickets',
+      { site_id: lonelySite, title: 'ללא ביקור' },
+      { as: world.officeStaff.authUserId },
+    );
+    const ticketId = expectData<{ id: string }>(created).id;
+
+    // The site employee has no access row for this site, so the account owner
+    // is the customer-side caller here.
+    const response = await api.post(
+      `/tickets/${ticketId}/cancel`,
+      { reason: 'לא רלוונטי' },
+      { as: world.accountOwner.authUserId },
+    );
+
+    expect(response.status).toBe(200);
+  });
+});

@@ -27,6 +27,9 @@ export interface TicketSummary {
   priority: TicketPriority;
   version: number;
   incomplete_reason: string | null;
+  /** The date and time of the visit this ticket sits on, when it has one. */
+  visit_scheduled_date: string | null;
+  visit_scheduled_start_time: string | null;
   created_at: string;
 }
 

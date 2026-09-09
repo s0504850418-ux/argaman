@@ -4,7 +4,23 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { Client, Pool } from 'pg';
+import { Client, Pool, types as pgTypes } from 'pg';
+
+/*
+ * A DATE is a business date, and it stays a string.
+ *
+ * node-postgres parses a `date` column into a JavaScript Date at local
+ * midnight, which attaches a time and a timezone to a value that has neither.
+ * An IsoDate is what the cancellation windows and the visit generator are
+ * written against, and they read it by splitting on the dash, so a Date is a
+ * runtime failure rather than an off-by-one.
+ *
+ * The production driver is configured the same way in
+ * supabase/functions/api/index.ts. Both must agree, or the suite proves
+ * something about a system that is not the one deployed.
+ */
+const POSTGRES_DATE_OID = 1082;
+pgTypes.setTypeParser(POSTGRES_DATE_OID, (value: string) => value);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, '..', '..');

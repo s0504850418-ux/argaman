@@ -96,7 +96,11 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          returning id, site_id, visit_id, title, description, status, priority, version,
                    created_by_customer_user_id, created_by_employee_id, incomplete_reason,
-                   created_at`,
+                   created_at,
+                   (select scheduled_date from public.visits where id = tickets.visit_id)
+                     as visit_scheduled_date,
+                   (select scheduled_start_time from public.visits where id = tickets.visit_id)
+                     as visit_scheduled_start_time`,
         [
           siteId,
           visitId,
@@ -247,7 +251,11 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
             and ($6::int is null or version = $6::int)
           returning id, site_id, visit_id, title, description, status, priority, version,
                     created_by_customer_user_id, created_by_employee_id, incomplete_reason,
-                    created_at`,
+                    created_at,
+                    (select scheduled_date from public.visits where id = tickets.visit_id)
+                      as visit_scheduled_date,
+                    (select scheduled_start_time from public.visits where id = tickets.visit_id)
+                      as visit_scheduled_start_time`,
         [
           ticket.id,
           body.status,
@@ -357,6 +365,7 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
               t.version, t.created_by_customer_user_id, t.created_by_employee_id,
               t.incomplete_reason, t.created_at,
               v.scheduled_date as visit_scheduled_date,
+              v.scheduled_start_time as visit_scheduled_start_time,
               false as has_after_photo
          from public.tickets t
          left join public.visits v on v.id = t.visit_id
@@ -466,6 +475,16 @@ function serialiseTicket(ticket: TicketRecord) {
     priority: ticket.priority,
     version: ticket.version,
     incomplete_reason: ticket.incomplete_reason,
+    /*
+     * The visit's date and time travel with the ticket.
+     *
+     * The cancellation window is measured from the visit date, so a client
+     * that has a ticket but not its visit cannot tell whether the customer may
+     * still cancel — and making it fetch the site's visits to find one date is
+     * a request that grows with the site's history.
+     */
+    visit_scheduled_date: ticket.visit_scheduled_date,
+    visit_scheduled_start_time: ticket.visit_scheduled_start_time,
     created_at: toIsoString(ticket.created_at),
   };
 }
