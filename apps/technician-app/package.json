@@ -15,6 +15,7 @@
     "@argaman/api-client": "workspace:*",
     "@argaman/business-rules": "workspace:*",
     "@argaman/mobile-core": "workspace:*",
+    "@argaman/offline-core": "workspace:*",
     "@argaman/shared-types": "workspace:*",
     "@argaman/shared-validation": "workspace:*",
     "@react-native-community/netinfo": "^11.4.1",

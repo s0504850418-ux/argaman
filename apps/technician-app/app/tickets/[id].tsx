@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { getTicket, listTicketAttachments, updateTicketStatus } from '@argaman/api-client';
+import { getTicket, listTicketAttachments } from '@argaman/api-client';
 import { evaluateTicketTransition } from '@argaman/business-rules';
 import {
   Badge,
@@ -29,7 +29,9 @@ import {
 } from '@argaman/shared-types';
 import type { IsoDate } from '@argaman/shared-types';
 
-import { capturePhoto, preparePhoto, uploadPhoto } from '@/lib/photos';
+import { SyncBanner } from '@/components/sync-banner';
+import { useOffline } from '@/lib/offline';
+import { capturePhoto, preparePhoto } from '@/lib/photos';
 
 /**
  * The screen a technician actually works from.
@@ -46,7 +48,8 @@ import { capturePhoto, preparePhoto, uploadPhoto } from '@/lib/photos';
  * person. The upload state is shown instead, so nobody has to wonder.
  */
 export default function TicketScreen() {
-  const { api, supabase, actor } = useSession();
+  const { api, actor } = useSession();
+  const { engine, syncNow, refresh, photos: queuedPhotos } = useOffline();
   const params = useLocalSearchParams<{ id: string }>();
   const ticketId = params.id;
 
@@ -85,9 +88,17 @@ export default function TicketScreen() {
 
   // The record is what the rule needs; a failed upload does not count, because
   // those bytes are not coming.
-  const hasAfterPhoto = attachments.some(
-    (attachment) => attachment.tag === 'after' && attachment.upload_status !== 'failed',
-  );
+  /*
+   * A queued photo counts.
+   *
+   * The rule is that the work was photographed, not that the bytes have
+   * arrived. A technician in a basement has photographed it, and the record
+   * the queue will create is what the state machine asks for.
+   */
+  const hasAfterPhoto =
+    attachments.some(
+      (attachment) => attachment.tag === 'after' && attachment.upload_status !== 'failed',
+    ) || queuedPhotos.some((photo) => photo.ticketId === ticket.id && photo.tag === 'after');
 
   const transitionActor =
     actor?.actor_type === 'employee'
@@ -108,35 +119,64 @@ export default function TicketScreen() {
     }).ok;
   };
 
+  /**
+   * Every status change goes through the queue, online or not.
+   *
+   * One path rather than two: a change made in a basement and a change made in
+   * the office car park have to end up in the same place, and a screen that
+   * branched on connectivity would have two ways to be wrong. With a signal the
+   * drain runs immediately and the round trip is the same; without one, the
+   * change waits, visibly.
+   */
   const move = (to: 'in_progress' | 'done' | 'incomplete', reason?: string) => {
-    if (busy) return;
+    if (busy || engine === null) return;
     setBusy(true);
     setActionError(null);
     setActionReference(null);
     setNotice(null);
 
-    updateTicketStatus(api, ticket.id, {
-      status: to,
-      incomplete_reason: reason ?? null,
-      expected_version: ticket.version,
-      client_change_id: newClientChangeId(),
-    })
-      .then(() => {
+    void (async () => {
+      try {
+        await engine.queueChange({
+          entity: 'ticket',
+          entityId: ticket.id,
+          operation: {
+            kind: 'ticket_status',
+            status: to,
+            incomplete_reason: reason ?? null,
+            note: null,
+          },
+          // The version this screen was rendered from. If the office moved the
+          // ticket meanwhile, this conflicts rather than overwriting them.
+          localBaseVersion: ticket.version,
+          clientChangeId: newClientChangeId(),
+        });
+
+        const report = await syncNow();
         setShowIncomplete(false);
         setIncompleteReason('');
+
+        if (report !== null && report.conflicted > 0) {
+          setActionError('הקריאה עודכנה במשרד בזמן שהייתם מנותקים. בדקו במסך הסנכרון.');
+        } else if (report !== null && report.rejected > 0) {
+          setActionError('העדכון נדחה. פרטים במסך הסנכרון.');
+        } else if (report === null || report.applied + report.alreadyApplied === 0) {
+          setNotice('העדכון נשמר במכשיר ויישלח כשתהיה רשת.');
+        }
+
+        await refresh();
         state.reload();
-      })
-      .catch((thrown: unknown) => {
+      } catch (thrown: unknown) {
         setActionError(displayMessage(thrown));
         setActionReference(errorReference(thrown));
-      })
-      .finally(() => {
+      } finally {
         setBusy(false);
-      });
+      }
+    })();
   };
 
   const takePhoto = () => {
-    if (busy) return;
+    if (busy || engine === null) return;
     setBusy(true);
     setActionError(null);
     setNotice(null);
@@ -151,22 +191,23 @@ export default function TicketScreen() {
         if (captured.kind === 'cancelled') return;
 
         const prepared = await preparePhoto(captured.uri);
-        const result = await uploadPhoto({
-          api,
-          supabase,
+
+        // Queued rather than uploaded here. Section 6 keeps images off the path
+        // a status change takes, so a slow photo never holds up closing a job —
+        // and the record it produces is what satisfies the mandatory photo rule
+        // either way.
+        await engine.queuePhoto({
           ticketId: ticket.id,
-          photo: prepared,
+          localUri: prepared.uri,
+          sizeBytes: prepared.sizeBytes,
+          mimeType: prepared.mimeType,
           tag: 'after',
           clientChangeId: newClientChangeId(),
         });
 
-        // The record exists either way, so the ticket is closable either way.
-        // Saying which happened is the honest version of "saved".
-        setNotice(
-          result.uploaded
-            ? 'התמונה נשמרה והועלתה.'
-            : (result.uploadError ?? 'התמונה נשמרה, ההעלאה תושלם מאוחר יותר.'),
-        );
+        await syncNow();
+        await refresh();
+        setNotice('התמונה נשמרה.');
         state.reload();
       } catch (thrown: unknown) {
         setActionError(displayMessage(thrown));
@@ -193,6 +234,7 @@ export default function TicketScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      <SyncBanner />
       <Text style={styles.title}>{ticket.title}</Text>
       <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
 

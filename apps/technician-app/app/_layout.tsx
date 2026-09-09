@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Loading, SessionProvider, useSession } from '@argaman/mobile-core';
 
 import { publicEnv } from '@/lib/env';
+import { OfflineProvider } from '@/lib/offline';
 
 /**
  * The technician app's root.
@@ -26,7 +27,11 @@ export default function RootLayout() {
         supabaseAnonKey={env.EXPO_PUBLIC_SUPABASE_ANON_KEY}
         apiBaseUrl={env.EXPO_PUBLIC_API_BASE_URL}
       >
-        <AuthenticatedNavigator />
+        {/* Inside the session, because the queue and the cache belong to one
+            technician and are wiped when they sign out. */}
+        <OfflineProvider>
+          <AuthenticatedNavigator />
+        </OfflineProvider>
       </SessionProvider>
     </SafeAreaProvider>
   );

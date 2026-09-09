@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { getVisit, updateVisitStatus } from '@argaman/api-client';
+import { getVisit } from '@argaman/api-client';
 import { evaluateVisitTransition } from '@argaman/business-rules';
 import type { IsoDate } from '@argaman/shared-types';
 import {
@@ -23,6 +23,9 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
+import { SyncBanner } from '@/components/sync-banner';
+import { useOffline } from '@/lib/offline';
+
 import {
   TICKET_PRIORITY_LABELS,
   TICKET_STATUS_LABELS,
@@ -42,6 +45,7 @@ import {
  */
 export default function VisitScreen() {
   const { api, actor } = useSession();
+  const { engine, syncNow, refresh } = useOffline();
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const visitId = params.id;
@@ -69,29 +73,37 @@ export default function VisitScreen() {
 
   const visit = state.data;
 
+  /** Queued like every other change, so one path covers both connectivities. */
   const move = (status: 'in_progress' | 'completed') => {
-    if (busy) return;
+    if (busy || engine === null) return;
     setBusy(true);
     setActionError(null);
     setActionReference(null);
 
-    updateVisitStatus(api, visit.id, {
-      status,
-      // The version the screen was rendered from. If the office moved the
-      // visit in the meantime this conflicts rather than overwriting them.
-      expected_version: visit.version,
-      client_change_id: newClientChangeId(),
-    })
-      .then(() => {
+    void (async () => {
+      try {
+        await engine.queueChange({
+          entity: 'visit',
+          entityId: visit.id,
+          operation: { kind: 'visit_status', status },
+          localBaseVersion: visit.version,
+          clientChangeId: newClientChangeId(),
+        });
+
+        const report = await syncNow();
+        if (report !== null && report.conflicted + report.rejected > 0) {
+          setActionError('העדכון לא התקבל. פרטים במסך הסנכרון.');
+        }
+
+        await refresh();
         state.reload();
-      })
-      .catch((thrown: unknown) => {
+      } catch (thrown: unknown) {
         setActionError(displayMessage(thrown));
         setActionReference(errorReference(thrown));
-      })
-      .finally(() => {
+      } finally {
         setBusy(false);
-      });
+      }
+    })();
   };
 
   const transitionActor =
@@ -126,6 +138,7 @@ export default function VisitScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      <SyncBanner />
       <Text style={styles.siteName}>{visit.site_name}</Text>
       <Text style={styles.address}>{visit.site_address}</Text>
       <Badge label={labelFor(VISIT_STATUS_LABELS, visit.status)} />

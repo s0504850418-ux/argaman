@@ -1,100 +1,235 @@
-import { useCallback } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { getTechnicianDay, listTicketAttachments } from '@argaman/api-client';
-import { businessDate } from '@argaman/business-rules';
 import {
+  Badge,
+  Button,
   Card,
   Empty,
   ErrorPanel,
-  Loading,
   Row,
   SectionTitle,
   formatInstant,
-  useAsync,
-  useSession,
 } from '@argaman/mobile-core';
-import { ATTACHMENT_TAG_LABELS, UPLOAD_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import type { ConflictRecord } from '@argaman/offline-core';
+import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+
+import { useOffline } from '@/lib/offline';
 
 /**
  * What has not finished travelling yet.
  *
- * OFFLINE_SYNC_SPEC.md section 8 requires a dedicated screen listing pending
- * and failed items, because a technician who closed a job needs to be able to
+ * OFFLINE_SYNC_SPEC.md §8 requires this screen: a list of pending and failed
+ * items with retry controls, for when automatic retry has exhausted its backoff
+ * and needs a manual nudge. A technician who closed a job needs to be able to
  * check that it actually left the device rather than assume it.
  *
- * Today it lists the photo queue, which is the half that exists: an attachment
- * whose record reached the server while its bytes have not. The outbound
- * change queue is the other half and arrives with the offline layer; until
- * then every status change is written straight through, so a change that
- * succeeded is a change that is on the server, and one that failed was
- * reported at the moment it failed.
+ * Failed items sit at the top, because those are the ones that will not resolve
+ * on their own.
  */
 export default function SyncStatusScreen() {
-  const { api, actor } = useSession();
-  const employeeId = actor?.id ?? null;
-  const today = businessDate(new Date());
+  const { changes, photos, summary, online, degraded, store, syncNow, refresh } = useOffline();
 
-  const load = useCallback(async () => {
-    if (employeeId === null) return [];
+  const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-    const day = await getTechnicianDay(api, employeeId, today);
-    const ticketIds = day.visits.flatMap((visit) =>
-      visit.tickets.map((ticket) => ({ id: ticket.id, title: ticket.title })),
-    );
+  const loadConflicts = useCallback(async () => {
+    if (store === null) return;
+    setConflicts(await store.listConflicts());
+  }, [store]);
 
-    // Bounded by the day, which is a handful of tickets. An unbounded sweep of
-    // every ticket the technician has ever touched is exactly the request that
-    // fails on the connection this screen exists to diagnose.
-    const perTicket = await Promise.all(
-      ticketIds.map(async (ticket) => {
-        const attachments = await listTicketAttachments(api, ticket.id);
-        return attachments
-          .filter((attachment) => attachment.upload_status !== 'uploaded')
-          .map((attachment) => ({ ...attachment, ticketTitle: ticket.title }));
-      }),
-    );
+  useEffect(() => {
+    void loadConflicts();
+  }, [loadConflicts, changes]);
 
-    return perTicket.flat();
-  }, [api, employeeId, today]);
+  const retryAll = () => {
+    if (busy || store === null) return;
+    setBusy(true);
+    setError(null);
 
-  const state = useAsync(load, [api, employeeId, today]);
+    void (async () => {
+      try {
+        // A manual nudge clears the backoff, which is the whole point of the
+        // control: the policy is there to pace an automatic retry, not to make
+        // a technician wait when they are standing in coverage.
+        for (const change of changes) {
+          if (change.status !== 'failed') {
+            await store.updateChange(change.id, { nextAttemptAt: null });
+          }
+        }
+        for (const photo of photos) {
+          if (photo.status !== 'failed') {
+            await store.updatePhoto(photo.id, { nextAttemptAt: null });
+          }
+        }
+        await syncNow();
+        await loadConflicts();
+      } catch {
+        setError('הסנכרון נכשל. נסו שוב.');
+      } finally {
+        setBusy(false);
+      }
+    })();
+  };
 
-  if (state.loading) return <Loading label="בודק מצב סנכרון…" />;
+  /**
+   * Retries one refused item.
+   *
+   * A conflicted or rejected change is put back as pending, which is the only
+   * honest "try again": the technician has read what went wrong and decided
+   * their change still stands. The server judges it afresh — against the
+   * version it holds now — and refuses again if it should.
+   */
+  const retryOne = (id: string) => {
+    if (busy || store === null) return;
+    setBusy(true);
 
-  if (state.error !== null) {
-    return (
-      <View style={styles.padded}>
-        <ErrorPanel message={state.error} reference={state.errorReference} onRetry={state.reload} />
-      </View>
-    );
-  }
+    void (async () => {
+      try {
+        await store.updateChange(id, {
+          status: 'pending',
+          attempts: 0,
+          nextAttemptAt: null,
+          lastError: null,
+        });
+        await refresh();
+        await syncNow();
+        await loadConflicts();
+      } finally {
+        setBusy(false);
+      }
+    })();
+  };
 
-  const pending = state.data ?? [];
+  const discard = (id: string) => {
+    if (busy || store === null) return;
+    setBusy(true);
+    void (async () => {
+      try {
+        await store.removeChange(id);
+        await refresh();
+      } finally {
+        setBusy(false);
+      }
+    })();
+  };
+
+  const describe = (operation: { kind: string; status: string }): string =>
+    operation.kind === 'ticket_status'
+      ? `שינוי סטטוס קריאה ל־${labelFor(TICKET_STATUS_LABELS, operation.status)}`
+      : `שינוי סטטוס ביקור ל־${labelFor(VISIT_STATUS_LABELS, operation.status)}`;
+
+  const nothingWaiting = changes.length === 0 && photos.length === 0 && conflicts.length === 0;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <SectionTitle>תמונות שממתינות להעלאה</SectionTitle>
-      {pending.length === 0 ? (
-        <Empty label="הכול מסונכרן. אין פריטים ממתינים." />
-      ) : (
-        pending.map((item) => (
-          <Card key={item.id}>
-            <Text style={styles.title}>{item.ticketTitle}</Text>
-            <Row label="סוג" value={labelFor(ATTACHMENT_TAG_LABELS, item.tag)} />
-            <Row label="מצב" value={labelFor(UPLOAD_STATUS_LABELS, item.upload_status)} />
-            <Row label="נוצר" value={formatInstant(item.created_at)} />
-          </Card>
-        ))
+      <Card>
+        <Row label="חיבור" value={online ? 'מחובר' : 'לא מחובר'} />
+        <Row label="ממתינים לשליחה" value={String(summary.pendingChanges)} />
+        <Row label="תמונות בהמתנה" value={String(summary.pendingPhotos)} />
+        <Row label="דורשים טיפול" value={String(summary.failed)} />
+      </Card>
+
+      {degraded ? (
+        <ErrorPanel message="האחסון המוצפן אינו זמין במכשיר זה. נתונים נשמרים עד לסגירת האפליקציה בלבד." />
+      ) : null}
+      {error === null ? null : <ErrorPanel message={error} />}
+
+      <Button
+        label={busy ? 'מסנכרן…' : 'סנכרון עכשיו'}
+        onPress={retryAll}
+        disabled={busy || !online}
+      />
+
+      {nothingWaiting ? <Empty label="הכול מסונכרן. אין פריטים ממתינים." /> : null}
+
+      {conflicts.length === 0 ? null : (
+        <>
+          <SectionTitle>התנגשויות</SectionTitle>
+          {conflicts.map((conflict) => (
+            <Card key={conflict.id}>
+              <Text style={styles.title}>{describe(conflict.attemptedOperation)}</Text>
+              <Text style={styles.body}>
+                הפריט עודכן במקום אחר בזמן שהייתם מנותקים. השינוי שלכם לא הוחל.
+              </Text>
+              <Row label="במערכת כעת" value={serverStatus(conflict.serverState) ?? 'לא ידוע'} />
+              <Row label="זוהה" value={formatInstant(conflict.detectedAt)} />
+            </Card>
+          ))}
+        </>
       )}
-      <Text style={styles.note}>הרשימה מציגה את הקריאות של היום.</Text>
+
+      {changes.length === 0 ? null : (
+        <>
+          <SectionTitle>שינויים</SectionTitle>
+          {[...changes]
+            .sort((left, right) =>
+              left.status === right.status ? 0 : left.status === 'failed' ? -1 : 1,
+            )
+            .map((change) => (
+              <Card key={change.id}>
+                <Text style={styles.title}>{describe(change.operation)}</Text>
+                <Badge label={change.status === 'failed' ? 'דורש טיפול' : 'ממתין'} />
+                <Row label="נוצר" value={formatInstant(change.clientTimestamp)} />
+                <Row label="ניסיונות" value={String(change.attempts)} />
+                {change.lastError === null ? null : (
+                  <Text style={styles.error}>{change.lastError}</Text>
+                )}
+                {change.status === 'failed' ? (
+                  <>
+                    <Button
+                      label="נסו שוב"
+                      tone="secondary"
+                      onPress={() => retryOne(change.id)}
+                      disabled={busy}
+                    />
+                    {/* Discarding is a decision, never something that happens
+                        on its own — and only a person who has read the reason
+                        gets to make it. */}
+                    <Button
+                      label="ביטול השינוי"
+                      tone="danger"
+                      onPress={() => discard(change.id)}
+                      disabled={busy}
+                    />
+                  </>
+                ) : null}
+              </Card>
+            ))}
+        </>
+      )}
+
+      {photos.length === 0 ? null : (
+        <>
+          <SectionTitle>תמונות</SectionTitle>
+          {photos.map((photo) => (
+            <Card key={photo.id}>
+              <Text style={styles.title}>תיעוד לקריאה</Text>
+              <Badge label={photo.status === 'failed' ? 'דורש טיפול' : 'ממתין להעלאה'} />
+              <Row label="צולם" value={formatInstant(photo.clientTimestamp)} />
+              <Row label="ניסיונות" value={String(photo.attempts)} />
+              {photo.lastError === null ? null : (
+                <Text style={styles.error}>{photo.lastError}</Text>
+              )}
+            </Card>
+          ))}
+        </>
+      )}
     </ScrollView>
   );
 }
 
+function serverStatus(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null) return null;
+  const status = (state as { status?: unknown }).status;
+  if (typeof status !== 'string') return null;
+  return labelFor({ ...TICKET_STATUS_LABELS, ...VISIT_STATUS_LABELS }, status);
+}
+
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
-  padded: { flex: 1, padding: 16 },
   title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  note: { fontSize: 12, textAlign: 'right', opacity: 0.6, marginTop: 8 },
+  body: { fontSize: 14, textAlign: 'right', opacity: 0.8 },
+  error: { fontSize: 13, textAlign: 'right', color: '#7f1d1d' },
 });

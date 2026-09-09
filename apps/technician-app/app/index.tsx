@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getTechnicianDay } from '@argaman/api-client';
+import type { TechnicianDay } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import {
   Badge,
@@ -15,6 +16,7 @@ import {
   formatIsoDateLong,
   formatLocalTime,
   formatMinutes,
+  isOffline,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
@@ -24,6 +26,9 @@ import {
   VISIT_STATUS_LABELS,
   labelFor,
 } from '@argaman/shared-types';
+
+import { SyncBanner } from '@/components/sync-banner';
+import { useOffline } from '@/lib/offline';
 
 /**
  * The technician's day.
@@ -38,6 +43,7 @@ import {
  */
 export default function DayViewScreen() {
   const { api, actor, actorError, reloadActor } = useSession();
+  const { store } = useOffline();
   const router = useRouter();
 
   const today = businessDate(new Date());
@@ -45,12 +51,28 @@ export default function DayViewScreen() {
 
   const employeeId = actor?.id ?? null;
 
-  const load = useCallback(async () => {
+  /**
+   * The server when it can be reached, the cache when it cannot.
+   *
+   * OFFLINE_SYNC_SPEC.md §1 requires the already-loaded day to be viewable with
+   * zero connectivity — the addresses, the tickets, the notes. A technician
+   * standing outside a locked kitchen needs the phone number, and an error
+   * screen is not an acceptable answer when the answer is already on the
+   * device.
+   */
+  const load = useCallback(async (): Promise<TechnicianDay | null> => {
     if (employeeId === null) return null;
-    return getTechnicianDay(api, employeeId, date);
-  }, [api, employeeId, date]);
+    try {
+      return await getTechnicianDay(api, employeeId, date);
+    } catch (thrown: unknown) {
+      if (!isOffline(thrown) || store === null) throw thrown;
+      const cached = await store.getDay(date);
+      if (cached === null) throw thrown;
+      return cached.payload as TechnicianDay;
+    }
+  }, [api, employeeId, date, store]);
 
-  const state = useAsync(load, [api, employeeId, date]);
+  const state = useAsync(load, [api, employeeId, date, store]);
 
   if (actorError !== null) {
     return (
@@ -67,6 +89,8 @@ export default function DayViewScreen() {
 
   return (
     <View style={styles.screen}>
+      <SyncBanner />
+
       <View style={styles.dayTabs}>
         {days.map((value, index) => (
           <Pressable

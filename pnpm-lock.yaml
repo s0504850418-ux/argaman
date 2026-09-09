@@ -172,6 +172,9 @@ importers:
       '@argaman/mobile-core':
         specifier: workspace:*
         version: link:../../packages/mobile-core
+      '@argaman/offline-core':
+        specifier: workspace:*
+        version: link:../../packages/offline-core
       '@argaman/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
