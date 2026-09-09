@@ -6,6 +6,7 @@ export * from './errors.ts';
 export * from './events.ts';
 export * from './http.ts';
 export * from './idempotency.ts';
+export * from './pagination.ts';
 export * from './repositories.ts';
 export * from './router.ts';
 export * from './routes/index.ts';

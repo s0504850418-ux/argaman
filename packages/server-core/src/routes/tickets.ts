@@ -27,6 +27,7 @@ import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
 import { success } from '../http.ts';
+import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import {
   findNextScheduledVisit,
   findNotifiableCustomerUsers,
@@ -393,13 +394,15 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
         context.actor.kind === 'employee' && context.actor.role === 'technician'
           ? context.actor.employeeId
           : null,
-        decodeCursor(query.cursor ?? null),
+        decodeSingleCursor(query.cursor),
         query.limit,
       ],
     );
 
     const nextCursor =
-      rows.length === query.limit ? encodeCursor(rows[rows.length - 1]!.created_at) : null;
+      rows.length === query.limit
+        ? encodeCursor(toIsoString(rows[rows.length - 1]!.created_at))
+        : null;
 
     return {
       status: 200,
@@ -463,32 +466,8 @@ function serialiseTicket(ticket: TicketRecord) {
     priority: ticket.priority,
     version: ticket.version,
     incomplete_reason: ticket.incomplete_reason,
-    created_at:
-      ticket.created_at instanceof Date ? ticket.created_at.toISOString() : ticket.created_at,
+    created_at: toIsoString(ticket.created_at),
   };
-}
-
-/**
- * Cursor pagination, per API_CONTRACTS.md section 6.
- *
- * Offset pagination skips or repeats rows when the underlying set changes
- * between pages, and visits are created in bulk, so the set does change.
- *
- * btoa rather than Buffer, so the same code runs in Deno and in Node without a
- * polyfill; the cursor is an ASCII timestamp, which is all btoa handles.
- */
-function encodeCursor(createdAt: Date | string): string {
-  const iso = createdAt instanceof Date ? createdAt.toISOString() : createdAt;
-  return btoa(iso);
-}
-
-function decodeCursor(cursor: string | null): string | null {
-  if (cursor === null || cursor === '') return null;
-  try {
-    return atob(cursor);
-  } catch {
-    return null;
-  }
 }
 
 export const ticketRoutes = [

@@ -388,6 +388,21 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
  */
 export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
   {
+    resource: 'sites',
+    action: 'read',
+    scopes: { primary_account_owner: A, site_employee: A },
+    note:
+      'Derived, not transcribed. The customer half of PERMISSION_MATRIX.md has no sites row, ' +
+      'but its own heading scopes every customer permission to the site access list held by ' +
+      'the customer_user, API_CONTRACTS.md section 4 names the customer explicitly as an ' +
+      'audience of GET /sites (customer: sites the logged-in customer_user has access to), ' +
+      'and the RLS policy sites_select already grants exactly that. Default-deny here would ' +
+      'leave the API layer alone contradicting both the contract and the data layer. Read ' +
+      'only: create, update and delete stay absent and therefore denied. Bounded by tenant ' +
+      'scope, so it reveals nothing a customer cannot already read — site name and address ' +
+      'are returned inside every visit they may see.',
+  },
+  {
     resource: 'visits',
     action: 'read',
     scopes: { primary_account_owner: A, site_employee: A },

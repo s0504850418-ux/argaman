@@ -247,3 +247,31 @@ export async function findNotifiableCustomerUsers(
     [siteId],
   );
 }
+
+/**
+ * Whether a technician has any assignment at a site.
+ *
+ * This is what the matrix's "sites (R): technician ✔* (sites with a visit
+ * assigned to them)" means as a concrete predicate. Assignment history counts,
+ * not just today's work: a technician who worked a site last week should still
+ * be able to open its details from a ticket they closed there.
+ */
+export async function isTechnicianAtSite(
+  sql: SqlExecutor,
+  siteId: string,
+  employeeId: string,
+): Promise<boolean> {
+  const rows = await sql.query<{ exists: boolean }>(
+    `select exists (
+       select 1
+         from public.visit_assignments va
+         join public.visits v on v.id = va.visit_id
+        where v.site_id = $1
+          and va.employee_id = $2
+          and va.deleted_at is null
+          and v.deleted_at is null
+     ) as exists`,
+    [siteId, employeeId],
+  );
+  return rows[0]?.exists ?? false;
+}

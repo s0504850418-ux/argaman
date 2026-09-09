@@ -1,4 +1,6 @@
 import type {
+  CustomerUserRole,
+  EmployeeRole,
   ResponseMeta,
   TicketPriority,
   TicketStatus,
@@ -63,6 +65,70 @@ export interface TicketAttachmentSummary {
 export interface ListResult<T> {
   items: T[];
   meta: ResponseMeta;
+}
+
+/**
+ * The signed-in identity, as the server resolved it.
+ *
+ * A Supabase JWT says which auth identity is calling and nothing else, so this
+ * is how an app learns whether it is holding a technician or a customer, and
+ * which sites that identity may reach.
+ */
+export interface CurrentActor {
+  actor_type: 'employee' | 'customer_user';
+  id: string;
+  full_name: string;
+  role: EmployeeRole | CustomerUserRole;
+  customer_id: string | null;
+  customer_name: string | null;
+  all_sites: boolean;
+  site_ids: string[];
+}
+
+export async function getMe(
+  client: ApiClient,
+  options: RequestOptions = {},
+): Promise<CurrentActor> {
+  const response = await client.get<CurrentActor>('/me', options);
+  return response.data;
+}
+
+export interface SiteSummary {
+  id: string;
+  customer_id: string;
+  customer_name: string;
+  name: string;
+  address: string;
+  service_area: string | null;
+  status: string;
+}
+
+export interface ListSitesParams {
+  customer_id?: string | undefined;
+  status?: string | undefined;
+  cursor?: string | null | undefined;
+  limit?: number | undefined;
+}
+
+export async function listSites(
+  client: ApiClient,
+  params: ListSitesParams = {},
+  options: RequestOptions = {},
+): Promise<ListResult<SiteSummary>> {
+  const response = await client.get<{ items: SiteSummary[] }>('/sites', {
+    ...options,
+    query: { ...params },
+  });
+  return { items: response.data.items, meta: response.meta };
+}
+
+export async function getSite(
+  client: ApiClient,
+  siteId: string,
+  options: RequestOptions = {},
+): Promise<SiteSummary> {
+  const response = await client.get<SiteSummary>(`/sites/${siteId}`, options);
+  return response.data;
 }
 
 /**

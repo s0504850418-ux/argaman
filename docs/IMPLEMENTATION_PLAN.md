@@ -74,7 +74,7 @@ reaches the browser. No mock data anywhere.
 
 ## Interpretations applied
 
-Three places where the specification left something for implementation time.
+Four places where the specification left something for implementation time.
 Each was resolved in the narrowest way consistent with every document, and each
 is marked in the code.
 
@@ -107,6 +107,37 @@ discount, which they are allowed to do.
 
 Applied: a downgrade is fewer visits a month or shorter visits. Price may move
 either way at the same service level. A freeze is explicitly lateral.
+
+### 4. The customer half of the matrix has no `sites` row
+
+`PERMISSION_MATRIX.md` grants customer users visits, tickets, charges and
+plans, but lists no `sites` row at all — while `API_CONTRACTS.md` section 4
+names the customer explicitly as an audience of `GET /sites` ("customer: sites
+the logged-in customer_user has access to"), and the `sites_select` RLS policy
+already grants exactly that. Default-deny at the API layer alone would have
+contradicted both.
+
+Applied: read, bounded by the customer's site access list. Create, update and
+delete stay absent and therefore denied. It reveals nothing new — a site's name
+and address already come back inside every visit the customer may read.
+
+---
+
+## Endpoints added under the additive rule
+
+`API_CONTRACTS.md` section 4 calls itself high-level rather than exhaustive,
+and section 7 permits new endpoints inside `v1`. Two exist that section 4 does
+not list:
+
+**`GET /me`** returns the actor and tenant context section 3 already has the
+middleware resolving before every handler. It adds nothing to the system; it
+lets a client see the answer the server computed. Without it an app cannot know
+whether its token belongs to a technician or a customer, and a technician
+cannot ask for their own day. No authorization row is consulted: the matrix
+governs business resources, and your own name is not one of them.
+
+**`GET /employees`** is the staff list behind the assignment form, and is the
+existing `employees (R)` row and nothing wider.
 
 ---
 

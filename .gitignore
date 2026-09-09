@@ -68,3 +68,6 @@ yarn-error.log*
 
 # --- misc ---
 .eslintcache
+
+# --- local agent/editor session settings ---
+.claude/
