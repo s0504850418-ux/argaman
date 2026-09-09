@@ -1,0 +1,444 @@
+import { isFullSettlement, outstandingBalance, settlementAmount } from '@argaman/business-rules';
+import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
+import type { ChargeStatus, ChargeType, MoneyString, SiteId } from '@argaman/shared-types';
+import {
+  createCreditNoteSchema,
+  listChargesQuerySchema,
+  recordPaymentSchema,
+} from '@argaman/shared-validation';
+import type {
+  CreateCreditNoteInput,
+  ListChargesQuery,
+  RecordPaymentInput,
+} from '@argaman/shared-validation';
+
+import { assertAuthorized } from '../authorization.ts';
+import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
+import type { SqlExecutor } from '../database.ts';
+import { ApiError } from '../errors.ts';
+import { recordBusinessEvent } from '../events.ts';
+import { success } from '../http.ts';
+import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { loadSite } from '../repositories.ts';
+import type { RouteDefinition } from '../router.ts';
+
+/**
+ * Charges, payments and credit notes.
+ *
+ * Three invariants run through every handler here, and each is enforced twice —
+ * once in this layer with a message a person can act on, and once in the
+ * database where nothing can route around it.
+ *
+ * A charge is never recalculated. `plan_snapshot` froze the terms at the moment
+ * it was issued, and this file reads that snapshot rather than the plan, so a
+ * price change next month cannot alter an invoice already sent.
+ *
+ * A payment settles its charge in full or it does not exist. There is no
+ * partially-paid state to fall into, one payment row per charge, and the
+ * amount must match exactly — a mismatch is refused rather than quietly
+ * corrected into a balance the rest of the system has no concept of.
+ *
+ * Money is a decimal string end to end. Nothing here parses one into a number.
+ */
+
+interface ChargeRow {
+  id: string;
+  site_id: string;
+  charge_type: ChargeType;
+  source_id: string;
+  amount: string;
+  vat_amount: string;
+  plan_snapshot: unknown;
+  description: string | null;
+  billing_period_start: string | null;
+  billing_period_end: string | null;
+  status: ChargeStatus;
+  payment_method: string | null;
+  paid_at: Date | null;
+  created_at: Date;
+}
+
+const CHARGE_COLUMNS = `id, site_id, charge_type::text as charge_type, source_id,
+        amount::text as amount, vat_amount::text as vat_amount, plan_snapshot, description,
+        billing_period_start, billing_period_end, status::text as status, payment_method,
+        paid_at, created_at`;
+
+async function loadCharge(sql: SqlExecutor, chargeId: string): Promise<ChargeRow> {
+  const rows = await sql.query<ChargeRow>(
+    `select ${CHARGE_COLUMNS} from public.charges where id = $1`,
+    [chargeId],
+  );
+  const charge = rows[0];
+  if (charge === undefined) {
+    throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'החיוב לא נמצא.');
+  }
+  return charge;
+}
+
+function serialiseCharge(charge: ChargeRow) {
+  return {
+    id: charge.id,
+    site_id: charge.site_id,
+    charge_type: charge.charge_type,
+    source_id: charge.source_id,
+    amount: charge.amount,
+    vat_amount: charge.vat_amount,
+    // The figure a customer checks by hand, computed from the two stored
+    // components rather than stored a third time.
+    total: settlementAmount({
+      amount: asBranded<MoneyString>(charge.amount),
+      vatAmount: asBranded<MoneyString>(charge.vat_amount),
+      status: charge.status,
+    }),
+    plan_snapshot: charge.plan_snapshot,
+    description: charge.description,
+    billing_period_start: charge.billing_period_start,
+    billing_period_end: charge.billing_period_end,
+    status: charge.status,
+    payment_method: charge.payment_method,
+    paid_at: charge.paid_at === null ? null : toIsoString(charge.paid_at),
+    created_at: toIsoString(charge.created_at),
+  };
+}
+
+/**
+ * A site's charges, with the balance underneath them.
+ *
+ * The balance is computed here rather than stored, per ERD.md section 8:
+ * storing it would create a second source of truth for the same number, and
+ * the stored one would eventually be the wrong one.
+ */
+export const listSiteChargesRoute: RouteDefinition<never, ListChargesQuery> = {
+  method: 'GET',
+  pattern: '/sites/:id/charges',
+  querySchema: listChargesQuerySchema,
+  handle: async ({ context, database, params, query, meta }) => {
+    const siteId = params['id']!;
+    await loadSite(database, siteId);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'charges',
+      action: 'read',
+      siteId: asBranded<SiteId>(siteId),
+      // On the customer side the matrix gives charges to the account owner
+      // alone; the site is already inside their tenant scope.
+      ownership: { isOwnRecord: true },
+    });
+
+    const rows = await database.query<ChargeRow>(
+      `select ${CHARGE_COLUMNS} from public.charges
+        where site_id = $1
+          and ($2::text is null or status::text = $2::text)
+          and ($3::date is null or created_at >= $3::date)
+          and ($4::date is null or created_at < ($4::date + interval '1 day'))
+          and ($5::timestamptz is null or created_at < $5::timestamptz)
+        order by created_at desc, id desc
+        limit $6`,
+      [
+        siteId,
+        query.status ?? null,
+        query.from ?? null,
+        query.to ?? null,
+        decodeSingleCursor(query.cursor),
+        query.limit,
+      ],
+    );
+
+    // The balance covers the whole site, not the filtered page: a customer
+    // asking what they owe is not asking about one screen of it.
+    const all = await database.query<{ amount: string; vat_amount: string; status: ChargeStatus }>(
+      `select amount::text as amount, vat_amount::text as vat_amount, status::text as status
+         from public.charges where site_id = $1`,
+      [siteId],
+    );
+    const credits = await database.query<{ amount: string }>(
+      `select amount::text as amount from public.credit_notes where site_id = $1`,
+      [siteId],
+    );
+
+    const balance = outstandingBalance({
+      charges: all.map((charge) => ({
+        amount: asBranded<MoneyString>(charge.amount),
+        vatAmount: asBranded<MoneyString>(charge.vat_amount),
+        status: charge.status,
+      })),
+      creditNotes: credits.map((note) => ({ amount: asBranded<MoneyString>(note.amount) })),
+    });
+
+    const last = rows[rows.length - 1];
+    const nextCursor =
+      rows.length === query.limit && last !== undefined
+        ? encodeCursor(toIsoString(last.created_at))
+        : null;
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        data: { items: rows.map(serialiseCharge), outstanding_balance: balance },
+        meta: { ...meta, next_cursor: nextCursor },
+      },
+    };
+  },
+};
+
+/** One charge, with the snapshot it was issued against and anything credited. */
+export const getSiteChargeRoute: RouteDefinition<never, never> = {
+  method: 'GET',
+  pattern: '/sites/:id/charges/:chargeId',
+  handle: async ({ context, database, params, meta }) => {
+    const siteId = params['id']!;
+    const charge = await loadCharge(database, params['chargeId']!);
+
+    if (charge.site_id !== siteId) {
+      // Reading as not-found rather than as a mismatch: confirming that the
+      // charge exists under another site is itself a disclosure.
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'החיוב לא נמצא.');
+    }
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'charges',
+      action: 'view_financials',
+      siteId: asBranded<SiteId>(siteId),
+      ownership: { isOwnRecord: true },
+    });
+
+    const payments = await database.query<{
+      amount: string;
+      method: string;
+      paid_at: Date;
+      note: string | null;
+    }>(
+      `select amount::text as amount, method, paid_at, note
+         from public.payments where charge_id = $1`,
+      [charge.id],
+    );
+
+    const credits = await database.query<{ amount: string; reason: string; issued_at: Date }>(
+      `select amount::text as amount, reason, issued_at
+         from public.credit_notes where related_charge_id = $1 order by issued_at`,
+      [charge.id],
+    );
+
+    return {
+      status: 200,
+      body: success(
+        {
+          ...serialiseCharge(charge),
+          payments: payments.map((payment) => ({
+            amount: payment.amount,
+            method: payment.method,
+            paid_at: toIsoString(payment.paid_at),
+            note: payment.note,
+          })),
+          credit_notes: credits.map((note) => ({
+            amount: note.amount,
+            reason: note.reason,
+            issued_at: toIsoString(note.issued_at),
+          })),
+        },
+        meta,
+      ),
+    };
+  },
+};
+
+/**
+ * Records a payment against a charge.
+ *
+ * `owner_admin` only — PERMISSION_MATRIX.md keeps every financial row to
+ * management, explicitly including it in the list of things `office_staff`
+ * cannot do despite their breadth elsewhere.
+ */
+export const recordPaymentRoute: RouteDefinition<RecordPaymentInput, never> = {
+  method: 'POST',
+  pattern: '/charges/:id/payment',
+  bodySchema: recordPaymentSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const charge = await loadCharge(database, params['id']!);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'payments',
+      action: 'record_payment',
+      siteId: asBranded<SiteId>(charge.site_id),
+    });
+
+    if (context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+    }
+
+    if (charge.status === 'paid') {
+      throw new ApiError(API_ERROR_CODES.CONFLICT, 'החיוב כבר שולם.');
+    }
+
+    const chargeLike = {
+      amount: asBranded<MoneyString>(charge.amount),
+      vatAmount: asBranded<MoneyString>(charge.vat_amount),
+      status: charge.status,
+    };
+
+    /*
+     * The amount must match the charge exactly.
+     *
+     * The database refuses anything else too, but a constraint violation is not
+     * a message anyone can act on: this says which figure was expected, so the
+     * person recording a bank transfer can see what they mistyped.
+     */
+    if (!isFullSettlement(chargeLike, body.amount)) {
+      throw new ApiError(
+        API_ERROR_CODES.PARTIAL_PAYMENT_NOT_SUPPORTED,
+        `יש לרשום תשלום מלא בסך ${settlementAmount(chargeLike)}.`,
+        { field: 'amount' },
+      );
+    }
+
+    const updated = await database.transaction(async (tx) => {
+      await tx.query(
+        `insert into public.payments (charge_id, amount, method, recorded_by_employee_id, note)
+         values ($1, $2::numeric, $3, $4, $5)`,
+        [
+          charge.id,
+          body.amount,
+          body.method,
+          context.actor.kind === 'employee' ? context.actor.employeeId : null,
+          body.note,
+        ],
+      );
+
+      await tx.query(
+        `update public.charges
+            set status = 'paid', paid_at = now(), payment_method = $2
+          where id = $1`,
+        [charge.id, body.method],
+      );
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.CHARGE_PAID,
+        entityType: 'charges',
+        entityId: charge.id,
+        siteId: asBranded<SiteId>(charge.site_id),
+        previousValue: { status: charge.status },
+        newValue: { status: 'paid', amount: body.amount, method: body.method },
+      });
+
+      await recordBusinessEvent(tx, {
+        type: 'charge_paid',
+        relatedEntityType: 'charges',
+        relatedEntityId: charge.id,
+        siteId: asBranded<SiteId>(charge.site_id),
+        payload: { amount: body.amount, method: body.method },
+      });
+
+      return loadCharge(tx, charge.id);
+    });
+
+    return { status: 201, body: success(serialiseCharge(updated), meta) };
+  },
+};
+
+/**
+ * Issues a credit.
+ *
+ * A positive magnitude, always applied as a deduction, never mixed into a
+ * charge amount — which is what keeps every money column in the schema
+ * non-negative and keeps the reason for a reduction readable afterwards.
+ *
+ * The amount is given, not derived. A late SOS arrival flags the charge; what
+ * it is worth is an owner_admin judgement per incident (ERD.md section 8), so
+ * nothing here computes a percentage.
+ */
+export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never> = {
+  method: 'POST',
+  pattern: '/credit-notes',
+  bodySchema: createCreditNoteSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, meta }) => {
+    const siteId = asBranded<SiteId>(body.site_id);
+    await loadSite(database, siteId);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'credit_notes',
+      action: 'create',
+      siteId,
+    });
+
+    if (context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+    }
+
+    if (body.related_charge_id != null) {
+      const charge = await loadCharge(database, body.related_charge_id);
+      if (charge.site_id !== siteId) {
+        // The database refuses this too. Catching it here keeps the message
+        // about the site rather than about a trigger.
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'החיוב המשויך שייך לאתר אחר.', {
+          field: 'related_charge_id',
+        });
+      }
+    }
+
+    const employeeId = context.actor.employeeId;
+
+    const created = await database.transaction(async (tx) => {
+      const rows = await tx.query<{
+        id: string;
+        amount: string;
+        reason: string;
+        issued_at: Date;
+      }>(
+        `insert into public.credit_notes
+           (site_id, related_charge_id, amount, reason, issued_by_employee_id)
+         values ($1, $2, $3::numeric, $4, $5)
+         returning id, amount::text as amount, reason, issued_at`,
+        [siteId, body.related_charge_id ?? null, body.amount, body.reason, employeeId],
+      );
+
+      const note = rows[0]!;
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.CREDIT_NOTE_ISSUED,
+        entityType: 'credit_notes',
+        entityId: note.id,
+        siteId,
+        newValue: {
+          amount: note.amount,
+          reason: note.reason,
+          related_charge_id: body.related_charge_id ?? null,
+        },
+      });
+
+      return note;
+    });
+
+    return {
+      status: 201,
+      body: success(
+        {
+          id: created.id,
+          site_id: body.site_id,
+          related_charge_id: body.related_charge_id ?? null,
+          amount: created.amount,
+          reason: created.reason,
+          issued_at: toIsoString(created.issued_at),
+        },
+        meta,
+      ),
+    };
+  },
+};
+
+export const financeRoutes = [
+  listSiteChargesRoute,
+  getSiteChargeRoute,
+  recordPaymentRoute,
+  createCreditNoteRoute,
+];

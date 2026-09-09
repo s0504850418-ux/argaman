@@ -1,0 +1,350 @@
+import { randomUUID } from 'node:crypto';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import type { Pool } from 'pg';
+
+import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
+import type { TestApi } from '../helpers/api.ts';
+import { createPool } from '../helpers/database.ts';
+import {
+  createCustomer,
+  createCustomerUser,
+  createEmployee,
+  createSite,
+  createSitePlan,
+  truncateAll,
+} from '../helpers/factories.ts';
+
+/**
+ * Charges, payments and credit notes.
+ *
+ * Three things are load-bearing and each is checked from the outside here: a
+ * charge is read from its frozen snapshot rather than recalculated, a payment
+ * settles in full or does not happen, and every financial row belongs to
+ * management alone — office_staff included, despite their breadth everywhere
+ * else.
+ */
+
+interface ChargeRecord {
+  id: string;
+  site_id: string;
+  amount: string;
+  vat_amount: string;
+  total: string;
+  status: string;
+  plan_snapshot: { monthly_price?: string } | null;
+  payments?: { amount: string; method: string }[];
+  credit_notes?: { amount: string; reason: string }[];
+}
+
+let pool: Pool;
+let api: TestApi;
+
+let ownerAdmin: { employeeId: string; authUserId: string };
+let officeStaff: { employeeId: string; authUserId: string };
+let technician: { employeeId: string; authUserId: string };
+let accountOwner: { customerUserId: string; authUserId: string };
+let siteEmployee: { customerUserId: string; authUserId: string };
+let rivalOwner: { customerUserId: string; authUserId: string };
+
+let siteId: string;
+let sitePlanId: string;
+let chargeId: string;
+
+/**
+ * A charge, inserted directly.
+ *
+ * Issuing charges is the billing run, which is not built yet; what is under
+ * test here is what happens to one once it exists.
+ */
+async function createCharge(
+  options: { amount?: string; vat?: string; status?: 'unpaid' | 'paid' } = {},
+): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into public.charges
+       (site_id, charge_type, source_id, amount, vat_amount, plan_snapshot, description, status,
+        paid_at)
+     values ($1, 'plan_monthly', $2, $3::numeric, $4::numeric, $5::jsonb, $6, $7, $8)
+     returning id`,
+    [
+      siteId,
+      sitePlanId,
+      options.amount ?? '2400.00',
+      options.vat ?? '432.00',
+      JSON.stringify({ monthly_price: '2400.00', visits_per_month: 4, valid_from: '2026-01-01' }),
+      'מנוי חודשי',
+      options.status ?? 'unpaid',
+      options.status === 'paid' ? new Date().toISOString() : null,
+    ],
+  );
+  return rows[0]!.id;
+}
+
+beforeAll(() => {
+  pool = createPool(inject('databaseUrl'));
+  api = createTestApi(pool);
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+beforeEach(async () => {
+  await truncateAll(pool);
+
+  ownerAdmin = await createEmployee(pool, 'owner_admin');
+  officeStaff = await createEmployee(pool, 'office_staff');
+  technician = await createEmployee(pool, 'technician');
+
+  const customerId = await createCustomer(pool, 'Bakery');
+  siteId = await createSite(pool, customerId, 'Bakery branch');
+  sitePlanId = await createSitePlan(pool, siteId, ownerAdmin.employeeId);
+
+  accountOwner = await createCustomerUser(pool, customerId, 'primary_account_owner');
+  siteEmployee = await createCustomerUser(pool, customerId, 'site_employee', {
+    siteIds: [siteId],
+  });
+
+  const rivalCustomerId = await createCustomer(pool, 'Deli');
+  await createSite(pool, rivalCustomerId, 'Deli branch');
+  rivalOwner = await createCustomerUser(pool, rivalCustomerId, 'primary_account_owner');
+
+  chargeId = await createCharge();
+});
+
+describe('reading charges', () => {
+  it('gives management the charges and the balance underneath them', async () => {
+    const data = expectData<{ items: ChargeRecord[]; outstanding_balance: string }>(
+      await api.get(`/sites/${siteId}/charges`, { as: ownerAdmin.authUserId }),
+    );
+
+    expect(data.items).toHaveLength(1);
+    // 2400 net plus 432 VAT, computed from the two stored components rather
+    // than stored a third time.
+    expect(data.items[0]?.total).toBe('2832.00');
+    expect(data.outstanding_balance).toBe('2832.00');
+  });
+
+  it('reads the frozen snapshot rather than the plan as it is now', async () => {
+    // The plan moves on. The charge does not.
+    await pool.query(`update public.site_plans set valid_to = '2026-06-01' where id = $1`, [
+      sitePlanId,
+    ]);
+
+    const data = expectData<{ items: ChargeRecord[] }>(
+      await api.get(`/sites/${siteId}/charges`, { as: ownerAdmin.authUserId }),
+    );
+
+    expect(data.items[0]?.plan_snapshot?.monthly_price).toBe('2400.00');
+    expect(data.items[0]?.amount).toBe('2400.00');
+  });
+
+  it('subtracts credits from the balance without touching the charge', async () => {
+    await api.post(
+      '/credit-notes',
+      { site_id: siteId, related_charge_id: chargeId, amount: '332.00', reason: 'איחור בהגעה' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    const data = expectData<{ items: ChargeRecord[]; outstanding_balance: string }>(
+      await api.get(`/sites/${siteId}/charges`, { as: ownerAdmin.authUserId }),
+    );
+
+    expect(data.outstanding_balance).toBe('2500.00');
+    // The charge itself still says what it always said.
+    expect(data.items[0]?.total).toBe('2832.00');
+  });
+
+  it('excludes a paid charge from the balance', async () => {
+    await createCharge({ amount: '100.00', vat: '18.00', status: 'paid' });
+
+    const data = expectData<{ outstanding_balance: string }>(
+      await api.get(`/sites/${siteId}/charges`, { as: ownerAdmin.authUserId }),
+    );
+
+    expect(data.outstanding_balance).toBe('2832.00');
+  });
+
+  it('lets the account owner see their own charges', async () => {
+    const response = await api.get(`/sites/${siteId}/charges`, { as: accountOwner.authUserId });
+    expect(response.status).toBe(200);
+  });
+
+  it('refuses a site employee, office staff and a technician alike', async () => {
+    for (const actor of [siteEmployee, officeStaff, technician]) {
+      const response = await api.get(`/sites/${siteId}/charges`, { as: actor.authUserId });
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it('refuses another customer', async () => {
+    const response = await api.get(`/sites/${siteId}/charges`, { as: rivalOwner.authUserId });
+    expect(response.status).toBe(403);
+  });
+
+  it('does not serve a charge through the wrong site', async () => {
+    const otherSite = await createSite(pool, await createCustomer(pool, 'Other'), 'Other branch');
+
+    const response = await api.get(`/sites/${otherSite}/charges/${chargeId}`, {
+      as: ownerAdmin.authUserId,
+    });
+
+    expect(response.status).toBe(404);
+  });
+});
+
+describe('recording a payment', () => {
+  it('settles the charge and records who took it', async () => {
+    const paid = expectData<ChargeRecord>(
+      await api.post(
+        `/charges/${chargeId}/payment`,
+        { amount: '2832.00', method: 'העברה בנקאית', note: 'אסמכתא 4471' },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+
+    expect(paid.status).toBe('paid');
+
+    const detail = expectData<ChargeRecord>(
+      await api.get(`/sites/${siteId}/charges/${chargeId}`, { as: ownerAdmin.authUserId }),
+    );
+    expect(detail.payments).toHaveLength(1);
+    expect(detail.payments?.[0]?.amount).toBe('2832.00');
+  });
+
+  it('refuses anything less than the full amount, and says what was expected', async () => {
+    const response = await api.post(
+      `/charges/${chargeId}/payment`,
+      { amount: '1000.00', method: 'מזומן' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    expect(errorCode(response)).toBe('PARTIAL_PAYMENT_NOT_SUPPORTED');
+    // The person recording a bank transfer can see what they mistyped.
+    expect((response.body as { error: { message: string } }).error.message).toContain('2832.00');
+  });
+
+  it('refuses more than the full amount too', async () => {
+    const response = await api.post(
+      `/charges/${chargeId}/payment`,
+      { amount: '3000.00', method: 'מזומן' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    expect(errorCode(response)).toBe('PARTIAL_PAYMENT_NOT_SUPPORTED');
+  });
+
+  it('refuses a second payment on a settled charge', async () => {
+    await api.post(
+      `/charges/${chargeId}/payment`,
+      { amount: '2832.00', method: 'מזומן' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    const response = await api.post(
+      `/charges/${chargeId}/payment`,
+      { amount: '2832.00', method: 'מזומן' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    expect(errorCode(response)).toBe('CONFLICT');
+  });
+
+  it('belongs to management alone, office staff included', async () => {
+    for (const actor of [officeStaff, technician, accountOwner]) {
+      const response = await api.post(
+        `/charges/${chargeId}/payment`,
+        { amount: '2832.00', method: 'מזומן' },
+        { as: actor.authUserId },
+      );
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it('replays a retried request instead of recording a second payment', async () => {
+    const key = randomUUID();
+    const body = { amount: '2832.00', method: 'העברה בנקאית' };
+
+    const first = await api.post(`/charges/${chargeId}/payment`, body, {
+      as: ownerAdmin.authUserId,
+      idempotencyKey: key,
+    });
+    const second = await api.post(`/charges/${chargeId}/payment`, body, {
+      as: ownerAdmin.authUserId,
+      idempotencyKey: key,
+    });
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.payments where charge_id = $1`,
+      [chargeId],
+    );
+    expect(Number(rows[0]!.count)).toBe(1);
+  });
+});
+
+describe('issuing a credit note', () => {
+  it('records the amount and the reason, and belongs to management alone', async () => {
+    const created = expectData<{ amount: string; reason: string }>(
+      await api.post(
+        '/credit-notes',
+        { site_id: siteId, amount: '150.00', reason: 'פיצוי על איחור' },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+
+    expect(created.amount).toBe('150.00');
+
+    for (const actor of [officeStaff, technician, accountOwner]) {
+      const response = await api.post(
+        '/credit-notes',
+        { site_id: siteId, amount: '150.00', reason: 'ניסיון' },
+        { as: actor.authUserId },
+      );
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it('never computes an amount of its own', async () => {
+    // A late SOS arrival flags the charge; what it is worth is a judgement per
+    // incident, so the figure has to be supplied.
+    const response = await api.post(
+      '/credit-notes',
+      { site_id: siteId, reason: 'איחור' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+  });
+
+  it('refuses to credit a charge belonging to another site', async () => {
+    const otherCustomer = await createCustomer(pool, 'Other');
+    const otherSite = await createSite(pool, otherCustomer, 'Other branch');
+
+    const response = await api.post(
+      '/credit-notes',
+      { site_id: otherSite, related_charge_id: chargeId, amount: '50.00', reason: 'לא שלהם' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    // A credit issued to one customer must never reduce another's balance.
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+  });
+
+  it('shows on the charge it was issued against', async () => {
+    await api.post(
+      '/credit-notes',
+      { site_id: siteId, related_charge_id: chargeId, amount: '75.00', reason: 'ויתור' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    const detail = expectData<ChargeRecord>(
+      await api.get(`/sites/${siteId}/charges/${chargeId}`, { as: ownerAdmin.authUserId }),
+    );
+
+    expect(detail.credit_notes).toHaveLength(1);
+    expect(detail.credit_notes?.[0]?.amount).toBe('75.00');
+  });
+});

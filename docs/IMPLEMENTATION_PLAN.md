@@ -24,7 +24,7 @@ Status legend: **done** · **in progress** · **not started**
 | 9. Offline                           | done        | encrypted cache, both queues, conflict handling, section 9 tests |
 | 10. SOS                              | done        | dispatch, claim, escalate, arrival SLA and the broadcast fan-out |
 | 11. Overage                          | done        | tolerance, both approval routes, and the management review gate  |
-| 12. Finance                          | not started | schema, invariants and financial rules in place                  |
+| 12. Finance                          | in progress | charges, payments and credit notes; billing run and expenses left |
 | 13. Notifications                    | not started | events and delivery records are written; adapters pending        |
 | 14. Admin interface                  | not started | tickets list, ticket detail and assignment exist from the slice   |
 | 15. Customer app                     | in progress | tickets, visits and ticket creation on the real API              |
@@ -220,6 +220,23 @@ authority as taking it. Arrival is not a state at all — section 3 has none —
 but `technician_arrived_at` is what the three-hour SLA is measured against and
 nothing else could set it, so it is a timestamp action rather than a
 transition.
+
+---
+
+## What phase 12 still owes
+
+Charges can be read with their frozen snapshot and their balance, a payment
+settles one in full, and credit notes record compensation. Three pieces of
+`API_CONTRACTS.md` section 4 are not built:
+
+* **the billing run** that issues charges from plans, SOS requests, approved
+  overages and quotes. The invariants around a charge exist and are tested; what
+  creates one on a schedule does not;
+* **expenses**, including the Upload → Parse → Validate → Preview → Confirm →
+  Import flow, which is a multi-step feature of its own;
+* **the financial dashboard**, which is aggregation over the above.
+
+None of them is blocked. They are the next thing to build.
 
 ---
 
