@@ -36,6 +36,8 @@ export const AUDIT_ACTIONS = {
   OVERAGE_APPROVED: 'overage.approved',
   OVERAGE_REJECTED: 'overage.rejected',
   OVERAGE_MANAGEMENT_REVIEWED: 'overage.management_reviewed',
+  QUOTE_CREATED: 'quote.created',
+  QUOTE_APPROVED: 'quote.approved',
   QUOTE_RECORDED: 'quote.recorded',
   CHARGE_CREATED: 'charge.created',
   CHARGE_PAID: 'charge.paid',

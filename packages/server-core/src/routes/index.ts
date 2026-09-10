@@ -10,6 +10,7 @@ import { financialDashboardRoutes } from './financial-dashboard.ts';
 import { meRoutes } from './me.ts';
 import { overageRoutes } from './overages.ts';
 import { planRoutes } from './plans.ts';
+import { quoteRoutes } from './quotes.ts';
 import { schedulingRoutes } from './scheduling.ts';
 import { siteRoutes } from './sites.ts';
 import { sosRoutes } from './sos.ts';
@@ -26,6 +27,7 @@ export * from './financial-dashboard.ts';
 export * from './me.ts';
 export * from './overages.ts';
 export * from './plans.ts';
+export * from './quotes.ts';
 export * from './scheduling.ts';
 export * from './sites.ts';
 export * from './sos.ts';
@@ -40,6 +42,7 @@ export const allRoutes = [
   ...schedulingRoutes,
   ...sosRoutes,
   ...overageRoutes,
+  ...quoteRoutes,
   ...financeRoutes,
   ...billingRoutes,
   ...expenseRoutes,
