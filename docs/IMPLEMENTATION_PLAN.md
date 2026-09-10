@@ -124,6 +124,11 @@ entry queues, orders and rebases like every other change — identified by the
 visit and the template rather than by a row id, because the row may not exist
 until the first send.
 
+**Every row of the permission matrix has an endpoint.** The last few had none:
+the staff role change, the customer-user management pair, the internal notes,
+the audit trail, the checklists and the global search. What remains unbuilt is
+named in the open questions rather than silently missing.
+
 **Staff-only records are reachable.** A site carries internal notes that no
 customer role can read or write, and management can read the audit trail with
 filters for an entity, an action, a person, a window of days, and every use of
@@ -304,6 +309,11 @@ with a human decision in the middle.
 **`GET /financial-dashboard`** serves the matrix row that grants one. Section 4
 names no endpoint for it.
 
+**`PATCH /employees/:id`.** The `employees` (C/U) row, which the matrix
+annotates "includes role changes". A role, an account status and the
+tenant-boundary override, each audited separately, and none of the three
+appliable to yourself.
+
 **`GET /customer-users` and `PATCH /customer-users/:id`.** Two matrix rows meet
 on one endpoint and stay distinct: Argaman holds `customer_users` / manage and
 disables an account; an account owner holds `customer_user_site_access` /
@@ -456,6 +466,13 @@ incident like an overage" would each be a one-line change to the billing run.
 the month to bill as a parameter and defaults to the month in progress, so
 either policy works without a code change — but nothing in the documents says
 which the business wants, and the default should match it.
+
+**Creating a person.** Neither an employee nor a customer user can be created
+here, and for the same reason: the row references an auth identity, and issuing
+one is a Supabase Auth admin operation rather than an insert. Doc 2 section 2
+also requires the first password to be random and unguessable, which is the
+auth service’s job rather than this schema’s. Everything after the account
+exists — role, status, site access, disabling — is built.
 
 **Resetting a customer’s access.** The matrix row reads "reset access, disable
 — never view passwords", and the disable half is built. Resetting is a Supabase
