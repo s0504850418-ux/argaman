@@ -86,6 +86,125 @@ beforeEach(async () => {
   harness = createOfflineHarness(api, { as: technician.authUserId, now: NOW });
 });
 
+/**
+ * §1 lists marking a preventive-maintenance checklist item among the things a
+ * technician does with no signal, and §2 names `visit_checklist_instances` as a
+ * syncable entity. These are that entity, through the same engine.
+ */
+describe('a checklist filled in with no signal', () => {
+  async function template(): Promise<string> {
+    const created = expectData<{ id: string }>(
+      await api.post(
+        '/checklist-templates',
+        {
+          name: 'תחזוקת מקרר',
+          items: [
+            { key: 'filters', label: 'ניקוי מסננים' },
+            { key: 'gas', label: 'בדיקת לחץ גז' },
+          ],
+        },
+        { as: officeStaff.authUserId },
+      ),
+    );
+    return created.id;
+  }
+
+  async function instanceState(): Promise<{ results: Record<string, unknown>; version: number }> {
+    const { rows } = await pool.query<{ results: Record<string, unknown>; version: number }>(
+      `select results, version from public.visit_checklist_instances where visit_id = $1`,
+      [visitId],
+    );
+    return rows[0]!;
+  }
+
+  it('creates the instance on the first send, with no version to speak of', async () => {
+    const templateId = await template();
+    harness.setOnline(false);
+
+    await harness.engine.queueChange({
+      entity: 'checklist',
+      // The row does not exist yet, so its identity is the pair the table is
+      // unique on rather than an id nobody has issued.
+      entityId: `${visitId}/${templateId}`,
+      operation: {
+        kind: 'checklist_results',
+        templateId,
+        results: { filters: { result: 'pass', note: null } },
+        completed: false,
+      },
+      localBaseVersion: 0,
+      clientChangeId: randomUUID(),
+    });
+
+    expect((await harness.engine.drain()).applied).toBe(0);
+
+    harness.setOnline(true);
+    harness.setNow(new Date(NOW.getTime() + 60_000));
+    const report = await harness.engine.drain();
+
+    expect(report.applied).toBe(1);
+    expect(Object.keys((await instanceState()).results)).toEqual(['filters']);
+  });
+
+  it('sends two entries in order and rebases the second onto the first', async () => {
+    const templateId = await template();
+    harness.setOnline(false);
+
+    for (const item of ['filters', 'gas']) {
+      await harness.engine.queueChange({
+        entity: 'checklist',
+        entityId: `${visitId}/${templateId}`,
+        operation: {
+          kind: 'checklist_results',
+          templateId,
+          results: { [item]: { result: 'pass', note: null } },
+          completed: item === 'gas',
+        },
+        localBaseVersion: 0,
+        clientChangeId: randomUUID(),
+      });
+    }
+
+    harness.setOnline(true);
+    const report = await harness.engine.drain();
+
+    // The second was made on top of the first, so it goes out against the
+    // version the first produced rather than conflicting with the device.
+    expect(report.applied).toBe(2);
+    const state = await instanceState();
+    expect(Object.keys(state.results).sort()).toEqual(['filters', 'gas']);
+    expect(state.version).toBe(2);
+  });
+
+  it('replays a change the server already applied without adding a second', async () => {
+    const templateId = await template();
+    const clientChangeId = randomUUID();
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await harness.engine.queueChange({
+        entity: 'checklist',
+        entityId: `${visitId}/${templateId}`,
+        operation: {
+          kind: 'checklist_results',
+          templateId,
+          results: { filters: { result: 'pass', note: null } },
+          completed: false,
+        },
+        localBaseVersion: 0,
+        clientChangeId,
+      });
+      await harness.engine.drain();
+    }
+
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.visit_checklist_instances where visit_id = $1`,
+      [visitId],
+    );
+    expect(Number(rows[0]!.count)).toBe(1);
+    expect((await instanceState()).version).toBe(1);
+  });
+});
+
 describe('airplane mode mid-workflow', () => {
   it('queues the work offline and applies it in order when the signal returns', async () => {
     const before = await ticketState();

@@ -1,4 +1,4 @@
-import type { TicketStatus, VisitStatus } from '@argaman/shared-types';
+import type { ChecklistItemResult, TicketStatus, VisitStatus } from '@argaman/shared-types';
 
 /**
  * The shapes the offline layer stores and moves.
@@ -18,8 +18,16 @@ import type { TicketStatus, VisitStatus } from '@argaman/shared-types';
 export const SYNC_STATUSES = ['pending', 'syncing', 'synced', 'failed'] as const;
 export type SyncStatus = (typeof SYNC_STATUSES)[number];
 
-/** The entity kinds that can be changed with no connectivity (§1). */
-export const SYNCABLE_ENTITIES = ['ticket', 'visit'] as const;
+/**
+ * The entity kinds that can be changed with no connectivity (§1).
+ *
+ * `checklist` is one row of `visit_checklist_instances`, and its id here is
+ * the visit and the template joined by a slash rather than the row id. The
+ * row may not exist yet — the first write with no signal is the one that
+ * creates it — and the pair is what identifies it either way, because that
+ * is the pair the table is unique on.
+ */
+export const SYNCABLE_ENTITIES = ['ticket', 'visit', 'checklist'] as const;
 export type SyncableEntity = (typeof SYNCABLE_ENTITIES)[number];
 
 export type QueuedOperation =
@@ -29,7 +37,14 @@ export type QueuedOperation =
       incomplete_reason: string | null;
       note: string | null;
     }
-  | { kind: 'visit_status'; status: VisitStatus };
+  | { kind: 'visit_status'; status: VisitStatus }
+  | {
+      kind: 'checklist_results';
+      templateId: string;
+      /** Only the items touched since the last successful send. */
+      results: Record<string, { result: ChecklistItemResult; note: string | null }>;
+      completed: boolean;
+    };
 
 export interface QueuedChange {
   /** Local row id. Distinct from `client_change_id` only so a store can key on it. */

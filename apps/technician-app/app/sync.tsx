@@ -11,7 +11,7 @@ import {
   SectionTitle,
   formatInstant,
 } from '@argaman/mobile-core';
-import type { ConflictRecord } from '@argaman/offline-core';
+import type { ConflictRecord, QueuedOperation } from '@argaman/offline-core';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
 import { useOffline } from '@/lib/offline';
@@ -115,10 +115,18 @@ export default function SyncStatusScreen() {
     })();
   };
 
-  const describe = (operation: { kind: string; status: string }): string =>
-    operation.kind === 'ticket_status'
-      ? `שינוי סטטוס קריאה ל־${labelFor(TICKET_STATUS_LABELS, operation.status)}`
-      : `שינוי סטטוס ביקור ל־${labelFor(VISIT_STATUS_LABELS, operation.status)}`;
+  const describe = (operation: QueuedOperation): string => {
+    if (operation.kind === 'ticket_status') {
+      return `שינוי סטטוס קריאה ל־${labelFor(TICKET_STATUS_LABELS, operation.status)}`;
+    }
+    if (operation.kind === 'visit_status') {
+      return `שינוי סטטוס ביקור ל־${labelFor(VISIT_STATUS_LABELS, operation.status)}`;
+    }
+    // A checklist entry says how much was filled in rather than naming every
+    // item: the queue screen is a list of what is waiting, not a form.
+    const marked = Object.keys(operation.results).length;
+    return `רשימת בדיקה — ${String(marked)} פריטים`;
+  };
 
   const nothingWaiting = changes.length === 0 && photos.length === 0 && conflicts.length === 0;
 

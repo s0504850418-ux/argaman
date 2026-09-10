@@ -118,7 +118,11 @@ a technician cannot fill in a list they may not read. The filled form belongs
 to the visit, merges rather than replaces as it is filled, carries the version
 and the change id every offline-editable record carries, and blocks nothing: no
 document makes a checklist a gate, so an unfinished one never stops a visit
-closing.
+closing. The offline queue carries it too: `OFFLINE_SYNC_SPEC.md` section 1
+lists marking an item among the things done with no signal, so a checklist
+entry queues, orders and rebases like every other change — identified by the
+visit and the template rather than by a row id, because the row may not exist
+until the first send.
 
 **Staff-only records are reachable.** A site carries internal notes that no
 customer role can read or write, and management can read the audit trail with

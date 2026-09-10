@@ -238,6 +238,28 @@ export class SyncEngine {
   private async send(item: QueuedChange): Promise<{ version: number; replayed: boolean }> {
     const options = { idempotencyKey: item.clientChangeId };
 
+    if (item.operation.kind === 'checklist_results') {
+      /*
+       * The entity id is `<visit>/<template>` rather than a row id, because
+       * the row may not exist yet: the first write with no signal is the one
+       * that creates it. A base version of zero says so, and the server is
+       * told nothing about a version it has not issued.
+       */
+      const [visitId] = item.entityId.split('/');
+      const response = await this.options.api.post<{ version: number }>(
+        `/visits/${String(visitId)}/checklists`,
+        {
+          template_id: item.operation.templateId,
+          results: item.operation.results,
+          completed: item.operation.completed,
+          expected_version: item.localBaseVersion > 0 ? item.localBaseVersion : null,
+          client_change_id: item.clientChangeId,
+        },
+        options,
+      );
+      return { version: response.data.version, replayed: response.meta.replayed === true };
+    }
+
     if (item.operation.kind === 'ticket_status') {
       const response = await this.options.api.patch<TicketSummary>(
         `/tickets/${item.entityId}/status`,
