@@ -1,0 +1,221 @@
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import { createSos, listEmployees, listSites, listSos } from '@argaman/api-client';
+import type { EmployeeSummary, SiteSummary, SosSummary } from '@argaman/api-client';
+import { SOS_STATUSES } from '@argaman/shared-types';
+import type { SosStatus } from '@argaman/shared-types';
+
+import {
+  Badge,
+  DataTable,
+  ErrorPanel,
+  FilterTabs,
+  FormCard,
+  FormError,
+  FormSuccess,
+  PageHeader,
+  RowLink,
+  Section,
+  SelectField,
+  StatusBadge,
+  SubmitButton,
+  TextAreaField,
+} from '@/components/ui';
+import type { Column, FilterOption } from '@/components/ui';
+import { currentActor, hasRole } from '@/lib/actor';
+import { serverApiClient } from '@/lib/api';
+import { formatInstant } from '@/lib/format';
+import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import { SOS_STATUS_LABELS } from '@/lib/labels';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * The emergency board.
+ *
+ * One thing matters more than any other on this screen and it is the clock: an
+ * SOS carries a three-hour arrival commitment, and a call whose target has
+ * passed is the reason somebody is reading this. So lateness is a badge on the
+ * row rather than a figure to work out, and the board opens on the calls that
+ * are still open.
+ *
+ * No price appears anywhere. `compensation_due` is a flag the system raises
+ * when arrival was late; what it is worth is a judgement recorded as a credit
+ * note, and nothing in the documents prices an SOS call-out.
+ */
+
+const PAGE_SIZE = 100;
+
+function isSosStatus(value: string | undefined): value is SosStatus {
+  return value !== undefined && (SOS_STATUSES as readonly string[]).includes(value);
+}
+
+function sosHref(params: { status?: SosStatus | undefined; openOnly?: boolean }): string {
+  const query = new URLSearchParams();
+  if (params.status !== undefined) query.set('status', params.status);
+  // `open_only` is sent only when it is true: the server coerces the value and
+  // any non-empty string, `false` included, coerces to true.
+  if (params.openOnly === true) query.set('open', '1');
+  const text = query.toString();
+  return text === '' ? '/sos' : `/sos?${text}`;
+}
+
+async function open(formData: FormData) {
+  'use server';
+
+  const failure = await runAction(async () => {
+    await createSos(serverApiClient(), {
+      site_id: textField(formData, 'site_id'),
+      description: textField(formData, 'description'),
+      // Left empty, the server routes the call to the site's regular
+      // technician, derived from who has been there before.
+      assigned_employee_id: optionalTextField(formData, 'assigned_employee_id'),
+    });
+  });
+
+  revalidatePath('/sos');
+
+  if (failure !== null) redirect(withError('/sos', failure));
+  redirect(withDone('/sos'));
+}
+
+export default async function SosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string; open?: string; error?: string; done?: string }>;
+}) {
+  const params = await searchParams;
+  const status = isSosStatus(params.status) ? params.status : undefined;
+  const openOnly = params.open === '1';
+  const client = serverApiClient();
+  const actor = await currentActor();
+  // sos_requests/create_on_behalf: management and the office. A technician
+  // takes a call, and does not open one on a customer's behalf.
+  const mayOpen = hasRole(actor, ['owner_admin', 'office_staff']);
+
+  let calls: SosSummary[];
+  let sites: SiteSummary[] = [];
+  let technicians: EmployeeSummary[] = [];
+
+  try {
+    const [page, sitePage, technicianList] = await Promise.all([
+      listSos(client, {
+        status,
+        open_only: openOnly ? true : undefined,
+        limit: PAGE_SIZE,
+      }),
+      mayOpen ? listSites(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
+      mayOpen
+        ? listEmployees(client, { role: 'technician' }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    calls = page.items;
+    sites = sitePage?.items ?? [];
+    technicians = technicianList ?? [];
+  } catch (error) {
+    return <ErrorPanel error={error} />;
+  }
+
+  const now = Date.now();
+  const isLate = (call: SosSummary): boolean =>
+    call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < now;
+
+  const columns: readonly Column<SosSummary>[] = [
+    {
+      header: 'אתר',
+      cell: (call) => <RowLink href={`/sos/${call.id}`} label={call.site_name} />,
+    },
+    {
+      header: 'סטטוס',
+      cell: (call) => <StatusBadge status={call.status} label={SOS_STATUS_LABELS[call.status]} />,
+    },
+    { header: 'נפתחה', cell: (call) => formatInstant(call.requested_at) },
+    {
+      header: 'יעד הגעה',
+      cell: (call) => (
+        <>
+          {formatInstant(call.arrival_target_at)}
+          {isLate(call) && (
+            <>
+              {' '}
+              <Badge label="חלף היעד" tone="danger" />
+            </>
+          )}
+        </>
+      ),
+    },
+    { header: 'הגעה בפועל', cell: (call) => formatInstant(call.technician_arrived_at) },
+    {
+      header: 'פיצוי',
+      cell: (call) => (call.compensation_due ? <Badge label="מזכה בפיצוי" tone="warning" /> : '—'),
+    },
+  ];
+
+  const tabs: FilterOption[] = [
+    { href: sosHref({}), label: 'הכול', active: status === undefined && !openOnly },
+    { href: sosHref({ openOnly: true }), label: 'פתוחות', active: openOnly },
+    ...SOS_STATUSES.map((value) => ({
+      href: sosHref({ status: value }),
+      label: SOS_STATUS_LABELS[value],
+      active: status === value,
+    })),
+  ];
+
+  return (
+    <>
+      <PageHeader
+        title="קריאות חירום"
+        description="יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה שחלף יעד ההגעה שלה מסומנת באדום."
+      />
+
+      <FormError code={params.error} />
+      <FormSuccess message={params.done === '1' ? 'קריאת החירום נפתחה ונשלחה לצוות.' : undefined} />
+
+      <FilterTabs options={tabs} />
+
+      <DataTable
+        columns={columns}
+        rows={calls}
+        rowKey={(call) => call.id}
+        empty="אין קריאות חירום שעונות על הסינון הזה."
+      />
+
+      {mayOpen && (
+        <Section title="פתיחת קריאת חירום">
+          <FormCard
+            title="קריאה חדשה"
+            description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של האתר. באתר שטרם היה בו ביקור אין טכנאי קבוע להסיק ממנו, והבקשה תידחה — במקרה כזה יש לבחור טכנאי במפורש."
+            action={open}
+          >
+            <SelectField
+              name="site_id"
+              label="אתר"
+              required
+              options={[
+                { value: '', label: 'בחרו אתר' },
+                ...sites.map((site) => ({
+                  value: site.id,
+                  label: `${site.customer_name} · ${site.name}`,
+                })),
+              ]}
+            />
+            <TextAreaField name="description" label="תיאור התקלה" required rows={3} />
+            <SelectField
+              name="assigned_employee_id"
+              label="טכנאי"
+              options={[
+                { value: '', label: 'הטכנאי הקבוע של האתר' },
+                ...technicians.map((technician) => ({
+                  value: technician.id,
+                  label: technician.full_name,
+                })),
+              ]}
+            />
+            <SubmitButton label="פתיחת קריאת חירום" tone="danger" />
+          </FormCard>
+        </Section>
+      )}
+    </>
+  );
+}

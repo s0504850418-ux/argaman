@@ -1,0 +1,287 @@
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import {
+  claimSos,
+  escalateSos,
+  getSos,
+  markSosArrived,
+  updateSosStatus,
+} from '@argaman/api-client';
+import type { SosEvent } from '@argaman/api-client';
+import { SOS_STATUSES } from '@argaman/shared-types';
+import type { SosStatus } from '@argaman/shared-types';
+
+import {
+  Badge,
+  Card,
+  DataTable,
+  ErrorPanel,
+  Field,
+  FieldGrid,
+  FormCard,
+  FormError,
+  FormSuccess,
+  HiddenField,
+  PageHeader,
+  RowLink,
+  Section,
+  SelectField,
+  StatusBadge,
+  SubmitButton,
+  TextAreaField,
+} from '@/components/ui';
+import type { Column } from '@/components/ui';
+import { serverApiClient } from '@/lib/api';
+import { formatInstant, orDash } from '@/lib/format';
+import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import { SOS_STATUS_LABELS, labelFor } from '@/lib/labels';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * One emergency call, with everything that happened to it.
+ *
+ * The escalation journal is the point of the screen. An SOS is the one flow
+ * where the question afterwards is always "when did somebody know", and the
+ * log answers it line by line: raised, reminded, escalated, claimed, resolved.
+ *
+ * Arrival is stamped separately from status because it is not a state. Section
+ * 3 of the state machines has no arrived state, and yet the three-hour
+ * commitment is measured against the moment somebody got there.
+ */
+
+/**
+ * The escalation log's own event vocabulary.
+ *
+ * Local rather than in the shared labels: these are the values of
+ * `sos_escalation_log.event_type`, which no other screen reads.
+ */
+const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
+  created: 'הקריאה נפתחה',
+  reminder_sent: 'נשלחה תזכורת',
+  escalated_by_technician: 'הוסלמה על ידי הטכנאי',
+  claimed: 'נלקחה על ידי טכנאי',
+  resolved: 'הקריאה נסגרה',
+};
+
+function sosHref(id: string): string {
+  return `/sos/${id}`;
+}
+
+async function claim(formData: FormData) {
+  'use server';
+
+  const id = textField(formData, 'sos_id');
+  const failure = await runAction(async () => {
+    await claimSos(serverApiClient(), id);
+  });
+
+  revalidatePath(sosHref(id));
+
+  if (failure !== null) redirect(withError(sosHref(id), failure));
+  redirect(withDone(sosHref(id)));
+}
+
+async function escalate(formData: FormData) {
+  'use server';
+
+  const id = textField(formData, 'sos_id');
+  const failure = await runAction(async () => {
+    await escalateSos(serverApiClient(), id, { reason: optionalTextField(formData, 'reason') });
+  });
+
+  revalidatePath(sosHref(id));
+
+  if (failure !== null) redirect(withError(sosHref(id), failure));
+  redirect(withDone(sosHref(id)));
+}
+
+async function markArrived(formData: FormData) {
+  'use server';
+
+  const id = textField(formData, 'sos_id');
+  const failure = await runAction(async () => {
+    await markSosArrived(serverApiClient(), id);
+  });
+
+  revalidatePath(sosHref(id));
+
+  if (failure !== null) redirect(withError(sosHref(id), failure));
+  redirect(withDone(sosHref(id)));
+}
+
+async function changeStatus(formData: FormData) {
+  'use server';
+
+  const id = textField(formData, 'sos_id');
+  const expected = textField(formData, 'expected_version');
+
+  const failure = await runAction(async () => {
+    await updateSosStatus(serverApiClient(), id, {
+      status: textField(formData, 'status') as SosStatus,
+      note: optionalTextField(formData, 'note'),
+      expected_version: expected === '' ? null : Number(expected),
+    });
+  });
+
+  revalidatePath(sosHref(id));
+
+  if (failure !== null) redirect(withError(sosHref(id), failure));
+  redirect(withDone(sosHref(id)));
+}
+
+export default async function SosDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ error?: string; done?: string }>;
+}) {
+  const { id } = await params;
+  const { error, done } = await searchParams;
+
+  try {
+    const call = await getSos(serverApiClient(), id);
+
+    const late =
+      call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < Date.now();
+
+    const eventColumns: readonly Column<SosEvent>[] = [
+      { header: 'מתי', cell: (event) => formatInstant(event.occurred_at) },
+      { header: 'האירוע', cell: (event) => labelFor(SOS_EVENT_LABELS, event.event_type) },
+      {
+        header: 'מסטטוס',
+        cell: (event) =>
+          event.previous_state === null ? '—' : labelFor(SOS_STATUS_LABELS, event.previous_state),
+      },
+      {
+        header: 'לסטטוס',
+        cell: (event) =>
+          event.new_state === null ? '—' : labelFor(SOS_STATUS_LABELS, event.new_state),
+      },
+      { header: 'פירוט', cell: (event) => orDash(event.detail) },
+    ];
+
+    return (
+      <>
+        <PageHeader
+          title={`קריאת חירום · ${call.site_name}`}
+          backHref="/sos"
+          backLabel="חזרה לקריאות החירום"
+          actions={<StatusBadge status={call.status} label={SOS_STATUS_LABELS[call.status]} />}
+        />
+
+        <FormError code={error} />
+        <FormSuccess message={done === '1' ? 'הפעולה בוצעה.' : undefined} />
+
+        <Card>
+          <FieldGrid>
+            <Field label="נפתחה" value={formatInstant(call.requested_at)} />
+            <Field
+              label="יעד הגעה"
+              value={
+                <>
+                  {formatInstant(call.arrival_target_at)}
+                  {late && (
+                    <>
+                      {' '}
+                      <Badge label="חלף היעד" tone="danger" />
+                    </>
+                  )}
+                </>
+              }
+            />
+            <Field label="הגעה בפועל" value={formatInstant(call.technician_arrived_at)} />
+            <Field label="נלקחה" value={formatInstant(call.claimed_at)} />
+            <Field label="יציאה לדרך" value={formatInstant(call.en_route_at)} />
+            <Field label="הוסלמה" value={formatInstant(call.escalated_at)} />
+            <Field label="נסגרה" value={formatInstant(call.resolved_at)} />
+            <Field
+              label="פיצוי"
+              value={
+                call.compensation_due ? <Badge label="מזכה בפיצוי" tone="warning" /> : 'לא נדרש'
+              }
+            />
+            <Field label="גרסה" value={String(call.version)} />
+            <Field
+              label="האתר"
+              value={<RowLink href={`/customers/${call.site_id}`} label="כרטיס האתר" />}
+            />
+          </FieldGrid>
+
+          {call.description !== null && (
+            <p className="mt-4 text-sm whitespace-pre-wrap">{call.description}</p>
+          )}
+
+          {call.compensation_due && (
+            <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
+              סכום הפיצוי אינו נקבע כאן. הוא החלטה של ההנהלה לכל מקרה לגופו, ונרשם כזיכוי במסך
+              הכספים.
+            </p>
+          )}
+        </Card>
+
+        <Section title="יומן הקריאה" description="מה קרה, ומתי. היומן אינו ניתן לעריכה.">
+          <DataTable
+            columns={eventColumns}
+            rows={call.events}
+            rowKey={(event) => `${event.occurred_at}-${event.event_type}`}
+            empty="אין רישומים ליומן הזה."
+          />
+        </Section>
+
+        <Section title="פעולות">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <FormCard
+              title="לקיחת הקריאה"
+              description="הטכנאי שלוקח את הקריאה הופך לאחראי עליה."
+              action={claim}
+            >
+              <HiddenField name="sos_id" value={call.id} />
+              <SubmitButton label="לקיחה" />
+            </FormCard>
+
+            <FormCard
+              title="רישום הגעה"
+              description="שעת ההגעה נמדדת מול יעד שלוש השעות. אין צורך לציין שעה: היא נלקחת משעון השרת."
+              action={markArrived}
+            >
+              <HiddenField name="sos_id" value={call.id} />
+              <SubmitButton label="הגעתי לאתר" />
+            </FormCard>
+
+            <FormCard title="הסלמה" description="העברת הקריאה לטכנאי בכיר." action={escalate}>
+              <HiddenField name="sos_id" value={call.id} />
+              <TextAreaField name="reason" label="סיבת ההסלמה" rows={2} />
+              <SubmitButton label="הסלמה" tone="danger" />
+            </FormCard>
+
+            <FormCard
+              title="שינוי סטטוס"
+              description="המעברים המותרים נאכפים בשרת."
+              action={changeStatus}
+            >
+              <HiddenField name="sos_id" value={call.id} />
+              <HiddenField name="expected_version" value={String(call.version)} />
+              <SelectField
+                name="status"
+                label="סטטוס חדש"
+                required
+                defaultValue={call.status}
+                options={SOS_STATUSES.map((value) => ({
+                  value,
+                  label: SOS_STATUS_LABELS[value],
+                }))}
+              />
+              <TextAreaField name="note" label="הערה ליומן" rows={2} />
+              <SubmitButton label="עדכון" />
+            </FormCard>
+          </div>
+        </Section>
+      </>
+    );
+  } catch (caught) {
+    return <ErrorPanel error={caught} />;
+  }
+}
