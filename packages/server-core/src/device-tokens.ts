@@ -60,7 +60,7 @@ export interface RegisterDeviceTokenInput {
 export async function registerDeviceToken(
   sql: SqlExecutor,
   input: RegisterDeviceTokenInput,
-): Promise<{ id: string; reassigned: boolean }> {
+): Promise<{ id: string; reassigned: boolean; previousOwner: DeviceOwner | null }> {
   const existing = await sql.query<{
     id: string;
     owner_employee_id: string | null;
@@ -101,9 +101,18 @@ export async function registerDeviceToken(
     ],
   );
 
+  const previousOwner: DeviceOwner | null =
+    previous === undefined || previousOwnerId === null
+      ? null
+      : {
+          type: previous.owner_employee_id !== null ? 'employee' : 'customer_user',
+          id: previousOwnerId,
+        };
+
   return {
     id: rows[0]!.id,
     reassigned: previousOwnerId !== null && previousOwnerId !== input.owner.id,
+    previousOwner,
   };
 }
 

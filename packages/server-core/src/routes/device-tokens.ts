@@ -104,6 +104,16 @@ export const registerDeviceTokenRoute: RouteDefinition<RegisterDeviceTokenInput,
           action: AUDIT_ACTIONS.DEVICE_TOKEN_REGISTERED,
           entityType: 'device_tokens',
           entityId: registered.id,
+          // Both ends of the hand-over. "Whose pocket was this in before" is
+          // the question the entry exists to answer, and the new owner alone
+          // does not answer it.
+          previousValue:
+            registered.previousOwner === null
+              ? null
+              : {
+                  owner_type: registered.previousOwner.type,
+                  owner_id: registered.previousOwner.id,
+                },
           newValue: { owner_type: owner.type, owner_id: owner.id, reassigned: true },
         });
       }

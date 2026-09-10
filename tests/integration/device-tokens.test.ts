@@ -124,12 +124,21 @@ describe('registering', () => {
     await register(technician.authUserId, 'shared-handset');
     await register(otherTechnician.authUserId, 'shared-handset');
 
-    const { rows } = await pool.query<{ action: string }>(
-      `select action from public.audit_log where action = 'device_token.registered'`,
+    const { rows } = await pool.query<{
+      action: string;
+      previous_value: { owner_id: string } | null;
+      new_value: { owner_id: string };
+    }>(
+      `select action, previous_value, new_value
+         from public.audit_log where action = 'device_token.registered'`,
     );
     // Only the reassignment. An app registering its own token every launch is
     // not an event anybody needs to find later.
     expect(rows).toHaveLength(1);
+    // And both ends of it: whose pocket the handset was in, and whose it is
+    // now. The question the entry exists to answer needs both.
+    expect(rows[0]!.previous_value?.owner_id).toBe(technician.employeeId);
+    expect(rows[0]!.new_value.owner_id).toBe(otherTechnician.employeeId);
   });
 
   it('refuses a token too short to be one', async () => {

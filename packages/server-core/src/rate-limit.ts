@@ -123,6 +123,32 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
   'PATCH /employees/:id': { bucket: 'access.change', limit: 60, windowSeconds: HOUR },
   'POST /sites/:id/plan/change': { bucket: 'plans.change', limit: 30, windowSeconds: HOUR },
   'POST /sites/:id/plan/freeze': { bucket: 'plans.change', limit: 30, windowSeconds: HOUR },
+
+  // --- identity operations ---------------------------------------------------
+  // Each one sends somebody an e-mail on this system's behalf. Supabase's own
+  // limits sit in front of the address that receives it; this one sits in
+  // front of the actor who asks, so a stuck retry loop in the Admin cannot
+  // turn a support action into a mail flood.
+  'POST /employees/invite': { bucket: 'identity.email', limit: 30, windowSeconds: HOUR },
+  'POST /customer-users/invite': { bucket: 'identity.email', limit: 30, windowSeconds: HOUR },
+  'POST /employees/:id/password-reset': {
+    bucket: 'identity.email',
+    limit: 30,
+    windowSeconds: HOUR,
+  },
+  'POST /customer-users/:id/password-reset': {
+    bucket: 'identity.email',
+    limit: 30,
+    windowSeconds: HOUR,
+  },
+
+  // --- CRM -------------------------------------------------------------------
+  // A lead is a record somebody has to read later, and a conversion creates a
+  // customer and a site. Both are idempotent per key, so these are load
+  // limits rather than duplicate guards — and both are far above what a busy
+  // office does in an hour.
+  'POST /leads': { bucket: 'leads.create', limit: 120, windowSeconds: HOUR },
+  'POST /leads/:id/convert': { bucket: 'leads.convert', limit: 60, windowSeconds: HOUR },
 };
 
 /** The policy for a route, or null where the route is not limited. */
