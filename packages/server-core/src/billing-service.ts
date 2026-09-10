@@ -1,4 +1,9 @@
-import { buildChargeSnapshot, chargeAmountsFor, isBillableAmount } from '@argaman/business-rules';
+import {
+  buildChargeSnapshot,
+  businessDate,
+  chargeAmountsFor,
+  isBillableAmount,
+} from '@argaman/business-rules';
 import type { BillingPeriod } from '@argaman/business-rules';
 import { asBranded } from '@argaman/shared-types';
 import type {
@@ -302,11 +307,13 @@ async function billOverages(
       continue;
     }
 
-    const chargeDate = overage.management_reviewed_at ?? context.now;
+    // The business date, not the UTC one: an overage reviewed just after
+    // midnight in Israel is still the previous day in UTC, and would resolve
+    // the plan version of the wrong day.
     const plan = await planInForce(
       sql,
       overage.site_id,
-      asBranded<IsoDate>(chargeDate.toISOString().slice(0, 10)),
+      businessDate(overage.management_reviewed_at ?? context.now),
     );
 
     const issued = await insertCharge(sql, context, {
@@ -373,11 +380,10 @@ async function billQuotes(
 
     if (!isBillableAmount(quote.agreed_price)) continue;
 
-    const chargeDate = quote.closed_at ?? context.now;
     const plan = await planInForce(
       sql,
       quote.site_id,
-      asBranded<IsoDate>(chargeDate.toISOString().slice(0, 10)),
+      businessDate(quote.closed_at ?? context.now),
     );
 
     const issued = await insertCharge(sql, context, {

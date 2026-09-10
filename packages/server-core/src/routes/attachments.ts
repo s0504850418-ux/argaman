@@ -1,4 +1,9 @@
-import { API_ERROR_CODES, MAX_UPLOAD_BYTES, asBranded } from '@argaman/shared-types';
+import {
+  API_ERROR_CODES,
+  MAX_UPLOAD_BYTES,
+  TICKET_ATTACHMENTS_BUCKET,
+  asBranded,
+} from '@argaman/shared-types';
 import type { SiteId } from '@argaman/shared-types';
 import { createTicketAttachmentSchema } from '@argaman/shared-validation';
 import type { CreateTicketAttachmentInput } from '@argaman/shared-validation';
@@ -119,7 +124,11 @@ export const createTicketAttachmentRoute: RouteDefinition<CreateTicketAttachment
     const upload =
       storage === null
         ? null
-        : await storage.createSignedUploadUrl(created.file_path, body.declared_mime_type);
+        : await storage.createSignedUploadUrl(
+            TICKET_ATTACHMENTS_BUCKET,
+            created.file_path,
+            body.declared_mime_type,
+          );
 
     return {
       status: 201,
@@ -231,6 +240,7 @@ export const getTicketAttachmentUrlRoute: RouteDefinition<never, never> = {
     }
 
     const url = await storage.createSignedDownloadUrl(
+      TICKET_ATTACHMENTS_BUCKET,
       attachment.file_path,
       SIGNED_DOWNLOAD_TTL_SECONDS,
     );

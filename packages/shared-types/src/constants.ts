@@ -70,6 +70,29 @@ export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
  * bucket they mean.
  */
 export const TICKET_ATTACHMENTS_BUCKET = 'ticket-attachments';
+
+/**
+ * The private bucket an uploaded expense workbook lands in.
+ *
+ * Separate from attachments because the two have nothing in common but being
+ * files: different MIME allow-list, different audience, and a workbook is read
+ * once by the server and then only kept as evidence of what was imported.
+ */
+export const EXPENSE_IMPORTS_BUCKET = 'expense-imports';
+
+/**
+ * What an expense workbook may be.
+ *
+ * Mirrors the allow-list on the bucket in supabase/config.toml. The legacy
+ * binary .xls format is accepted by the bucket but cannot be read by the
+ * parser, which refuses it by name rather than producing nonsense.
+ */
+export const EXPENSE_IMPORT_MIME_TYPES = [
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+  'text/csv',
+] as const;
+export type ExpenseImportMimeType = (typeof EXPENSE_IMPORT_MIME_TYPES)[number];
 export const ALLOWED_UPLOAD_MIME_TYPES = [
   'image/jpeg',
   'image/png',

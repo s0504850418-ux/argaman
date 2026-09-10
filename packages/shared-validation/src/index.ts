@@ -1,3 +1,4 @@
+export * from './expenses.ts';
 export * from './finance.ts';
 export * from './overages.ts';
 export * from './plans.ts';

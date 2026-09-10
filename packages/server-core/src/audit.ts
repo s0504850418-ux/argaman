@@ -40,6 +40,7 @@ export const AUDIT_ACTIONS = {
   CHARGE_CREATED: 'charge.created',
   CHARGE_PAID: 'charge.paid',
   CREDIT_NOTE_ISSUED: 'credit_note.issued',
+  EXPENSE_RECORDED: 'expense.recorded',
   EXPENSE_IMPORTED: 'expense.imported',
   ROLE_CHANGED: 'role.changed',
   CUSTOMER_USER_DISABLED: 'customer_user.disabled',

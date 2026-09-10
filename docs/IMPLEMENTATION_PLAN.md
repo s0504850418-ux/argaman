@@ -24,7 +24,7 @@ Status legend: **done** · **in progress** · **not started**
 | 9. Offline                           | done        | encrypted cache, both queues, conflict handling, section 9 tests |
 | 10. SOS                              | done        | dispatch, claim, escalate, arrival SLA and the broadcast fan-out |
 | 11. Overage                          | done        | tolerance, both approval routes, and the management review gate  |
-| 12. Finance                          | in progress | charges, payments and credit notes; billing run and expenses left |
+| 12. Finance                          | done        | billing run, expenses, the Excel import flow and the dashboard   |
 | 13. Notifications                    | not started | events and delivery records are written; adapters pending        |
 | 14. Admin interface                  | not started | tickets list, ticket detail and assignment exist from the slice   |
 | 15. Customer app                     | in progress | tickets, visits and ticket creation on the real API              |
@@ -88,6 +88,14 @@ choosing it. On the device the cache is SQLite with SQLCipher, and a keystore
 that will not open degrades to memory and says so rather than writing a
 customer's addresses somewhere unencrypted.
 
+**Money is issued, settled and reported.** A billing run turns plans,
+reviewed overages and accepted quotes into charges and cannot issue the same
+one twice. A charge freezes its terms and is settled in full or not at all.
+Expenses arrive by hand or through the mandatory Upload, Parse, Validate,
+Preview, Errors, Confirm, Import flow — where a workbook is read by the server,
+never by the tables, and a file with any bad row is fixed rather than partly
+imported.
+
 **Attachments move through signed URLs.** A storage port sits beside the
 database port, so the vendor call lives only in the Deno entrypoint. A device
 never holds a storage credential — it receives a URL for one key, valid for
@@ -99,7 +107,7 @@ technician with no signal close a job they have genuinely finished.
 
 ## Interpretations applied
 
-Six places where the specification left something for implementation time.
+Eight places where the specification left something for implementation time.
 Each was resolved in the narrowest way consistent with every document, and each
 is marked in the code.
 
@@ -179,6 +187,33 @@ themselves.
 wants for a brand-new site, or whether such a call should fall back to a
 duty roster. Nothing else depends on the answer.
 
+### 7. What a site owes includes VAT
+
+`ERD.md` section 8 states the one financial formula in the whole document:
+"Net amount owed by a site = `SUM(charges.amount WHERE status='unpaid')` minus
+`SUM(credit_notes.amount)`". Read literally it omits `vat_amount` — but a
+charge is binary unpaid/paid, and a payment must settle it in full, which the
+schema enforces as `amount + vat_amount`. A balance excluding VAT would
+understate what a customer has to pay by exactly the amount that would make
+their payment bounce.
+
+Applied: "net" is read as net of credits, not net of VAT. The balance is
+unpaid charges including VAT, less credits — one implementation, shared by the
+charge list and the dashboard.
+
+### 8. A month is billed once, at the terms it started on
+
+Nothing anywhere defines proration. No day-count, no partial-month concept, no
+rule for a site that changes plan mid-month — and `charges` carries no field
+that could express a part-month.
+
+Applied: one `plan_monthly` charge per site per calendar month, at the plan
+version in force on the first day of the period. The thirty-day notice on a
+plan change means the office already chooses the date new terms begin. The
+uniqueness that prevents a double invoice is keyed on the site and the period
+rather than on the plan version, so a mid-month change cannot bill the month
+twice.
+
 ---
 
 ## Endpoints added under the additive rule
@@ -211,6 +246,23 @@ Authorized as `site_plans` / create, which is the same row that permits
 changing a plan in the first place — generating a site's visits is the schedule
 half of applying one, not a new permission.
 
+**`POST /billing/run`** issues the charges. `STATE_MACHINES.md` section 6 has a
+charge created "from plan billing cycle, approved overage, resolved SOS, or
+accepted quote" and Doc 2 section 11 requires critical jobs to be idempotent,
+but section 4 names no endpoint to invoke one. Authorized as `charges` /
+create.
+
+**The expense endpoints.** Section 4 names `POST /api/v1/expenses` and
+`POST /api/v1/expenses/import` and nothing else, so reading them, listing
+categories, and the four stages the import flow needs are additive:
+`GET /expenses`, `GET /expenses/totals`, the `/expense-categories` trio, and
+`/expenses/import/:id/parse`, `/preview`, `/confirm` plus the batch reads. Each
+stage is a separate call because Doc 2 section 12 makes each a separate stage
+with a human decision in the middle.
+
+**`GET /financial-dashboard`** serves the matrix row that grants one. Section 4
+names no endpoint for it.
+
 **`GET /sos`, `GET /sos/:id`, `PATCH /sos/:id/status` and `POST /sos/:id/arrived`.**
 Section 4 lists creation, claim and escalation. Reading is required by the
 matrix's own `sos_requests (R)` row; `en_route` and `resolved` are transitions
@@ -223,20 +275,27 @@ transition.
 
 ---
 
-## What phase 12 still owes
+## Finance, and the one thing it cannot price
 
-Charges can be read with their frozen snapshot and their balance, a payment
-settles one in full, and credit notes record compensation. Three pieces of
-`API_CONTRACTS.md` section 4 are not built:
+Charges are issued by a billing run that is safe to repeat, read back with the
+snapshot they froze, settled in full or not at all, and offset by credit notes.
+Expenses are recorded by hand or imported through the mandatory flow. The
+dashboard reports the one formula the documents define.
 
-* **the billing run** that issues charges from plans, SOS requests, approved
-  overages and quotes. The invariants around a charge exist and are tested; what
-  creates one on a schedule does not;
-* **expenses**, including the Upload → Parse → Validate → Preview → Confirm →
-  Import flow, which is a multi-step feature of its own;
-* **the financial dashboard**, which is aggregation over the above.
+**SOS call-outs are not billed.** `charges.charge_type` includes `sos` and
+`STATE_MACHINES.md` section 3 refers to "the eventual `charges` record" for a
+late arrival, so an SOS is plainly meant to be billable. But no document says
+what one costs: `sos_requests` has no price column, no rate is stored anywhere
+in the schema, and neither `ERD.md` nor Doc 2 gives a formula. The billing run
+therefore leaves SOS alone rather than inventing a figure that would appear on
+a customer's invoice. The unique index already reserves the slot; the day a
+price exists, `sos` joins the list and nothing else changes.
 
-None of them is blocked. They are the next thing to build.
+**The Excel import reads `.xlsx` and CSV, not the legacy `.xls`.** The old
+binary format is a different file structure entirely and needs a library that
+is not available here. The bucket's MIME allow-list lets one through, so the
+parser refuses it by name with a message telling the uploader to re-save —
+rather than reading it as garbage.
 
 ---
 
@@ -256,7 +315,7 @@ recorded as a credit note. `ERD.md` section 8 states this explicitly.
 
 ---
 
-## Open question
+## Open questions
 
 **Leads and CRM.** `PRE_IMPLEMENTATION_CHECKLIST.md` section 2 lists
 "Leads/CRM included in MVP — confirmed". No other document mentions it: `ERD.md`
@@ -270,6 +329,20 @@ moves, so this is a decision rather than an implementation detail.
 
 It blocks nothing before the Admin interface phase, so work continues in the
 meantime.
+
+**What an SOS call-out costs.** Blocks the `sos` charge type and nothing else;
+everything around it is built and tested. A rate, a flat fee, or "quoted per
+incident like an overage" would each be a one-line change to the billing run.
+
+**Whether the plan month is billed in advance or in arrears.** The run takes
+the month to bill as a parameter and defaults to the month in progress, so
+either policy works without a code change — but nothing in the documents says
+which the business wants, and the default should match it.
+
+**Whether an SOS at a site nobody has ever visited should be refused.** Carried
+over from phase 10, unchanged: there is no assignment history to derive the
+site's regular technician from, and the alternative to refusing is a duty
+roster that no document describes.
 
 ---
 

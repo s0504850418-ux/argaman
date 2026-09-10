@@ -103,11 +103,15 @@ describe('registering an attachment', () => {
     const created = await registerAfterPhoto(technician.authUserId);
 
     expect(created.upload_path).toBe(`tickets/${ticketId}/${created.id}.jpg`);
-    expect(created.upload_url).toBe(`https://storage.test/upload/${created.upload_path}`);
+    expect(created.upload_url).toBe(
+      `https://storage.test/upload/ticket-attachments/${created.upload_path}`,
+    );
     expect(created.upload_token).not.toBeNull();
 
     // The signature was asked for over exactly that key.
-    expect(api.storage.uploads).toEqual([{ key: created.upload_path, contentType: 'image/jpeg' }]);
+    expect(api.storage.uploads).toEqual([
+      { bucket: 'ticket-attachments', key: created.upload_path, contentType: 'image/jpeg' },
+    ]);
   });
 
   it('refuses a technician who is not on the visit, before signing anything', async () => {

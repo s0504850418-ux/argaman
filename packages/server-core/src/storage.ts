@@ -28,12 +28,29 @@ export interface SignedUpload {
 }
 
 export interface StoragePort {
-  createSignedUploadUrl: (key: string, contentType: string) => Promise<SignedUpload>;
-  createSignedDownloadUrl: (key: string, expiresInSeconds: number) => Promise<string>;
+  createSignedUploadUrl: (
+    bucket: string,
+    key: string,
+    contentType: string,
+  ) => Promise<SignedUpload>;
+  createSignedDownloadUrl: (
+    bucket: string,
+    key: string,
+    expiresInSeconds: number,
+  ) => Promise<string>;
+  /**
+   * Reads an object back into memory.
+   *
+   * Needed because an uploaded workbook has to be parsed server-side: Doc 2
+   * section 12 forbids a spreadsheet reaching the tables directly, so
+   * something trusted must open it, and that something cannot be the browser
+   * that uploaded it.
+   */
+  readObject: (bucket: string, key: string) => Promise<Uint8Array>;
 }
 
 /** How long a download link stays valid. Long enough to open, short enough to be useless if it leaks. */
 export const SIGNED_DOWNLOAD_TTL_SECONDS = 300;
 
 /** Re-exported so the Deno entrypoint has one import for its storage needs. */
-export { TICKET_ATTACHMENTS_BUCKET } from '@argaman/shared-types';
+export { EXPENSE_IMPORTS_BUCKET, TICKET_ATTACHMENTS_BUCKET } from '@argaman/shared-types';

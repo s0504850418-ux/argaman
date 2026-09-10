@@ -71,29 +71,46 @@ export function pgDatabase(pool: Pool): Database {
  * object still fails here.
  */
 export interface RecordedStorage extends StoragePort {
-  uploads: { key: string; contentType: string }[];
-  downloads: { key: string; expiresInSeconds: number }[];
+  uploads: { bucket: string; key: string; contentType: string }[];
+  downloads: { bucket: string; key: string; expiresInSeconds: number }[];
+  /**
+   * The bytes an object holds.
+   *
+   * Written by a test standing in for the client that would have uploaded
+   * them, so a parse step has something real to read. The signing is
+   * recorded; the bytes are genuine.
+   */
+  objects: Map<string, Uint8Array>;
 }
 
 export function recordingStorage(): RecordedStorage {
-  const uploads: { key: string; contentType: string }[] = [];
-  const downloads: { key: string; expiresInSeconds: number }[] = [];
+  const uploads: { bucket: string; key: string; contentType: string }[] = [];
+  const downloads: { bucket: string; key: string; expiresInSeconds: number }[] = [];
+  const objects = new Map<string, Uint8Array>();
 
   return {
     uploads,
     downloads,
-    createSignedUploadUrl: (key, contentType) => {
-      uploads.push({ key, contentType });
+    objects,
+    createSignedUploadUrl: (bucket, key, contentType) => {
+      uploads.push({ bucket, key, contentType });
       return Promise.resolve({
-        url: `https://storage.test/upload/${key}`,
+        url: `https://storage.test/upload/${bucket}/${key}`,
         token: `token-for-${key}`,
       });
     },
-    createSignedDownloadUrl: (key, expiresInSeconds) => {
-      downloads.push({ key, expiresInSeconds });
+    createSignedDownloadUrl: (bucket, key, expiresInSeconds) => {
+      downloads.push({ bucket, key, expiresInSeconds });
       return Promise.resolve(
-        `https://storage.test/download/${key}?expires=${String(expiresInSeconds)}`,
+        `https://storage.test/download/${bucket}/${key}?expires=${String(expiresInSeconds)}`,
       );
+    },
+    readObject: (bucket, key) => {
+      const bytes = objects.get(`${bucket}/${key}`);
+      if (bytes === undefined) {
+        return Promise.reject(new Error(`no object at ${bucket}/${key}`));
+      }
+      return Promise.resolve(bytes);
     },
   };
 }

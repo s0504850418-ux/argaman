@@ -2,7 +2,7 @@
 import postgres from 'postgres';
 import { createClient } from '@supabase/supabase-js';
 
-import { Router, TICKET_ATTACHMENTS_BUCKET, allRoutes } from '@argaman/server-core';
+import { Router, allRoutes } from '@argaman/server-core';
 import type { Database, SignedUpload, SqlExecutor, StoragePort } from '@argaman/server-core';
 
 /**
@@ -102,24 +102,38 @@ const storageClient = createClient(SUPABASE_URL, requireEnv('SUPABASE_SERVICE_RO
 });
 
 const storage: StoragePort = {
-  createSignedUploadUrl: async (key: string, _contentType: string): Promise<SignedUpload> => {
-    const { data, error } = await storageClient.storage
-      .from(TICKET_ATTACHMENTS_BUCKET)
-      .createSignedUploadUrl(key);
+  createSignedUploadUrl: async (
+    bucket: string,
+    key: string,
+    _contentType: string,
+  ): Promise<SignedUpload> => {
+    const { data, error } = await storageClient.storage.from(bucket).createSignedUploadUrl(key);
     if (error !== null || data === null) {
       throw new Error(`could not sign an upload for ${key}: ${error?.message ?? 'no data'}`);
     }
     return { url: data.signedUrl, token: data.token };
   },
 
-  createSignedDownloadUrl: async (key: string, expiresInSeconds: number): Promise<string> => {
+  createSignedDownloadUrl: async (
+    bucket: string,
+    key: string,
+    expiresInSeconds: number,
+  ): Promise<string> => {
     const { data, error } = await storageClient.storage
-      .from(TICKET_ATTACHMENTS_BUCKET)
+      .from(bucket)
       .createSignedUrl(key, expiresInSeconds);
     if (error !== null || data === null) {
       throw new Error(`could not sign a download for ${key}: ${error?.message ?? 'no data'}`);
     }
     return data.signedUrl;
+  },
+
+  readObject: async (bucket: string, key: string): Promise<Uint8Array> => {
+    const { data, error } = await storageClient.storage.from(bucket).download(key);
+    if (error !== null || data === null) {
+      throw new Error(`could not read ${key}: ${error?.message ?? 'no data'}`);
+    }
+    return new Uint8Array(await data.arrayBuffer());
   },
 };
 
