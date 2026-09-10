@@ -25,7 +25,7 @@ Status legend: **done** · **in progress** · **not started**
 | 10. SOS                              | done        | dispatch, claim, escalate, arrival SLA and the broadcast fan-out |
 | 11. Overage                          | done        | tolerance, both approval routes, and the management review gate  |
 | 12. Finance                          | done        | billing run, expenses, the Excel import flow and the dashboard   |
-| 13. Notifications                    | not started | events and delivery records are written; adapters pending        |
+| 13. Notifications                    | in progress | inbox and delivery worker done; external channels need credentials |
 | 14. Admin interface                  | not started | tickets list, ticket detail and assignment exist from the slice   |
 | 15. Customer app                     | in progress | tickets, visits and ticket creation on the real API              |
 | 16. Hardening                        | not started |                                                                 |
@@ -95,6 +95,22 @@ Expenses arrive by hand or through the mandatory Upload, Parse, Validate,
 Preview, Errors, Confirm, Import flow — where a workbook is read by the server,
 never by the tables, and a file with any bad row is fixed rather than partly
 imported.
+
+**A quote is recorded, never negotiated.** The deal is closed by telephone or
+WhatsApp and written down afterwards, so there is no send, no customer decision
+and no acceptance link anywhere. A price that is not the standard one cannot be
+recorded as closed until management has approved it — enforced by the shared
+evaluator, by the route and by a table constraint, because this is the one
+place where the office could otherwise commit the business to a figure nobody
+senior agreed.
+
+**Notifications separate the event from its delivery.** The inbox reads the
+in-app channel per recipient, and the recipient is the authenticated caller
+rather than a parameter, so somebody else's notification reads as one that does
+not exist. A delivery worker claims a batch under a lease, sends through a
+channel adapter, and records what happened with backoff, a retry ceiling and a
+cutoff for a provider that is plainly down. Only the in-app channel has an
+adapter here; see the blockers below.
 
 **Attachments move through signed URLs.** A storage port sits beside the
 database port, so the vendor call lives only in the Deno entrypoint. A device
@@ -263,6 +279,16 @@ with a human decision in the middle.
 **`GET /financial-dashboard`** serves the matrix row that grants one. Section 4
 names no endpoint for it.
 
+**`GET /quotes`, `GET /quotes/:id` and `POST /quotes/:id/approve`.** Section 4
+names creation and recording the outcome. Reading is required by the matrix's
+own `quotes (R)` row, and the approval is required by its
+`approve_non_standard` row: the table refuses to close a non-standard quote
+without `management_approved_by`, so there has to be a way to set it. Recording
+the outcome consults the same create row the quote was opened with — section 5
+of `STATE_MACHINES.md` has the outcome "recorded by any authorized staff
+member", which is exactly the two roles holding those rows, so reusing the row
+adds no permission where inventing one would.
+
 **`GET /sos`, `GET /sos/:id`, `PATCH /sos/:id/status` and `POST /sos/:id/arrived`.**
 Section 4 lists creation, claim and escalation. Reading is required by the
 matrix's own `sos_requests (R)` row; `en_route` and `resolved` are transitions
@@ -296,6 +322,47 @@ binary format is a different file structure entirely and needs a library that
 is not available here. The bucket's MIME allow-list lets one through, so the
 parser refuses it by name with a message telling the uploader to re-save —
 rather than reading it as garbage.
+
+---
+
+## Notifications, and the channels that cannot send
+
+Doc 2 section 10 keeps the business event apart from its delivery, and the
+split holds all the way through: an operation records what happened and queues
+one delivery row per recipient per channel inside its own transaction, and a
+worker moves those rows afterwards. Nothing in the worker has an opinion about
+who should be told what. A change of mind about recipients belongs where the
+row is written.
+
+**The retry numbers are an implementation choice.** Section 19.13 requires a
+timeout, backoff, deduplication and behaviour when a provider is down, and
+names no figure for any of them. Five attempts, a minute climbing to an hour, a
+ten-second send timeout, a five-minute claim lease and three consecutive
+failures before a channel is left for the next run — all of it lives in one
+pure module so that changing a number is a visible decision rather than an edit
+buried in a worker. The notifications this system sends are operational: "a
+technician is on the way" is worth retrying for an hour and worthless the next
+morning.
+
+**Delivery is at-least-once, deduplicated at the provider.** A crash between
+the send and the record leaves a row that will be sent again, which is the
+honest guarantee of anything that talks to a network. The adapter is handed the
+delivery id to pass as the provider's own idempotency key, and the unique index
+on `(channel, provider_message_id)` says the same thing at the database.
+
+**Only the in-app channel can actually send.** It needs no provider: the row
+the inbox reads is the delivery. WhatsApp, push, SMS and email have the port
+and the worker around them and no adapter registered, because nothing here
+holds a credential for any of them. Those deliveries stay `pending` and are
+counted in every run's summary rather than being marked failed — nothing was
+attempted, so calling it a failure would be untrue and would spend the attempts
+of a message that can still be sent once the channel is configured.
+
+**The job is not an API endpoint.** `POST /jobs/notifications/dispatch` on the
+Edge Function authenticates as the platform rather than as a person, because
+flushing a delivery queue is not a business action anybody takes and giving a
+role permission to do it would invent a permission the documents do not
+describe.
 
 ---
 
@@ -338,6 +405,22 @@ incident like an overage" would each be a one-line change to the billing run.
 the month to bill as a parameter and defaults to the month in progress, so
 either policy works without a code change — but nothing in the documents says
 which the business wants, and the default should match it.
+
+**Credentials for WhatsApp, push, SMS and email.** Blocked locally and
+deliberately: `PRE_IMPLEMENTATION_CHECKLIST.md` section 4 and Doc 2 section
+19.7 forbid provider keys in the repository, and none is available to this
+environment. The port, the worker, the retry policy and the failure handling
+are built and tested against adapters that record what they were asked to send;
+registering a channel is one entry in the adapter map in the Edge Function and
+changes nothing else. Until then those deliveries wait rather than being marked
+sent.
+
+**Where a push token comes from.** Separate from the credential question and
+larger: `ERD.md` defines no table for device registrations, so even with FCM
+configured there is nowhere to read a token from. Adding one would extend the
+frozen schema, so it is a decision rather than an implementation detail. The
+other three external channels have their addresses already — `employees.phone`,
+`customer_users.phone` and `.email`, and the identity's own address for staff.
 
 **Whether an SOS at a site nobody has ever visited should be refused.** Carried
 over from phase 10, unchanged: there is no assignment history to derive the
