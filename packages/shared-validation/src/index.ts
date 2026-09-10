@@ -1,5 +1,6 @@
 export * from './expenses.ts';
 export * from './finance.ts';
+export * from './notifications.ts';
 export * from './overages.ts';
 export * from './plans.ts';
 export * from './primitives.ts';
