@@ -2,8 +2,14 @@
 import postgres from 'postgres';
 import { createClient } from '@supabase/supabase-js';
 
-import { Router, allRoutes } from '@argaman/server-core';
-import type { Database, SignedUpload, SqlExecutor, StoragePort } from '@argaman/server-core';
+import { Router, allRoutes, dispatchNotifications, inAppAdapter } from '@argaman/server-core';
+import type {
+  Database,
+  NotificationAdapters,
+  SignedUpload,
+  SqlExecutor,
+  StoragePort,
+} from '@argaman/server-core';
 
 /**
  * The /api/v1 surface, running on Supabase Edge Functions.
@@ -175,6 +181,40 @@ const router = new Router({
 
 for (const route of allRoutes) router.register(route);
 
+/**
+ * The channels this deployment can actually send on.
+ *
+ * Only in-app, which needs no provider: the row the inbox reads is the
+ * delivery itself. WhatsApp, push, SMS and email have adapters' worth of
+ * shape in @argaman/server-core and no adapter here, because nothing in this
+ * repository holds a credential for any of them — see the notification
+ * blockers in docs/IMPLEMENTATION_PLAN.md. Registering a stub that pretended
+ * to send would be worse than sending nothing: a message recorded as sent
+ * that nobody received is invisible, and one left waiting is not.
+ *
+ * Adding a channel is adding one entry here. Nothing in the worker, the
+ * schema or the business operations changes.
+ */
+const notificationAdapters: NotificationAdapters = { in_app: inAppAdapter };
+
+/**
+ * The delivery job (Doc 2 section 11: sending notifications and retries).
+ *
+ * Not an API endpoint and not in the permission matrix, because it is not a
+ * business action any person takes: nobody flushes a queue by hand, and giving
+ * a role permission to do so would be inventing a permission the documents
+ * do not describe. It authenticates as the platform rather than as a person,
+ * which is what a scheduled invocation has.
+ */
+const JOB_PATH = '/jobs/notifications/dispatch';
+const SERVICE_ROLE_KEY = requireEnv('SUPABASE_SERVICE_ROLE_KEY');
+
+function isScheduler(request: Request): boolean {
+  const header = request.headers.get('Authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+  return token.length === SERVICE_ROLE_KEY.length && token === SERVICE_ROLE_KEY;
+}
+
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
   'Access-Control-Allow-Headers': 'authorization, content-type, idempotency-key',
@@ -196,6 +236,28 @@ Deno.serve(async (request: Request): Promise<Response> => {
   const path = url.pathname
     .replace(/^\/functions\/v1\/api/, '')
     .replace(new RegExp(`^${API_PREFIX}`), '');
+
+  if (path === JOB_PATH) {
+    if (request.method !== 'POST')
+      return json(405, {
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'לא נמצא.' },
+        meta: {},
+      });
+    if (!isScheduler(request)) {
+      return json(403, {
+        success: false,
+        error: { code: 'ROLE_NOT_PERMITTED', message: 'אין לך הרשאה לבצע פעולה זו.' },
+        meta: { request_id: crypto.randomUUID() },
+      });
+    }
+
+    const summary = await dispatchNotifications(database, { adapters: notificationAdapters });
+    // Logged as well as returned: section 19.12 asks that notification
+    // failures be visible to the team rather than only to whoever called.
+    console.log(JSON.stringify({ job: 'notifications.dispatch', ...summary }));
+    return json(200, { success: true, data: summary, meta: { request_id: crypto.randomUUID() } });
+  }
 
   let body: unknown = undefined;
   if (request.method !== 'GET' && request.method !== 'HEAD') {

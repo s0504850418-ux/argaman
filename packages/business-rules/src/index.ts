@@ -2,6 +2,7 @@ export * from './billing.ts';
 export * from './cancellation.ts';
 export * from './finance.ts';
 export * from './money.ts';
+export * from './notifications.ts';
 export * from './overage.ts';
 export * from './plans.ts';
 export * from './rule-result.ts';
