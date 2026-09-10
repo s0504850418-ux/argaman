@@ -73,11 +73,13 @@ export async function createSite(
   db: Db,
   customerId: string,
   name = 'Fixture Site',
+  /** Only worth passing where the address itself is what a case is about. */
+  address?: string,
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
     `insert into public.sites (customer_id, name, address, service_area)
      values ($1, $2, $3, 'Jerusalem') returning id`,
-    [customerId, name, `${name} address`],
+    [customerId, name, address ?? `${name} address`],
   );
   return rows[0]!.id;
 }

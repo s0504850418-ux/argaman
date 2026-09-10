@@ -13,6 +13,7 @@ import { overageRoutes } from './overages.ts';
 import { planRoutes } from './plans.ts';
 import { quoteRoutes } from './quotes.ts';
 import { schedulingRoutes } from './scheduling.ts';
+import { searchRoutes } from './search.ts';
 import { siteRoutes } from './sites.ts';
 import { sosRoutes } from './sos.ts';
 import { ticketRoutes } from './tickets.ts';
@@ -31,6 +32,7 @@ export * from './overages.ts';
 export * from './plans.ts';
 export * from './quotes.ts';
 export * from './scheduling.ts';
+export * from './search.ts';
 export * from './sites.ts';
 export * from './sos.ts';
 export * from './tickets.ts';
@@ -46,6 +48,7 @@ export const allRoutes = [
   ...overageRoutes,
   ...quoteRoutes,
   ...notificationRoutes,
+  ...searchRoutes,
   ...financeRoutes,
   ...billingRoutes,
   ...expenseRoutes,

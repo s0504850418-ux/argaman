@@ -26,7 +26,7 @@ Status legend: **done** · **in progress** · **not started**
 | 11. Overage                          | done        | tolerance, both approval routes, and the management review gate  |
 | 12. Finance                          | done        | billing run, expenses, the Excel import flow and the dashboard   |
 | 13. Notifications                    | in progress | inbox and delivery worker done; external channels need credentials |
-| 14. Admin interface                  | not started | tickets list, ticket detail and assignment exist from the slice   |
+| 14. Admin interface                  | in progress | global search served; tickets list, detail and assignment exist   |
 | 15. Customer app                     | in progress | tickets, visits and ticket creation on the real API              |
 | 16. Hardening                        | not started |                                                                 |
 
@@ -111,6 +111,12 @@ not exist. A delivery worker claims a batch under a lease, sends through a
 channel adapter, and records what happened with backoff, a retry ceiling and a
 cutoff for a provider that is plainly down. Only the in-app channel has an
 adapter here; see the blockers below.
+
+**One term finds a customer, a site, a ticket or a visit.** Matching is a
+plain case-insensitive substring done with `position` rather than `like`, so a
+search for a per-cent sign finds one instead of matching everything. A visit
+has no text of its own, so it matches on its site or on its date — which is
+what a person looking for one actually knows.
 
 **Attachments move through signed URLs.** A storage port sits beside the
 database port, so the vendor call lives only in the Deno entrypoint. A device
