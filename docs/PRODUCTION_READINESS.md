@@ -33,15 +33,22 @@ with management review, no partial payments, payment recording restricted to
 `owner_admin`, preventive checklists, assets deferred, and SOS compensation as a
 credit note.
 
-**Blocked by a business decision:**
+**Five of these were decided after the freeze, and are now built.** Recorded
+here rather than deleted, because what changed and when is the useful half:
+
+| Item | The decision | Where it lives now |
+|---|---|---|
+| Leads / CRM | Build it as a full module in the same database, with no second customer store | `ERD.md` §14, eight new permission rows, ten endpoints, four Admin screens |
+| Plan billing in advance or in arrears | **Advance** — the service month is billed at the start of that month | `advanceBillingPeriodFor`, and the billing run's own doc comment |
+| SOS at a site with no visit history | Create it unassigned and route it to the office queue. Guess nobody | `STATE_MACHINES.md` §3, `POST /sos/:id/assign`, the "waiting to be assigned" board |
+| Push device-token schema | A server-owned registry, unique per installation, revoked on logout and on disablement | `ERD.md` §14.5, `device_tokens`, three endpoints |
+| Identity operations | Server-side Supabase Auth admin, behind a port, with no password in either direction | `packages/server-core/src/identity.ts`, four endpoints, the Supabase adapter |
+
+**Still blocked by a business decision:**
 
 | Item | Why it is blocked | What it blocks |
 |---|---|---|
-| Leads / CRM | The checklist confirms it is in the MVP. No other document mentions it: no table, no permission row, no endpoint, no phase | An entire confirmed MVP area, unbuilt |
-| What an SOS call-out costs | Nothing prices one | The `sos` charge type is unreachable; everything around it is built |
-| Plan billing in advance or in arrears | Nothing says which | The run defaults to the month in progress. Either policy works without a code change, but the default should match the intent |
-| SOS at a site with no visit history | No assignment history to route from, and the alternative is a duty roster nothing describes | The request is refused with a message telling the caller to telephone |
-| Push device-token schema | The ERD defines no table for device registrations | Push cannot send even with a credential |
+| How a partial hour of an SOS call-out is billed | The rate and the minimum are confirmed — 500 ILS per hour, 500 ILS minimum — and between them they price every call-out of an hour or less and every whole hour. Ninety minutes is 750, 1000 or 875 depending on a rounding rule nobody has chosen | Only that case. The run prices what is decided and reports the rest with its reason, issuing nothing rather than guessing |
 
 ## §3 Environment strategy — Blocked externally
 
@@ -145,12 +152,16 @@ EAS builds have no `eas.json`, which cannot be written without the project ids
 an Expo account assigns. The profile shape it needs is specified in
 `docs/RELEASE.md` §3.1.
 
-## §11 "Genuine remaining business blockers: None" — no longer true
+## §11 "Genuine remaining business blockers: None" — one left
 
-That line was accurate at the freeze. Five decisions have surfaced during
-implementation and are listed under §2 above. None was invented by the
-implementation; each is a place where the documents are silent and the code
-would otherwise have to guess.
+That line was accurate at the freeze. Five decisions surfaced during
+implementation; five have since been made and built. One remains, and it is
+narrow: how a partial hour of an SOS call-out is billed. See §2.
+
+None of the six was invented by the implementation. Each was a place where the
+documents were silent and the code would otherwise have had to guess, and the
+one that is left is refused rather than guessed at — a call-out with a partial
+hour is reported to the office with its reason and issues no charge.
 
 ---
 
@@ -188,11 +199,15 @@ Everything below is built and believed, not known.
 
 - Any notification on any channel but in-app. WhatsApp, push, SMS and e-mail
   have a port, a worker, a retry policy and failure handling; no adapter can be
-  registered without a credential.
+  registered without a credential. Push additionally needs its client half —
+  obtaining a token from the operating system — which needs `expo-notifications`
+  and an Expo project id. The server half of push is built and tested.
 - Error reporting. The boundary and the transport are written; a DSN is a
   credential.
-- Creating a person, and resetting a password. Both are Supabase Auth admin
-  operations with no endpoint here.
+- Creating a person, and resetting a password. Both are built, on both sides of
+  the boundary: the endpoints, the permission checks, the audit entries and the
+  Supabase adapter. What has never run is the adapter itself, because sending an
+  invitation needs a project and a service role key.
 
 ---
 
@@ -224,7 +239,12 @@ Four things stand in the way, in order:
    them. Going live without it means the first notice of an outage is a
    customer telephoning.
 
-The business decisions in §2 do not block Production by themselves — the system
-runs without pricing an SOS — but Leads and CRM is a confirmed MVP area with no
-implementation, and whether that is acceptable at launch is the owner's call
-rather than an engineering verdict.
+The one business decision left in §2 does not block Production: a call-out with
+a partial hour is reported to the office rather than invoiced, which is a
+correct outcome rather than a broken one. Leads and CRM — the item that did
+block a verdict, because it was a confirmed MVP area with no implementation —
+is built, and so are the four technical foundations that were waiting behind a
+decision.
+
+What is left is the same four things, in the same order, and every one of them
+is outside this repository.

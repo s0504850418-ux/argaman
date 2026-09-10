@@ -29,6 +29,7 @@ Status legend: **done** · **in progress** · **not started**
 | 14. Admin interface                  | done        | every operational area has a screen over the endpoints that exist  |
 | 15. Customer app                     | done        | approvals, finance, SOS, plan, colleagues and the inbox           |
 | 16. Hardening                        | done        | throttling, observability, the docs, and an honest readiness verdict |
+| 17. CRM and the frozen decisions     | done        | leads, conversion, lead quotes, SOS pricing and routing, push and identity |
 
 ---
 
@@ -283,6 +284,62 @@ A `site_employee` is refused the record exactly as they are refused the
 decision. Found while building the customer app's approval screen, which cannot
 exist without it.
 
+### 10. The permission matrix had no CRM row at all
+
+`PRE_IMPLEMENTATION_CHECKLIST.md` section 2 confirms "Leads/CRM included in
+MVP" and no other frozen document ever gave it a table, a permission row or an
+endpoint. The gap could not be closed by default-deny, because default-deny
+would leave a confirmed MVP area with no authority and therefore no
+implementation.
+
+Applied: eight rows, each mirroring the nearest row the matrix already held,
+with the mirror stated in `PERMISSION_MATRIX.md` so the reasoning can be
+checked rather than trusted. `leads` read, create, update and assign mirror
+`quotes`; `leads` delete mirrors `sites` delete; `leads` convert mirrors `sites`
+create, because conversion literally performs it; `lead_activities` follows
+`leads`; `device_tokens` is own-scope for every role on both sides, because it
+is a person registering their own handset rather than a business resource.
+
+No customer role holds any of them, and the RLS policy names two employee roles
+rather than leaning on site scope — a lead has no site to be scoped by.
+
+### 11. The lead pipeline is an order, and the order is the rule
+
+The stages were given as a sequence and nothing was said about moving between
+them. Two readings were possible: strictly one stage at a time, or free
+movement in both directions.
+
+Applied: forward to any later stage, plus `lost` from anywhere. Skipping
+forward is allowed because it is still forward — a referral can arrive with a
+meeting already booked, and clicking through four stages first would write a
+history that did not happen. Backwards is refused because what actually
+happened is already in `lead_activities`, and rewriting the stage would erase
+it. Both outcomes are terminal, in the service layer and by trigger.
+
+### 12. A quote for a lead is not billable until the lead has a site
+
+`charges.site_id` cannot be null, and a lead has no site. Two readings: refuse
+to bill such a quote forever, or attach it at conversion.
+
+Applied: the billing run skips a quote with no site — silently, as a stage of
+the sale rather than as a problem, because there is nobody to invoice yet — and
+conversion sets the site on the lead's quotes while keeping `lead_id`. The
+accepted ones become billable at that moment, which is the correct business
+moment. A quote that belongs to a lead which never converts is never billed,
+which is also correct.
+
+### 13. The billable window of an SOS call-out
+
+The confirmed price is per hour and `sos_requests` records `requested_at`,
+`technician_arrived_at` and `resolved_at`. Nothing says which interval the hour
+is measured over.
+
+Applied: arrival to resolution, the time the technician was actually on site.
+Billing from `requested_at` would charge the customer for the travel their
+three-hour arrival commitment already covers. A call-out with no recorded
+arrival is reported rather than priced, because the alternative would be to
+guess at travel time.
+
 ---
 
 ## Endpoints added under the additive rule
@@ -385,21 +442,32 @@ transition.
 
 ---
 
-## Finance, and the one thing it cannot price
+## Finance, and the one thing it still cannot price
 
 Charges are issued by a billing run that is safe to repeat, read back with the
 snapshot they froze, settled in full or not at all, and offset by credit notes.
 Expenses are recorded by hand or imported through the mandatory flow. The
 dashboard reports the one formula the documents define.
 
-**SOS call-outs are not billed.** `charges.charge_type` includes `sos` and
-`STATE_MACHINES.md` section 3 refers to "the eventual `charges` record" for a
-late arrival, so an SOS is plainly meant to be billable. But no document says
-what one costs: `sos_requests` has no price column, no rate is stored anywhere
-in the schema, and neither `ERD.md` nor Doc 2 gives a formula. The billing run
-therefore leaves SOS alone rather than inventing a figure that would appear on
-a customer's invoice. The unique index already reserves the slot; the day a
-price exists, `sos` joins the list and nothing else changes.
+**The month billed is the month in progress: billing is in advance.** A run on
+the first of October issues October's subscription charges, against the plan
+version in force on the first of October. Two consequences worth stating,
+because somebody will rely on both: an issued charge is never rewritten — the
+ledger is append-only and a unique index per source per period makes a rerun a
+no-op — and a plan that changes on the tenth does not change that month's
+charge, because the thirty-day notice already put the new terms in a month
+whose invoice has not been issued. `advanceBillingPeriodFor` names the decision;
+`previousBillingPeriod` is kept beside it so the choice is legible rather than
+buried.
+
+**SOS call-outs are billed, up to the point the price stops being decided.**
+500 ILS per hour with a 500 ILS minimum, measured from arrival to resolution.
+Those two figures answer every call-out of an hour or less — the minimum and one
+hour are the same number — and every whole number of hours. A partial hour
+beyond the first has no rule anywhere, so the run **reports** such a call-out
+with its reason and issues nothing, in the same list as an accepted quote with
+no price. The office sees an emergency waiting on a decision rather than an
+invoice somebody guessed at.
 
 **The Excel import reads `.xlsx` and CSV, not the legacy `.xls`.** The old
 binary format is a different file structure entirely and needs a library that
@@ -442,6 +510,22 @@ counted in every run's summary rather than being marked failed — nothing was
 attempted, so calling it a failure would be untrue and would spend the attempts
 of a message that can still be sent once the channel is configured.
 
+**Push now has somewhere to send to.** `device_tokens` is a server-owned
+registry: RLS on with no policy at all and no grant to `authenticated`, so no
+client reads it, not even the owner of the row. A token is unique, so
+re-registering one that belonged to somebody else moves it — which is what stops
+a handset that changed hands delivering the previous person's notifications to
+the next. The worker reads the registry at send time rather than storing it on
+the delivery row, so a device registered between a message being queued and sent
+is included and a revoked one is not. Disabling an account revokes its devices
+in the same transaction as the status change, which closes the one gap push
+would otherwise leave: every other route in is already shut on the next request,
+but a queued push reaches a lock screen without going through either layer.
+
+What is still missing is the client half — obtaining a token from the operating
+system — which needs `expo-notifications`, an Expo project id and a provider
+credential. All three arrive with Staging.
+
 **The job is not an API endpoint.** `POST /jobs/notifications/dispatch` on the
 Edge Function authenticates as the platform rather than as a person, because
 flushing a delivery queue is not a business action anybody takes and giving a
@@ -477,11 +561,14 @@ which is left blank so the server computes it.
 forms are filtered by the signed-in role so the office is not shown buttons that
 always fail. The matrix still decides, at the API and again in the database.
 
-**Absences are stated.** Where an endpoint does not exist — creating a member of
-staff, resetting a customer’s password, the customer’s own digital approval of
-an overage — the screen says so and why, rather than offering a control that
-would refuse. Same for a figure nobody defined: the finance screen shows the
-formula the documents give and no margin, trend or forecast.
+**Absences are stated.** Where an endpoint does not exist the screen says so and
+why, rather than offering a control that would refuse. Two of those notices are
+gone as of the CRM pass — creating a member of staff and resetting a password
+are both real operations now, behind the identity boundary — and the customer's
+own digital approval of an overage stays where it belongs, in the customer app.
+The rule still holds for a figure nobody defined: the finance screen shows the
+formula the documents give and no margin, trend or forecast, and the CRM
+dashboard shows counts and no score.
 
 **The Excel upload is real.** The file posts to a server action which forwards
 the bytes to the object store with the short-lived URL the API issued, so the
@@ -588,6 +675,53 @@ snapshot can never disagree with what the customer saw.
 flags the charge; the amount is an `owner_admin` judgement per incident,
 recorded as a credit note. `ERD.md` section 8 states this explicitly.
 
+**A partial hour of an SOS call-out.** Priced up to an hour by the minimum,
+priced at whole hours by the rate, and refused in between. See the open
+questions below.
+
+**Anything about a lead beyond counting it.** The CRM dashboard reports counts
+of rows that exist. There is no lead score, no probability, no forecast and no
+projected revenue, because each would be a claim about the future dressed as a
+measurement and nobody has decided how this business would make one.
+
+---
+
+## CRM, and the two things it refused to duplicate
+
+Built after the freeze, because the checklist confirmed the area and no other
+document gave it a table. Two decisions shape the whole module and both are
+about **not** creating a second copy of something.
+
+**There is one customer store.** A lead is the record of a conversation before
+the relationship exists. The moment it exists, `customers`, `sites` and
+`customer_users` own it — the same tables everything operational already reads —
+and the lead keeps a pointer to what it became. Nothing in CRM shadows a
+customer, and no screen has to ask which copy is current.
+
+**Winning is not converting.** `stage = 'won'` records that a deal was agreed
+and creates nothing. Conversion is a separate endpoint and a separate screen,
+available only on a won lead, idempotent by explicit check and by a unique index
+on `converted_site_id`, and transactional over the customer, the site, the
+lead's pointer and the lead's quotes together. Called three times it produces
+one site. Nothing external is called from inside it, which is why inviting the
+new customer's contact is deliberately the next screen rather than part of the
+same transaction.
+
+The quote mismatch is stated rather than hidden. The existing quote model was
+anchored to `site_id NOT NULL` and a lead has no site, so `site_id` became
+nullable beside a new `lead_id`, with **at least one** required rather than
+exactly one — a converted lead's quote legitimately carries both, which is what
+makes it billable and traceable at the same time. Every quote rule is untouched:
+standard versus non-standard, management approval before closing, the deal being
+closed outside the system, and the outcome machine. `docs/API_CONTRACTS.md`
+section 8 records the widening and the three reasons it is safe inside `v1`.
+
+The interface is measured in interactions. A stage move is one click, a
+follow-up is one click for the three dates it usually is, and calling and
+messaging are plain `tel:` and `wa.me` links — because the operating system
+already knows how to open them, and anything cleverer would need a client bundle
+to do what the browser does for free.
+
 ---
 
 ## Open questions
@@ -604,28 +738,22 @@ Supabase project to configure one in. `docs/OPERATIONS.md` section 4.3 lists the
 four to set up on the first Staging deploy, in order. Until then the first notice
 of an outage is somebody telephoning.
 
-**Leads and CRM.** `PRE_IMPLEMENTATION_CHECKLIST.md` section 2 lists
-"Leads/CRM included in MVP — confirmed". No other document mentions it: `ERD.md`
-has no leads table, `PERMISSION_MATRIX.md` has no leads resource,
-`API_CONTRACTS.md` has no leads endpoints, and the agreed build order has no
-leads phase.
+**What a partial hour of an SOS call-out costs.** The rate itself is decided:
+500 ILS per hour with a 500 ILS minimum. Those two figures answer every
+call-out of an hour or less — the minimum and one hour are the same number —
+and every whole number of hours. They do not answer ninety minutes, which is
+750 billed as it runs, 1000 rounded up, or 875 rounded to the nearest quarter.
+All three are ordinary practice and no frozen document chooses one.
 
-Building it would add tables, permissions and screens beyond the frozen schema.
-Not building it leaves a confirmed MVP item unbuilt. Either way the MVP boundary
-moves, so this is a decision rather than an implementation detail.
+The billing run therefore prices what is decided and **reports** the rest: a
+call-out with a partial hour appears in the run's `problems` list with its
+reason, alongside an accepted quote with no price, and issues no charge. The
+policy is named `SOS_PARTIAL_HOUR_POLICY` in `@argaman/business-rules` so it can
+be searched for. Deciding it is a one-line change there.
 
-It blocked nothing through phase 15. With the Admin interface and both mobile
-apps built, it is now the only frozen-scope item with no implementation at all,
-and the decision has to be made before the MVP boundary can be called settled.
-
-**What an SOS call-out costs.** Blocks the `sos` charge type and nothing else;
-everything around it is built and tested. A rate, a flat fee, or "quoted per
-incident like an overage" would each be a one-line change to the billing run.
-
-**Whether the plan month is billed in advance or in arrears.** The run takes
-the month to bill as a parameter and defaults to the month in progress, so
-either policy works without a code change — but nothing in the documents says
-which the business wants, and the default should match it.
+The same run also reports a call-out with no recorded arrival, which cannot be
+priced at all. That is a gap in what was written down rather than a free
+call-out.
 
 **End-to-end tests for the Admin interface.** `PRE_IMPLEMENTATION_CHECKLIST.md`
 names Playwright for this, and the browsers it drives cannot be downloaded in
@@ -652,20 +780,6 @@ frozen scope makes a photograph mandatory on completing work rather than on
 reporting a fault. Adding the two modules and reusing the existing pipeline is
 the whole of the work if the business wants it.
 
-**Creating a person.** Neither an employee nor a customer user can be created
-here, and for the same reason: the row references an auth identity, and issuing
-one is a Supabase Auth admin operation rather than an insert. Doc 2 section 2
-also requires the first password to be random and unguessable, which is the
-auth service’s job rather than this schema’s. Everything after the account
-exists — role, status, site access, disabling — is built.
-
-**Resetting a customer’s access.** The matrix row reads "reset access, disable
-— never view passwords", and the disable half is built. Resetting is a Supabase
-Auth admin operation rather than a row in this schema, so it needs an admin
-credential this environment does not have and a decision about which flow it
-triggers — the standard forgot-password mechanism Doc 2 section 2 describes, or
-a temporary password issued by the office. Neither is guessed at here.
-
 **Credentials for WhatsApp, push, SMS and email.** Blocked locally and
 deliberately: `PRE_IMPLEMENTATION_CHECKLIST.md` section 4 and Doc 2 section
 19.7 forbid provider keys in the repository, and none is available to this
@@ -675,17 +789,14 @@ registering a channel is one entry in the adapter map in the Edge Function and
 changes nothing else. Until then those deliveries wait rather than being marked
 sent.
 
-**Where a push token comes from.** Separate from the credential question and
-larger: `ERD.md` defines no table for device registrations, so even with FCM
-configured there is nowhere to read a token from. Adding one would extend the
-frozen schema, so it is a decision rather than an implementation detail. The
-other three external channels have their addresses already — `employees.phone`,
-`customer_users.phone` and `.email`, and the identity's own address for staff.
-
-**Whether an SOS at a site nobody has ever visited should be refused.** Carried
-over from phase 10, unchanged: there is no assignment history to derive the
-site's regular technician from, and the alternative to refusing is a duty
-roster that no document describes.
+**Registering a push token from the app itself.** The server half is built:
+`device_tokens` is a real table, the API registers, lists and revokes, the
+delivery worker hands a push adapter the devices a recipient can be reached on,
+and disabling an account revokes them in the same transaction. What is missing
+is the client half — obtaining the token from the operating system, which needs
+`expo-notifications`, an Expo project id and a provider credential, all three of
+which are deferred until Staging by the same rule that defers the other
+channels. Until then a push delivery waits, exactly as WhatsApp does.
 
 ---
 

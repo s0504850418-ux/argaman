@@ -70,7 +70,7 @@ The photograph budget is the one that matters most in the field. A modern phone
 camera produces files too large to send from a basement kitchen, so the
 technician app shrinks before it uploads and never sends the original.
 
-### Two lists that return everything, deliberately
+### Three lists that return everything, deliberately
 
 `GET /checklist-templates` and `GET /expense-categories` return whole tables.
 Both are closed vocabularies maintained by hand, neither is tenant-scoped, and
@@ -78,8 +78,20 @@ neither grows with traffic. They are recorded as reviewed exemptions in the
 performance test rather than capped, because a cap would make the last template
 silently invisible — worse than a slow response.
 
+`GET /device-tokens` is the third, and the safest of them: it returns the
+handsets one person is signed in on, scoped to the caller, so it is bounded by
+how many phones somebody carries and cannot grow with the business at all.
+
 **The sign that this needs revisiting** is a row count: above roughly 200 rows
-in either table, paginate them.
+in either of the first two, paginate them.
+
+### The CRM lists, which are paginated
+
+`GET /leads` is cursor-paginated like every other list that grows with use, and
+`GET /crm/dashboard` answers with one object of counts rather than a list — its
+size is the number of pipeline stages, fixed by the state machine. The lead
+search is the same substring match as the global one, over five columns, with
+the same reasoning behind it.
 
 ---
 

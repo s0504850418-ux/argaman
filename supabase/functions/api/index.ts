@@ -19,6 +19,7 @@ import type {
   StoragePort,
 } from '@argaman/server-core';
 
+import { supabaseIdentity } from './identity.ts';
 import { sentryReporter } from './observability.ts';
 
 /**
@@ -216,9 +217,25 @@ if (reportError === null) {
   );
 }
 
+/**
+ * Creating a person, and letting them back in.
+ *
+ * The same service-role client the object store uses, because both are things
+ * only the server may do. No password crosses this boundary in either
+ * direction: an invitation and a reset are both a link Supabase sends, and the
+ * person chooses their own secret at the far end.
+ */
+const identity = supabaseIdentity({
+  admin: storageClient,
+  ...(Deno.env.get('ARGAMAN_AUTH_REDIRECT_URL')
+    ? { redirectTo: Deno.env.get('ARGAMAN_AUTH_REDIRECT_URL')! }
+    : {}),
+});
+
 const router = new Router({
   database,
   storage,
+  identity,
   authenticate,
   newRequestId: () => crypto.randomUUID(),
   log: (entry) => {

@@ -414,3 +414,91 @@ describe('claiming', () => {
     expect(whatsapp.sent).toHaveLength(1);
   });
 });
+
+describe('push, which addresses a device rather than a person', () => {
+  const registerDevice = async (
+    owner: { employeeId?: string; customerUserId?: string },
+    token: string,
+  ) => {
+    await pool.query(
+      `insert into public.device_tokens
+         (owner_type, owner_employee_id, owner_customer_user_id, platform, token)
+       values ($1::public.actor_type, $2, $3, 'android', $4)`,
+      [
+        owner.customerUserId === undefined ? 'employee' : 'customer_user',
+        owner.employeeId ?? null,
+        owner.customerUserId ?? null,
+        token,
+      ],
+    );
+  };
+
+  it('hands the adapter every device the recipient has registered', async () => {
+    await registerDevice({ employeeId: officeStaff.employeeId }, 'office-phone-token');
+    await registerDevice({ employeeId: officeStaff.employeeId }, 'office-tablet-token');
+    await queue('push');
+    const push = recordingAdapter();
+
+    await dispatch({ push });
+
+    expect(push.sent[0]?.deviceTokens.slice().sort()).toEqual([
+      'office-phone-token',
+      'office-tablet-token',
+    ]);
+  });
+
+  it('hands nothing to a channel that does not address devices', async () => {
+    await registerDevice({ employeeId: officeStaff.employeeId }, 'office-phone-token');
+    await queue('whatsapp');
+    const whatsapp = recordingAdapter();
+
+    await dispatch({ whatsapp });
+
+    // WhatsApp addresses a telephone number. Reading the registry for it would
+    // be a query nobody needs on every message.
+    expect(whatsapp.sent[0]?.deviceTokens).toEqual([]);
+  });
+
+  it('hands nothing for a revoked device', async () => {
+    await registerDevice({ employeeId: officeStaff.employeeId }, 'old-handset-token');
+    await pool.query(`update public.device_tokens set revoked_at = now()`);
+    await queue('push');
+    const push = recordingAdapter();
+
+    await dispatch({ push });
+
+    expect(push.sent[0]?.deviceTokens).toEqual([]);
+  });
+
+  it('hands nothing for an account disabled since the message was queued', async () => {
+    /*
+     * The gap push would otherwise leave open. Every other route in is shut on
+     * the next request — the actor resolves to nothing, the RLS helpers to
+     * NULL — but a queued push does not go through either, and would arrive on
+     * a lock screen after the account behind it was closed.
+     */
+    await registerDevice({ customerUserId: accountOwner.customerUserId }, 'customer-phone-token');
+    await queue('push', { customerUserId: accountOwner.customerUserId });
+    await pool.query(`update public.customer_users set status = 'disabled' where id = $1`, [
+      accountOwner.customerUserId,
+    ]);
+    const push = recordingAdapter();
+
+    await dispatch({ push });
+
+    expect(push.sent[0]?.deviceTokens).toEqual([]);
+  });
+
+  it('reads the registry at send time, not at queue time', async () => {
+    // Somebody registers a new handset between the message being written and
+    // the worker running. The row names a person; the device list is asked for
+    // when it is needed.
+    await queue('push');
+    await registerDevice({ employeeId: officeStaff.employeeId }, 'brand-new-token');
+    const push = recordingAdapter();
+
+    await dispatch({ push });
+
+    expect(push.sent[0]?.deviceTokens).toEqual(['brand-new-token']);
+  });
+});

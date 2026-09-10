@@ -7,6 +7,7 @@ import {
 import type { BusinessEventType, NotificationChannel } from '@argaman/shared-types';
 
 import type { Database } from './database.ts';
+import { activeDeviceTokensFor } from './device-tokens.ts';
 
 /**
  * Sending what the business already decided to send.
@@ -69,6 +70,19 @@ export interface OutboundNotification {
   body: string;
   /** 1 on the first attempt. */
   attempt: number;
+  /**
+   * The devices this recipient can be reached on, for the push channel only.
+   *
+   * Empty on every other channel, and empty on push when the recipient has
+   * registered nothing or has been disabled since — a disabled account keeps
+   * no devices, and this is where that rule stops a queued message reaching a
+   * lock screen after the account behind it was closed.
+   *
+   * Read at send time rather than stored on the delivery row, because a person
+   * may register a new handset between a message being queued and it being
+   * sent, and the row would then name a device that is no longer theirs.
+   */
+  deviceTokens: readonly string[];
 }
 
 export interface ChannelSendResult {
@@ -107,6 +121,21 @@ export type NotificationAdapters = Partial<Record<NotificationChannel, Notificat
 export const inAppAdapter: NotificationChannelAdapter = {
   send: () => Promise.resolve({ delivered: true }),
 };
+
+/**
+ * A push send with nothing to send to.
+ *
+ * Thrown by a push adapter when the recipient has no registered device, so the
+ * delivery fails and retries rather than being recorded as sent to nobody. It
+ * is a real outcome: somebody who has never opened the app, or whose account
+ * was disabled between the message being queued and this attempt.
+ */
+export class NoRegisteredDeviceError extends Error {
+  constructor() {
+    super('the recipient has no registered device');
+    this.name = 'NoRegisteredDeviceError';
+  }
+}
 
 export interface DispatchOptions {
   adapters: NotificationAdapters;
@@ -298,6 +327,14 @@ export async function dispatchNotifications(
 
     summary.attempted += 1;
 
+    const recipientId = row.recipient_employee_id ?? row.recipient_customer_user_id ?? '';
+    // Asked for only where it means something. Every other channel addresses a
+    // person; push addresses a device.
+    const deviceTokens =
+      row.channel === 'push' && recipientId !== ''
+        ? await activeDeviceTokensFor(database, { type: row.recipient_type, id: recipientId })
+        : [];
+
     try {
       const result = await sendWithTimeout(adapter, {
         deliveryId: row.id,
@@ -305,7 +342,7 @@ export async function dispatchNotifications(
         eventType: row.event_type,
         recipient: {
           type: row.recipient_type,
-          id: row.recipient_employee_id ?? row.recipient_customer_user_id ?? '',
+          id: recipientId,
           fullName: row.full_name ?? '',
           phone: row.phone,
           email: row.email,
@@ -313,6 +350,7 @@ export async function dispatchNotifications(
         title: row.title,
         body: row.body,
         attempt: row.retry_count + 1,
+        deviceTokens,
       });
 
       const status = result.delivered === true ? 'delivered' : 'sent';

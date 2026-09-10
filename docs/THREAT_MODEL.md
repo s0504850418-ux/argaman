@@ -296,7 +296,99 @@ below authentication, which is stated as a deliberate choice in
 
 ---
 
-## 11. What this model does not cover
+## 11. Three surfaces added after the freeze
+
+CRM, the push registry and the identity boundary arrived after this model was
+first written. Each adds a surface, and each is here rather than folded into the
+sections above so that what is new is visible.
+
+### 11.1 CRM leads
+
+**What is at risk.** Commercial intelligence: who Argaman is talking to, what
+was quoted, and why deals were lost. Not customer data — a lead is not yet
+anybody's customer — which is why it is not tenant-scoped and why its exposure
+is a different shape from everything else in this model.
+
+**What stops it.** The API refuses every role but `owner_admin` and
+`office_staff`, and the RLS policy names those two roles explicitly rather than
+leaning on site scope. There is no branch a customer role could satisfy, at
+either layer, because a lead has no site to be scoped by. Both technician roles
+are refused as well: no technician holds a commercial row anywhere in the
+matrix, and CRM did not become the first.
+
+**What is not covered.** A member of the office with legitimate access can read
+the whole pipeline. That is the job, and the audit log records who read nothing
+— reads are not audited anywhere in this system, which is stated in §4 and is
+unchanged here.
+
+**One deliberate narrowing.** A note somebody types about a telephone call is
+kept in `lead_activities` and **not** copied to `audit_log`. Doc 2 §9 lists what
+the audit log must cover and free customer-supplied text is not among it;
+copying it there would put arbitrary text into the one table from which no row
+can ever be deleted.
+
+### 11.2 The push device registry
+
+**What is at risk.** A push token is a bearer value: whoever holds it can send a
+notification to that device through the provider. A leaked registry is a
+phishing surface delivered to a lock screen.
+
+**What stops it.** The table has RLS enabled, **no policy at all**, and no grant
+to `authenticated` — so no client reads it, not even the owner of the row. The
+API answers for a person after checking who is asking, and never returns the
+token itself in any response. Every query is scoped to the caller inside its
+WHERE clause rather than checked beforehand, so there is no window between
+deciding and acting.
+
+**The shared-handset case.** The token is unique per row, so registering one
+that belonged to somebody else moves it rather than duplicating it. Without
+that, a technician's phone passed to a colleague would deliver the first
+person's notifications to the second indefinitely.
+
+**The disabled-account case.** Push is the one channel that does not pass
+through either enforcement layer: a queued message reaches a lock screen whether
+or not the account behind it still works. Disabling an account therefore revokes
+its devices in the same transaction as the status change, and the delivery
+worker reads the registry at send time with the owner's status joined in — two
+independent places, because this one is easy to get right once and lose later.
+
+**What is not covered.** A device that is lost while its owner's account is
+still active keeps receiving until somebody revokes it or the account is
+disabled. There is no remote wipe of a notification already delivered.
+
+### 11.3 Identity operations
+
+**What is at risk.** The ability to create an account, or to redirect somebody's
+account recovery. Both are privilege escalation if they can be aimed.
+
+**What stops it.** Inviting a member of staff is `owner_admin` alone, because
+creating one is choosing what they may do. Inviting a customer user is the
+office's `customer_users` manage row. A reset uses **the address on the record
+and never one the caller supplies** — the endpoint takes no address at all,
+which is what closes the attack: redirecting a recovery e-mail needs no password
+and would otherwise be a support action.
+
+**No password crosses the boundary in either direction.** There is no password
+parameter on any of these endpoints, nothing is generated, and nothing is
+stored. An invitation and a reset are both a link the provider sends, and the
+person chooses their own secret at the far end. This codebase cannot leak a
+credential it never holds.
+
+**Ordering, and what a partial failure leaves.** The identity is created first,
+because `auth_user_id` is `NOT NULL` and there is no row to write until the
+provider has answered. If the row then fails to insert, an invited identity
+exists with no record behind it — and that identity is inert: `resolveActor`
+refuses any caller with no active employee or customer user, and every RLS
+helper resolves them to NULL. The failure is reported and retried; nothing is
+left half-usable.
+
+**A deployment with no adapter** answers `NOT_CONFIGURED` rather than pretending
+an invitation was sent, so a misconfigured environment is a visible refusal
+instead of a person who never receives their e-mail and nobody notices.
+
+---
+
+## 12. What this model does not cover
 
 - **Physical and social**: somebody in the office being persuaded to read out a
   password. Out of scope for a document about software, and the mitigation is
