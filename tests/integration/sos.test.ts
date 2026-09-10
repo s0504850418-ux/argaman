@@ -232,6 +232,28 @@ describe('opening a request', () => {
     expect(errorCode(response)).toBe('ROLE_NOT_PERMITTED');
   });
 
+  it('writes a manual assignment to the journal as its own event', async () => {
+    const created = expectData<SosRecord>(
+      await api.post(
+        '/sos',
+        { site_id: bareSiteId, description: 'ממתין לשיוך' },
+        { as: accountOwner.authUserId },
+      ),
+    );
+    await api.post(
+      `/sos/${created.id}/assign`,
+      { assigned_employee_id: otherTechnician.employeeId },
+      { as: officeStaff.authUserId },
+    );
+
+    const detail = expectData<SosRecord>(
+      await api.get(`/sos/${created.id}`, { as: ownerAdmin.authUserId }),
+    );
+    // Doc 2 section 8 keeps the journal as a history a person reads back. A
+    // call routed by hand is not a call opened twice.
+    expect(detail.events?.map((event) => event.event_type)).toEqual(['created', 'assigned']);
+  });
+
   it('refuses a technician, who claims rather than opens', async () => {
     const response = await api.post(
       '/sos',

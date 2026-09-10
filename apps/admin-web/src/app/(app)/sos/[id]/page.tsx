@@ -65,6 +65,7 @@ const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
   escalated_by_technician: 'הוסלמה על ידי הטכנאי',
   claimed: 'נלקחה על ידי טכנאי',
   resolved: 'הקריאה נסגרה',
+  assigned: 'שויך טכנאי',
 };
 
 function sosHref(id: string): string {

@@ -172,7 +172,7 @@ General conventions:
 ### `sos_escalation_log` (append-only — never a JSON blob per Doc 2 §8)
 - `id` PK
 - `sos_request_id` FK
-- `event_type` ENUM: created | reminder_sent | escalated_by_technician | claimed | resolved
+- `event_type` ENUM: created | reminder_sent | escalated_by_technician | claimed | resolved | assigned (**added with `POST /sos/:id/assign`, see §14.4** — a technician attached by hand is its own event, not a second `created`)
 - `actor_employee_id` NULL
 - `previous_state`, `new_state`
 - `occurred_at`

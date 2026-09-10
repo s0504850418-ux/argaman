@@ -795,9 +795,11 @@ export const assignSosRoute: RouteDefinition<AssignSosInput, never> = {
         body.assigned_employee_id,
       ]);
 
+      // Its own event. Recording a hand-routed call as `created` would read
+      // as a call opened twice to whoever reads the journal back.
       await writeSosEscalationEvent(tx, context, {
         sosRequestId: request.id,
-        eventType: 'created',
+        eventType: 'assigned',
         previousState: request.status,
         newState: request.status,
         detail: body.note ?? 'שיוך טכנאי ידני',

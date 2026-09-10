@@ -76,6 +76,12 @@ export const SOS_EVENT_TYPES = [
   'escalated_by_technician',
   'claimed',
   'resolved',
+  /**
+   * A technician attached by hand through POST /sos/:id/assign — the office
+   * queue for a site with no visit history (STATE_MACHINES.md §3). Its own
+   * event rather than a second `created`, so the journal reads as history.
+   */
+  'assigned',
 ] as const;
 export type SosEventType = (typeof SOS_EVENT_TYPES)[number];
 
