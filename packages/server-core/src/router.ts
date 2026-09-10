@@ -7,6 +7,7 @@ import { buildRequestContext } from './context.ts';
 import { ApiError } from './errors.ts';
 import { redact, success, toErrorResponse } from './http.ts';
 import { withIdempotency } from './idempotency.ts';
+import { RateLimitedError, consumeRateLimit, policyFor, subjectOf } from './rate-limit.ts';
 import type { StoragePort } from './storage.ts';
 
 /**
@@ -35,6 +36,14 @@ export interface RouteRequest {
 export interface RouteResponse {
   status: number;
   body: unknown;
+  /**
+   * Transport headers the runtime should copy onto the response.
+   *
+   * Only used where HTTP itself carries the meaning and the envelope cannot:
+   * `Retry-After` on a throttled request. Everything a client branches on is
+   * still the error code in the body.
+   */
+  headers?: Readonly<Record<string, string>>;
 }
 
 export interface HandlerArguments<TBody, TQuery> {
@@ -76,6 +85,16 @@ export interface RouterOptions {
   newRequestId: () => string;
   /** Structured logging sink. Never receives a raw body for an auth endpoint. */
   log?: (entry: Record<string, unknown>) => void;
+  /**
+   * Where an unexpected failure is reported, on top of being logged.
+   *
+   * A port rather than a Sentry import, for the same reason the database is a
+   * port: `@argaman/server-core` runs under Deno in production and under Node
+   * in the integration suite, and neither should have to carry the other's SDK.
+   * It receives the same redacted entry the log does — nothing reaches a
+   * third-party service that was not already fit for the project logs.
+   */
+  reportError?: (entry: Record<string, unknown>) => void;
   now?: () => Date;
 }
 
@@ -128,6 +147,26 @@ export class Router {
         ...(this.options.now ? { now: this.options.now() } : {}),
       });
 
+      /*
+       * Throttling, after identity and before anything is done.
+       *
+       * After identity because the allowance belongs to an actor, and before
+       * validation because a refused request should cost as little as
+       * possible — the point of a limit is to stop work, not to do it and then
+       * discard it.
+       */
+      const policy = policyFor(request.method, definition.pattern);
+      if (policy !== null) {
+        const verdict = await consumeRateLimit(this.options.database, {
+          policy,
+          subject: subjectOf(context),
+          now: context.now,
+        });
+        if (!verdict.allowed) {
+          throw new RateLimitedError(verdict);
+        }
+      }
+
       const body = parse(definition.bodySchema, request.body, 'body');
       const query = parse(definition.querySchema, queryToObject(request.query), 'query');
 
@@ -164,7 +203,7 @@ export class Router {
       return await run();
     } catch (thrown) {
       const { body, status, log } = toErrorResponse(thrown, meta);
-      this.options.log?.({
+      const entry = {
         level: status >= 500 ? 'error' : 'warn',
         request_id: log.requestId,
         method: request.method,
@@ -174,8 +213,22 @@ export class Router {
         // Redacted: Doc 2 section 19.12 forbids credentials reaching a log,
         // and an error body is exactly where they would otherwise appear.
         cause: redact(serialiseCause(log.cause)),
-      });
-      return { status, body };
+      };
+      this.options.log?.(entry);
+
+      /*
+       * Only a server-side fault is reported.
+       *
+       * A refused permission, a failed validation and a version conflict are
+       * the system working; reporting them would bury the one entry that means
+       * something in thousands that do not. The entry is the redacted one, so
+       * nothing reaches the reporter that was not fit for the log.
+       */
+      if (status >= 500) this.options.reportError?.(entry);
+
+      return thrown instanceof RateLimitedError
+        ? { status, body, headers: { 'Retry-After': String(thrown.retryAfterSeconds) } }
+        : { status, body };
     }
   }
 

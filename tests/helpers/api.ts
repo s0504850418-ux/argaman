@@ -126,6 +126,8 @@ export interface ApiClientOptions {
 export interface ApiCall {
   status: number;
   body: unknown;
+  /** Transport headers the router asked for, such as Retry-After on a 429. */
+  headers?: Readonly<Record<string, string>>;
 }
 
 export interface TestApi {

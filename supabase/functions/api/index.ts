@@ -2,7 +2,15 @@
 import postgres from 'postgres';
 import { createClient } from '@supabase/supabase-js';
 
-import { Router, allRoutes, dispatchNotifications, inAppAdapter } from '@argaman/server-core';
+import {
+  JOB_NAMES,
+  Router,
+  allRoutes,
+  dispatchNotifications,
+  inAppAdapter,
+  runMaintenance,
+  withJobRun,
+} from '@argaman/server-core';
 import type {
   Database,
   NotificationAdapters,
@@ -10,6 +18,8 @@ import type {
   SqlExecutor,
   StoragePort,
 } from '@argaman/server-core';
+
+import { sentryReporter } from './observability.ts';
 
 /**
  * The /api/v1 surface, running on Supabase Edge Functions.
@@ -167,6 +177,45 @@ async function authenticate(headers: Headers): Promise<string | null> {
   return data.user.id;
 }
 
+/**
+ * Error reporting, when this environment has somewhere to report to.
+ *
+ * The DSN is a credential and lives in the project's own secrets, per
+ * PRE_IMPLEMENTATION_CHECKLIST.md section 4 — so an environment without one
+ * simply does not report, and says so once at start-up rather than failing.
+ * Nothing about what is reported changes: the router decides which failures
+ * are worth reporting and hands over an already-redacted entry.
+ */
+const SENTRY_DSN = Deno.env.get('SENTRY_DSN') ?? '';
+const ENVIRONMENT = Deno.env.get('ARGAMAN_ENV') ?? 'unknown';
+const RELEASE = Deno.env.get('ARGAMAN_RELEASE') ?? 'unversioned';
+
+const reportError =
+  SENTRY_DSN === ''
+    ? null
+    : sentryReporter({
+        dsn: SENTRY_DSN,
+        environment: ENVIRONMENT,
+        release: RELEASE,
+        onTransportError: (error) => {
+          // The monitoring must never become the outage: a failed report is
+          // one log line, not a failed request.
+          console.error(
+            JSON.stringify({ level: 'error', at: 'sentry.transport', error: String(error) }),
+          );
+        },
+      });
+
+if (reportError === null) {
+  console.warn(
+    JSON.stringify({
+      level: 'warn',
+      at: 'startup',
+      message: 'SENTRY_DSN is not configured; failures are logged but not reported.',
+    }),
+  );
+}
+
 const router = new Router({
   database,
   storage,
@@ -177,6 +226,7 @@ const router = new Router({
     // collects stdout into the project logs.
     console.log(JSON.stringify(entry));
   },
+  ...(reportError === null ? {} : { reportError }),
 });
 
 for (const route of allRoutes) router.register(route);
@@ -207,6 +257,7 @@ const notificationAdapters: NotificationAdapters = { in_app: inAppAdapter };
  * which is what a scheduled invocation has.
  */
 const JOB_PATH = '/jobs/notifications/dispatch';
+const MAINTENANCE_PATH = '/jobs/maintenance';
 const SERVICE_ROLE_KEY = requireEnv('SUPABASE_SERVICE_ROLE_KEY');
 
 function isScheduler(request: Request): boolean {
@@ -219,6 +270,8 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
   'Access-Control-Allow-Headers': 'authorization, content-type, idempotency-key',
   'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  // Without this a browser cannot read Retry-After off a 429 at all.
+  'Access-Control-Expose-Headers': 'Retry-After',
   'Access-Control-Max-Age': '86400',
 };
 
@@ -237,26 +290,108 @@ Deno.serve(async (request: Request): Promise<Response> => {
     .replace(/^\/functions\/v1\/api/, '')
     .replace(new RegExp(`^${API_PREFIX}`), '');
 
-  if (path === JOB_PATH) {
+  /*
+   * Liveness, unauthenticated and deliberately trivial.
+   *
+   * It touches nothing: an uptime check that queries the database turns a
+   * public endpoint into an unauthenticated way to make the database work, and
+   * a health check that fails when the database is slow tells a monitor to
+   * restart the one component that was fine. Readiness, below, is the check
+   * that asks harder questions, and it is not public.
+   */
+  if (path === '/health') {
+    return json(200, {
+      success: true,
+      data: { status: 'ok', environment: ENVIRONMENT, release: RELEASE },
+      meta: {},
+    });
+  }
+
+  /*
+   * Readiness: can this deployment actually serve a request.
+   *
+   * Behind the service-role token because it reports on the database and on
+   * whether the object store is configured, which is a map of the deployment
+   * rather than a status anybody may ask for. Used by the deploy pipeline as a
+   * gate and by the operator after a migration.
+   */
+  if (path === '/ready') {
+    if (!isScheduler(request)) return notPermitted();
+
+    try {
+      await database.query('select 1 as ok');
+      return json(200, {
+        success: true,
+        data: {
+          status: 'ready',
+          database: 'ok',
+          storage: 'configured',
+          error_reporting: reportError === null ? 'not_configured' : 'configured',
+          notification_channels: Object.keys(notificationAdapters),
+          environment: ENVIRONMENT,
+          release: RELEASE,
+        },
+        meta: { request_id: crypto.randomUUID() },
+      });
+    } catch (error) {
+      console.error(JSON.stringify({ level: 'error', at: 'ready', error: String(error) }));
+      return json(503, {
+        success: false,
+        error: { code: 'NOT_CONFIGURED', message: 'המערכת אינה זמינה כרגע.' },
+        meta: { request_id: crypto.randomUUID() },
+      });
+    }
+  }
+
+  if (path === JOB_PATH || path === MAINTENANCE_PATH) {
     if (request.method !== 'POST')
       return json(405, {
         success: false,
         error: { code: 'NOT_FOUND', message: 'לא נמצא.' },
         meta: {},
       });
-    if (!isScheduler(request)) {
-      return json(403, {
-        success: false,
-        error: { code: 'ROLE_NOT_PERMITTED', message: 'אין לך הרשאה לבצע פעולה זו.' },
-        meta: { request_id: crypto.randomUUID() },
-      });
-    }
+    if (!isScheduler(request)) return notPermitted();
 
-    const summary = await dispatchNotifications(database, { adapters: notificationAdapters });
-    // Logged as well as returned: section 19.12 asks that notification
-    // failures be visible to the team rather than only to whoever called.
-    console.log(JSON.stringify({ job: 'notifications.dispatch', ...summary }));
-    return json(200, { success: true, data: summary, meta: { request_id: crypto.randomUUID() } });
+    /*
+     * Every run is recorded, whichever way it ends.
+     *
+     * A summary on stdout is visible while somebody is watching stdout. The
+     * question an operator has the next morning — did this run at all last
+     * night — cannot be answered by an absence of log lines, because a quiet
+     * working night looks the same. `job_runs` answers it, and a crash leaves
+     * a row that never finished, which is the signal.
+     */
+    const jobName = path === JOB_PATH ? JOB_NAMES.NOTIFICATION_DISPATCH : JOB_NAMES.MAINTENANCE;
+
+    const outcome = await withJobRun(database, { jobName }, async () =>
+      path === JOB_PATH
+        ? { ...(await dispatchNotifications(database, { adapters: notificationAdapters })) }
+        : await runMaintenance(database),
+    );
+
+    const entry = {
+      level: outcome.status === 'failed' ? 'error' : 'info',
+      job: jobName,
+      run_id: outcome.runId,
+      status: outcome.status,
+      ...(outcome.result ?? {}),
+      ...(outcome.failureReason === null ? {} : { failure_reason: outcome.failureReason }),
+    };
+    console.log(JSON.stringify(entry));
+
+    // A job that failed, and a run that gave up on messages nobody will ever
+    // receive, both belong in front of a person rather than in a log nobody
+    // reads.
+    const exhausted = Number((outcome.result as { exhausted?: number } | null)?.exhausted ?? 0);
+    if (outcome.status === 'failed' || exhausted > 0) reportError?.(entry);
+
+    return outcome.status === 'failed'
+      ? json(500, {
+          success: false,
+          error: { code: 'INTERNAL_ERROR', message: 'אירעה שגיאה. נסו שוב מאוחר יותר.' },
+          meta: { request_id: outcome.runId },
+        })
+      : json(200, { success: true, data: outcome.result, meta: { request_id: outcome.runId } });
   }
 
   let body: unknown = undefined;
@@ -283,12 +418,26 @@ Deno.serve(async (request: Request): Promise<Response> => {
     headers: request.headers,
   });
 
-  return json(response.status, response.body);
+  // The router asks for a transport header only where HTTP carries meaning the
+  // envelope cannot: Retry-After on a throttled request.
+  return json(response.status, response.body, response.headers);
 });
 
-function json(status: number, body: unknown): Response {
+function json(status: number, body: unknown, extra?: Readonly<Record<string, string>>): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
+    headers: {
+      ...CORS_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      ...(extra ?? {}),
+    },
+  });
+}
+
+function notPermitted(): Response {
+  return json(403, {
+    success: false,
+    error: { code: 'ROLE_NOT_PERMITTED', message: 'אין לך הרשאה לבצע פעולה זו.' },
+    meta: { request_id: crypto.randomUUID() },
   });
 }

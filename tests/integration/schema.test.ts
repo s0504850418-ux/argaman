@@ -319,7 +319,12 @@ describe('schema — foreign keys are declared, not assumed', () => {
     const { rows } = await pool.query<{ table_name: string; column_name: string }>(
       `select c.table_name, c.column_name
          from information_schema.columns c
+         join information_schema.tables t
+           on t.table_schema = c.table_schema and t.table_name = c.table_name
         where c.table_schema = 'public'
+          -- Base tables only. A view cannot carry a foreign key, and the
+          -- columns it selects are already constrained where they are stored.
+          and t.table_type = 'BASE TABLE'
           and c.column_name like '%\\_id'
           and not exists (
             select 1
