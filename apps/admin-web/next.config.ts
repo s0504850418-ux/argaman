@@ -14,6 +14,17 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   poweredByHeader: false,
+  experimental: {
+    /*
+     * The expense import posts a spreadsheet to a server action, which
+     * forwards it to the object store with the short-lived URL the API
+     * issued. That keeps the upload credential on the server, and it means
+     * the workbook travels through this limit rather than around it. Five
+     * megabytes is far more than a month of expense rows and far less than
+     * anything worth streaming.
+     */
+    serverActions: { bodySizeLimit: '5mb' },
+  },
 };
 
 export default nextConfig;
