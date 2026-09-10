@@ -26,7 +26,7 @@ Status legend: **done** · **in progress** · **not started**
 | 11. Overage                          | done        | tolerance, both approval routes, and the management review gate  |
 | 12. Finance                          | done        | billing run, expenses, the Excel import flow and the dashboard   |
 | 13. Notifications                    | in progress | inbox and delivery worker done; external channels need credentials |
-| 14. Admin interface                  | in progress | global search served; tickets list, detail and assignment exist   |
+| 14. Admin interface                  | done        | every operational area has a screen over the endpoints that exist  |
 | 15. Customer app                     | in progress | tickets, visits and ticket creation on the real API              |
 | 16. Hardening                        | not started |                                                                 |
 
@@ -123,6 +123,14 @@ lists marking an item among the things done with no signal, so a checklist
 entry queues, orders and rebases like every other change — identified by the
 visit and the template rather than by a row id, because the row may not exist
 until the first send.
+
+**The Admin interface covers every operational area.** Fifteen areas, all
+server-rendered: the dashboard, sites and their plans, the visit board and one
+visit, tickets, SOS, overage approvals, quotes, the money screens, expenses and
+the import flow, the inbox, staff, customer users, the audit trail, checklist
+templates and search. Nothing is mocked and no screen holds an access token:
+reads go through the typed client on the server, and every write is a plain
+form posting to a server action.
 
 **Every row of the permission matrix has an endpoint.** The last few had none:
 the staff role change, the customer-user management pair, the internal notes,
@@ -427,6 +435,47 @@ describe.
 
 ---
 
+## The Admin interface, and what it refuses to do
+
+The screens are written in one vocabulary — `components/ui.tsx` — and no screen
+writes a Tailwind class of its own. The Argaman design system has not been
+decided; when it is, that one file changes and the fifteen areas composing it do
+not. Hebrew wordings for every enumerated value live in one place too, so a
+status reads the same on a list, on a detail page and in the audit trail.
+
+**No client components.** There is no `use client` anywhere in the interface.
+The session is an httpOnly cookie and the access token never reaches the
+browser, so a write is a form post to a server action and a refusal comes back
+as a redirect carrying the API’s own error code, which the screen turns into
+words. That is why the codes are frozen and the messages are not.
+
+**The state machines are not repeated.** A status form offers every status and
+lets the server refuse the illegal move. A second copy of the rules in the
+interface would drift, and a person would eventually trust the copy.
+
+**Money never becomes a number.** Amounts are decimal strings from the field to
+the API and back to the screen, grouped for display by string surgery. Nothing
+in the interface adds, halves or rounds a price — including the freeze default,
+which is left blank so the server computes it.
+
+**Role gating is courtesy, not enforcement.** The navigation and the action
+forms are filtered by the signed-in role so the office is not shown buttons that
+always fail. The matrix still decides, at the API and again in the database.
+
+**Absences are stated.** Where an endpoint does not exist — creating a member of
+staff, resetting a customer’s password, the customer’s own digital approval of
+an overage — the screen says so and why, rather than offering a control that
+would refuse. Same for a figure nobody defined: the finance screen shows the
+formula the documents give and no margin, trend or forecast.
+
+**The Excel upload is real.** The file posts to a server action which forwards
+the bytes to the object store with the short-lived URL the API issued, so the
+browser never holds a credential that can write to the bucket. Where no object
+store is configured the batch row still exists and the screen says the file was
+not placed.
+
+---
+
 ## Deliberately not computed
 
 Two numbers the system does not invent, because inventing them would put a
@@ -466,6 +515,15 @@ incident like an overage" would each be a one-line change to the billing run.
 the month to bill as a parameter and defaults to the month in progress, so
 either policy works without a code change — but nothing in the documents says
 which the business wants, and the default should match it.
+
+**End-to-end tests for the Admin interface.** `PRE_IMPLEMENTATION_CHECKLIST.md`
+names Playwright for this, and the browsers it drives cannot be downloaded in
+this environment. What is covered instead: the interface compiles under the
+same strict TypeScript as the rest of the repository, every screen reads
+through the typed client so a changed response shape is a compile error, and
+the two pieces of real logic in it — the value formatters and the checklist item
+parser — have unit tests. The screens themselves are unexercised until a
+browser is available.
 
 **Creating a person.** Neither an employee nor a customer user can be created
 here, and for the same reason: the row references an auth identity, and issuing
