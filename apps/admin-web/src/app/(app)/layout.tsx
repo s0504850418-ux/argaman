@@ -1,11 +1,50 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
 import type { EmployeeRole } from '@argaman/shared-types';
 
 import { asEmployee, currentActor } from '@/lib/actor';
 import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
+
+/**
+ * Leaving, on this computer.
+ *
+ * A server action, like signing in: the session is an httpOnly cookie set by
+ * the server, so ending it is a server operation and the browser never holds
+ * the token to discard. `redirect` throws, so it sits outside anything that
+ * could catch it.
+ */
+async function signOut() {
+  'use server';
+
+  const supabase = await createSupabaseServerClient();
+  await supabase.auth.signOut();
+  redirect('/login');
+}
+
+/**
+ * Leaving, everywhere.
+ *
+ * `PRE_IMPLEMENTATION_CHECKLIST.md` section 8 asks for "logout all devices via
+ * Supabase's session invalidation API", and this is it: `scope: 'global'`
+ * revokes every refresh token the account holds, so a session on a phone that
+ * has been lost stops working on its next refresh rather than at its own
+ * expiry.
+ *
+ * Offered beside the ordinary sign-out rather than instead of it, because they
+ * answer different questions. One is "I am done at this desk"; the other is "I
+ * do not know where my phone is".
+ */
+async function signOutEverywhere() {
+  'use server';
+
+  const supabase = await createSupabaseServerClient();
+  await supabase.auth.signOut({ scope: 'global' });
+  redirect('/login?signed_out=all');
+}
 
 const ALL_STAFF: readonly EmployeeRole[] = [
   'owner_admin',
@@ -129,6 +168,27 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           );
         })}
+
+        {employee === null ? null : (
+          <div className="mt-6 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+            <form action={signOut}>
+              <button
+                type="submit"
+                className="w-full rounded-md px-3 py-1.5 text-start text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                יציאה
+              </button>
+            </form>
+            <form action={signOutEverywhere}>
+              <button
+                type="submit"
+                className="w-full rounded-md px-3 py-1.5 text-start text-xs text-neutral-500 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
+              >
+                יציאה מכל המכשירים
+              </button>
+            </form>
+          </div>
+        )}
       </nav>
 
       <main className="flex-1 p-8">

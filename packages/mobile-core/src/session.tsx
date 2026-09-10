@@ -45,6 +45,17 @@ export interface SessionValue {
   supabase: MobileSupabaseClient;
   signIn: (email: string, password: string) => Promise<SignInResult>;
   signOut: () => Promise<void>;
+  /**
+   * Ends every session this account holds, on every device.
+   *
+   * `PRE_IMPLEMENTATION_CHECKLIST.md` section 8 asks for it by name. Separate
+   * from `signOut` because they answer different questions: one is "I am
+   * finished with this phone", the other is "I do not know where my other one
+   * is". The second revokes every refresh token the account holds, so a
+   * session on a device nobody can reach stops working at its next refresh
+   * rather than at its own expiry.
+   */
+  signOutEverywhere: () => Promise<void>;
   reloadActor: () => void;
 }
 
@@ -161,6 +172,24 @@ export function SessionProvider(props: SessionProviderProps) {
     setActorError(null);
   }, [supabase]);
 
+  const signOutEverywhere = useCallback(async () => {
+    /*
+     * The local session is cleared whatever the server says.
+     *
+     * A global sign-out needs the network, and the moment somebody reaches for
+     * it is not the moment to leave them signed in because a request failed.
+     * The local half always happens; the revocation is attempted and, if it
+     * fails, the account is still signed out here and the other devices keep
+     * their sessions until their tokens expire.
+     */
+    try {
+      await supabase.auth.signOut({ scope: 'global' });
+    } finally {
+      setActor(null);
+      setActorError(null);
+    }
+  }, [supabase]);
+
   // Resolve the identity once there is a session to resolve it with.
   useEffect(() => {
     if (session === null) return;
@@ -217,9 +246,21 @@ export function SessionProvider(props: SessionProviderProps) {
       supabase,
       signIn,
       signOut,
+      signOutEverywhere,
       reloadActor,
     }),
-    [status, session, actor, actorError, api, supabase, signIn, signOut, reloadActor],
+    [
+      status,
+      session,
+      actor,
+      actorError,
+      api,
+      supabase,
+      signIn,
+      signOut,
+      signOutEverywhere,
+      reloadActor,
+    ],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

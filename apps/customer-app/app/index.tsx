@@ -34,7 +34,7 @@ import { CUSTOMER_APP_ONLY, asCustomer, isAccountOwner } from '@/lib/actor';
  * should still see their visits — one refused read must not blank the page.
  */
 export default function HomeScreen() {
-  const { api, actor, actorError, reloadActor, signOut } = useSession();
+  const { api, actor, actorError, reloadActor, signOut, signOutEverywhere } = useSession();
   const router = useRouter();
 
   const customer = asCustomer(actor);
@@ -83,6 +83,16 @@ export default function HomeScreen() {
         style: 'destructive',
         onPress: () => {
           void signOut();
+        },
+      },
+      {
+        // The answer to a lost phone. It revokes every session the account
+        // holds, so a device nobody can reach stops working at its next
+        // refresh rather than at its own expiry.
+        text: 'יציאה מכל המכשירים',
+        style: 'destructive',
+        onPress: () => {
+          void signOutEverywhere();
         },
       },
     ]);
