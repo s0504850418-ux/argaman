@@ -234,6 +234,33 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   INVALID_STATUS_TRANSITION: 'לא ניתן לבצע את המעבר הזה.',
   MISSING_IDEMPOTENCY_KEY: 'הבקשה נשלחה ללא מפתח ייחודיות.',
   INTERNAL_ERROR: 'אירעה שגיאה. נסו שוב.',
+  IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD: 'הבקשה נשלחה שוב עם תוכן שונה. רעננו ונסו שוב.',
+
+  // Business refusals a person will actually meet. Each one is a rule
+  // somebody decided, so it is worth saying which rule rather than falling
+  // back to a general apology.
+  QUOTE_REQUIRES_MANAGEMENT_APPROVAL: 'הצעת מחיר שאינה לפי מחירון דורשת אישור הנהלה לפני סגירה.',
+  OVERAGE_MANAGEMENT_REVIEW_REQUIRED: 'סקירת הנהלה לחריגה מתבצעת על ידי ההנהלה בלבד.',
+  MANUAL_APPROVAL_REQUIRES_OFFICE_STAFF: 'תיעוד אישור ידני מתבצע על ידי המשרד או ההנהלה.',
+  OVERAGE_WITHIN_TOLERANCE: 'החריגה בתוך הסבילות ואינה דורשת אישור.',
+  CANCELLATION_WINDOW_CLOSED: 'חלון הביטול נסגר.',
+  PLAN_DOWNGRADE_NOT_PERMITTED: 'לא ניתן להוריד מסלול. שינוי מסלול הוא שדרוג בלבד.',
+  PLAN_NOTICE_PERIOD_NOT_MET: 'שינוי מסלול דורש הודעה מראש. בחרו תאריך מאוחר יותר.',
+  PLAN_VERSION_OVERLAP: 'קיימת כבר גרסת מסלול בתאריכים האלה.',
+  NO_ACTIVE_PLAN: 'לאתר אין מסלול בתוקף.',
+  PARTIAL_PAYMENT_NOT_SUPPORTED: 'המערכת אינה תומכת בתשלום חלקי. יש לרשום תשלום מלא.',
+  CHARGE_ALREADY_PAID: 'החיוב כבר שולם.',
+  PAYMENT_RECORDING_OWNER_ADMIN_ONLY: 'רישום תשלום מתבצע על ידי ההנהלה בלבד.',
+  IMPORT_VALIDATION_FAILED: 'הקובץ לא עבר בדיקה. תקנו את השורות השגויות והעלו מחדש.',
+  IMPORT_BATCH_NOT_CONFIRMABLE: 'לא ניתן לאשר את הייבוא במצב הנוכחי.',
+  TICKET_PHOTO_REQUIRED: 'לא ניתן לסגור קריאה ללא תמונת סיום.',
+  INCOMPLETE_REASON_REQUIRED: 'יש לציין סיבה לאי-השלמת הקריאה.',
+  TICKET_REQUIRES_VISIT: 'קריאה חייבת להיות משויכת לביקור.',
+  SOS_ESCALATION_REQUIRES_CLAIM: 'רק טכנאי שלקח את הקריאה יכול להסלים אותה.',
+  SOS_ESCALATION_TECHNICIAN_ONLY: 'הסלמה מתבצעת על ידי הטכנאי בשטח.',
+  SOS_ALREADY_CLAIMED: 'קריאת החירום כבר נלקחה על ידי טכנאי אחר.',
+  UNSUPPORTED_FILE_TYPE: 'סוג הקובץ אינו נתמך.',
+  FILE_TOO_LARGE: 'הקובץ גדול מדי.',
 };
 
 /** Looks a label up without letting a missing one blank the screen. */
