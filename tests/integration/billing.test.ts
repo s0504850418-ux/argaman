@@ -360,7 +360,60 @@ describe('quotes', () => {
 });
 
 describe('SOS', () => {
-  it('is left unbilled, because no document defines what a call-out costs', async () => {
+  /** A resolved call-out that ran for exactly `minutes` on site. */
+  const resolvedCallOut = async (minutes: number): Promise<string> => {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.sos_requests
+         (site_id, assigned_employee_id, claimed_by_employee_id, arrival_target_at,
+          created_by_employee_id, status, claimed_at, technician_arrived_at, resolved_at)
+       values ($1, $2, $2, now() + interval '3 hours', $3, 'resolved', now(),
+               now() - ($4 || ' minutes')::interval, now())
+       returning id`,
+      [siteId, technician.employeeId, ownerAdmin.employeeId, String(minutes)],
+    );
+    return rows[0]!.id;
+  };
+
+  it('charges the minimum for a call-out of an hour or less', async () => {
+    // The confirmed price is 500 an hour with a minimum of 500, and those are
+    // the same figure — so there is no rounding question below an hour at all.
+    await resolvedCallOut(25);
+
+    const result = await run(ownerAdmin.authUserId);
+    const sos = result.issued.filter((charge) => charge.charge_type === 'sos');
+
+    expect(sos).toHaveLength(1);
+    expect(sos[0]!.amount).toBe('500.00');
+  });
+
+  it('charges the rate for a whole number of hours', async () => {
+    await resolvedCallOut(180);
+
+    const result = await run(ownerAdmin.authUserId);
+    const sos = result.issued.filter((charge) => charge.charge_type === 'sos');
+
+    expect(sos).toHaveLength(1);
+    expect(sos[0]!.amount).toBe('1500.00');
+  });
+
+  it('refuses to price a partial hour, and says why instead of guessing', async () => {
+    /*
+     * Ninety minutes is 750 if a partial hour is billed as it runs, 1000 if it
+     * rounds up, and 875 if it rounds to the nearest quarter. All three are
+     * ordinary practice and no frozen document chooses one, so the run reports
+     * the call-out and issues nothing — the office sees an emergency waiting
+     * on a decision rather than an invoice somebody guessed at.
+     */
+    const id = await resolvedCallOut(90);
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.issued.filter((charge) => charge.charge_type === 'sos')).toEqual([]);
+    expect(result.problems.map((problem) => problem.source_id)).toContain(id);
+    expect((await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos')).toEqual([]);
+  });
+
+  it('reports a call-out with no recorded arrival rather than treating it as free', async () => {
     const { rows } = await pool.query<{ id: string }>(
       `insert into public.sos_requests
          (site_id, assigned_employee_id, claimed_by_employee_id, arrival_target_at,
@@ -369,20 +422,22 @@ describe('SOS', () => {
        returning id`,
       [siteId, technician.employeeId, ownerAdmin.employeeId],
     );
-    expect(rows[0]!.id).toBeTruthy();
 
     const result = await run(ownerAdmin.authUserId);
 
-    /*
-     * charges.charge_type includes 'sos' and STATE_MACHINES.md section 3
-     * refers to "the eventual charges record", so an SOS is plainly meant to
-     * be billable — but sos_requests has no price column and no document
-     * gives a rate or a formula. Inventing one would put a figure nobody chose
-     * on a customer's invoice, so the run leaves it alone. Recorded as an open
-     * question in the implementation plan.
-     */
     expect(result.issued.filter((charge) => charge.charge_type === 'sos')).toEqual([]);
-    expect((await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos')).toEqual([]);
+    expect(result.problems.map((problem) => problem.source_id)).toContain(rows[0]!.id);
+  });
+
+  it('bills a call-out once, however often the run repeats', async () => {
+    await resolvedCallOut(60);
+
+    await run(ownerAdmin.authUserId);
+    await run(ownerAdmin.authUserId);
+
+    expect(
+      (await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos'),
+    ).toHaveLength(1);
   });
 });
 

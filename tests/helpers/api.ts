@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { Router, allRoutes } from '@argaman/server-core';
-import type { Database, SqlExecutor, StoragePort } from '@argaman/server-core';
+import type { Database, IdentityPort, SqlExecutor, StoragePort } from '@argaman/server-core';
 
 /**
  * The real API, wired to the real database.
@@ -115,6 +115,70 @@ export function recordingStorage(): RecordedStorage {
   };
 }
 
+/**
+ * Supabase Auth, recorded rather than contacted.
+ *
+ * The second and last substitution in this suite, and the reason is the same
+ * as the storage one: an invitation e-mail cannot be sent from a machine with
+ * no credential, and there is no offline stand-in for Supabase's admin API.
+ *
+ * What it costs, and what it does not: every decision this system makes about
+ * an invitation is still exercised for real — the permission check, the
+ * duplicate-address refusal, the order in which the identity and the record
+ * are created, the audit entry, and the refusal when no adapter is configured.
+ * What is not exercised is whether Supabase delivers the message, which is
+ * Supabase's behaviour rather than this system's.
+ *
+ * The adapter writes to `auth.users` because in a real deployment Supabase
+ * does exactly that, in this same database. So the foreign key from
+ * `employees.auth_user_id` is satisfied the way it genuinely would be, and a
+ * handler that invented an identity would still fail here.
+ */
+export interface RecordedIdentity extends IdentityPort {
+  invitations: { email: string; fullName: string }[];
+  resets: { email: string }[];
+  disables: { authUserId: string; disabled: boolean }[];
+}
+
+export function recordingIdentity(pool: Pool): RecordedIdentity {
+  const invitations: { email: string; fullName: string }[] = [];
+  const resets: { email: string }[] = [];
+  const disables: { authUserId: string; disabled: boolean }[] = [];
+
+  return {
+    invitations,
+    resets,
+    disables,
+    inviteUser: async (input) => {
+      invitations.push({ email: input.email, fullName: input.fullName });
+
+      // Reuses an existing identity for the same address, exactly as the
+      // Supabase adapter does: somebody already known by that address gets one
+      // account, and the database trigger is what stops it holding two records.
+      const existing = await pool.query<{ id: string }>(
+        `select id from auth.users where lower(email) = lower($1)`,
+        [input.email],
+      );
+      const found = existing.rows[0];
+      if (found !== undefined) return { authUserId: found.id, created: false };
+
+      const created = await pool.query<{ id: string }>(
+        `insert into auth.users (id, email) values (gen_random_uuid(), $1) returning id`,
+        [input.email],
+      );
+      return { authUserId: created.rows[0]!.id, created: true };
+    },
+    sendPasswordReset: (input) => {
+      resets.push({ email: input.email });
+      return Promise.resolve();
+    },
+    setUserDisabled: (input) => {
+      disables.push(input);
+      return Promise.resolve();
+    },
+  };
+}
+
 export interface ApiClientOptions {
   /** The Supabase auth user the request is made as; null is unauthenticated. */
   as: string | null;
@@ -132,9 +196,13 @@ export interface ApiCall {
 
 export interface TestApi {
   storage: RecordedStorage;
+  /** What would have been asked of Supabase Auth. */
+  identity: RecordedIdentity;
   get: (path: string, options: ApiClientOptions) => Promise<ApiCall>;
   post: (path: string, body: unknown, options: ApiClientOptions) => Promise<ApiCall>;
   patch: (path: string, body: unknown, options: ApiClientOptions) => Promise<ApiCall>;
+  /** A soft-delete. No body, like the client. */
+  delete: (path: string, options: ApiClientOptions) => Promise<ApiCall>;
   logs: Record<string, unknown>[];
   /**
    * What would have gone to Sentry.
@@ -146,9 +214,19 @@ export interface TestApi {
   reports: Record<string, unknown>[];
 }
 
-export function createTestApi(pool: Pool): TestApi {
+export interface TestApiOptions {
+  /**
+   * Omit the identity adapter, to exercise a deployment that has none.
+   * Such a deployment refuses with NOT_CONFIGURED rather than pretending an
+   * invitation was sent.
+   */
+  withoutIdentity?: boolean;
+}
+
+export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi {
   const database = pgDatabase(pool);
   const storage = recordingStorage();
+  const identity = recordingIdentity(pool);
   const logs: Record<string, unknown>[] = [];
   const reports: Record<string, unknown>[] = [];
   let clock: Date | undefined;
@@ -156,6 +234,7 @@ export function createTestApi(pool: Pool): TestApi {
   const router = new Router({
     database,
     storage,
+    ...(options.withoutIdentity === true ? {} : { identity }),
     // Resolves the header to an auth user id. Production verifies the token
     // against Supabase Auth; everything downstream of identity is identical.
     authenticate: (headers) => {
@@ -203,6 +282,7 @@ export function createTestApi(pool: Pool): TestApi {
     logs,
     reports,
     storage,
+    identity,
     get: (path, options) => call('GET', path, undefined, options),
     post: (path, body, options) =>
       call('POST', path, body, {
@@ -214,6 +294,11 @@ export function createTestApi(pool: Pool): TestApi {
       }),
     patch: (path, body, options) =>
       call('PATCH', path, body, {
+        idempotencyKey: options.idempotencyKey ?? randomUUID(),
+        ...options,
+      }),
+    delete: (path, options) =>
+      call('DELETE', path, undefined, {
         idempotencyKey: options.idempotencyKey ?? randomUUID(),
         ...options,
       }),

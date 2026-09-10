@@ -323,3 +323,52 @@ export async function truncateAll(db: Db): Promise<void> {
   `);
   await db.query('delete from auth.users');
 }
+
+export interface LeadOptions {
+  businessName?: string;
+  contactName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  source?: string;
+  stage?: string;
+  assignedEmployeeId?: string | null;
+  /** An ISO instant, or null for a lead nobody has scheduled a follow-up on. */
+  nextFollowUpAt?: string | null;
+  lostReason?: string | null;
+}
+
+/**
+ * A lead, inserted through the same constraints the API writes through.
+ *
+ * `won_at` and `lost_at` are filled in from the stage rather than taken as
+ * options, because the table refuses a won lead with no timestamp and a lost
+ * one with no reason — a fixture that could produce either would prop up a
+ * test proving nothing.
+ */
+export async function createLead(db: Db, createdByEmployeeId: string, options: LeadOptions = {}) {
+  const stage = options.stage ?? 'new';
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.leads
+       (business_name, contact_name, phone, email, source, stage, assigned_employee_id,
+        next_follow_up_at, lost_reason, won_at, lost_at, created_by_employee_id)
+     values ($1, $2, $3, $4, $5::public.lead_source, $6::public.lead_stage, $7,
+             $8::timestamptz, $9,
+             case when $6 = 'won' then now() end,
+             case when $6 = 'lost' then now() end,
+             $10)
+     returning id`,
+    [
+      options.businessName ?? `Lead ${randomUUID().slice(0, 8)}`,
+      options.contactName ?? 'איש קשר',
+      options.phone ?? '052-5551234',
+      options.email ?? null,
+      options.source ?? 'phone',
+      stage,
+      options.assignedEmployeeId ?? null,
+      options.nextFollowUpAt ?? null,
+      options.lostReason ?? (stage === 'lost' ? 'בחרו בספק אחר' : null),
+      createdByEmployeeId,
+    ],
+  );
+  return rows[0]!.id;
+}
