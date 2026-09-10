@@ -1,0 +1,240 @@
+# ARGAMAN — Release and Compatibility
+
+Status: implementation-time document. It records how a change reaches people,
+and what may and may not change once it has. It adds no business rule.
+
+One fact shapes everything below: **two of the three clients cannot be updated
+on demand.** The Admin web replaces its own front end in a single deploy, but a
+technician's phone runs whatever version it last downloaded, on a schedule set
+by an app store and by whether that technician has opened the store this month.
+A backend change that assumes otherwise takes those installs out of service.
+
+---
+
+## 1. The `/api/v1` compatibility policy
+
+`API_CONTRACTS.md` section 7 states the rule and this document states how it is
+kept.
+
+### 1.1 What is safe inside `v1`
+
+- Adding an endpoint.
+- Adding an **optional** field to a request.
+- Adding a field to a response. Clients read the fields they know and ignore
+  the rest; every response type in `@argaman/api-client` is a shape, not an
+  exhaustive contract.
+- Adding an error code. An older client falls through to its generic handler,
+  which is a worse message rather than a broken screen.
+- Adding an enum value **only where every client renders unknown values
+  safely.** `labelFor` falls back to the raw value rather than rendering
+  nothing, which is why it exists. A new enum value still reaches an old app as
+  an untranslated word, so it is additive-but-visible, not free.
+- Loosening validation: accepting something previously refused.
+
+### 1.2 What is not
+
+- Removing or renaming an endpoint, a field, or an error code.
+- Changing a field's type, or its meaning while keeping its name. The second is
+  worse than the first, because nothing fails — the old client keeps working and
+  is quietly wrong.
+- Making an optional request field required.
+- Tightening validation so that something previously accepted is refused.
+- Changing an HTTP status for an existing code.
+
+Any of these requires `/api/v2`, with `v1` kept working until §3's adoption gate
+is met.
+
+### 1.3 How it is enforced
+
+`tests/unit/api-compatibility.test.ts` compares the live surface against
+`tests/fixtures/api-v1-surface.json`, a committed record of every route and
+every error code that has shipped. Adding either adds a line to the fixture in
+the same commit and passes. Removing or renaming one fails, and the failure
+names this document rather than inviting the fixture to be edited into
+agreement.
+
+The fixture is not a snapshot to be regenerated. Regenerating it to make a test
+pass is the exact mistake the test exists to catch.
+
+What the test cannot see: a field removed from a response body, or a meaning
+changed behind a name. Those are caught by review, and the reviewer's question
+is the one at the top of this document — which installed version breaks.
+
+### 1.4 The v2 process, when it is needed
+
+1. Add `/api/v2/...` beside `v1`. Both are served by the same router; the
+   version is a path prefix, not a deployment.
+2. Ship a client that uses `v2`, and raise the minimum supported version (§3.5)
+   in the same release.
+3. Wait for adoption. §3.6 says how it is measured and what "enough" means.
+4. Only then remove `v1`, in its own release, after the field has moved.
+
+The same two-step pattern governs the database, per
+`PRE_IMPLEMENTATION_CHECKLIST.md` section 5: add the new shape, dual-write and
+backfill, confirm adoption, and only then remove the old column in a later
+migration. A migration that drops a column an installed app still selects is the
+same outage as a removed endpoint.
+
+---
+
+## 2. Versioning
+
+| Thing | Scheme | Where it lives |
+|---|---|---|
+| Repository release | `vMAJOR.MINOR.PATCH`, a git tag | The tag is what the Production workflow deploys |
+| API | `v1`, a path prefix | Changes only when §1.2 forces it |
+| Mobile user-facing version | matches the repository release | `app.json` → `expo.version` |
+| Android build number | monotonic integer, never reused | `expo.android.versionCode` |
+| iOS build number | monotonic integer, never reused | `expo.ios.buildNumber` |
+| Deployed backend | the commit or tag | `ARGAMAN_RELEASE`, stamped on every error report |
+
+The build numbers only ever increase, including across a rollback. An app store
+refuses a build number it has already seen, so a rollback ships a **higher**
+number containing older code — which is why §3.7 calls it a roll-forward.
+
+---
+
+## 3. Mobile releases
+
+Two apps, `argaman-technician` and `argaman-customer`, built with EAS per
+`PRE_IMPLEMENTATION_CHECKLIST.md` section 6, batched per release rather than per
+commit (Doc 2 section 19.15).
+
+### 3.1 Channels
+
+| Profile | Points at | Distribution | Who uses it |
+|---|---|---|---|
+| `development` | local Supabase or `argaman-dev` | dev client, internal | Whoever is developing |
+| `staging` | `argaman-staging` | TestFlight internal, Play internal testing | E2E runs, and the owner's own review |
+| `production` | `argaman-production` | App Store, Play Store | Customers and technicians |
+
+The Supabase URL and anon key are compiled into the bundle, so **the channel is
+the environment**. A staging build cannot be re-pointed at Production, and that
+is a safety property rather than a limitation: there is no configuration change
+that turns a test build into a live one.
+
+`eas.json` does not exist in this repository yet. It cannot be written usefully
+without the project ids EAS assigns, which requires an Expo account — recorded
+in §5 as an external prerequisite, with the profile shape above as the
+specification for it.
+
+### 3.2 Signing
+
+- **Android.** One upload keystore per app, generated once and held by EAS
+  (`eas credentials`). Play App Signing holds the release key. **Losing the
+  upload keystore without Play App Signing enabled means the app can never be
+  updated again** — a new package name and every install lost. Confirm Play App
+  Signing is on before the first upload, and keep a copy of the upload keystore
+  in the owner's password manager.
+- **iOS.** An Apple Developer account, a distribution certificate and a
+  provisioning profile per app, managed by EAS. The certificate expires
+  annually; an expired one is discovered when a build fails, which is a bad
+  moment to discover it. Put the expiry in a calendar.
+
+Neither exists yet. No signing material is in this repository and none may be.
+
+### 3.3 The release procedure
+
+1. Merge to `staging`. The pipeline deploys the backend and runs the Admin E2E
+   suite.
+2. Bump `expo.version` and both build numbers in each app's `app.json`.
+3. `eas build --profile staging --platform all` for each app.
+4. Install on a device and run the Maestro flows in `tests/e2e/mobile/`. The
+   offline flow needs a handset, not a simulator: airplane mode on a simulator
+   is a setting, and the scenario is a radio.
+5. The owner reviews the build on TestFlight or Play internal testing.
+6. Tag the repository. Run the Production workflow, which deploys the backend
+   first — **always the backend before the apps**, because a new app version may
+   call an endpoint the old backend does not serve, while the reverse is safe by
+   §1.
+7. `eas build --profile production --platform all`, then `eas submit`.
+8. Release to a **staged rollout**: 10% on Play, phased release on the App
+   Store. A crash on 10% of installs is recoverable; on 100% it is a support
+   queue.
+9. Watch Sentry for the new `ARGAMAN_RELEASE` for 48 hours before widening.
+
+### 3.4 Over-the-air updates
+
+EAS Update can push JavaScript without an app-store review. Two rules:
+
+- **Never for a change that touches the offline database schema, the encrypted
+  cache, or the sync queue.** An OTA update lands underneath a technician who
+  may have unsynced work on the device, and a schema the queue does not
+  recognise loses it.
+- **Only within a version already reviewed by the store.** OTA is for fixing a
+  Hebrew string or a layout, not for shipping a feature past review.
+
+### 3.5 Minimum supported version
+
+The mechanism does not exist yet and is the honest gap in this document.
+
+**What is needed.** The API learns the client's version, and refuses a version
+below the floor with a code that means "update the app" rather than a generic
+failure. That requires an agreed header — `X-Argaman-Client: technician/1.4.0`
+is the obvious shape — a configured floor, and a screen in both apps that
+handles the refusal by sending the person to the store.
+
+**Why it is not implemented.** Adding it means adding an error code and a header
+to a frozen contract without a business decision about what the floor is or who
+sets it. `API_CONTRACTS.md` section 7 and `PRE_IMPLEMENTATION_CHECKLIST.md`
+section 5 both refer to "minimum supported app version" as a gate that exists,
+but no document defines how it is enforced.
+
+**Until it exists**, backward compatibility is the whole of the protection: an
+old app keeps working because `v1` never breaks. That is the current position
+and it is a real one, not a placeholder — it just means the field can lag
+indefinitely, and a v2 could never be finished.
+
+### 3.6 Measuring adoption
+
+Before removing anything from `v1`:
+
+- App Store Connect and Play Console both report installs per version.
+- Sentry reports the release of every event, including from apps that are
+  working.
+- The pragmatic rule: **fewer than 1% of active installs on the old version, and
+  no technician on it.** A customer on an old build is an inconvenience; a
+  technician on one cannot work.
+
+### 3.7 Rollback
+
+| Broken thing | How to undo it | How long |
+|---|---|---|
+| Edge Functions | Re-run the Production workflow against the previous tag | Minutes |
+| Admin web | Same, or Vercel's own instant rollback | Minutes |
+| Database migration | **Forward-fix.** Write a corrective migration. A down-migration may destroy rows that arrived after the change | Minutes to hours |
+| Mobile, JavaScript only | `eas update --branch production --message "revert"` republishes the previous bundle | Under an hour |
+| Mobile, native or a bad build | Halt the staged rollout, then build and submit a **higher** build number containing the older code | Hours to days, store review |
+
+The asymmetry is the point: the backend rolls back in minutes and the apps do
+not. That is why the backend deploys first, why `v1` never breaks, and why a
+mobile release goes out to 10% before it goes to everybody.
+
+---
+
+## 4. Release checklist
+
+- [ ] `pnpm run verify` green on the exact tag.
+- [ ] Staging deployed, Admin E2E green.
+- [ ] Maestro flows run on a real device, both apps.
+- [ ] `api-v1-surface.json` unchanged, or changed only by additions.
+- [ ] No migration removes or renames anything an installed app reads.
+- [ ] Version and both build numbers bumped in each `app.json`.
+- [ ] Owner has reviewed the build.
+- [ ] Backend deployed before the apps.
+- [ ] Staged rollout started, not a full release.
+- [ ] Sentry watched for 48 hours on the new release.
+
+---
+
+## 5. External prerequisites
+
+None of the following exists in this repository, and none can be created here:
+
+- An Expo account and EAS project ids, for `eas.json`.
+- An Apple Developer account, distribution certificate and provisioning
+  profiles.
+- A Google Play developer account with Play App Signing enabled.
+- A hosting account for the Admin web, and its deploy token.
+- The three Supabase projects, their refs, keys and database passwords.
+- Staging accounts for the E2E suites, one per role.

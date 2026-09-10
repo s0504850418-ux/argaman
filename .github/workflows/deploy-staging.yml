@@ -1,0 +1,140 @@
+name: Deploy to Staging
+
+# PRE_IMPLEMENTATION_CHECKLIST.md section 10: merging to `staging` applies
+# pending migrations, deploys the Edge Functions and the Admin web to the
+# argaman-staging project, and then runs the full E2E suite against it.
+#
+# Every credential is referenced by name from the repository's secrets. Nothing
+# here holds one, and the workflow fails loudly on a missing secret rather than
+# falling back to a default — a deploy pipeline with a fallback target is a
+# pipeline that will eventually deploy somewhere it should not.
+
+on:
+  push:
+    branches: [staging]
+  # So a failed deploy can be retried without an empty commit.
+  workflow_dispatch:
+
+concurrency:
+  # Never two deploys at once: the second would apply migrations underneath the
+  # first and the database would end up in a state neither run intended.
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '9.15.4'
+
+jobs:
+  deploy:
+    name: Migrate and deploy
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link the Staging project
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase link --project-ref "${{ secrets.SUPABASE_STAGING_PROJECT_REF }}"
+
+      # Migrations first. The functions deployed below are written against the
+      # schema, so the reverse order would run new code on an old database.
+      - name: Apply pending migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}
+        run: supabase db push
+
+      - name: Stamp the release
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase secrets set \
+            ARGAMAN_ENV=staging \
+            ARGAMAN_RELEASE="${GITHUB_SHA}" \
+            --project-ref "${{ secrets.SUPABASE_STAGING_PROJECT_REF }}"
+
+      - name: Deploy the Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy api --project-ref "${{ secrets.SUPABASE_STAGING_PROJECT_REF }}"
+
+      # Readiness before the web app, so a broken deploy is caught by the
+      # pipeline rather than by whoever opens the site next.
+      - name: Check readiness
+        run: |
+          set -euo pipefail
+          status=$(curl -sS -o /tmp/ready.json -w '%{http_code}' \
+            -X GET "${{ secrets.STAGING_API_BASE_URL }}/ready" \
+            -H "Authorization: Bearer ${{ secrets.SUPABASE_STAGING_SERVICE_ROLE_KEY }}")
+          echo "readiness responded ${status}"
+          test "${status}" = "200"
+
+      - name: Build and deploy the Admin web
+        env:
+          NEXT_PUBLIC_ARGAMAN_ENV: staging
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          pnpm --filter @argaman/admin-web run build
+          npx vercel deploy --prebuilt --token "${VERCEL_TOKEN}" --yes
+
+  e2e:
+    name: End-to-end against Staging
+    runs-on: ubuntu-latest
+    needs: deploy
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Playwright is not a dependency of this repository: its browser binaries
+      # cannot be downloaded in every environment the code is written in, and a
+      # dependency that cannot be installed breaks `pnpm install` for everyone.
+      # It is installed here, where there is a network. See tests/e2e/README.md.
+      - name: Install Playwright
+        run: |
+          pnpm add -D -w @playwright/test
+          npx playwright install --with-deps chromium
+
+      - name: Run the Admin E2E suite
+        env:
+          E2E_BASE_URL: ${{ secrets.STAGING_WEB_BASE_URL }}
+          E2E_OFFICE_EMAIL: ${{ secrets.E2E_OFFICE_EMAIL }}
+          E2E_OFFICE_PASSWORD: ${{ secrets.E2E_OFFICE_PASSWORD }}
+          E2E_OWNER_EMAIL: ${{ secrets.E2E_OWNER_EMAIL }}
+          E2E_OWNER_PASSWORD: ${{ secrets.E2E_OWNER_PASSWORD }}
+          E2E_TECHNICIAN_EMAIL: ${{ secrets.E2E_TECHNICIAN_EMAIL }}
+          E2E_TECHNICIAN_PASSWORD: ${{ secrets.E2E_TECHNICIAN_PASSWORD }}
+          E2E_CUSTOMER_EMAIL: ${{ secrets.E2E_CUSTOMER_EMAIL }}
+          E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
+        run: npx playwright test --config tests/e2e/playwright.config.ts
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

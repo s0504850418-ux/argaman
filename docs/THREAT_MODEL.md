@@ -1,0 +1,308 @@
+# ARGAMAN — Threat Model
+
+Status: implementation-time document. It does not change the frozen
+specification; it records what this system is actually exposed to, what already
+stops each thing, and what is still open.
+
+Written for one company running one instance of this system: an Israeli
+commercial-kitchen maintenance business, its own staff, and its customers'
+staff. The threats worth writing down are the ones that follow from that, not a
+generic catalogue. An attacker with a database credential is not modelled as a
+sophisticated adversary; they are far more likely to be a former employee whose
+account was never disabled, or a customer curious about another customer.
+
+---
+
+## 1. Trust boundaries
+
+Six, and every one of them is a place where something must be checked again.
+
+| # | Boundary | Crossed by | What is untrusted on the far side |
+|---|---|---|---|
+| 1 | Device to API | Every request from the Admin web, both apps | Everything: identity claims, ids, amounts, status transitions, file metadata |
+| 2 | API to database | Every handler | Nothing — but the connection is `service_role` and bypasses RLS, which is why boundary 1 is checked first |
+| 3 | Signed-in actor to another tenant | Any request naming a site id | The site id, always. Tenant scope is resolved server-side and never taken from the request |
+| 4 | API to object store | Upload and download signing | The declared MIME type and size, both re-checked; the storage key is derived server-side and never accepted |
+| 5 | API to notification provider | The dispatcher | The provider's availability and its response; nothing it returns is trusted as a business fact |
+| 6 | Device to its own local storage | The technician app's offline cache | The device itself: it may be lost, and the cache holds real customer data |
+
+The Admin web adds a seventh, narrower one: the browser never receives an access
+token at all. The session is an httpOnly cookie, every read happens on the
+server, and every write is a form post to a server action. There is no token in
+`localStorage` to steal, which removes a whole class of cross-site scripting
+consequence rather than mitigating it.
+
+---
+
+## 2. Authentication and session
+
+**What could go wrong.** A former employee keeps working after they leave. A
+stolen phone keeps a valid session. A password is guessed by trying many. An
+attacker learns which e-mail addresses have accounts.
+
+**What already stops it.**
+
+- Identity is resolved by asking Supabase Auth on every request, not by
+  decoding the token locally. A revoked token stops working immediately rather
+  than at its expiry.
+- Every request then resolves the actor through `GET /me`'s own path, which
+  refuses a disabled employee or customer user. A disabled account fails on its
+  *next* request, not at its next login.
+- Sign-in reports one message for every failure. "No such address" and "wrong
+  password" are indistinguishable, so the form cannot be used to discover who
+  has an account.
+- Supabase Auth's own rate limits cover login, password reset and OTP; the
+  checklist makes them the baseline deliberately, rather than reimplementing
+  them.
+- Refresh-token rotation and a shortened access-token lifetime are Supabase
+  project settings, listed in §7 below as configuration to confirm per project.
+
+**What is still open.** A stolen unlocked phone with a live session is not
+defended against beyond the token's lifetime and a remote disable. That is
+accepted: the mitigation is the disable path, and it works on the next request.
+
+---
+
+## 3. Tenant isolation
+
+The single most consequential failure this system could have. One customer
+reading another's tickets, charges or site list ends the business relationship,
+and it is the failure the frozen documents single out for explicit testing.
+
+**What already stops it.**
+
+- Two independent layers. RLS decides at the data layer; the API middleware
+  decides again before any handler runs. Both read the same machine-readable
+  copy of the permission matrix, so they cannot drift apart in intent — and
+  neither is trusted alone.
+- Tenant scope is derived from the authenticated actor, never from the request.
+  A site id in a URL is checked against that scope; it never establishes it.
+- A cross-tenant refusal is worded as a not-found. Confirming that a record
+  exists under another customer is itself a disclosure.
+- The permission suites are generated from the matrix rather than written by
+  hand, and every resource gets a cross-tenant negative case, not only the
+  obvious ones.
+
+**Residual risk.** A handler that forgets to call `assertAuthorized` would fall
+back to RLS alone. The generated suite is what catches it, and it is the reason
+that suite is generated rather than curated.
+
+---
+
+## 4. Admin actions and privilege
+
+**What could go wrong.** Office staff record a payment they may not record.
+A technician approves the overage they raised themselves. Somebody edits the
+audit trail to cover a mistake. An account is given a role nobody granted it.
+
+**What already stops it.**
+
+- The matrix is enforced per action, not per screen. Role gating in the
+  interface is courtesy; it is stated as courtesy in the code so nobody comes to
+  rely on it.
+- Separation of duty is in the state machines, not in the interface: the
+  technician who raised an overage cannot approve it, manual approval is office
+  staff or management only, and management review is a separate gate after
+  either approval route.
+- `audit_log`, `ticket_status_history`, `sos_escalation_log`,
+  `overage_approvals`, `payments` and `credit_notes` reject `UPDATE` and
+  `DELETE` at the table. Not by policy — by grant. Nobody can rewrite them,
+  including the service role path.
+- Every permission change writes an audit entry, and a change to a colleague's
+  site access writes its own entry separate from an account being disabled.
+- The super-admin tenant-boundary override is off by default, requires a
+  separate hardened flag, and is always audited.
+
+**What is still open.** Creating a person and resetting a password are Supabase
+Auth admin operations with no endpoint here, so both happen in the Supabase
+dashboard today. That is a privileged action outside the audit trail — recorded
+as a gap in `docs/IMPLEMENTATION_PLAN.md` rather than papered over.
+
+---
+
+## 5. Finance
+
+**What could go wrong.** A charge is raised twice for the same work. A billing
+run executed twice invoices a month twice. An amount is altered between what a
+customer approved and what they are billed. A rounding error accumulates.
+
+**What already stops it.**
+
+- Money is `numeric(12,2)` in the database and a decimal string everywhere
+  above it. No float column exists anywhere, `parseFloat` is banned by a lint
+  rule, and nothing on any device adds money up.
+- Two unique indexes make double invoicing impossible rather than unlikely: one
+  monthly plan charge per site per period, and one charge per one-off source.
+  The service layer could only make it improbable.
+- An overage approval snapshots the hourly rate implied by the estimate the
+  customer was actually shown, so the snapshot cannot disagree with what they
+  agreed to.
+- A charge freezes its plan terms when issued, so a later plan change never
+  rewrites an invoice already sent.
+- A payment must settle its charge in full — the schema enforces
+  `amount + vat_amount` — and a paid charge can never return to unpaid.
+- Reading finance at all is `owner_admin` on the staff side and the account
+  owner on the customer side. `office_staff` is excluded despite their breadth
+  elsewhere.
+
+**What is still open.** What an SOS call-out costs is undecided, so the `sos`
+charge type is unreachable. That is a business decision, not a defect.
+
+---
+
+## 6. File uploads
+
+**What could go wrong.** An executable uploaded as a photograph. A file large
+enough to fill the bucket. A signed URL shared onward and used by somebody with
+no permission. A caller writing to a storage key belonging to another ticket.
+
+**What already stops it.**
+
+- The storage key is derived server-side from the ticket and the attachment id.
+  A caller never supplies one, so a key cannot be aimed at another ticket.
+- Size and MIME type are checked before any signing happens, and again by the
+  bucket's own allow-list. Buckets are private; there is no public object URL
+  anywhere in the system.
+- A download link is signed per request, after the same read check the ticket
+  itself gets, and expires in minutes. A link that outlived its permission would
+  be a permission nobody could revoke.
+- The record and the bytes are created separately, and a record whose bytes
+  never arrived refuses to produce a link rather than returning one that fails
+  at the storage layer.
+- Upload endpoints are rate-limited per actor, so a loop cannot fill the bucket.
+
+**What is still open.** Content inspection beyond the declared MIME type — the
+checklist's "real MIME-type inspection, not extension-only" — is enforced at the
+bucket by Supabase's allow-list and by the declared type at the API. Deep
+content sniffing of the bytes themselves is not implemented, because the API
+never holds the bytes: they go from the device to the bucket directly with a
+signed token. Recorded here as an accepted limitation of that design.
+
+---
+
+## 7. Mobile and offline data
+
+**What could go wrong.** A lost phone with a shift's worth of customer data on
+it. A former technician's device that still holds a cache. Data readable by
+another app on a rooted device.
+
+**What already stops it.**
+
+- The local database is encrypted, with the key in the OS keychain rather than
+  in the app's own storage.
+- The cache is a rolling window — today plus two days — not the six-month
+  schedule. A lost phone exposes three days of one technician's work, not the
+  business.
+- A day's cache is purged automatically 48 hours after that day has passed and
+  synced, and everything is wiped on logout or when a remote disable is
+  detected.
+- Nothing financial is cached. The customer app has no offline layer at all:
+  its content is approvals, balances and live emergency state, every one of
+  which the offline specification excludes.
+
+**What is still open.** A rooted or jailbroken device is not defended against
+and cannot be; the keychain is the boundary. Remote wipe depends on the device
+reaching the network to learn it has been disabled.
+
+---
+
+## 8. Notification providers
+
+**What could go wrong.** A provider outage silently swallows every message. A
+credential leaks through a log. A message is sent twice. A provider's response
+is trusted as evidence that a customer was told something.
+
+**What already stops it.**
+
+- Delivery is at-least-once with provider-side deduplication on
+  `(channel, provider_message_id)`. A retry cannot become a second message.
+- A channel that fails repeatedly in one run is released rather than retried,
+  so one dead provider does not hold the working ones hostage.
+- Attempts are bounded. An exhausted delivery keeps its failed status and loses
+  its retry time, so it stays visible as something that never arrived, and
+  `ops_undeliverable_notifications` is the query that finds it.
+- Redaction is central. Tokens, keys, passwords and cookies never reach a log
+  or an error report, and the redaction runs before either.
+- No notification is ever treated as a business fact. Silence from a customer
+  is never approval; an unanswered overage goes to a human, not to a timeout
+  that approves.
+
+**What is still open.** No provider is configured, so WhatsApp, push, SMS and
+e-mail deliveries wait rather than send. The credential question is in
+`docs/OPERATIONS.md`; the push device-token schema is a business decision
+recorded in the implementation plan.
+
+---
+
+## 9. Privileged Supabase operations
+
+The sharpest edge in the system, because it is the one place where the layered
+defence does not apply.
+
+**What is privileged.** The `service_role` key bypasses RLS entirely. It is
+held by the Edge Functions runtime, by the CI/CD pipeline for migrations, and
+by the business owner. Anyone holding it can read and write every row of every
+customer, and no policy will stop them.
+
+**What already stops misuse.**
+
+- The key never leaves the Edge Functions runtime. It appears in no client
+  bundle, no `NEXT_PUBLIC_*` or `EXPO_PUBLIC_*` variable, and no repository
+  file.
+- Because the API runs with it, every handler performs its own authorization
+  check first. That is the whole reason the API layer exists as a second
+  enforcement point rather than as a convenience.
+- The scheduled job endpoints compare the presented token against the service
+  role key in constant-ish form and are the only paths that authenticate as the
+  platform rather than as a person.
+- No standing interactive access to the Production database. Schema changes are
+  migration files applied by the pipeline; there is no ad hoc SQL workflow.
+- Production secrets are the business owner's alone. Day-to-day development,
+  including AI-assisted development, runs against Dev and Staging.
+
+**What is still open, and it is the largest residual risk in this document.**
+Anyone with the Production service role key can do anything, and the audit trail
+records what the *application* did, not what somebody did with a database
+client. Mitigation is procedural — key custody, rotation, and no standing access
+— and is written down in `docs/OPERATIONS.md` rather than enforced by code,
+because it cannot be enforced by code.
+
+---
+
+## 10. Denial of service and abuse
+
+**What could go wrong.** A script opening thousands of tickets. A stuck retry
+loop hammering an endpoint. Search walked through the alphabet to enumerate a
+customer list. A billing run triggered repeatedly.
+
+**What already stops it.**
+
+- Per-actor rate limits on creation, approvals, finance writes, uploads, search,
+  permission changes and the two heavy jobs. The counters are in the database,
+  not in an instance's memory, so the limit holds across a horizontally scaled
+  runtime.
+- Idempotency keys on everything that creates a financial or business-critical
+  record. A double submit produces one record and one stored response.
+- Every list is paginated with a hard ceiling, and PostgREST enforces its own
+  ceiling underneath.
+- The heavy jobs are idempotent by construction, so repeated invocation is a
+  load problem rather than a correctness one — and is limited as such.
+
+**What is still open.** Unauthenticated volume against the Edge Functions
+endpoint is Supabase's platform concern, not this system's; every route here
+requires a verified token before it reaches a handler. There is no per-IP layer
+below authentication, which is stated as a deliberate choice in
+`packages/server-core/src/rate-limit.ts` rather than an omission.
+
+---
+
+## 11. What this model does not cover
+
+- **Physical and social**: somebody in the office being persuaded to read out a
+  password. Out of scope for a document about software, and the mitigation is
+  the same one every business has.
+- **Supply chain**: Dependabot and `npm audit` in CI are the baseline the
+  checklist chose. No lockfile attestation or provenance verification.
+- **Availability targets**: recovery objectives are operational configuration
+  and live in `docs/OPERATIONS.md`. No uptime commitment is made anywhere,
+  because no document in the frozen specification makes one.

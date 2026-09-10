@@ -1,0 +1,152 @@
+name: Deploy to Production
+
+# PRE_IMPLEMENTATION_CHECKLIST.md section 10: Production is a separate,
+# manually-triggered workflow, run only after the Staging E2E suite is green.
+# The friction is deliberate — it is the one environment where a mistake is
+# expensive, and the maintainer is one person.
+#
+# Three gates stand in front of anything being applied:
+#
+#   1. `workflow_dispatch` only. Nothing on a branch, a tag or a schedule
+#      reaches Production.
+#   2. The `production` GitHub environment, which holds the Production secrets
+#      and a required reviewer. The job waits for an approval that a human
+#      gives.
+#   3. The release version has to be typed. A dispatch with the wrong version
+#      fails before it touches the database, which makes the deploy a
+#      deliberate act rather than a button.
+#
+# Every credential is referenced by name. This repository holds none of them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release tag to deploy, e.g. v1.4.0. Must already exist.'
+        required: true
+        type: string
+      confirm:
+        description: 'Type DEPLOY-PRODUCTION to proceed.'
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '9.15.4'
+
+jobs:
+  guard:
+    name: Confirm the intent
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the confirmation phrase
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm }}" != "DEPLOY-PRODUCTION" ]; then
+            echo "Confirmation phrase not given. Nothing was deployed."
+            exit 1
+          fi
+
+  deploy:
+    name: Migrate and deploy
+    runs-on: ubuntu-latest
+    needs: guard
+    # Holds the Production secrets and the required reviewer. The job stops
+    # here until a person approves it.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The tag that was tested on Staging, not whatever main happens to be.
+          ref: ${{ inputs.release }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # The same gates as a pull request, re-run against the exact tag being
+      # deployed. A tag can be created from anything.
+      - name: Re-run the merge gates
+        run: |
+          pnpm run format:check
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run test:unit
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link the Production project
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase link --project-ref "${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}"
+
+      # What is about to be applied, printed before it is applied. A migration
+      # nobody expected is the moment to cancel.
+      - name: Show pending migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_PRODUCTION_DB_PASSWORD }}
+        run: supabase migration list
+
+      - name: Apply pending migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_PRODUCTION_DB_PASSWORD }}
+        run: supabase db push
+
+      - name: Stamp the release
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase secrets set \
+            ARGAMAN_ENV=production \
+            ARGAMAN_RELEASE="${{ inputs.release }}" \
+            --project-ref "${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}"
+
+      - name: Deploy the Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase functions deploy api \
+            --project-ref "${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}"
+
+      - name: Check readiness
+        run: |
+          set -euo pipefail
+          status=$(curl -sS -o /tmp/ready.json -w '%{http_code}' \
+            -X GET "${{ secrets.PRODUCTION_API_BASE_URL }}/ready" \
+            -H "Authorization: Bearer ${{ secrets.SUPABASE_PRODUCTION_SERVICE_ROLE_KEY }}")
+          echo "readiness responded ${status}"
+          test "${status}" = "200"
+
+      - name: Build and deploy the Admin web
+        env:
+          NEXT_PUBLIC_ARGAMAN_ENV: production
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.PRODUCTION_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PRODUCTION_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_API_BASE_URL: ${{ secrets.PRODUCTION_API_BASE_URL }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          pnpm --filter @argaman/admin-web run build
+          npx vercel deploy --prebuilt --prod --token "${VERCEL_TOKEN}" --yes
+
+      # Not a rollback plan, a rollback reminder. Forward-fix is the default for
+      # the database because a down-migration may destroy rows that arrived
+      # after the change; the functions and the web app roll back by re-running
+      # this workflow against the previous tag. See docs/OPERATIONS.md §6.
+      - name: Record what was deployed
+        run: |
+          echo "Deployed ${{ inputs.release }} to production." >> "$GITHUB_STEP_SUMMARY"
+          echo "To roll back the functions and the web app, re-run this workflow" >> "$GITHUB_STEP_SUMMARY"
+          echo "against the previous tag. The database is forward-fix only." >> "$GITHUB_STEP_SUMMARY"
