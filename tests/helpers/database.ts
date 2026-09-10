@@ -135,7 +135,17 @@ export async function provisionDatabase(): Promise<ProvisionedDatabase> {
     user: 'postgres',
     password: 'postgres',
     port,
-    persistent: false,
+    /*
+     * "Persistent" only so the library leaves the directory alone.
+     *
+     * With `persistent: false` the library removes the data directory itself
+     * the moment the server process has exited — and on Windows, where it
+     * force-kills the process, the backend's file handles are not always
+     * released by then, so the removal fails with ENOTEMPTY from inside
+     * `stop()` and a run with every test green exits red. The directory is a
+     * fresh temporary one either way; `shutdown` below removes it with retries.
+     */
+    persistent: true,
   });
 
   await server.initialise();
@@ -149,7 +159,21 @@ export async function provisionDatabase(): Promise<ProvisionedDatabase> {
     provisioning: 'embedded',
     shutdown: async () => {
       await server.stop();
-      rmSync(databaseDir, { recursive: true, force: true });
+      /*
+       * Windows may still hold a handle on a data file for a moment after the
+       * server has stopped, and `rmdir` then fails with ENOTEMPTY — which
+       * turned a run with every test green into a failed exit code. Node
+       * retries those errors with a linear backoff when asked; and a temporary
+       * directory that outlives the run is harmless, so a directory that
+       * still will not go is left rather than allowed to fail the suite.
+       */
+      try {
+        rmSync(databaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (error) {
+        console.warn(
+          `Could not remove the temporary database directory ${databaseDir}: ${String(error)}`,
+        );
+      }
     },
   };
 }
