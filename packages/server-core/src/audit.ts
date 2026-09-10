@@ -46,6 +46,8 @@ export const AUDIT_ACTIONS = {
   EXPENSE_IMPORTED: 'expense.imported',
   ROLE_CHANGED: 'role.changed',
   CUSTOMER_USER_DISABLED: 'customer_user.disabled',
+  CUSTOMER_USER_ENABLED: 'customer_user.enabled',
+  CUSTOMER_USER_ACCESS_CHANGED: 'customer_user.access_changed',
   TENANT_BOUNDARY_OVERRIDE_USED: 'tenant_boundary.override_used',
 } as const;
 

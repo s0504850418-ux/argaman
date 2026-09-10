@@ -304,6 +304,14 @@ with a human decision in the middle.
 **`GET /financial-dashboard`** serves the matrix row that grants one. Section 4
 names no endpoint for it.
 
+**`GET /customer-users` and `PATCH /customer-users/:id`.** Two matrix rows meet
+on one endpoint and stay distinct: Argaman holds `customer_users` / manage and
+disables an account; an account owner holds `customer_user_site_access` /
+manage and decides which branches a colleague sees. The narrower reading of the
+second is deliberate — the customer-side matrix names the site access resource
+and nothing else, so an account owner cannot disable a colleague, and a
+customer who needs one disabled telephones the office.
+
 **The checklist endpoints.** `GET`/`POST /checklist-templates`,
 `PATCH /checklist-templates/:id`, and `GET`/`POST /visits/:id/checklists`.
 `ERD.md` section 9 puts preventive maintenance in MVP scope and the matrix has
@@ -448,6 +456,13 @@ incident like an overage" would each be a one-line change to the billing run.
 the month to bill as a parameter and defaults to the month in progress, so
 either policy works without a code change — but nothing in the documents says
 which the business wants, and the default should match it.
+
+**Resetting a customer’s access.** The matrix row reads "reset access, disable
+— never view passwords", and the disable half is built. Resetting is a Supabase
+Auth admin operation rather than a row in this schema, so it needs an admin
+credential this environment does not have and a decision about which flow it
+triggers — the standard forgot-password mechanism Doc 2 section 2 describes, or
+a temporary password issued by the office. Neither is guessed at here.
 
 **Credentials for WhatsApp, push, SMS and email.** Blocked locally and
 deliberately: `PRE_IMPLEMENTATION_CHECKLIST.md` section 4 and Doc 2 section
