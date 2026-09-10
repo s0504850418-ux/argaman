@@ -136,12 +136,21 @@ export interface TestApi {
   post: (path: string, body: unknown, options: ApiClientOptions) => Promise<ApiCall>;
   patch: (path: string, body: unknown, options: ApiClientOptions) => Promise<ApiCall>;
   logs: Record<string, unknown>[];
+  /**
+   * What would have gone to Sentry.
+   *
+   * The transport is a Deno file; the decision about which failures are worth
+   * reporting, and what is stripped before they leave, is in the router. This
+   * is that decision, made observable.
+   */
+  reports: Record<string, unknown>[];
 }
 
 export function createTestApi(pool: Pool): TestApi {
   const database = pgDatabase(pool);
   const storage = recordingStorage();
   const logs: Record<string, unknown>[] = [];
+  const reports: Record<string, unknown>[] = [];
   let clock: Date | undefined;
 
   const router = new Router({
@@ -157,6 +166,7 @@ export function createTestApi(pool: Pool): TestApi {
     },
     newRequestId: () => randomUUID(),
     log: (entry) => logs.push(entry),
+    reportError: (entry) => reports.push(entry),
     now: () => clock ?? new Date(),
   });
 
@@ -191,6 +201,7 @@ export function createTestApi(pool: Pool): TestApi {
 
   return {
     logs,
+    reports,
     storage,
     get: (path, options) => call('GET', path, undefined, options),
     post: (path, body, options) =>
