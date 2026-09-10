@@ -1,0 +1,321 @@
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import {
+  createInternalNote,
+  getSite,
+  getSitePlan,
+  listCustomerUsers,
+  listInternalNotes,
+} from '@argaman/api-client';
+import type {
+  CustomerUserSummary,
+  InternalNote,
+  RecurringPattern,
+  SitePlan,
+  SitePlanHistory,
+} from '@argaman/api-client';
+
+import {
+  Card,
+  DataTable,
+  ErrorPanel,
+  Field,
+  FieldGrid,
+  FormCard,
+  FormError,
+  FormSuccess,
+  HiddenField,
+  PageHeader,
+  RowLink,
+  Section,
+  StatusBadge,
+  SubmitButton,
+  TextAreaField,
+} from '@/components/ui';
+import type { Column } from '@/components/ui';
+import { serverApiClient } from '@/lib/api';
+import {
+  formatDate,
+  formatInstant,
+  formatMinutes,
+  formatMoney,
+  formatTime,
+  orDash,
+} from '@/lib/format';
+import { runAction, textField, withDone, withError } from '@/lib/forms';
+import { CUSTOMER_USER_ROLE_LABELS, STATUS_LABELS, labelFor } from '@/lib/labels';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * One site: its plan, its schedule pattern, the staff notes about it, and the
+ * customer people who may see it.
+ *
+ * Changing or freezing a plan is not here. Both carry rules — upgrade-only,
+ * thirty days' notice, and a rewrite of the visits already generated — that
+ * belong beside the schedule they move, so the scheduling screen owns them and
+ * this one links to it.
+ */
+
+/** `day_of_week` is 0 for Sunday, as the generator counts it. */
+const WEEKDAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'] as const;
+
+function siteHref(siteId: string): string {
+  return `/customers/${siteId}`;
+}
+
+async function addNote(formData: FormData) {
+  'use server';
+
+  const siteId = textField(formData, 'site_id');
+
+  const failure = await runAction(async () => {
+    await createInternalNote(serverApiClient(), siteId, { body: textField(formData, 'body') });
+  });
+
+  revalidatePath(siteHref(siteId));
+
+  if (failure !== null) redirect(withError(siteHref(siteId), failure));
+  redirect(withDone(siteHref(siteId)));
+}
+
+export default async function SitePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ siteId: string }>;
+  searchParams: Promise<{ error?: string; done?: string }>;
+}) {
+  const { siteId } = await params;
+  const { error, done } = await searchParams;
+  const client = serverApiClient();
+
+  try {
+    const site = await getSite(client, siteId);
+
+    /*
+     * Each read is allowed to fail on its own.
+     *
+     * A senior technician may read the site and may not read its notes, and a
+     * site with no plan yet simply has none. Either one throwing inside a
+     * Promise.all would take the whole screen down over a section that was
+     * never going to be shown.
+     */
+    const [plan, notes, users] = await Promise.all([
+      getSitePlan(client, siteId).catch(() => null),
+      listInternalNotes(client, siteId).catch(() => null),
+      listCustomerUsers(client, { site_id: siteId }).catch(() => null),
+    ]);
+
+    return (
+      <>
+        <PageHeader
+          title={site.name}
+          description={`${site.customer_name} · ${site.address}`}
+          backHref="/customers"
+          backLabel="חזרה לרשימת האתרים"
+          actions={
+            <StatusBadge status={site.status} label={labelFor(STATUS_LABELS, site.status)} />
+          }
+        />
+
+        <FormError code={error} />
+        <FormSuccess message={done === '1' ? 'ההערה נשמרה.' : undefined} />
+
+        <Card>
+          <FieldGrid>
+            <Field label="לקוח" value={site.customer_name} />
+            <Field label="כתובת" value={site.address} />
+            <Field label="אזור שירות" value={orDash(site.service_area)} />
+            <Field
+              label="כספים"
+              value={<RowLink href={`/finance/sites/${site.id}`} label="חיובים ותשלומים לאתר" />}
+            />
+            <Field
+              label="לוח ביקורים"
+              value={<RowLink href={`/scheduling?site_id=${site.id}`} label="הביקורים של האתר" />}
+            />
+            <Field
+              label="קריאות"
+              value={<RowLink href={`/tickets?site_id=${site.id}`} label="הקריאות של האתר" />}
+            />
+          </FieldGrid>
+        </Card>
+
+        <PlanSection plan={plan} siteId={site.id} />
+
+        <Section
+          title="הערות פנימיות"
+          description="הערות אלה גלויות לצוות ארגמן בלבד ואינן מגיעות לעולם אל הלקוח שהן עוסקות בו."
+        >
+          {notes === null ? (
+            <Card>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                אין לך הרשאה לקרוא הערות פנימיות.
+              </p>
+            </Card>
+          ) : (
+            <div className="grid gap-3 lg:grid-cols-2">
+              <NotesTable notes={notes} />
+              <FormCard title="הוספת הערה" action={addNote}>
+                <HiddenField name="site_id" value={site.id} />
+                <TextAreaField name="body" label="תוכן ההערה" required rows={4} />
+                <SubmitButton label="שמירה" />
+              </FormCard>
+            </div>
+          )}
+        </Section>
+
+        <Section title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את האתר הזה.">
+          {users === null ? (
+            <Card>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                אין לך הרשאה לראות את משתמשי הלקוח.
+              </p>
+            </Card>
+          ) : (
+            <UsersTable users={users} />
+          )}
+        </Section>
+      </>
+    );
+  } catch (caught) {
+    return <ErrorPanel error={caught} />;
+  }
+}
+
+function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: string }) {
+  if (plan === null) {
+    return (
+      <Section title="המסלול">
+        <Card>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            לא ניתן לקרוא את המסלול של האתר.
+          </p>
+        </Card>
+      </Section>
+    );
+  }
+
+  const historyColumns: readonly Column<SitePlan>[] = [
+    { header: 'בתוקף מ־', cell: (version) => formatDate(version.valid_from) },
+    {
+      header: 'בתוקף עד',
+      cell: (version) => (version.valid_to === null ? 'בתוקף כעת' : formatDate(version.valid_to)),
+    },
+    { header: 'סוג', cell: (version) => (version.plan_type === 'frozen' ? 'מוקפא' : 'רגיל') },
+    { header: 'ביקורים בחודש', cell: (version) => String(version.visits_per_month), numeric: true },
+    { header: 'שעות לביקור', cell: (version) => version.hours_per_visit, numeric: true },
+    { header: 'מחיר חודשי', cell: (version) => formatMoney(version.monthly_price), numeric: true },
+    { header: 'סיבת השינוי', cell: (version) => orDash(version.change_reason) },
+  ];
+
+  const patternColumns: readonly Column<RecurringPattern>[] = [
+    {
+      header: 'יום',
+      cell: (pattern) => WEEKDAYS[pattern.day_of_week] ?? String(pattern.day_of_week),
+    },
+    { header: 'שעה', cell: (pattern) => formatTime(pattern.start_time_local) },
+    { header: 'משך', cell: (pattern) => formatMinutes(pattern.duration_minutes) },
+    { header: 'תדירות', cell: (pattern) => pattern.frequency },
+  ];
+
+  return (
+    <>
+      <Section
+        title="המסלול בתוקף"
+        actions={
+          <RowLink href={`/scheduling?site_id=${siteId}`} label="שינוי מסלול בלוח הביקורים" />
+        }
+      >
+        {plan.current === null ? (
+          <Card>
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              לאתר זה אין מסלול בתוקף. עד שייקבע מסלול לא ייווצרו לו ביקורים ולא יונפק חיוב חודשי.
+            </p>
+          </Card>
+        ) : (
+          <Card>
+            <FieldGrid>
+              <Field label="סוג" value={plan.current.plan_type === 'frozen' ? 'מוקפא' : 'רגיל'} />
+              <Field label="ביקורים בחודש" value={String(plan.current.visits_per_month)} />
+              <Field label="שעות לביקור" value={plan.current.hours_per_visit} />
+              <Field label="מחיר חודשי" value={formatMoney(plan.current.monthly_price)} />
+              <Field label="בתוקף מ־" value={formatDate(plan.current.valid_from)} />
+              <Field
+                label="מינימום ביקורים מובטח"
+                value={orDash(plan.current.min_visits_guaranteed)}
+              />
+              <Field label="הערות הנחה" value={orDash(plan.current.discount_notes)} />
+            </FieldGrid>
+          </Card>
+        )}
+      </Section>
+
+      <Section title="תבניות הביקורים" description="מהן נגזרים הביקורים בחלון המתגלגל.">
+        <DataTable
+          columns={patternColumns}
+          rows={plan.patterns}
+          rowKey={(pattern) => pattern.id}
+          empty="לא הוגדרו תבניות ביקור לאתר זה."
+        />
+      </Section>
+
+      <Section title="היסטוריית המסלולים" description="כל גרסה נשמרת; מסלול לעולם אינו נדרס.">
+        <DataTable
+          columns={historyColumns}
+          rows={plan.history}
+          rowKey={(version) => version.id}
+          empty="לא נרשמו גרסאות מסלול."
+        />
+      </Section>
+    </>
+  );
+}
+
+function NotesTable({ notes }: { notes: InternalNote[] }) {
+  const columns: readonly Column<InternalNote>[] = [
+    { header: 'ההערה', cell: (note) => note.body },
+    { header: 'נכתבה על ידי', cell: (note) => note.created_by_name },
+    { header: 'מתי', cell: (note) => formatInstant(note.created_at) },
+  ];
+
+  return (
+    <DataTable
+      columns={columns}
+      rows={notes}
+      rowKey={(note) => note.id}
+      empty="אין הערות פנימיות לאתר זה."
+    />
+  );
+}
+
+function UsersTable({ users }: { users: CustomerUserSummary[] }) {
+  const columns: readonly Column<CustomerUserSummary>[] = [
+    { header: 'שם', cell: (user) => user.full_name },
+    { header: 'תפקיד', cell: (user) => CUSTOMER_USER_ROLE_LABELS[user.role] },
+    { header: 'טלפון', cell: (user) => orDash(user.phone) },
+    { header: 'דוא״ל', cell: (user) => orDash(user.email) },
+    {
+      header: 'מצב',
+      cell: (user) => (
+        <StatusBadge status={user.status} label={labelFor(STATUS_LABELS, user.status)} />
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <DataTable
+        columns={columns}
+        rows={users}
+        rowKey={(user) => user.id}
+        empty="לא הוגדרו משתמשי לקוח לאתר זה."
+      />
+      <div className="mt-3">
+        <RowLink href="/customer-users" label="ניהול משתמשי הלקוח" />
+      </div>
+    </>
+  );
+}
