@@ -1,7 +1,11 @@
 import type {
   AttachmentTag,
+  ChargeStatus,
+  ChargeType,
   CustomerUserRole,
   EmployeeRole,
+  OverageStatus,
+  PlanType,
   SiteStatus,
   SosStatus,
   TicketPriority,
@@ -58,6 +62,39 @@ export const SOS_STATUS_LABELS: Readonly<Record<SosStatus, string>> = {
   en_route: 'בדרך',
   escalated: 'הוסלמה',
   resolved: 'טופלה',
+};
+
+/**
+ * The four maps below name values a customer is shown as well as the office.
+ *
+ * An overage status and a charge type both reach the account owner's phone —
+ * they are asked to approve the first and they pay for the second — so the
+ * wording lives beside the enum rather than inside one application, and the
+ * word the office uses is the word the customer reads.
+ */
+export const OVERAGE_STATUS_LABELS: Readonly<Record<OverageStatus, string>> = {
+  pending_customer_approval: 'ממתין לאישור הלקוח',
+  pending_manual_approval: 'ממתין לאישור ידני',
+  approved: 'אושר',
+  rejected: 'נדחה',
+  management_reviewed: 'נסקר בהנהלה',
+};
+
+export const CHARGE_TYPE_LABELS: Readonly<Record<ChargeType, string>> = {
+  plan_monthly: 'מנוי חודשי',
+  sos: 'קריאת חירום',
+  overage: 'חריגת זמן',
+  quote_work: 'עבודה לפי הצעת מחיר',
+};
+
+export const CHARGE_STATUS_LABELS: Readonly<Record<ChargeStatus, string>> = {
+  unpaid: 'לא שולם',
+  paid: 'שולם',
+};
+
+export const PLAN_TYPE_LABELS: Readonly<Record<PlanType, string>> = {
+  standard: 'רגיל',
+  frozen: 'מוקפא',
 };
 
 export const EMPLOYEE_ROLE_LABELS: Readonly<Record<EmployeeRole, string>> = {

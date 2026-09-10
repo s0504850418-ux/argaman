@@ -1,4 +1,4 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { ReactNode } from 'react';
 
 /**
@@ -113,6 +113,90 @@ export function Badge({ label }: { label: string }) {
   );
 }
 
+/**
+ * A sentence explaining something the screen is not going to do.
+ *
+ * Both apps have places where an action exists in the business but not for the
+ * person holding the phone — a site employee cannot approve spend, a customer
+ * cannot price an emergency. Saying so is better than an empty screen and far
+ * better than a button that refuses.
+ */
+export function Note({ children }: { children: ReactNode }) {
+  return <Text style={styles.note}>{children}</Text>;
+}
+
+/**
+ * One selectable option: a status filter, a site, a priority.
+ *
+ * `radio` rather than `button` when it belongs to a group, so a screen reader
+ * announces it as one choice among several rather than as an isolated control.
+ */
+export function Chip({
+  label,
+  active,
+  onPress,
+  disabled = false,
+  role = 'radio',
+}: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+  role?: 'radio' | 'button';
+}) {
+  return (
+    <Pressable
+      accessibilityRole={role}
+      accessibilityState={{ selected: active, disabled }}
+      onPress={onPress}
+      disabled={disabled}
+      style={[styles.chip, active ? styles.chipActive : null, disabled ? styles.dimmed : null]}
+    >
+      <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** A labelled text input, single line or multiline. */
+export function Field({
+  label,
+  value,
+  onChangeText,
+  editable = true,
+  multiline = false,
+  maxLength,
+  placeholder,
+  keyboardType,
+  onSubmitEditing,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (next: string) => void;
+  editable?: boolean;
+  multiline?: boolean;
+  maxLength?: number;
+  placeholder?: string;
+  keyboardType?: 'default' | 'email-address';
+  onSubmitEditing?: () => void;
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        style={[styles.input, multiline ? styles.inputMultiline : null]}
+        value={value}
+        onChangeText={onChangeText}
+        editable={editable}
+        multiline={multiline}
+        {...(maxLength === undefined ? {} : { maxLength })}
+        {...(placeholder === undefined ? {} : { placeholder })}
+        {...(keyboardType === undefined ? {} : { keyboardType })}
+        {...(onSubmitEditing === undefined ? {} : { onSubmitEditing })}
+      />
+    </View>
+  );
+}
+
 export function Card({ children, onPress }: { children: ReactNode; onPress?: () => void }) {
   if (onPress === undefined) return <View style={styles.card}>{children}</View>;
   return (
@@ -177,4 +261,30 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
   },
   cardPressed: { opacity: 0.75 },
+  note: { fontSize: 14, textAlign: 'right', opacity: 0.7, lineHeight: 21 },
+  dimmed: { opacity: 0.45 },
+  chip: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#d8d3e0',
+    backgroundColor: '#ffffff',
+  },
+  chipActive: { borderColor: '#4c1d95', backgroundColor: '#ede9fe' },
+  chipText: { fontSize: 14, textAlign: 'right', color: '#3f3a4a' },
+  chipTextActive: { color: '#4c1d95', fontWeight: '600' },
+  field: { gap: 4 },
+  fieldLabel: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+  input: {
+    borderWidth: 1,
+    borderColor: '#d8d3e0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    textAlign: 'right',
+    backgroundColor: '#ffffff',
+  },
+  inputMultiline: { minHeight: 96, textAlignVertical: 'top' },
 });

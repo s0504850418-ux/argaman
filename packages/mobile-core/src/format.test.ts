@@ -7,6 +7,7 @@ import {
   formatIsoDateLong,
   formatLocalTime,
   formatMinutes,
+  formatMoney,
 } from './format.ts';
 
 /**
@@ -73,6 +74,36 @@ describe('formatInstant', () => {
 describe('formatInstantTime', () => {
   it('gives just the wall-clock time', () => {
     expect(formatInstantTime('2026-07-15T05:05:00.000Z')).toBe('08:05');
+  });
+});
+
+describe('formatMoney', () => {
+  it('groups thousands and keeps both decimal places', () => {
+    expect(formatMoney('1234.50')).toBe('₪1,234.50');
+    expect(formatMoney('999.00')).toBe('₪999.00');
+    expect(formatMoney('1234567.89')).toBe('₪1,234,567.89');
+  });
+
+  it('keeps a trailing zero that a number would have thrown away', () => {
+    // 1234.50 as a JavaScript number formats as 1234.5, and an invoice that
+    // says ₪1,234.5 looks like a typing mistake to the person paying it.
+    expect(formatMoney('0.10')).toBe('₪0.10');
+    expect(formatMoney('100.00')).toBe('₪100.00');
+  });
+
+  it('shows a credit balance as negative rather than as an amount owed', () => {
+    // A site whose credit notes exceed what it owes has a negative balance,
+    // and hiding the sign would tell the customer they owe money they do not.
+    expect(formatMoney('-250.00')).toBe('₪-250.00');
+  });
+
+  it('leaves a value that is not a decimal alone', () => {
+    expect(formatMoney('לא ידוע')).toBe('לא ידוע');
+  });
+
+  it('renders a missing amount as a dash', () => {
+    expect(formatMoney(null)).toBe('—');
+    expect(formatMoney('')).toBe('—');
   });
 });
 

@@ -72,6 +72,38 @@ export function formatInstantTime(iso: string | null): string {
   return `${pad(local.hour)}:${pad(local.minute)}`;
 }
 
+/**
+ * Groups a decimal string without ever making it a number.
+ *
+ * Money is `numeric(12,2)` in the schema and a decimal string everywhere above
+ * it (Doc 2 section 6). Turning `1234.50` into a number to format it is a round
+ * trip through binary floating point, which is the one thing the whole money
+ * pipeline is built to avoid — so the thousands separators are inserted by
+ * walking the digits instead.
+ */
+function groupDecimalString(value: string): string {
+  const negative = value.startsWith('-');
+  const unsigned = negative ? value.slice(1) : value;
+  const [whole = '0', fraction] = unsigned.split('.');
+
+  let grouped = '';
+  for (let index = 0; index < whole.length; index += 1) {
+    const fromEnd = whole.length - index;
+    grouped += whole[index];
+    if (fromEnd > 1 && fromEnd % 3 === 1) grouped += ',';
+  }
+
+  const body = fraction === undefined ? grouped : `${grouped}.${fraction}`;
+  return negative ? `-${body}` : body;
+}
+
+/** `1234.50` becomes `₪1,234.50`. Anything that is not a decimal is passed through. */
+export function formatMoney(value: string | null | undefined): string {
+  if (value == null || value === '') return '—';
+  if (!/^-?\d+(\.\d+)?$/.test(value)) return value;
+  return `₪${groupDecimalString(value)}`;
+}
+
 /** `180` becomes `3 שעות`, `90` becomes `שעה וחצי`. */
 export function formatMinutes(minutes: number): string {
   if (minutes < 60) return `${String(minutes)} דקות`;

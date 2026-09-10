@@ -79,6 +79,42 @@ export async function getOverage(
   return response.data;
 }
 
+export interface CustomerDecisionBody {
+  decision: 'approved' | 'rejected';
+  /** Optional here, unlike the manual route, where the note is the evidence. */
+  note?: string | null;
+  /**
+   * The version the decision was made against.
+   *
+   * Sent so a request the office has already handed to the manual track is
+   * refused rather than silently overwriting a decision made elsewhere; the
+   * refusal carries the current record in `error.current`.
+   */
+  expected_version?: number | null;
+  client_change_id?: string | null;
+}
+
+/**
+ * The account owner's own decision, made in the customer app.
+ *
+ * Separate from `recordManualOverageApproval` because they are different acts:
+ * this is the customer deciding, and the server records it against them with
+ * the `customer_digital` channel. Nobody in the office can call it.
+ */
+export async function submitCustomerOverageDecision(
+  client: ApiClient,
+  overageId: string,
+  body: CustomerDecisionBody,
+  options: RequestOptions = {},
+): Promise<OverageSummary> {
+  const response = await client.post<OverageSummary>(
+    `/overages/${overageId}/customer-decision`,
+    body,
+    options,
+  );
+  return response.data;
+}
+
 export interface ManualApprovalBody {
   decision: 'approved' | 'rejected';
   /** Required here alone: it is the record of how the answer arrived. */
