@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
 
 import {
   Badge,
@@ -7,9 +7,11 @@ import {
   Card,
   Empty,
   ErrorPanel,
+  Note,
   Row,
   SectionTitle,
   formatInstant,
+  useSession,
 } from '@argaman/mobile-core';
 import type { ConflictRecord, QueuedOperation } from '@argaman/offline-core';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
@@ -29,6 +31,7 @@ import { useOffline } from '@/lib/offline';
  */
 export default function SyncStatusScreen() {
   const { changes, photos, summary, online, degraded, store, syncNow, refresh } = useOffline();
+  const { signOut, signOutEverywhere } = useSession();
 
   const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
   const [busy, setBusy] = useState(false);
@@ -129,6 +132,37 @@ export default function SyncStatusScreen() {
   };
 
   const nothingWaiting = changes.length === 0 && photos.length === 0 && conflicts.length === 0;
+  const unsent = changes.length + photos.length;
+
+  /**
+   * Leaving the device.
+   *
+   * Signing out wipes the encrypted local database — `OFFLINE_SYNC_SPEC.md`
+   * section 7 requires exactly that, so a phone that changes hands carries
+   * nothing. Which means anything still in the queue goes with it, and a
+   * technician who has just closed three jobs in a basement must be told that
+   * before they tap, not afterwards.
+   *
+   * This screen is where it belongs: it is the one place that already shows
+   * what has not left the device.
+   */
+  const confirmSignOut = (everywhere: boolean) => {
+    const warning =
+      unsent > 0
+        ? `יש ${String(unsent)} פריטים שטרם נשלחו. יציאה תמחק אותם מהמכשיר.`
+        : 'הנתונים המקומיים יימחקו מהמכשיר.';
+
+    Alert.alert(everywhere ? 'יציאה מכל המכשירים' : 'יציאה', warning, [
+      { text: 'חזרה', style: 'cancel' },
+      {
+        text: 'יציאה',
+        style: 'destructive',
+        onPress: () => {
+          void (everywhere ? signOutEverywhere() : signOut());
+        },
+      },
+    ]);
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -224,6 +258,32 @@ export default function SyncStatusScreen() {
           ))}
         </>
       )}
+
+      <SectionTitle>המכשיר</SectionTitle>
+      {unsent > 0 ? (
+        <Note>
+          יש פריטים שטרם נשלחו. סנכרנו לפני יציאה — יציאה מוחקת את הנתונים המקומיים, כולל מה שממתין
+          לשליחה.
+        </Note>
+      ) : (
+        <Note>יציאה מוחקת את הנתונים המקומיים מהמכשיר.</Note>
+      )}
+      <Button
+        label="יציאה"
+        tone="secondary"
+        onPress={() => {
+          confirmSignOut(false);
+        }}
+        disabled={busy}
+      />
+      <Button
+        label="יציאה מכל המכשירים"
+        tone="danger"
+        onPress={() => {
+          confirmSignOut(true);
+        }}
+        disabled={busy}
+      />
     </ScrollView>
   );
 }

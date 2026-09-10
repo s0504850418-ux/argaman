@@ -28,7 +28,7 @@ Status legend: **done** · **in progress** · **not started**
 | 13. Notifications                    | in progress | inbox and delivery worker done; external channels need credentials |
 | 14. Admin interface                  | done        | every operational area has a screen over the endpoints that exist  |
 | 15. Customer app                     | done        | approvals, finance, SOS, plan, colleagues and the inbox           |
-| 16. Hardening                        | not started |                                                                 |
+| 16. Hardening                        | done        | throttling, observability, the docs, and an honest readiness verdict |
 
 ---
 
@@ -531,6 +531,49 @@ endpoint does not exist. Every one of those places says so.
 
 ---
 
+## Hardening, and what it found
+
+Phase 16 is the checklist's required-before-production work. Five documents came
+out of it — `THREAT_MODEL.md`, `OPERATIONS.md`, `RELEASE.md`, `PERFORMANCE.md`
+and `PRODUCTION_READINESS.md` — and four things in the code changed.
+
+**Throttling that actually holds.** Checklist section 8 asks for per-user limits
+inside the API on sensitive endpoints. The counters are in the database rather
+than in memory, because Edge Functions are short-lived and many run at once: a
+counter in an instance's memory limits one instance for as long as it happens to
+live, which under the load a limit exists for is indistinguishable from no limit.
+Per actor rather than per IP, and on named endpoints rather than everything,
+because each limited request costs a write and an ordinary read should not pay
+for one.
+
+**Failures that somebody can see.** Every scheduled run writes a row before it
+starts and again when it ends, so a crash leaves one that never finished — which
+is the signal, since a quiet working night and a dead job look identical in a
+log. Two `ops_` views answer the questions an operator actually asks. Only
+server-side faults are reported to Sentry; a reporter that receives every refused
+permission is a reporter somebody mutes.
+
+**Two rules moved from discipline to enforcement.** The `/api/v1` promise is now
+a committed fixture that a test compares against, so a removed route or error
+code fails the build. The secret rules are now a test too: templates carry names
+only, nothing points off the developer's machine, and the service role key is
+read by nothing in the three application shells.
+
+**Three gaps the audit found, and closed.** The Admin interface had sign-in and
+no sign-out, which on a shared office computer is a session that ends when
+somebody clears their cookies. "Logout all devices" was listed in the checklist
+as a decided mechanism and existed nowhere. And the technician app could never
+sign out at all, which meant the offline wipe that
+`OFFLINE_SYNC_SPEC.md` section 7 requires was unreachable code.
+
+**What the audit did not close** is in `PRODUCTION_READINESS.md`, which walks the
+checklist line by line and ends with two verdicts: ready for Staging, not ready
+for Production. The reason is not a defect. Nothing in this system has ever run
+outside a local machine — no hosted project, no browser, no device — and that is
+the whole of the verification rather than a caveat on it.
+
+---
+
 ## Deliberately not computed
 
 Two numbers the system does not invent, because inventing them would put a
@@ -548,6 +591,18 @@ recorded as a credit note. `ERD.md` section 8 states this explicitly.
 ---
 
 ## Open questions
+
+Every one of these is a place where the frozen documents are silent and the code
+would otherwise have to guess. `docs/PRODUCTION_READINESS.md` sorts them by what
+they block; this section says what each one is.
+
+**Alerting.** Nothing watches the signals. Every failure is emitted — a
+structured log line, a Sentry report for anything server-side, a `job_runs` row
+for every scheduled invocation, and two `ops_` views for the dead-letter
+questions — and no alert is configured against any of it, because there is no
+Supabase project to configure one in. `docs/OPERATIONS.md` section 4.3 lists the
+four to set up on the first Staging deploy, in order. Until then the first notice
+of an outage is somebody telephoning.
 
 **Leads and CRM.** `PRE_IMPLEMENTATION_CHECKLIST.md` section 2 lists
 "Leads/CRM included in MVP — confirmed". No other document mentions it: `ERD.md`
