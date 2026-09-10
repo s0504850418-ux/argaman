@@ -1,0 +1,171 @@
+# ARGAMAN — Current status
+
+Last updated: **2026-09-11**. This file records what is true today, not what is
+planned. If it disagrees with a chat log, this file wins.
+
+---
+
+## Verification vocabulary
+
+Used throughout this document and `TESTING_STATUS.md`. The distinctions are the
+point:
+
+| Level | Meaning |
+|---|---|
+| **BUILT** | The code exists and typechecks. Nothing has exercised it |
+| **TESTED LOCALLY** | Covered by tests that run with no I/O |
+| **VERIFIED ON REAL POSTGRES** | Covered by tests against a real PostgreSQL 17 with the real migrations and real RLS applied |
+| **VERIFIED ON STAGING** | Has run against a deployed hosted environment |
+| **VERIFIED ON REAL DEVICE** | Has run on a physical handset |
+| **PRODUCTION VERIFIED** | Has run in Production |
+
+**Nothing in this repository has reached VERIFIED ON STAGING, VERIFIED ON REAL
+DEVICE or PRODUCTION VERIFIED.** Everything below tops out at VERIFIED ON REAL
+POSTGRES.
+
+---
+
+## The numbers
+
+| | |
+|---|---|
+| Test files | **64** |
+| Tests | **1,845** |
+| `pnpm run verify` | **exit 0**, 2026-09-11 |
+| Latest clean commit | **`1dffb18`** — the last code commit, and the last one the numbers above were measured at. The documentation commit after it is the current head; run `git log -1` |
+| Current branch | `main` |
+| GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private, `main` pushed |
+| Migrations | 18, applied from zero on every test run |
+| Working tree | clean |
+
+`pnpm run verify` is format check, lint, typecheck, the full test suite and a
+build of every application. It is the only gate that counts.
+
+---
+
+## Completed phases
+
+Phases 1 to 18. The table in `IMPLEMENTATION_PLAN.md` carries one line each.
+
+| Phase | State |
+|---|---|
+| 1–12 foundation, database, auth, business rules, scheduling, technician app, offline, SOS, overage, finance | done |
+| 13 Notifications | **in progress** — the inbox, the delivery worker, the retry policy and the in-app channel are done. Push, e-mail, SMS and WhatsApp have adapters and no credentials |
+| 14–16 Admin interface, customer app, hardening | done |
+| 17 CRM and the frozen decisions | done |
+| 18 SOS pricing | done |
+
+## What is built
+
+Every operational area of the product has a schema, endpoints, both
+authorization layers, an Admin screen and tests:
+
+sites and customers · plans with versioning and freeze · visit generation ·
+tickets with the completion-photo rule · SOS dispatch, claim, escalation and
+the arrival SLA · time overage with both approval routes and the management
+review gate · quotes · billing, charges, payments, credit notes and expenses ·
+the Excel expense import · the financial dashboard · preventive checklists ·
+notifications and the delivery worker · the offline engine with both queues ·
+CRM leads, the pipeline, conversion to customer, and lead-owned quotes ·
+identity operations · the push device-token registry · rate limiting ·
+observability, health and readiness.
+
+Three clients: the Admin web, the technician app, the customer app.
+
+## What is verified
+
+**VERIFIED ON REAL POSTGRES.** The integration, permission and offline suites
+run against a real PostgreSQL 17 with the real migrations applied from zero and
+the real RLS engine enforcing policy. Tenant isolation, cross-tenant refusals,
+every state machine transition, idempotency, the billing arithmetic and the
+permission matrix are all proven there rather than asserted.
+
+**TESTED LOCALLY.** The pure business rules — money, time, pricing, scheduling,
+plan versioning, overage — and the Admin screen helpers.
+
+**Not verified at all:** anything that needs a hosted environment or a handset.
+See the blockers below and `TESTING_STATUS.md`.
+
+---
+
+## The two verdicts
+
+### READY FOR STAGING: **YES**
+
+Everything a Staging deploy needs is in the repository: the schema and its
+migrations, the API and its two enforcement layers, three applications, the
+pipelines, health and readiness endpoints, and a suite that runs from zero
+against a real database.
+
+### READY FOR PRODUCTION: **NO**
+
+Not because anything is broken, and not because of anything in this repository.
+Four things stand in the way, in order:
+
+1. **Nothing has ever run outside this machine.** No hosted project, no
+   browser, no device.
+2. **The project's own Production gate is unmet.** It requires the full E2E
+   suite green against Staging. The suites exist and have never run.
+3. **The restore drill has never been performed.** An untested backup is a
+   hope.
+4. **Alerting does not exist.** Every signal is emitted and nothing watches
+   them.
+
+Long form in `PRODUCTION_READINESS.md`.
+
+---
+
+## Remaining business decisions
+
+**None.** Every decision that surfaced during implementation has been made and
+built. The six that were resolved after the specification freeze are recorded
+in `DECISIONS.md` with their dates.
+
+One design question is deliberately deferred rather than open: the final
+Argaman design system is applied **after** internal Staging validation and
+before serious external demos. The interface today is deliberately plain.
+
+## Remaining external blockers
+
+| Blocker | Blocks |
+|---|---|
+| No Supabase Staging project | The database, Auth, Storage, the Edge Function, and every URL the mobile apps compile in |
+| No Vercel project | The Admin web deployment, and therefore Playwright |
+| No Sentry project | Error reporting. Failures are logged and not reported |
+| No Expo account | `eas.json` cannot be written; it needs project ids Expo assigns. Both mobile builds, and Maestro |
+| No Apple Developer or Google Play account | Distribution of either mobile app |
+| No notification provider credentials | Push, e-mail, SMS and WhatsApp. All four have adapters and a worker; none can send |
+
+Deferring the notification providers costs nothing and blocks nothing: the
+in-app channel works, and the others fail closed and are retried. WhatsApp is
+deferred furthest by explicit decision.
+
+## Remaining owner actions
+
+In order. Each is blocked by the one above it. Full instructions in
+`STAGING_RUNBOOK.md`, tracking in `EXTERNAL_SETUP_CHECKLIST.md`.
+
+1. ~~Create the GitHub repository and push~~ — **done 2026-09-11**
+2. **Create the Supabase Staging project** ← the current next action
+3. Put the seventeen named secrets into GitHub, and two into Supabase
+4. Create the Vercel project
+5. Approve the first Staging deploy
+6. Create the six test accounts, one per role
+7. Run Playwright against Staging
+8. Perform the restore drill
+9. Create the Sentry project
+10. Create the Expo account, then the mobile builds
+
+---
+
+## What changed most recently
+
+| Date | Change |
+|---|---|
+| 2026-09-11 | Two migrations shared a version prefix; renamed, and a unit test now holds the property. It would have failed the first hosted `supabase db push` |
+| 2026-09-11 | GitHub remote connected, `main` pushed |
+| 2026-09-10 | SOS pricing rewritten to the confirmed rule: the package sets the hourly rate, billing is proportional, no rounding, no minimum |
+| 2026-09-10 | Five adversarial-review defects fixed, each with a regression test |
+| 2026-09-10 | CRM built: leads, pipeline, conversion, lead-owned quotes |
+
+Longer history in `CHANGELOG_IMPLEMENTATION.md`.

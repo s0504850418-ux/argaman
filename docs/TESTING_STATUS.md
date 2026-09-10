@@ -1,0 +1,248 @@
+# ARGAMAN — Testing status
+
+A complete testing record, so a new session does not have to reconstruct one
+from logs. Last full run: **2026-09-11**, `pnpm run verify` exit 0.
+
+---
+
+## The one command
+
+```bash
+pnpm run verify
+```
+
+That is format check, lint, typecheck, the **whole** test suite, and a build of
+every application, in that order. It is the only gate that counts, and nothing
+is committed without it.
+
+> **Run only one at a time.** Two concurrent runs share the embedded PostgreSQL
+> data directory and truncate each other's fixtures mid-test. The failure looks
+> like a genuine authorization bug, which is worse than an obvious crash.
+
+---
+
+## The current numbers
+
+| | |
+|---|---|
+| Test files | **64** |
+| Tests | **1,845** |
+| Last green run | 2026-09-11 |
+| Suites failing | none |
+| Suites skipped | none |
+
+Files by suite:
+
+| Suite | Files | Location |
+|---|---|---|
+| unit | 12 + 13 co-located in `packages/*/src` | `tests/unit`, `packages/*/src/**/*.test.ts` |
+| statemachine | 2 | `tests/state-machines` |
+| integration | 33 | `tests/integration` |
+| permissions | 2 | `tests/permissions` |
+| offline | 1 | `tests/offline` |
+
+---
+
+## What each suite is, and what it runs against
+
+| Suite | Command | Runs against | Verification level |
+|---|---|---|---|
+| **unit** | `pnpm run test:unit` | Pure functions. No I/O, no database | TESTED LOCALLY |
+| **statemachine** | `pnpm exec vitest run --project statemachine` | Pure. Exhaustive transition tables | TESTED LOCALLY |
+| **integration** | `pnpm run test:integration` | **Real PostgreSQL 17**, real migrations from zero, **real RLS** | VERIFIED ON REAL POSTGRES |
+| **permissions** | `pnpm run test:permissions` | **Real PostgreSQL 17**, **real RLS**, data-driven from the permission matrix | VERIFIED ON REAL POSTGRES |
+| **offline** | `pnpm run test:offline` | The real sync engine against the real API and a **real database** | VERIFIED ON REAL POSTGRES |
+| **Playwright** | see below | A deployed browser-facing environment | **NEVER RUN** |
+| **Maestro** | see below | A physical or emulated handset | **NEVER RUN** |
+
+Nothing is mocked in the database-backed suites. That is deliberate: tenant
+isolation cannot be proven against a stub, because the stub is not the thing
+that would fail.
+
+### unit
+
+Money arithmetic, business dates and the Asia/Jerusalem conversions, SOS
+pricing, overage tolerance, scheduling and visit generation, plan versioning,
+the notification rules, the API compatibility fixture, secret hygiene, the
+Admin screen helpers, the workbook parser, and the migration filename rules.
+
+### statemachine
+
+Every transition listed in `STATE_MACHINES.md` succeeds and **every unlisted
+one is rejected**. Both directions are asserted; a state machine that only
+proves the happy path proves nothing.
+
+### integration
+
+Thirty-three files covering every resource: schema shape against the ERD, the
+seed, constraints, sites, plans, scheduling, tickets and checklists, SOS,
+overages, quotes, billing, finance, expenses, both dashboards, search,
+notifications and dispatch, device tokens, employees and staff records,
+customer users, identity operations, leads, the CRM dashboard, lead conversion,
+attachment URLs, rate limiting, observability, performance budgets, the offline
+contract, and one full vertical slice.
+
+Each resource carries, at minimum: authorization, tenant isolation, validation,
+audit, idempotency where it applies, a positive and a negative permission case,
+a cross-tenant refusal, and its state transitions.
+
+### permissions
+
+Generated from `PERMISSION_MATRIX.md` transcribed as data. One positive, one
+negative and one cross-tenant case per role per resource per action, run
+against real RLS. If a matrix row changes and the code does not, this fails.
+
+### offline
+
+The `OFFLINE_SYNC_SPEC.md` §9 scenario harness. Queued changes colliding with
+online edits, replay ordering, and conflict handling — questions that only exist
+where the engine and the database meet, so a stub cannot answer them.
+
+---
+
+## How the database-backed suites get a database
+
+Two paths, chosen automatically:
+
+| Mode | When | What it is |
+|---|---|---|
+| `provided` | `TEST_DATABASE_URL` or `SUPABASE_DB_URL` is set | An existing PostgreSQL. **This is what CI uses**, via `supabase start`, so CI runs against the same engine the hosted projects run |
+| `embedded` | Neither is set | A throwaway PostgreSQL 17 this process starts itself, for machines without Docker. Same real Postgres and same real RLS; `tests/fixtures/supabase-bootstrap.sql` recreates the `auth` schema the absent Supabase services would have provided |
+
+Both apply **every migration from zero**, one transaction per file, so a failure
+names the file that broke.
+
+To run against a local Supabase instead of the embedded server:
+
+```bash
+pnpm run db:start
+SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres pnpm run test:integration
+pnpm run db:stop
+```
+
+---
+
+## Playwright — current status
+
+**BUILT. NEVER RUN.**
+
+- Suite: `tests/e2e/admin/vertical-slice.spec.ts`, config
+  `tests/e2e/playwright.config.ts`.
+- It is **outside** the TypeScript project on purpose: `@playwright/test` is not
+  a dependency, because installing it downloads browser binaries that could not
+  be fetched on the development machine, and an uninstallable dependency breaks
+  `pnpm install` for everybody including CI. The cost is that these files are
+  not typechecked by `pnpm run verify`.
+- It targets **Staging, always**. It writes real rows. It has no Production
+  configuration and may not be given one.
+
+To run it, on a machine with a network:
+
+```bash
+pnpm add -D -w @playwright/test
+npx playwright install --with-deps chromium
+npx playwright test --config tests/e2e/playwright.config.ts
+```
+
+It needs `E2E_BASE_URL` and an e-mail and password for each of the office,
+owner, technician and customer accounts. There are no default credentials and
+no fallback base URL: a missing variable fails the run and names itself.
+
+## Maestro — current status
+
+**BUILT. NEVER RUN.**
+
+- Flows: `tests/e2e/mobile/technician-day.yaml`,
+  `technician-offline.yaml`, `customer-approval.yaml`.
+- Needs, in order: Maestro installed, an EAS build of each app on the target,
+  and a device or emulator with the app installed.
+- Blocked by the absence of an Expo account, which is what assigns the project
+  ids `eas.json` needs.
+
+---
+
+## Known local environment limitations
+
+| Limitation | Effect | Status |
+|---|---|---|
+| No Docker on the development machine | Supabase Storage and the Edge Runtime cannot start locally | Storage is exercised through its port; the suite records the signing call rather than making it. **Signed URLs are unverified until Staging** |
+| No browser binaries | Playwright cannot run | Deferred to a machine with a network, against Staging |
+| No handset or simulator | Neither mobile app has ever started | Deferred to a real device |
+| Windows file handles | See the flake below | Fixed |
+| No hosted project | Migrations have never been applied by the Supabase CLI to a hosted database, only by the harness | **This is the single biggest untested seam.** See the migration-version flake below |
+
+---
+
+## Historical flaky and latent issues, and their fixes
+
+Recorded because each one cost time and each could return.
+
+**Two `verify` runs at once looked like an authorization bug.** Concurrent runs
+share the embedded data directory and truncate each other's fixtures mid-test.
+The symptom is a plausible-looking permission failure in an unrelated suite.
+*Fix:* run one at a time. `fileParallelism: false` handles the within-run case.
+
+**The embedded PostgreSQL directory would not delete on Windows.** The library
+removed its own data directory immediately after force-killing the server,
+before the backend released its file handles; removal failed with `ENOTEMPTY`
+from inside `stop()`, so a run with every test green exited red before the
+build step. *Fix, commit `1ff7513`:* the harness owns the directory and removes
+it with Node's retry backoff, leaving a temporary directory behind rather than
+failing a green suite.
+
+**Device-token tests were passing vacuously.** Fixture tokens were shorter than
+the schema's eight-character minimum, so the setup rows were silently rejected
+and every assertion afterwards asserted nothing. *Fix:* longer fixture tokens.
+The lesson generalises: a test whose setup can fail quietly is not a test.
+
+**Two migrations shared a version prefix.** `20260910140000` belonged to both
+`sos_assigned_event` and `sos_hourly_rate`. The harness sorts by filename, so
+both applied in a stable order and every suite passed; the Supabase CLI keys
+`schema_migrations` on the version alone, so the pair would have collided on the
+first hosted `supabase db push` — during the Staging deploy. *Fix, commit
+`1dffb18`:* renamed, plus `tests/unit/migration-filenames.test.ts`, which holds
+uniqueness, the naming shape, and the agreement between filename order and
+version order.
+
+**Performance budgets flagged two endpoints as unpaginated.** `/crm/dashboard`
+and `/device-tokens` are aggregates and small fixed lists respectively. *Fix:*
+added to the stated exemption set **with reasons**, rather than adding a
+meaningless page cap.
+
+---
+
+## What must be green before Staging
+
+All of it is green today.
+
+- [x] `pnpm run format:check`, `pnpm run lint`, `pnpm run typecheck`
+- [x] unit and statemachine
+- [x] integration against real PostgreSQL with real RLS
+- [x] permissions, generated from the matrix
+- [x] offline scenario harness
+- [x] `pnpm run build` for all three applications
+- [x] secret scan: no tracked environment file with values, no key-shaped string
+- [x] migrations apply from zero, with unique version prefixes
+- [x] working tree clean, commit pushed
+
+## What must be green before Production
+
+Everything above, **plus** the four things that need an environment this
+repository has never had:
+
+- [ ] The **full Playwright suite green against Staging.** This is the
+      project's own stated Production gate and it is currently unmet.
+- [ ] The **Maestro flows green on a real device**, both apps.
+- [ ] A **restore drill actually performed**, per `OPERATIONS.md` §2.5. An
+      untested backup is a hope.
+- [ ] **Alerting exists and fires.** Every signal is emitted today and nothing
+      watches them; without it the first notice of an outage is a customer
+      telephoning.
+
+Also required, and currently unverified rather than failing:
+
+- [ ] Migrations applied by the Supabase CLI to a hosted project
+- [ ] Supabase Storage returning a working signed URL
+- [ ] The Edge Function deploying, starting, and reading its secrets
+- [ ] Real latency measured against `PERFORMANCE.md`
+- [ ] Token verification against hosted Supabase Auth proving fast enough

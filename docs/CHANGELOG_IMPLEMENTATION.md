@@ -1,0 +1,241 @@
+# ARGAMAN — Implementation changelog
+
+Meaningful milestones only. This is **not** a copy of `git log`; run that for
+the full sequence. What is recorded here is what a future session would
+otherwise have to reconstruct: why something exists, what it changed about
+behaviour, and what a review found.
+
+Each entry states whether **business rules or behaviour changed**. That column
+is the one that matters: a refactor and a rule change look identical in a diff
+and are not the same event.
+
+---
+
+## 2026-09-11
+
+### Two migrations shared a version prefix
+
+| | |
+|---|---|
+| **Commit** | `1dffb18` |
+| **Type** | Latent defect, found by inspection before the first deploy |
+| **Tests added** | `tests/unit/migration-filenames.test.ts`, 4 cases |
+| **Migration change** | `20260910140000_sos_hourly_rate.sql` renamed to `20260910150000_...`. Applied order unchanged; it already sorted second |
+| **Business rules changed** | **No** |
+
+`20260910140000` belonged to both `sos_assigned_event` and `sos_hourly_rate`.
+The test harness applies migrations by sorting filenames, so both ran in a
+stable order and every suite passed. The Supabase CLI keys
+`supabase_migrations.schema_migrations` on the version prefix alone, so the pair
+would have collided on the first hosted `supabase db push` — during the Staging
+deploy, which is the worst place to learn it. No hosted database had ever seen
+either version, so the rename was free.
+
+The new test holds uniqueness, the naming shape, and the agreement between
+filename order and version order. The harness is structurally unable to notice
+this class of bug, so it needed asserting directly.
+
+### GitHub remote connected
+
+| | |
+|---|---|
+| **Commits** | `7bb13eb`, plus the initial push |
+| **Business rules changed** | **No** |
+
+`origin` set to the private repository, `main` pushed. First time any of this
+code has existed outside the development machine. The `staging` branch was
+deliberately **not** created: pushing it fires the deploy workflow, and a deploy
+with no project and no secrets fails at its first command.
+
+---
+
+## 2026-09-10
+
+### SOS pricing rewritten to the confirmed business rule
+
+| | |
+|---|---|
+| **Commit** | `6df1fae` |
+| **Type** | Business rule change, owner-confirmed |
+| **Tests added** | The whole SOS block in `tests/unit/crm-rules.test.ts` replaced; the SOS block in `tests/integration/billing.test.ts` replaced |
+| **Migration change** | `20260910150000_sos_hourly_rate.sql` — `sos_hourly_rate` on `plan_templates` and on `site_plans`, both nullable, both non-negative |
+| **API change** | Plan terms accept and return `sos_hourly_rate`; the charge snapshot carries it |
+| **Business rules changed** | **Yes, and this replaced a wrong rule** |
+
+The previous reading — 500 ILS per hour with a 500 ILS minimum — was wrong and
+was removed from everywhere, along with the rule that routed a partial hour to
+office review purely because pricing was undefined. The confirmed rule: the
+customer's package sets the hourly rate, three are in use at 400, 300 and 200,
+and billing is **proportional to the actual duration** with no rounding up and
+no minimum.
+
+The rate went on `site_plans` because that already *is* the package and is
+already versioned with an exclusion constraint forbidding overlapping
+versions — so there is no second pricing source needing its own history. The
+column is nullable **with no backfill**: a plan with no rate is reported to the
+office rather than priced, because stamping a default would repeat the mistake
+the removed rule made.
+
+Billing reads the plan version in force when the call-out was **raised**, not
+resolved. Recorded as interpretation 14. It means a catch-up run months later
+reaches the same figure as a run the same week, which is what allows a billing
+run to be repeated at all.
+
+Tests cover all three worked examples exactly: 200 × 90 min = 300,
+300 × 30 min = 150, 400 × 135 min = 900. Plus historical version correctness,
+idempotence, no duplicate charge, decimal exactness, and both refusal paths.
+
+### Five confirmed adversarial-review defects fixed
+
+| | |
+|---|---|
+| **Commits** | `6050753`, `8d42723`, `cb903da` |
+| **Type** | Defect fixes from an adversarial review |
+| **Tests added** | `admin-crm.test.ts` +8, `crm-dashboard.test.ts` +2, `leads.test.ts` +3, `identity-operations.test.ts` +2 |
+| **Business rules changed** | **No** — each fix restored a rule that was already stated |
+
+| # | Defect | Fix |
+|---|---|---|
+| 1 | Closed leads still reported as today or overdue follow-ups | A won or lost lead's bucket is `none`. The date is kept; it stops being work |
+| 2 | An empty custom follow-up date silently cleared the follow-up **and recorded it as completed** | The decision became a named pure function. An empty box asks for nothing and is refused |
+| 3 | A lead-owned quote rendered a null title and a link to `/customers/null` | The title falls back to the lead; the link points at the lead, and at the site once one exists |
+| 4 | The unassigned count and its drill-down list used different rules | One link builder pairs "no owner" with "still open" by construction, so a new link cannot forget it |
+| 5 | **High.** Inviting a customer user with an e-mail already belonging to an employee **sent the invitation and then failed with a 500** | The duplicate check is symmetric and runs **before** the provider is asked. The test asserts nothing was sent |
+
+Defect 5 is the one worth remembering: the side effect happened before the
+failure, so a retry would have sent a second invitation. The regression test
+asserts the *absence* of the side effect, not just the error code.
+
+### Security and SOS journal fixes
+
+| | |
+|---|---|
+| **Commits** | `cb95dd6`, `7097683`, `020c866` |
+| **Business rules changed** | **No** |
+
+Both ends of a device hand-over revoke correctly; the mail-sending endpoints
+gained rate limits; a hand-routed SOS records its own journal event rather than
+looking like a second opening; the late-arrival compensation flag reaches the
+charge; and no month is billed early.
+
+### Windows test-harness flake
+
+| | |
+|---|---|
+| **Commit** | `1ff7513` |
+| **Business rules changed** | **No** |
+
+`embedded-postgres` removed its own data directory immediately after
+force-killing the server, before Windows released the backend's file handles.
+Removal failed with `ENOTEMPTY` inside `stop()`, so a run with every test green
+exited red before the build step. The harness now owns the directory and removes
+it with retry backoff, leaving a temporary directory behind rather than failing
+a green suite.
+
+### CRM built
+
+| | |
+|---|---|
+| **Commits** | `24cedbf`, `97a240a`, `cff88de` |
+| **Tests added** | `leads.test.ts`, `lead-conversion.test.ts`, `crm-dashboard.test.ts`, `crm-access.test.ts`, `crm-rules.test.ts`, `admin-crm.test.ts` |
+| **Migration change** | `20260910130000_crm_leads.sql` — leads, lead activities, and `quotes.lead_id` |
+| **API change** | Ten endpoints, additive. Eight new permission-matrix rows |
+| **Business rules changed** | **Yes — a new product area**, per owner instruction |
+
+Leads with the full pipeline, manual assignment only, follow-ups with today and
+overdue views, notes, an activity timeline, lost reasons, global search
+integration and an audit trail. Four Admin screens.
+
+Two properties were designed against explicitly:
+
+- **Winning is not converting.** `stage = 'won'` creates nothing. An explicit,
+  idempotent `POST /leads/:id/convert` creates the customer, the site and the
+  contact relationship in one transaction and returns the same pair when called
+  twice. The lead survives with its whole history and points at what it became.
+- **A quote may belong to a lead.** `quotes.lead_id` beside `quotes.site_id`,
+  exactly one set. No quote rule changed. The consequence is downstream: an
+  accepted quote becomes billable only once it has a site.
+
+### The four frozen technical decisions built
+
+| | |
+|---|---|
+| **Commits** | `24cedbf`, `8d42723`, `ac0b818` |
+| **Migration change** | `device_tokens`; the SOS assigned-event journal |
+| **API change** | `POST /sos/:id/assign`, three device-token endpoints, four identity endpoints |
+| **Business rules changed** | **Yes**, all four owner-confirmed |
+
+Advance subscription billing; an SOS at a site with no technician history routed
+to the office queue rather than guessed at; the server-owned push token
+registry; and identity operations behind a port against the Supabase Auth Admin
+API, with the service-role credential server-side only and no password
+travelling in either direction.
+
+### Phase 16 hardening
+
+| | |
+|---|---|
+| **Commits** | `49ebba6`, `ab07a10`, `e3a7d65`, `a8babdb`, `3f199ad`, `00b095a` |
+| **Tests added** | `rate-limiting.test.ts`, `api-compatibility.test.ts`, `performance-budgets.test.ts`, `secret-hygiene.test.ts`, `observability.test.ts` |
+| **Business rules changed** | **No** |
+
+Per-actor durable rate limiting on creation, approvals, finance, uploads, search,
+permission changes and the heavy jobs. The `/api/v1` promise guarded by a
+committed fixture, so a removed route or error code fails the build. Secret
+rules enforced by test rather than by eye. The threat model and operations
+documents.
+
+**Review finding worth recording:** "logout all devices" was listed as decided
+and implemented nowhere — the Admin web had no sign-out at all, which also meant
+the technician app's encrypted-cache wipe was unreachable. Fixed in `a8babdb`.
+
+### Phases 14 and 15 — the Admin interface and the customer app
+
+| | |
+|---|---|
+| **Commits** | `6f563d4` through `b6ddba1`, and `c0b1a86` through `3c7eac0` |
+| **Business rules changed** | **No** — screens over endpoints that already existed |
+
+Every operational area got a screen. The Admin web has **no `use client`
+anywhere**: the session is an httpOnly cookie and the access token never reaches
+the browser. That is why shadcn/ui, which the checklist specified, is not
+used — its components are client components. Recorded as a stated divergence
+rather than hidden.
+
+---
+
+## 2026-09-09 to 2026-09-10 — the core build
+
+Compressed, because none of it is contested. Commit range `585c38f` to
+`00b095a`.
+
+| Phase | Commits | What it established |
+|---|---|---|
+| 1–2 Foundation | `8368c3a`, `1b67b44` | pnpm workspaces, strict TypeScript, lint, CI, Supabase config, migrations, seed |
+| 3 Database | `1b67b44` | The full ERD as migrations, with constraints enforced **in the database** rather than in the client |
+| 4 Auth | `b5dc781` | **Two independent authorization layers** — RLS and API middleware — both generated from the permission matrix and both proven separately |
+| 5 Business rules | `4f80f71` | Money as a decimal string in minor units, business dates as strings, and exhaustive state-machine coverage in both directions |
+| 6 Vertical slice | `aa87313` | One flow end to end through all three clients on the real API. **No mock backend at any point in this project** |
+| 7 Scheduling | `4db4328` | Plan versioning by insert-new-row and close-previous, with a database exclusion constraint forbidding overlap |
+| 8–9 Technician app and offline | `e9771b4`, `efbc084`, `45a4e8d` | The day view, the completion-photo rule, the encrypted offline cache, both queues, and the specification's own conflict scenarios |
+| 10 SOS | `40c6e33` | Dispatch, claim, escalation, the three-hour arrival commitment and the broadcast fan-out |
+| 11 Overage | `3647838` | The twenty-minute tolerance, both approval routes, and the management review gate no charge may skip |
+| 12 Finance | `0dfb4f1`, `1eb152d`, `aa8066c` | Append-only charges, credit notes, the idempotent billing run, the Excel import with a person in the middle, and the dashboard |
+| 13 Notifications | `de252f5`, `59ad597` | The in-app inbox and the delivery worker. **The other four channels have adapters and no credentials, and that is still true** |
+
+---
+
+## Standing conventions this history established
+
+- **Every fix gets a regression test that reproduces the exact failure first.**
+- **No mock backend, ever.** The database-backed suites run against real
+  PostgreSQL with real RLS, because tenant isolation cannot be proven against a
+  stub.
+- **Where the specification is silent, the code refuses rather than guessing**,
+  and the question goes to the owner. Fifteen such interpretations are recorded
+  in `IMPLEMENTATION_PLAN.md`. The SOS pricing episode is the argument for it:
+  a guessed rule sat in the code for a day and turned out to be neither the
+  right figures nor the right mechanics.
+- **A test whose setup can fail quietly is not a test.** Device-token fixtures
+  once used tokens below the schema minimum, so the rows were silently rejected
+  and every later assertion asserted nothing.

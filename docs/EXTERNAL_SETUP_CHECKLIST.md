@@ -1,0 +1,242 @@
+# ARGAMAN — External setup checklist
+
+Everything that must be created or connected outside this repository.
+
+**This file never contains a secret.** No key, no token, no password, no
+database URL with credentials in it. It records *what* exists and *who* must
+act, never the value. Where a value is needed, it names the field it goes into
+and the dashboard it comes from.
+
+## Status vocabulary
+
+| Mark | Meaning |
+|---|---|
+| **DONE** | Exists and is connected |
+| **NOT STARTED** | Nothing has been done yet, and nothing is stopping it |
+| **BLOCKED** | Cannot start until something earlier is finished |
+| **REQUIRES OWNER ACTION** | Only the owner can do it: an account, a payment, a credential, an approval, a DNS record |
+| **AUTOMATABLE** | Claude can do it in the repository once the inputs exist |
+
+An item can carry two marks. Most owner actions unblock an automatable one.
+
+---
+
+## 1. GitHub
+
+| Item | Status |
+|---|---|
+| Repository created — `s0504850418-ux/argaman`, private | **DONE** (2026-09-11) |
+| `origin` remote set, `main` pushed | **DONE** (2026-09-11) |
+| First CI run on GitHub Actions | **REQUIRES OWNER ACTION** — read the result at the repository's Actions tab. It ran automatically on the first push and has never run anywhere before |
+| `staging` branch created and pushed | **BLOCKED** by Supabase Staging and the secrets. Pushing it fires the deploy workflow immediately, and a deploy with no project fails at its first command. **AUTOMATABLE** once unblocked |
+| `staging` GitHub environment | **REQUIRES OWNER ACTION** — the deploy workflow declares `environment: staging` |
+| `production` GitHub environment, with a required reviewer | **REQUIRES OWNER ACTION**, and not yet |
+| Branch protection on `main` | **REQUIRES OWNER ACTION**, recommended before other people commit |
+| The seventeen Actions secrets | **BLOCKED** by the Supabase and Vercel projects. Names in `STAGING_RUNBOOK.md`. **Never paste a value into a chat message** |
+
+---
+
+## 2. Supabase Staging
+
+| Item | Status |
+|---|---|
+| Supabase account | **REQUIRES OWNER ACTION** |
+| Organization `Argaman`, free plan | **REQUIRES OWNER ACTION** |
+| Project `argaman-staging`, Frankfurt `eu-central-1`, PostgreSQL 17 | **REQUIRES OWNER ACTION** ← **the current next action** |
+| Database password chosen and stored in a password manager | **REQUIRES OWNER ACTION** |
+| Personal access token for the CLI | **REQUIRES OWNER ACTION** |
+| Auth settings: confirm e-mail on, access token expiry 3600 s, refresh rotation on, site URL | **REQUIRES OWNER ACTION** — dashboard only, none of these is a credential |
+| Storage bucket `ticket-attachments`, **private**, 15 MiB, image and PDF MIME allow-list | **REQUIRES OWNER ACTION** — `supabase/config.toml` describes buckets for the local stack only and is never applied to a hosted project |
+| Storage bucket `expense-imports`, **private**, 15 MiB, spreadsheet and CSV allow-list | **REQUIRES OWNER ACTION** |
+| Apply migrations | **AUTOMATABLE** by the pipeline, once the secrets exist |
+| Deploy the `api` Edge Function | **AUTOMATABLE** by the pipeline |
+| Two Supabase project secrets: the auth redirect URL, and the Sentry DSN | **BLOCKED** by the Vercel URL and the Sentry project |
+| Six test accounts, one per role | **BLOCKED** by the first deploy. Created through the real invitation flow |
+
+Exact values and the reason behind each in `STAGING_SETUP.md` §2.
+
+---
+
+## 3. Supabase Production
+
+| Item | Status |
+|---|---|
+| Everything in section 2, for a separate `argaman-production` project | **NOT STARTED**, deliberately |
+| Paid plan, for backups that meet the recovery objectives | **REQUIRES OWNER ACTION**, later |
+| Point-in-time recovery | **REQUIRES OWNER ACTION**, later |
+
+**Do not begin Production.** The next target is internal Staging testing. The
+three-project separation is structural: the anon key and API URL are compiled
+per environment, so a Staging build cannot be re-pointed at Production.
+
+---
+
+## 4. Vercel — Admin web hosting
+
+| Item | Status |
+|---|---|
+| Vercel account | **REQUIRES OWNER ACTION** |
+| Project linked to the GitHub repository | **REQUIRES OWNER ACTION** |
+| Deploy token for GitHub Actions | **REQUIRES OWNER ACTION** |
+| Build configuration and environment variables | **AUTOMATABLE** — the pipeline passes them at build time |
+
+The deployed URL is needed by three other things: the Supabase auth redirect,
+the Playwright base URL, and one GitHub secret.
+
+---
+
+## 5. Sentry
+
+| Item | Status |
+|---|---|
+| Sentry account and organization | **REQUIRES OWNER ACTION** |
+| Project for the API | **REQUIRES OWNER ACTION** |
+| DSN into Supabase project secrets | **BLOCKED** by the project above |
+| The error boundary and transport | **DONE** — built. Absent a DSN, failures are logged and not reported |
+
+---
+
+## 6. Expo / EAS
+
+| Item | Status |
+|---|---|
+| Expo account | **REQUIRES OWNER ACTION** |
+| EAS project ids for both apps | **REQUIRES OWNER ACTION** |
+| `eas.json` with the staging and production profiles | **BLOCKED**, then **AUTOMATABLE**. It cannot be written without the ids Expo assigns. The profile shape it needs is specified in `RELEASE.md` §3.1 |
+| `expo-notifications` client half of push | **BLOCKED** by the Expo project id |
+| Over-the-air update channels | **BLOCKED** |
+
+This is the longest pole in the whole checklist.
+
+---
+
+## 7. Apple Developer
+
+| Item | Status |
+|---|---|
+| Apple Developer Program membership, paid annually | **REQUIRES OWNER ACTION** |
+| Distribution certificate | **REQUIRES OWNER ACTION** |
+| Provisioning profiles | **REQUIRES OWNER ACTION** |
+| APNs key for push | **REQUIRES OWNER ACTION** |
+| TestFlight internal testing | **BLOCKED** |
+
+**NOT STARTED.** Android comes first; see `STAGING_SETUP.md` §10.
+
+---
+
+## 8. Google Play
+
+| Item | Status |
+|---|---|
+| Play developer account, one-off fee | **REQUIRES OWNER ACTION** |
+| Play App Signing enabled | **REQUIRES OWNER ACTION** |
+| Internal testing track | **BLOCKED** |
+| Service account for automated upload | **REQUIRES OWNER ACTION**, optional |
+
+**NOT STARTED.** An Android build can be installed directly from an EAS build
+link without a Play account, which is the fastest route to a real device.
+
+---
+
+## 9. Push notifications
+
+| Item | Status |
+|---|---|
+| Server-side token registry, revocation, rotation | **DONE** — built and VERIFIED ON REAL POSTGRES |
+| The send adapter | **BLOCKED** by an Expo project and provider credentials |
+| Client-side token acquisition from the operating system | **BLOCKED** by `expo-notifications` and an Expo project id |
+| APNs key (iOS), FCM credentials (Android) | **REQUIRES OWNER ACTION** |
+
+**Deferred deliberately, and it blocks nothing.** The channel fails closed and
+is retried; nothing pretends to have sent.
+
+---
+
+## 10. E-mail
+
+| Item | Status |
+|---|---|
+| Transactional provider account | **REQUIRES OWNER ACTION** |
+| API credential | **REQUIRES OWNER ACTION** |
+| Sender domain verification, SPF and DKIM records | **REQUIRES OWNER ACTION**, and depends on the domain |
+| The adapter | **BLOCKED**, then **AUTOMATABLE** |
+
+Supabase Auth sends its own invitation and password-reset e-mail independently
+of this channel, so **account invitations work on Staging without an e-mail
+provider.**
+
+---
+
+## 11. SMS
+
+| Item | Status |
+|---|---|
+| SMS provider account | **REQUIRES OWNER ACTION** |
+| Sender id registration, where Israeli regulation requires it | **REQUIRES OWNER ACTION** |
+| API credential | **REQUIRES OWNER ACTION** |
+| The adapter | **BLOCKED**, then **AUTOMATABLE** |
+
+**NOT STARTED.** Deferred.
+
+---
+
+## 12. WhatsApp
+
+| Item | Status |
+|---|---|
+| WhatsApp Business API access | **REQUIRES OWNER ACTION** |
+| Business verification | **REQUIRES OWNER ACTION** |
+| Message template approval | **REQUIRES OWNER ACTION** |
+| The adapter | **BLOCKED**, then **AUTOMATABLE** |
+
+**NOT STARTED, and deferred furthest by explicit decision.** See `DECISIONS.md`
+§10. It is the slowest to obtain of any provider here, because it needs business
+verification and per-template approval.
+
+---
+
+## 13. DNS and domain
+
+| Item | Status |
+|---|---|
+| Domain registered | **REQUIRES OWNER ACTION** |
+| Staging subdomain pointed at Vercel | **REQUIRES OWNER ACTION**, optional |
+| Production domain and TLS | **REQUIRES OWNER ACTION**, later |
+| Mail records for the e-mail sender domain | **REQUIRES OWNER ACTION**, blocked by section 10 |
+
+**NOT STARTED, and not required for Staging.** Vercel issues a working URL of
+its own. A custom domain is cosmetic until external demos.
+
+---
+
+## 14. Monitoring and alerting
+
+| Item | Status |
+|---|---|
+| Structured logging, metrics, health and readiness endpoints | **DONE** — built and tested |
+| The three operational queries | **DONE** — in `OPERATIONS.md` §4.2 |
+| Sentry alert on any server-side fault | **BLOCKED** by section 5 |
+| Alert on a scheduled job that has not succeeded in 24 hours | **REQUIRES OWNER ACTION** to configure the destination; the query exists |
+| Alert on undeliverable notifications older than a day | **REQUIRES OWNER ACTION**, same |
+| Supabase platform alerts: CPU, disk, connections | **REQUIRES OWNER ACTION**, dashboard only |
+
+**This is the largest remaining operational gap, and it is a Production
+blocker, not a Staging one.** Every signal is emitted and nothing watches them.
+Going live without it means the first notice of an outage is a customer
+telephoning.
+
+---
+
+## The order that actually matters
+
+Everything else can wait.
+
+1. ~~GitHub~~ **done**
+2. **Supabase Staging project** ← now
+3. Secrets into GitHub, and Vercel
+4. First deploy, and validate it
+5. Test accounts
+6. Playwright against Staging
+7. Restore drill
+8. Sentry
+9. Expo, then a real device

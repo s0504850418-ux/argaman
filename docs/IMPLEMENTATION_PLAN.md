@@ -163,7 +163,7 @@ technician with no signal close a job they have genuinely finished.
 
 ## Interpretations applied
 
-Fourteen places where the specification left something for implementation time.
+Fifteen places where the specification left something for implementation time.
 Each was resolved in the narrowest way consistent with every document, and each
 is marked in the code.
 

@@ -19,7 +19,7 @@ and credentials, not code.
 | Staging deploy pipeline | **written**, never run | `.github/workflows/deploy-staging.yml` |
 | Production deploy pipeline | written, manual dispatch, behind an environment approval and a typed phrase | `.github/workflows/deploy-production.yml` |
 | Pull-request checks | written and green locally | `.github/workflows/ci.yml` |
-| Database schema | 16 migrations, applied from zero on every test run | `supabase/migrations/` |
+| Database schema | 18 migrations, applied from zero on every test run | `supabase/migrations/` |
 | Seed data | fake customers, sites, plans, visits — never runs against Production | `supabase/seed.sql` |
 | Storage buckets | declared private with MIME allow-lists and a 15 MiB ceiling | `supabase/config.toml` |
 | Edge Function | the whole `/api/v1` surface, plus `/health` and `/ready` | `supabase/functions/api/` |
@@ -156,7 +156,7 @@ does not exist yet and is created from `main`.
 
 Order, and the reason for it:
 
-1. `supabase db push` — 16 migrations onto an empty hosted database. **This is
+1. `supabase db push` — 18 migrations onto an empty hosted database. **This is
    the single most valuable thing Staging proves.** They have only ever been
    applied to local PostgreSQL.
 2. Stamp `ARGAMAN_ENV=staging` and `ARGAMAN_RELEASE=<commit>`.

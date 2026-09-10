@@ -4,6 +4,11 @@ Field-service management system: an Admin/Desktop web interface, an installed
 Technician app, an installed Customer app, and a Supabase backend behind all
 three.
 
+> **Picking this up in a new session, human or otherwise? Read
+> [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md) first.** It is short, it
+> says where the project actually stands, and it carries a start prompt to paste
+> into a fresh assistant session.
+
 The binding specification lives in [`docs/`](docs/) and was frozen before any
 code was written. Those documents are the contract, not a sketch: where code
 and document disagree, the document wins and the code is wrong.
@@ -16,6 +21,19 @@ and document disagree, the document wins and the code is wrong.
 | [`docs/PERMISSION_MATRIX.md`](docs/PERMISSION_MATRIX.md)                       | Role x resource x action, both Argaman-side and customer-side  |
 | [`docs/OFFLINE_SYNC_SPEC.md`](docs/OFFLINE_SYNC_SPEC.md)                       | The full offline algorithm, conflict resolution, edge cases    |
 | [`docs/PRE_IMPLEMENTATION_CHECKLIST.md`](docs/PRE_IMPLEMENTATION_CHECKLIST.md) | Frozen stack, environments, secrets, migrations, test strategy |
+
+Those six are frozen. The documents below track what has happened since, and
+are kept current:
+
+| Document                                                               | What it records                                                       |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md)                   | Orientation for a new session, and the rules it must work under       |
+| [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md)                     | Where the project stands today, and the two readiness verdicts        |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md)                               | Every frozen business and technical decision. Not to be reopened      |
+| [`docs/TESTING_STATUS.md`](docs/TESTING_STATUS.md)                     | What is tested, against what, and what must be green before each gate |
+| [`docs/STAGING_RUNBOOK.md`](docs/STAGING_RUNBOOK.md)                   | The Staging procedure, step by step                                   |
+| [`docs/EXTERNAL_SETUP_CHECKLIST.md`](docs/EXTERNAL_SETUP_CHECKLIST.md) | What must be created or connected outside this repository             |
+| [`docs/CHANGELOG_IMPLEMENTATION.md`](docs/CHANGELOG_IMPLEMENTATION.md) | Engineering history: milestones, review findings, rule changes        |
 
 ## Layout
 

@@ -1,0 +1,361 @@
+# ARGAMAN — Staging runbook
+
+The exact procedure, in order. **Nothing here has been executed yet.**
+
+Rationale for each choice is in `STAGING_SETUP.md`; this file is the sequence to
+follow with it open. Tracking of what is done lives in
+`EXTERNAL_SETUP_CHECKLIST.md`.
+
+## How each step is marked
+
+| Mark | Meaning |
+|---|---|
+| **[OWNER]** | Only you can do it. An account, a payment, a credential, an approval |
+| **[AUTOMATABLE]** | Claude does it in the repository once the inputs exist |
+| **[VERIFY]** | A check with a definite pass or fail. **Do not proceed past a failed one** |
+
+## The stop condition
+
+**Stop and report at the first [VERIFY] that fails.** Do not work around it, do
+not retry it more than once, and do not proceed to the next step. Every step
+below is a prerequisite of the one after it, so continuing past a failure just
+moves the symptom somewhere harder to read.
+
+**Rollback.** Staging holds nothing worth keeping. There is no rollback
+procedure and none is needed: the recovery from any broken Staging state is
+`supabase db reset --linked`, which drops everything and reapplies the
+migrations. **That command is forbidden anywhere but Staging.**
+
+## Secret handling, throughout
+
+Secrets go **from the dashboard that issued them into the dashboard that needs
+them.** They are never pasted into a chat message, never written into a file in
+this repository, and never echoed into a terminal that is being recorded. The
+GitHub CLI is not installed on this machine, so every secret below is entered
+through a web form, which is the safer flow anyway.
+
+The **service role key** is the sharp one: it bypasses every RLS policy. It
+belongs in exactly two places — Supabase's own project secrets, and one GitHub
+Actions secret — and nowhere else.
+
+---
+
+# Step 0 — Preconditions
+
+**[VERIFY]** All of these are true today:
+
+- [x] `pnpm run verify` exits 0
+- [x] Working tree clean
+- [x] `main` pushed to `https://github.com/s0504850418-ux/argaman`
+- [x] Migration version prefixes unique — held by a test since `1dffb18`
+- [x] No tracked file contains a credential — held by a test
+
+---
+
+# Step 1 — GitHub — **DONE 2026-09-11**
+
+**[OWNER]** ~~Create the private repository and report the URL.~~ Done.
+**[AUTOMATABLE]** ~~Set `origin` and push `main`.~~ Done.
+
+**[VERIFY]** Open the repository's **Actions** tab. The CI workflow ran
+automatically on the first push, and it has never run on GitHub before. It runs
+lint, typecheck, the unit and offline suites, the integration and permission
+suites against a real Supabase started in the runner, and a build.
+
+*Pass:* all jobs green except **Dependency audit**, which is deliberately
+non-blocking.
+*Fail:* report the failing job's log. It is far cheaper to fix here than during
+a deploy.
+
+---
+
+# Step 2 — Supabase Staging project ← **the current next action**
+
+**[OWNER]** At `https://supabase.com/dashboard`:
+
+1. Sign in, creating an account if needed.
+2. Create an organization named **`Argaman`** on the **Free** plan, if you have
+   none.
+3. **New project**, with exactly these values:
+
+| Field | Value |
+|---|---|
+| Name | `argaman-staging` |
+| Region | Frankfurt, `eu-central-1` |
+| Plan | Free |
+| PostgreSQL version | **17**, if offered |
+| Database password | Generate a strong one, store it in a password manager |
+
+The name matters: the deploy workflow refuses to deploy anywhere it was not
+pointed at, and a project called plain `argaman` is what later gets mistaken for
+Production. Version 17 matters: the config pins it, CI runs it, and every
+migration has only ever met it.
+
+**[OWNER]** Report back **only these**, none of which is a secret: the project
+ref from the dashboard URL, the project URL, the region, and the PostgreSQL
+version it actually got. **Do not report the password or any key.**
+
+**[VERIFY]** The project reaches "Active healthy" in the dashboard.
+
+---
+
+# Step 3 — Supabase settings, buckets and a token
+
+All dashboard work. **[OWNER]** throughout.
+
+**3a. Auth settings.** None of these is a credential.
+
+| Setting | Value |
+|---|---|
+| Auth → Email → Confirm email | on |
+| Auth → Sessions → Access token expiry | 3600 seconds |
+| Auth → Sessions → Refresh token rotation | on |
+| Auth → URL Configuration → Site URL | the Vercel URL, once step 4 exists |
+
+**3b. Storage buckets.** `supabase/config.toml` describes buckets for the local
+stack only and is never applied to a hosted project, so both are created by
+hand. **Both private.** A public bucket would undo the whole signed-URL design.
+
+| Bucket | Limit | MIME allow-list |
+|---|---|---|
+| `ticket-attachments` | 15 MiB | `image/jpeg`, `image/png`, `image/heic`, `image/webp`, `application/pdf` |
+| `expense-imports` | 15 MiB | the two spreadsheet types and `text/csv` — exact strings in `STAGING_SETUP.md` §2 |
+
+**3c. Access token.** Supabase → Account → Access Tokens → generate one for CI.
+Keep the tab open; it is shown once.
+
+**[VERIFY]** Both buckets exist and both are listed as private.
+
+---
+
+# Step 4 — Vercel
+
+**[OWNER]**
+
+1. Create a Vercel account and link the GitHub repository.
+2. Create the project for `apps/admin-web`.
+3. Create a deploy token: Account → Settings → Tokens.
+4. Note the deployment URL.
+
+**[OWNER]** Report the deployment URL. It is not a secret and three other
+things need it.
+
+---
+
+# Step 5 — Secrets
+
+**[OWNER]** All of it. Nothing here passes through a chat message.
+
+**5a. GitHub → Settings → Secrets and variables → Actions.** Exactly these
+names. The workflow fails on a missing one rather than guessing a default.
+
+| Secret | Where the value comes from |
+|---|---|
+| `SUPABASE_ACCESS_TOKEN` | Step 3c |
+| `SUPABASE_STAGING_PROJECT_REF` | The project ref from step 2 |
+| `SUPABASE_STAGING_DB_PASSWORD` | Chosen in step 2 |
+| `SUPABASE_STAGING_SERVICE_ROLE_KEY` | Project → Settings → API |
+| `STAGING_SUPABASE_URL` | Project → Settings → API |
+| `STAGING_SUPABASE_ANON_KEY` | Project → Settings → API |
+| `STAGING_API_BASE_URL` | `<project url>/functions/v1` |
+| `STAGING_WEB_BASE_URL` | The Vercel URL from step 4 |
+| `VERCEL_TOKEN` | Step 4 |
+
+Eight more are added later, in step 8, once the accounts exist:
+`E2E_OWNER_EMAIL` and `E2E_OWNER_PASSWORD`, and the same pair for
+`E2E_OFFICE_*`, `E2E_TECHNICIAN_*` and `E2E_CUSTOMER_*` — seventeen in total.
+
+**5b. GitHub → Settings → Environments.** Create an environment named
+**`staging`**. The workflow declares it, and a missing environment fails the
+run.
+
+**5c. Supabase → Project → Settings → Edge Functions → Secrets.** Two:
+
+| Secret | Value |
+|---|---|
+| `ARGAMAN_AUTH_REDIRECT_URL` | The Vercel URL. Where invitations and resets land |
+| `SENTRY_DSN` | Step 10. **Leave unset for now** — failures are logged and not reported |
+
+`ARGAMAN_ENV` and `ARGAMAN_RELEASE` are set by the pipeline itself; do not set
+them by hand.
+
+**[VERIFY]** Nine Actions secrets listed, the `staging` environment exists, and
+one Supabase function secret set.
+
+---
+
+# Step 6 — First deploy
+
+**[AUTOMATABLE]** Create the `staging` branch from `main` and push it. That is
+what fires the pipeline, and it is why the branch does not exist yet: pushing it
+before steps 2 to 5 would have guaranteed a failure that told nobody anything.
+
+The pipeline then does this, in this order, for these reasons:
+
+| # | What | Why here |
+|---|---|---|
+| 1 | `supabase db push` — 18 migrations onto an empty hosted database | **The single most valuable thing Staging proves.** They have only ever been applied by the test harness |
+| 2 | Stamp `ARGAMAN_ENV=staging` and `ARGAMAN_RELEASE=<commit>` | So a report names the build it came from |
+| 3 | Deploy the `api` Edge Function | After the migrations, because the function is written against the schema |
+| 4 | `GET /ready` | A 200 means the function started and reached the database. Fails here rather than leaving a broken deploy for whoever opens the site next |
+| 5 | Build and deploy the Admin web to Vercel | Last, because it is the only part a person sees |
+
+**[VERIFY]** after the run, in this order:
+
+- The `deploy` job is green through all five steps.
+- `GET <api base>/health` answers without a credential.
+- The Vercel URL loads the sign-in page in Hebrew, right-to-left.
+
+**Expected failure, and it is not a problem.** The workflow's **second job**,
+`e2e`, will fail on this first run: it needs the four test-account secrets,
+which cannot exist until step 8. Read the `deploy` job only. The pipeline is
+green for real after step 8.
+
+**[VERIFY]** Confirm in the Supabase dashboard that the tables exist and that
+`supabase_migrations.schema_migrations` lists **18 distinct versions**. This is
+the check that the version-collision fix worked in the one place it mattered.
+
+---
+
+# Step 7 — Seed data
+
+**[OWNER]**, with Claude preparing anything needed.
+
+The pipeline does **not** seed, and should not: `supabase db push` applies
+migrations only.
+
+- On a project holding nothing worth keeping: `supabase db reset --linked`.
+  **It drops everything.** Never anywhere but Staging.
+- Safer on a project already in use: paste `supabase/seed.sql` into the SQL
+  editor. It is written to be idempotent, `on conflict do nothing` throughout.
+
+**[VERIFY]** The four seeded plan templates are present and each carries an
+`sos_hourly_rate` of 400, 400, 300 or 200. That confirms the confirmed pricing
+rule reached the hosted database.
+
+---
+
+# Step 8 — Test accounts, one per role
+
+**[OWNER]** Six accounts, created through **the invitation flow the system
+actually has**, not by inserting rows. Using the real flow exercises the
+identity boundary at the same time, which is one of the things that has never
+run.
+
+| Role | How |
+|---|---|
+| `owner_admin` | **The bootstrap exception.** No account exists to invite it, so create the user in the Supabase Auth dashboard and give it an `employees` row through the SQL editor |
+| `office_staff` | Admin web → staff screen → invite |
+| `senior_technician` | ditto |
+| `technician` | ditto |
+| `primary_account_owner` | Admin web → customer users → invite |
+| `site_employee` | ditto, with one site ticked |
+
+Every invitation sends a real e-mail and **the person sets their own password.
+Nothing in this system ever chooses one.** Use addresses you control;
+plus-addressing on one mailbox works and keeps them together.
+
+**[VERIFY]** Sign in as each of the six. Confirm each sees only what its role
+should: a technician sees no money, a site employee sees one site.
+
+**[OWNER]** Add the eight `E2E_*` secrets from step 5a.
+
+---
+
+# Step 9 — Playwright
+
+**[OWNER]** Worth running once from a laptop before trusting CI; a failure is
+easier to read locally. Commands in `tests/e2e/README.md`.
+
+**[AUTOMATABLE]** Re-run the staging pipeline by workflow dispatch. Both jobs
+should now be green.
+
+**It writes real rows** — tickets, assignments, approvals, payments. That is why
+it targets Staging always and has no Production configuration.
+
+**[VERIFY]** The full Admin suite green against the deployed site. **This is the
+project's stated Production gate**, and it is the first time it can be met.
+
+---
+
+# Step 10 — Sentry
+
+**[OWNER]** Create the account, organization and a project for the API. Put the
+DSN into the Supabase function secret from step 5c.
+
+**[VERIFY]** Trigger one deliberate error and confirm it appears in Sentry with
+the release stamp from step 6.
+
+**Alerting is not this step.** It is a Production blocker and is listed in
+`EXTERNAL_SETUP_CHECKLIST.md` §14.
+
+---
+
+# Step 11 — Restore drill
+
+**[OWNER]**, following `OPERATIONS.md` §2.5.
+
+Do it on Staging, where the stakes are nothing. **An untested backup is a
+hope.** Section 2.4 step 5 — re-pointing mobile clients after a restore — is
+exactly the sort of thing a drill surfaces before it matters.
+
+**[VERIFY]** The drill checklist completed and its result written into
+`OPERATIONS.md` §2.5 with the date.
+
+---
+
+# Step 12 — Mobile
+
+**[OWNER]** The longest pole. **Android first**: an EAS build can be installed
+straight from a link with no Play account, which is the fastest route to a real
+device.
+
+1. Create an Expo account and a project for each app.
+2. Report the two EAS project ids.
+3. **[AUTOMATABLE]** Write `eas.json` with the profiles specified in
+   `RELEASE.md` §3.1. It cannot be written before the ids exist.
+4. Build for Android, install on a handset.
+
+**[VERIFY]** — none of this has ever happened:
+
+- Either app **starts at all**
+- Hebrew right-to-left layout at a phone's width
+- The camera and the photograph upload on a weak connection
+- The encrypted SQLite cache surviving a force-quit
+- Airplane-mode behaviour on a real radio
+- A session surviving a backgrounded app whose refresh timer was suspended
+
+iOS follows, and needs a paid Apple Developer membership.
+
+---
+
+# Notification providers — deferred, deliberately
+
+**Not part of this runbook, and they block none of it.**
+
+| Channel | Status |
+|---|---|
+| `in_app` | **Works.** No credential needed |
+| `push` | Server half built and tested. Needs an Expo project and provider credentials |
+| `email` | Adapter built. Needs a provider. **Supabase Auth sends its own invitation and reset e-mail independently**, so step 8 works without this |
+| `sms` | Adapter built. Needs a provider |
+| `whatsapp` | **Deferred furthest by decision.** Needs business verification and per-template approval, which are the slowest to obtain of any provider |
+
+An unregistered channel **fails closed and is retried**. Nothing silently
+pretends to have sent. Deferring them costs nothing.
+
+---
+
+# When Staging is done
+
+**READY FOR INTERNAL STAGING TESTING** means steps 1 to 9 complete, with every
+[VERIFY] passed.
+
+That is **not** ready for Production. Production additionally needs the restore
+drill (step 11), alerting, the Maestro flows on a real device, a separate
+`argaman-production` project, and the manual dispatch gate with its typed
+confirmation phrase. **Do not begin Production.**
+
+The design system is applied after internal Staging validation and before
+serious external demos — see `DECISIONS.md` §13. The interface today is
+deliberately plain.
