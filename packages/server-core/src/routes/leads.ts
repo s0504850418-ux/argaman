@@ -5,6 +5,7 @@ import {
   evaluateLeadConversion,
   evaluateLeadStageTransition,
   followUpBucket,
+  isClosedStage,
 } from '@argaman/business-rules';
 import type { FollowUpBucket, TransitionActor } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
@@ -119,7 +120,20 @@ async function loadLead(sql: SqlExecutor, id: string): Promise<LeadRow> {
 }
 
 function serialiseLead(lead: LeadRow, now: Date) {
-  const bucket: FollowUpBucket = followUpBucket(lead.next_follow_up_at, now);
+  /*
+   * A closed lead is owed nothing, whatever date is still on it.
+   *
+   * The date itself is kept rather than cleared — "we were going to ring them
+   * on Thursday and on Tuesday they said no" is worth keeping — but it stops
+   * being a claim on anybody's morning. Without this the field would disagree
+   * with the two places that already apply the rule: the follow-up filters in
+   * the list query below, and every count on the CRM dashboard, both of which
+   * exclude `won` and `lost`. A lead the list calls overdue while the
+   * dashboard does not count it is worse than either answer alone.
+   */
+  const bucket: FollowUpBucket = isClosedStage(lead.stage)
+    ? 'none'
+    : followUpBucket(lead.next_follow_up_at, now);
 
   return {
     id: lead.id,

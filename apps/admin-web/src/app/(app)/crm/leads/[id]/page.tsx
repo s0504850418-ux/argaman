@@ -123,10 +123,25 @@ async function setFollowUp(formData: FormData) {
   // wall-clock value with no zone and is converted in the business timezone.
   const preset = optionalTextField(formData, 'at');
   const typed = localInputToInstant(optionalTextField(formData, 'at_local'));
+  const at = preset ?? typed;
+
+  if (at === null) {
+    /*
+     * An empty date box is somebody changing their mind, not a completed
+     * follow-up.
+     *
+     * `at: null` is how the API is told a follow-up was done, and this form is
+     * the only place the two could be confused — clearing has its own button
+     * beside it. Without this the browser would happily submit an empty
+     * `datetime-local`, the follow-up would be silently destroyed, and the
+     * timeline would say it had been carried out.
+     */
+    redirect(withError(leadHref(id), 'VALIDATION_FAILED'));
+  }
 
   const failure = await runAction(async () => {
     await scheduleLeadFollowUp(serverApiClient(), id, {
-      at: preset ?? typed,
+      at,
       note: optionalTextField(formData, 'note'),
     });
   });

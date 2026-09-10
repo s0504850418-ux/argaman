@@ -450,6 +450,16 @@ describe('follow-ups', () => {
     );
 
     expect(overdue.items).toEqual([]);
+
+    // And the record says so itself, not only the filter: a closed lead is
+    // owed nothing, whatever date is still on it. The date is kept — "we were
+    // going to ring them Thursday and on Tuesday they said no" is history
+    // worth having — but it is no longer a claim on anybody's morning.
+    const detail = expectData<LeadShape>(
+      await api.get(`/leads/${lead.id}`, { as: officeStaff.authUserId, now: NOW }),
+    );
+    expect(detail.follow_up_bucket).toBe('none');
+    expect(detail.next_follow_up_at).not.toBeNull();
   });
 });
 

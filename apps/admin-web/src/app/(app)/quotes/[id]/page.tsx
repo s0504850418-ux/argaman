@@ -102,7 +102,8 @@ export default async function QuotePage({
     return (
       <>
         <PageHeader
-          title={`הצעת מחיר · ${quote.site_name}`}
+          // A lead quote has no site yet: name the lead, as the list does.
+          title={`הצעת מחיר · ${quote.site_name ?? quote.lead_business_name ?? 'ללא שיוך'}`}
           backHref="/quotes"
           backLabel="חזרה להצעות המחיר"
           actions={
