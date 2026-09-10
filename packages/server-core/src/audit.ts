@@ -48,7 +48,10 @@ export const AUDIT_ACTIONS = {
   CUSTOMER_USER_DISABLED: 'customer_user.disabled',
   CUSTOMER_USER_ENABLED: 'customer_user.enabled',
   CUSTOMER_USER_ACCESS_CHANGED: 'customer_user.access_changed',
+  EMPLOYEE_STATUS_CHANGED: 'employee.status_changed',
   TENANT_BOUNDARY_OVERRIDE_USED: 'tenant_boundary.override_used',
+  /** Turning the flag on or off, as distinct from using it. */
+  TENANT_BOUNDARY_OVERRIDE_CHANGED: 'tenant_boundary.override_changed',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

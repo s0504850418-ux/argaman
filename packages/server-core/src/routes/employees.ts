@@ -1,8 +1,11 @@
-import { EMPLOYEE_ROLES } from '@argaman/shared-types';
+import { API_ERROR_CODES, EMPLOYEE_ROLES } from '@argaman/shared-types';
 import { paginationSchema } from '@argaman/shared-validation';
 import { z } from 'zod';
 
 import { assertAuthorized } from '../authorization.ts';
+import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
+import { ApiError } from '../errors.ts';
+import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
 
 /**
@@ -66,4 +69,163 @@ export const listEmployeesRoute: RouteDefinition<never, ListEmployeesQuery> = {
   },
 };
 
-export const employeeRoutes = [listEmployeesRoute];
+/**
+ * Changing what a member of staff may do.
+ *
+ * `employees` / update, which the matrix annotates "includes role changes" and
+ * grants to management alone. Three things can change and each is a decision
+ * somebody should be able to find afterwards, so each writes its own audit
+ * entry — Doc 2 section 9 lists permission changes among the things the log
+ * must cover.
+ *
+ * The tenant-boundary override is here rather than anywhere else because it is
+ * an attribute of a person, not an action. Doc 2 section 19.18 keeps it off by
+ * default, allows it only for `owner_admin` — a table constraint enforces that
+ * independently — and requires every use to be logged. Turning it on is not a
+ * use, so it is logged separately: the log should show when the door was
+ * unlocked as well as when somebody walked through it.
+ *
+ * Creating a member of staff is not here. An employee row references an auth
+ * identity, and issuing one is a Supabase Auth admin operation rather than an
+ * insert — see the blocker in docs/IMPLEMENTATION_PLAN.md.
+ */
+const updateEmployeeSchema = z
+  .object({
+    role: z.enum(EMPLOYEE_ROLES).nullish(),
+    status: z.enum(['active', 'disabled']).nullish(),
+    tenant_boundary_override_enabled: z.boolean().nullish(),
+  })
+  .refine(
+    (value) =>
+      value.role != null || value.status != null || value.tenant_boundary_override_enabled != null,
+    { message: 'לא נשלח שינוי.' },
+  );
+
+type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
+
+interface EmployeeRecord {
+  id: string;
+  full_name: string;
+  role: string;
+  status: string;
+  phone: string | null;
+  territory: string | null;
+  tenant_boundary_override_enabled: boolean;
+}
+
+const EMPLOYEE_COLUMNS = `id, full_name, role::text as role, status::text as status,
+        phone, territory, tenant_boundary_override_enabled`;
+
+export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = {
+  method: 'PATCH',
+  pattern: '/employees/:id',
+  bodySchema: updateEmployeeSchema,
+  handle: async ({ context, database, body, params, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'employees',
+      action: 'update',
+    });
+
+    const existing = await database.query<EmployeeRecord>(
+      `select ${EMPLOYEE_COLUMNS} from public.employees where id = $1 and deleted_at is null`,
+      [params['id']],
+    );
+    const employee = existing[0];
+    if (employee === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'העובד לא נמצא.');
+    }
+
+    if (context.actor.kind === 'employee' && context.actor.employeeId === employee.id) {
+      /*
+       * Not on yourself.
+       *
+       * Each of these three changes is a check on the person making it, and a
+       * check somebody can apply to themselves is not one. This is the
+       * separation the matrix implies by giving the row to management over the
+       * staff list rather than to everybody over their own record.
+       */
+      throw new ApiError(
+        API_ERROR_CODES.ROLE_NOT_PERMITTED,
+        'לא ניתן לשנות תפקיד, מצב או הרשאת עקיפה של עצמך.',
+      );
+    }
+
+    const role = body.role ?? employee.role;
+    const override =
+      body.tenant_boundary_override_enabled ?? employee.tenant_boundary_override_enabled;
+
+    if (override && role !== 'owner_admin') {
+      // The table refuses this too. Saying which of the two changes is the
+      // problem is what makes it fixable.
+      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'עקיפת גבול הלקוח שמורה להנהלה בלבד.', {
+        field: 'tenant_boundary_override_enabled',
+      });
+    }
+
+    const updated = await database.transaction(async (tx) => {
+      const rows = await tx.query<EmployeeRecord>(
+        `update public.employees
+            set role = coalesce($2::public.employee_role, role),
+                status = coalesce($3::public.employee_status, status),
+                tenant_boundary_override_enabled =
+                  coalesce($4, tenant_boundary_override_enabled)
+          where id = $1 and deleted_at is null
+          returning ${EMPLOYEE_COLUMNS}`,
+        [
+          employee.id,
+          body.role ?? null,
+          body.status ?? null,
+          body.tenant_boundary_override_enabled ?? null,
+        ],
+      );
+
+      if (body.role != null && body.role !== employee.role) {
+        await writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.ROLE_CHANGED,
+          entityType: 'employees',
+          entityId: employee.id,
+          siteId: null,
+          previousValue: { role: employee.role },
+          newValue: { role: body.role },
+        });
+      }
+
+      if (body.status != null && body.status !== employee.status) {
+        await writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.EMPLOYEE_STATUS_CHANGED,
+          entityType: 'employees',
+          entityId: employee.id,
+          siteId: null,
+          previousValue: { status: employee.status },
+          newValue: { status: body.status },
+        });
+      }
+
+      if (
+        body.tenant_boundary_override_enabled != null &&
+        body.tenant_boundary_override_enabled !== employee.tenant_boundary_override_enabled
+      ) {
+        await writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.TENANT_BOUNDARY_OVERRIDE_CHANGED,
+          entityType: 'employees',
+          entityId: employee.id,
+          siteId: null,
+          previousValue: {
+            tenant_boundary_override_enabled: employee.tenant_boundary_override_enabled,
+          },
+          newValue: {
+            tenant_boundary_override_enabled: body.tenant_boundary_override_enabled,
+          },
+        });
+      }
+
+      return rows[0]!;
+    });
+
+    return { status: 200, body: success(updated, meta) };
+  },
+};
+
+export const employeeRoutes = [listEmployeesRoute, updateEmployeeRoute];
