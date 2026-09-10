@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { listTickets } from '@argaman/api-client';
 import type { TicketSummary } from '@argaman/api-client';
@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
   Empty,
   ErrorPanel,
   Loading,
@@ -15,7 +16,7 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { TICKET_STATUSES, TICKET_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import { TICKET_STATUS_LABELS, TICKET_STATUSES, labelFor } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 
 /** Every ticket this customer user may see, newest first, filterable by status. */
@@ -37,9 +38,9 @@ export default function TicketsScreen() {
         contentContainerStyle={styles.filters}
         showsHorizontalScrollIndicator={false}
       >
-        <FilterChip label="הכל" active={status === null} onPress={() => setStatus(null)} />
+        <Chip label="הכל" active={status === null} onPress={() => setStatus(null)} />
         {TICKET_STATUSES.map((value) => (
-          <FilterChip
+          <Chip
             key={value}
             label={TICKET_STATUS_LABELS[value]}
             active={status === value}
@@ -73,41 +74,9 @@ export default function TicketsScreen() {
   );
 }
 
-function FilterChip({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={[styles.chip, active ? styles.chipActive : null]}
-    >
-      <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, padding: 16, gap: 10, backgroundColor: '#faf9fb' },
   filters: { gap: 8, flexDirection: 'row-reverse', paddingBottom: 4 },
-  chip: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#d8d3e0',
-    backgroundColor: '#ffffff',
-  },
-  chipActive: { backgroundColor: '#4c1d95', borderColor: '#4c1d95' },
-  chipText: { fontSize: 13, color: '#3f3a4a' },
-  chipTextActive: { color: '#ffffff', fontWeight: '600' },
   list: { gap: 10, paddingBottom: 24 },
   title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
   meta: { fontSize: 13, textAlign: 'right', opacity: 0.6 },

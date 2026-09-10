@@ -1,9 +1,14 @@
 import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useLocalSearchParams } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { cancelTicket, getTicket } from '@argaman/api-client';
+import {
+  cancelTicket,
+  getTicket,
+  getTicketAttachmentUrl,
+  listTicketAttachments,
+} from '@argaman/api-client';
 import { canCustomerCancelTicket } from '@argaman/business-rules';
 import {
   Badge,
@@ -11,6 +16,7 @@ import {
   Card,
   ErrorPanel,
   Loading,
+  Note,
   Row,
   SectionTitle,
   displayMessage,
@@ -22,7 +28,12 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import {
+  ATTACHMENT_TAG_LABELS,
+  TICKET_PRIORITY_LABELS,
+  TICKET_STATUS_LABELS,
+  labelFor,
+} from '@argaman/shared-types';
 import type { IsoDate } from '@argaman/shared-types';
 
 /**
@@ -33,7 +44,17 @@ import type { IsoDate } from '@argaman/shared-types';
  * being offered and then refused. The server remains the authority — a device
  * clock is not something a business rule may depend on — so a refusal is still
  * displayed if one comes back.
+ *
+ * The photos are the technician's own record of the work. A ticket cannot be
+ * closed without one, so the customer paying for it should be able to see it.
+ * Each link is signed per request and expires in minutes: there is no durable
+ * URL anywhere in this system, because a link that outlived the permission
+ * behind it would be a permission nobody could revoke.
  */
+
+/** Enough to show the work without issuing a signed link per thumbnail forever. */
+const MAX_PHOTOS = 8;
+
 export default function TicketDetailScreen() {
   const { api } = useSession();
   const router = useRouter();
@@ -44,7 +65,25 @@ export default function TicketDetailScreen() {
   const [cancelReference, setCancelReference] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => getTicket(api, ticketId), [api, ticketId]);
+  const load = useCallback(async () => {
+    const ticket = await getTicket(api, ticketId);
+
+    // A ticket with no readable photos is not a broken ticket, so a failure
+    // here leaves the rest of the screen intact.
+    const attachments = await listTicketAttachments(api, ticketId).catch(() => []);
+    const photos = await Promise.all(
+      attachments
+        .filter((attachment) => attachment.upload_status === 'uploaded')
+        .slice(0, MAX_PHOTOS)
+        .map(async (attachment) => {
+          const link = await getTicketAttachmentUrl(api, ticketId, attachment.id).catch(() => null);
+          return link === null ? null : { id: attachment.id, tag: attachment.tag, url: link.url };
+        }),
+    );
+
+    return { ticket, photos: photos.filter((photo) => photo !== null) };
+  }, [api, ticketId]);
+
   const state = useAsync(load, [api, ticketId]);
 
   if (state.loading) return <Loading />;
@@ -61,7 +100,7 @@ export default function TicketDetailScreen() {
     );
   }
 
-  const ticket = state.data;
+  const { ticket, photos } = state.data;
 
   const cancellationWindow = canCustomerCancelTicket({
     visitDate: ticket.visit_scheduled_date as IsoDate | null,
@@ -119,11 +158,28 @@ export default function TicketDetailScreen() {
         </>
       )}
 
+      {photos.length === 0 ? null : (
+        <>
+          <SectionTitle>תמונות מהעבודה</SectionTitle>
+          <View style={styles.photos}>
+            {photos.map((photo) => (
+              <View key={photo.id} style={styles.photo}>
+                <Image
+                  source={{ uri: photo.url }}
+                  style={styles.image}
+                  resizeMode="cover"
+                  accessibilityLabel={labelFor(ATTACHMENT_TAG_LABELS, photo.tag)}
+                />
+                <Text style={styles.photoTag}>{labelFor(ATTACHMENT_TAG_LABELS, photo.tag)}</Text>
+              </View>
+            ))}
+          </View>
+        </>
+      )}
+
       <SectionTitle>הביקור המשויך</SectionTitle>
       {ticket.visit_scheduled_date === null ? (
-        <Text style={styles.muted}>
-          הקריאה עדיין לא שויכה לביקור. המשרד ישבץ אותה לביקור הקרוב.
-        </Text>
+        <Note>הקריאה עדיין לא שויכה לביקור. המשרד ישבץ אותה לביקור הקרוב.</Note>
       ) : (
         <Card>
           <Row label="מועד" value={formatIsoDateLong(ticket.visit_scheduled_date)} />
@@ -147,7 +203,7 @@ export default function TicketDetailScreen() {
       ) : isTerminal || cancellationWindow.ok ? null : (
         // The window has closed. Saying so, with the reason, is more useful
         // than a button that refuses.
-        <Text style={styles.muted}>{cancellationWindow.message}</Text>
+        <Note>{cancellationWindow.message}</Note>
       )}
 
       <Button label="חזרה לרשימה" tone="secondary" onPress={() => router.push('/tickets')} />
@@ -160,5 +216,8 @@ const styles = StyleSheet.create({
   padded: { flex: 1, padding: 16 },
   title: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
   body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
-  muted: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+  photos: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 },
+  photo: { gap: 4 },
+  image: { width: 104, height: 104, borderRadius: 8, backgroundColor: '#ede9fe' },
+  photoTag: { fontSize: 12, textAlign: 'center', opacity: 0.6 },
 });

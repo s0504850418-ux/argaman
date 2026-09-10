@@ -1,12 +1,15 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { createTicket, listSites } from '@argaman/api-client';
 import {
   Button,
+  Chip,
   ErrorPanel,
+  Field,
   Loading,
+  Note,
   SectionTitle,
   displayMessage,
   errorReference,
@@ -131,14 +134,17 @@ export default function NewTicketScreen() {
       {availableSites.length > 1 ? (
         <>
           <SectionTitle>אתר</SectionTitle>
-          {availableSites.map((site) => (
-            <Choice
-              key={site.id}
-              label={`${site.name} — ${site.address}`}
-              active={chosenSite === site.id}
-              onPress={() => setSiteId(site.id)}
-            />
-          ))}
+          <View style={styles.choices}>
+            {availableSites.map((site) => (
+              <Chip
+                key={site.id}
+                label={site.name}
+                active={chosenSite === site.id}
+                onPress={() => setSiteId(site.id)}
+                disabled={busy}
+              />
+            ))}
+          </View>
         </>
       ) : (
         <Text style={styles.muted}>
@@ -147,8 +153,8 @@ export default function NewTicketScreen() {
       )}
 
       <SectionTitle>נושא הקריאה</SectionTitle>
-      <TextInput
-        style={styles.input}
+      <Field
+        label="במה מדובר"
         value={title}
         onChangeText={setTitle}
         placeholder="לדוגמה: תקלה במקרר"
@@ -157,30 +163,31 @@ export default function NewTicketScreen() {
       />
 
       <SectionTitle>פירוט</SectionTitle>
-      <TextInput
-        style={[styles.input, styles.multiline]}
+      <Field
+        label="תיאור (לא חובה)"
         value={description}
         onChangeText={setDescription}
         multiline
-        numberOfLines={4}
         editable={!busy}
         maxLength={4000}
       />
 
       <SectionTitle>דחיפות</SectionTitle>
-      <View style={styles.priorities}>
+      <View style={styles.choices}>
         {TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => (
-          <Choice
+          <Chip
             key={value}
             label={TICKET_PRIORITY_LABELS[value]}
             active={priority === value}
             onPress={() => setPriority(value)}
+            disabled={busy}
           />
         ))}
       </View>
       {/* SOS is not a priority a customer sets on a ticket: it is a separate
           request with its own arrival commitment, and is opened from its own
           flow rather than by picking a word from this list. */}
+      <Note>לתקלה שאינה יכולה להמתין לביקור הקרוב פתחו קריאת חירום מהמסך הראשי.</Note>
 
       <Button
         label={busy ? 'שולח…' : 'פתיחת הקריאה'}
@@ -191,52 +198,9 @@ export default function NewTicketScreen() {
   );
 }
 
-function Choice({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={[styles.choice, active ? styles.choiceActive : null]}
-    >
-      <Text style={[styles.choiceText, active ? styles.choiceTextActive : null]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 8, backgroundColor: '#faf9fb' },
   padded: { flex: 1, padding: 16 },
   muted: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#d8d3e0',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    textAlign: 'right',
-    backgroundColor: '#ffffff',
-  },
-  multiline: { minHeight: 96, textAlignVertical: 'top' },
-  priorities: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
-  choice: {
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#d8d3e0',
-    backgroundColor: '#ffffff',
-  },
-  choiceActive: { borderColor: '#4c1d95', backgroundColor: '#ede9fe' },
-  choiceText: { fontSize: 15, textAlign: 'right', color: '#3f3a4a' },
-  choiceTextActive: { color: '#4c1d95', fontWeight: '600' },
+  choices: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
 });

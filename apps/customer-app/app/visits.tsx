@@ -10,6 +10,7 @@ import {
   Empty,
   ErrorPanel,
   Loading,
+  Note,
   Row,
   formatIsoDateLong,
   formatLocalTime,
@@ -25,6 +26,12 @@ import { VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
  * Bounded rather than unbounded: a site on a weekly plan accumulates hundreds
  * of visits, and a list that loads all of them to show the next one is slow
  * exactly where connectivity is worst.
+ *
+ * Read-only, and that is the permission matrix rather than an omission. The
+ * customer half grants visits for reading and nothing else: moving or
+ * cancelling one is the office's, because a cancelled slot has to be offered
+ * to somebody on the waitlist rather than simply disappearing. The screen says
+ * so instead of leaving a person looking for a button that was never there.
  */
 export default function VisitsScreen() {
   const { api } = useSession();
@@ -52,6 +59,11 @@ export default function VisitsScreen() {
       keyExtractor={(visit) => visit.id}
       contentContainerStyle={styles.list}
       ListEmptyComponent={<Empty label="אין ביקורים בטווח התאריכים." />}
+      ListFooterComponent={
+        <Note>
+          מוצגים ביקורים מחודש אחורה ועד שלושה חודשים קדימה. לשינוי מועד או לביטול ביקור פנו למשרד.
+        </Note>
+      }
       renderItem={({ item }) => (
         <Card>
           <Text style={styles.title}>{item.site_name}</Text>
