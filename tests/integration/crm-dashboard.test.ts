@@ -168,6 +168,46 @@ describe('what it counts', () => {
     expect((await dashboard(ownerAdmin.authUserId)).open_leads).toBe(0);
   });
 
+  it('counts unassigned leads the same way the list it links to does', async () => {
+    /*
+     * The regression. The dashboard counts unassigned leads that are still
+     * open; the card linked to a list that did not carry the same restriction,
+     * so a tile reading three sat above a table of fifteen, and neither number
+     * could be reconciled with the other.
+     */
+    await createLead(pool, ownerAdmin.employeeId, { stage: 'lost', lostReason: 'לא ענו' });
+    await createLead(pool, ownerAdmin.employeeId, { stage: 'won' });
+    await createLead(pool, ownerAdmin.employeeId);
+    await createLead(pool, ownerAdmin.employeeId);
+
+    const counted = (await dashboard(officeStaff.authUserId)).unassigned;
+    const listed = expectData<{ items: unknown[] }>(
+      await api.get('/leads?unassigned=1&open_only=1', {
+        as: officeStaff.authUserId,
+        now: NOW,
+      }),
+    );
+
+    expect(counted).toBe(2);
+    expect(listed.items).toHaveLength(counted);
+  });
+
+  it('would disagree without the open_only half, which is why the link carries it', async () => {
+    await createLead(pool, ownerAdmin.employeeId, { stage: 'lost', lostReason: 'לא ענו' });
+    await createLead(pool, ownerAdmin.employeeId);
+
+    const counted = (await dashboard(officeStaff.authUserId)).unassigned;
+    const withoutOpenOnly = expectData<{ items: unknown[] }>(
+      await api.get('/leads?unassigned=1', { as: officeStaff.authUserId, now: NOW }),
+    );
+
+    // Stated rather than hidden: the API filter is honest on its own, and the
+    // pairing is the caller's job — which is why leadsHref applies it and a
+    // unit test guards that it always will.
+    expect(counted).toBe(1);
+    expect(withoutOpenOnly.items).toHaveLength(2);
+  });
+
   it('agrees with the list it claims to summarise', async () => {
     await createLead(pool, ownerAdmin.employeeId, { nextFollowUpAt: '2026-09-14T06:00:00.000Z' });
     await createLead(pool, ownerAdmin.employeeId, { nextFollowUpAt: '2026-09-14T07:00:00.000Z' });

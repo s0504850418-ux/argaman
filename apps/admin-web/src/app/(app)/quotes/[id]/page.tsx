@@ -131,10 +131,32 @@ export default async function QuotePage({
             <Field label="אישור הנהלה" value={formatInstant(quote.management_approved_at)} />
             <Field label="נסגרה" value={formatInstant(quote.closed_at)} />
             <Field label="נפתחה" value={formatInstant(quote.created_at)} />
-            <Field
-              label="האתר"
-              value={<RowLink href={`/customers/${quote.site_id}`} label="כרטיס האתר" />}
-            />
+            {/*
+              A quote belongs to a site or to a lead that is not a customer
+              yet, and the link has to follow whichever it has. Reading
+              `site_id` unconditionally produced `/customers/null` on every
+              lead quote — a dead link on the whole pre-conversion life of a
+              deal, which is the entire reason the column was made nullable.
+
+              After conversion a lead quote carries both, and the site is the
+              right destination: that is where the work and the billing live.
+            */}
+            {quote.site_id !== null ? (
+              <Field
+                label="האתר"
+                value={<RowLink href={`/customers/${quote.site_id}`} label="כרטיס האתר" />}
+              />
+            ) : quote.lead_id !== null ? (
+              <Field
+                label="הליד"
+                value={
+                  <RowLink
+                    href={`/crm/leads/${quote.lead_id}`}
+                    label={quote.lead_business_name ?? 'כרטיס הליד'}
+                  />
+                }
+              />
+            ) : null}
           </FieldGrid>
 
           <p className="mt-4 text-sm whitespace-pre-wrap">{quote.description}</p>

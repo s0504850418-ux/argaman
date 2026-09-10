@@ -110,3 +110,75 @@ export const FOLLOW_UP_BUCKET_LABELS: Readonly<Record<string, string>> = {
   today: 'להיום',
   scheduled: 'מתוכנן',
 };
+
+/**
+ * The filters the leads list understands, as a URL.
+ *
+ * Lives here rather than in the page so that every link to the list is built
+ * one way. The rule that made this worth extracting is the one below: "no
+ * owner" is a work queue, and a work queue that includes closed leads is a
+ * count nobody can reconcile with the rows behind it.
+ */
+export interface LeadFilters {
+  stage?: string | undefined;
+  source?: string | undefined;
+  followUp?: 'today' | 'overdue' | 'scheduled' | undefined;
+  unassigned?: boolean;
+  openOnly?: boolean;
+  q?: string | undefined;
+  cursor?: string | undefined;
+}
+
+export function leadsHref(filters: LeadFilters): string {
+  const query = new URLSearchParams();
+
+  if (filters.stage !== undefined) query.set('stage', filters.stage);
+  if (filters.source !== undefined) query.set('source', filters.source);
+  if (filters.followUp !== undefined) query.set('follow_up', filters.followUp);
+
+  /*
+   * "No owner" always means "no owner and still open".
+   *
+   * The CRM dashboard counts unassigned leads with `stage not in ('won',
+   * 'lost')`, because a lead that was lost while nobody had picked it up is
+   * not work anybody is meant to do. A link from that number to a list without
+   * the same restriction gives a count of three above a table of fifteen, and
+   * neither number can be checked against the other.
+   *
+   * Applied here rather than at each call site so a new link cannot forget it.
+   */
+  if (filters.unassigned === true) {
+    query.set('unassigned', '1');
+    query.set('open_only', '1');
+  } else if (filters.openOnly === true) {
+    query.set('open_only', '1');
+  }
+
+  if (filters.q !== undefined && filters.q !== '') query.set('q', filters.q);
+  if (filters.cursor !== undefined) query.set('cursor', filters.cursor);
+
+  const text = query.toString();
+  return text === '' ? '/crm/leads' : `/crm/leads?${text}`;
+}
+
+/**
+ * The instant a "set a follow-up" submission actually asks for, or null.
+ *
+ * Two controls feed one action: the preset buttons, which post a ready instant,
+ * and the typed field, which posts a local wall-clock value with no zone. This
+ * decides between them in one place so the screen can refuse the third case.
+ *
+ * That third case is the reason this exists rather than being two lines inside
+ * the action. `at: null` is how the API is told a follow-up was **completed**,
+ * and an empty `datetime-local` submits happily as an empty string. Left to
+ * fall through, pressing "set a follow-up" with an empty box would destroy the
+ * follow-up that was already there and write "the follow-up was done" into the
+ * timeline — with a success message on screen and nothing to show it had
+ * happened. Completing has its own button beside it; this one refuses.
+ */
+export function followUpInstantFrom(
+  preset: string | null,
+  typedLocal: string | null,
+): string | null {
+  return preset ?? localInputToInstant(typedLocal);
+}

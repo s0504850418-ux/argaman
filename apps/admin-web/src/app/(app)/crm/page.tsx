@@ -15,7 +15,7 @@ import {
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
-import { FOLLOW_UP_BUCKET_LABELS, followUpTone } from '@/lib/crm';
+import { FOLLOW_UP_BUCKET_LABELS, followUpTone, leadsHref } from '@/lib/crm';
 import { formatInstant } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
@@ -98,19 +98,19 @@ export default async function CrmHomePage() {
           label="באיחור"
           value={String(dashboard.follow_ups_overdue)}
           hint="מעקבים שהמועד שלהם עבר"
-          href="/crm/leads?follow_up=overdue"
+          href={leadsHref({ followUp: 'overdue' })}
         />
         <Stat
           label="להיום"
           value={String(dashboard.follow_ups_due_today)}
           hint="מעקבים שנקבעו להיום"
-          href="/crm/leads?follow_up=today"
+          href={leadsHref({ followUp: 'today' })}
         />
         <Stat
           label="ללא אחראי"
           value={String(dashboard.unassigned)}
           hint="לידים פתוחים שאיש אינו מטפל בהם"
-          href="/crm/leads?unassigned=1"
+          href={leadsHref({ unassigned: true })}
         />
         <Stat
           label="ללא מעקב"
@@ -126,7 +126,7 @@ export default async function CrmHomePage() {
           label="נסגרו בהצלחה"
           value={String(dashboard.won)}
           hint={`מתוכם ${String(dashboard.converted)} הומרו ללקוח`}
-          href="/crm/leads?stage=won"
+          href={leadsHref({ stage: 'won' })}
         />
       </CardGrid>
 
@@ -144,7 +144,7 @@ export default async function CrmHomePage() {
                     {LEAD_STAGE_LABELS[stage]}
                   </div>
                   <div className="mt-0.5 text-xl font-semibold tabular-nums">
-                    <RowLink href={`/crm/leads?stage=${stage}`} label={String(entry?.count ?? 0)} />
+                    <RowLink href={leadsHref({ stage })} label={String(entry?.count ?? 0)} />
                   </div>
                 </div>
               );

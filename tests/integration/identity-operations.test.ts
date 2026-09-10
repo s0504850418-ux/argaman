@@ -260,6 +260,50 @@ describe('inviting a customer-side user', () => {
     }
   });
 
+  it('refuses an address that already belongs to a member of staff, before sending anything', async () => {
+    /*
+     * The regression, and the reason it mattered: the duplicate-address check
+     * only looked at customer_users, so inviting a customer-side user at an
+     * address a member of staff already held sailed past it. The provider was
+     * asked first — a real invitation went out to a colleague — and only then
+     * did the insert hit the trigger that forbids one identity holding both
+     * kinds of record, so the office got a 500 and a Sentry report instead of
+     * a refusal, with the e-mail already sent.
+     */
+    await pool.query(`update auth.users set email = $2 where id = $1`, [
+      technician.authUserId,
+      'tech@example.test',
+    ]);
+
+    const response = await inviteCustomerUser(officeStaff.authUserId, {
+      email: 'tech@example.test',
+    });
+
+    expect(errorCode(response)).toBe('CONFLICT');
+    // The whole point of checking before the provider is asked.
+    expect(api.identity.invitations).toEqual([]);
+
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.customer_users where full_name = $1`,
+      ['עובד באתר'],
+    );
+    expect(rows[0]!.count).toBe('0');
+  });
+
+  it('still lets the same customer user be re-invited, which is not a duplicate', async () => {
+    // Only the cross-kind case is refused. A resent invitation to somebody of
+    // the same kind answers with the record they already have.
+    const first = expectData<{ customer_user_id: string }>(
+      await inviteCustomerUser(officeStaff.authUserId),
+    );
+    const second = expectData<{ customer_user_id: string; already_existed: boolean }>(
+      await inviteCustomerUser(officeStaff.authUserId),
+    );
+
+    expect(second.already_existed).toBe(true);
+    expect(second.customer_user_id).toBe(first.customer_user_id);
+  });
+
   it('refuses a customer that does not exist', async () => {
     const response = await inviteCustomerUser(officeStaff.authUserId, {
       customer_id: '11111111-1111-4111-8111-111111111111',

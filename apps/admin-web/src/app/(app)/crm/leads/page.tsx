@@ -29,7 +29,8 @@ import {
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
-import { FOLLOW_UP_BUCKET_LABELS, followUpTone } from '@/lib/crm';
+import { FOLLOW_UP_BUCKET_LABELS, followUpTone, leadsHref } from '@/lib/crm';
+import type { LeadFilters } from '@/lib/crm';
 import { formatInstant } from '@/lib/format';
 import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
 
@@ -60,27 +61,6 @@ function isSource(value: string | undefined): value is LeadSource {
 
 function isFollowUp(value: string | undefined): value is 'today' | 'overdue' | 'scheduled' {
   return value === 'today' || value === 'overdue' || value === 'scheduled';
-}
-
-interface LeadFilters {
-  stage?: LeadStage | undefined;
-  source?: LeadSource | undefined;
-  followUp?: 'today' | 'overdue' | 'scheduled' | undefined;
-  unassigned?: boolean;
-  q?: string | undefined;
-  cursor?: string | undefined;
-}
-
-function leadsHref(filters: LeadFilters): string {
-  const query = new URLSearchParams();
-  if (filters.stage !== undefined) query.set('stage', filters.stage);
-  if (filters.source !== undefined) query.set('source', filters.source);
-  if (filters.followUp !== undefined) query.set('follow_up', filters.followUp);
-  if (filters.unassigned === true) query.set('unassigned', '1');
-  if (filters.q !== undefined && filters.q !== '') query.set('q', filters.q);
-  if (filters.cursor !== undefined) query.set('cursor', filters.cursor);
-  const text = query.toString();
-  return text === '' ? '/crm/leads' : `/crm/leads?${text}`;
 }
 
 async function open(formData: FormData) {
@@ -120,6 +100,7 @@ export default async function LeadsPage({
     source?: string;
     follow_up?: string;
     unassigned?: string;
+    open_only?: string;
     q?: string;
     cursor?: string;
     error?: string;
@@ -131,6 +112,9 @@ export default async function LeadsPage({
   const source = isSource(params.source) ? params.source : undefined;
   const followUp = isFollowUp(params.follow_up) ? params.follow_up : undefined;
   const unassigned = params.unassigned === '1';
+  // The list follows the link rather than assuming: 'no owner' always arrives
+  // with open_only, and the tab for it is built by the same helper.
+  const openOnly = params.open_only === '1';
   const q = params.q ?? '';
 
   const client = serverApiClient();
@@ -146,6 +130,7 @@ export default async function LeadsPage({
         source,
         follow_up: followUp,
         unassigned: unassigned ? true : undefined,
+        open_only: openOnly ? true : undefined,
         q: q === '' ? undefined : q,
         cursor: params.cursor ?? null,
         limit: PAGE_SIZE,
@@ -190,7 +175,7 @@ export default async function LeadsPage({
     {
       href: leadsHref(base),
       label: 'הכול',
-      active: stage === undefined && followUp === undefined && !unassigned,
+      active: stage === undefined && followUp === undefined && !unassigned && !openOnly,
     },
     {
       href: leadsHref({ ...base, followUp: 'overdue' }),

@@ -623,3 +623,86 @@ describe('search and filters', () => {
     expect(senior.leads).toEqual([]);
   });
 });
+
+describe('a lead that has closed is owed nothing', () => {
+  const NOW = new Date('2026-09-15T11:00:00.000Z');
+
+  const withOverdueFollowUp = async (): Promise<string> => {
+    const lead = await openLead(officeStaff.authUserId);
+    await api.post(
+      `/leads/${lead.id}/follow-up`,
+      { at: '2026-09-01T06:00:00.000Z' },
+      { as: officeStaff.authUserId, now: NOW },
+    );
+    return lead.id;
+  };
+
+  it('reports no bucket once it is lost, whatever date is still on it', async () => {
+    /*
+     * The regression. The bucket was computed from the date alone, so a lead
+     * marked lost on Tuesday kept reporting the follow-up nobody was going to
+     * make — a red "overdue" badge on the list and the detail page, while the
+     * dashboard's overdue count and the overdue tab both excluded it. Two
+     * different answers about the same lead.
+     */
+    const leadId = await withOverdueFollowUp();
+    await api.post(
+      `/leads/${leadId}/stage`,
+      { stage: 'lost', lost_reason: 'בחרו בספק אחר' },
+      { as: officeStaff.authUserId, now: NOW },
+    );
+
+    const lead = expectData<LeadShape>(
+      await api.get(`/leads/${leadId}`, { as: officeStaff.authUserId, now: NOW }),
+    );
+
+    expect(lead.follow_up_bucket).toBe('none');
+    // The date itself is kept. "We were going to ring them on Monday and on
+    // Tuesday they said no" is worth keeping; it just stops being work.
+    expect(lead.next_follow_up_at).not.toBeNull();
+  });
+
+  it('reports no bucket once it is won', async () => {
+    const leadId = await withOverdueFollowUp();
+    await api.post(
+      `/leads/${leadId}/stage`,
+      { stage: 'won' },
+      { as: officeStaff.authUserId, now: NOW },
+    );
+
+    const lead = expectData<LeadShape>(
+      await api.get(`/leads/${leadId}`, { as: officeStaff.authUserId, now: NOW }),
+    );
+
+    expect(lead.follow_up_bucket).toBe('none');
+  });
+
+  it('agrees with the list filter that already excluded it', async () => {
+    const leadId = await withOverdueFollowUp();
+    const open = await openLead(officeStaff.authUserId, { business_name: 'עדיין פתוח' });
+    await api.post(
+      `/leads/${open.id}/follow-up`,
+      { at: '2026-09-01T06:00:00.000Z' },
+      { as: officeStaff.authUserId, now: NOW },
+    );
+    await api.post(
+      `/leads/${leadId}/stage`,
+      { stage: 'lost', lost_reason: 'לא ענו' },
+      { as: officeStaff.authUserId, now: NOW },
+    );
+
+    const everything = expectData<{ items: LeadShape[] }>(
+      await api.get('/leads', { as: officeStaff.authUserId, now: NOW }),
+    );
+    const overdue = expectData<{ items: LeadShape[] }>(
+      await api.get('/leads?follow_up=overdue', { as: officeStaff.authUserId, now: NOW }),
+    );
+
+    // Whatever list it appears in, the badge and the filter say the same thing.
+    const overdueInFullList = everything.items.filter(
+      (item) => item.follow_up_bucket === 'overdue',
+    );
+    expect(overdueInFullList.map((item) => item.id)).toEqual(overdue.items.map((item) => item.id));
+    expect(overdue.items.map((item) => item.id)).toEqual([open.id]);
+  });
+});

@@ -56,7 +56,7 @@ import {
   emailHref,
   followUpPresets,
   followUpTone,
-  localInputToInstant,
+  followUpInstantFrom,
   telephoneHref,
   whatsAppHref,
 } from '@/lib/crm';
@@ -121,9 +121,10 @@ async function setFollowUp(formData: FormData) {
   const id = textField(formData, 'lead_id');
   // A preset arrives as a ready instant; a typed date arrives as a local
   // wall-clock value with no zone and is converted in the business timezone.
-  const preset = optionalTextField(formData, 'at');
-  const typed = localInputToInstant(optionalTextField(formData, 'at_local'));
-  const at = preset ?? typed;
+  const at = followUpInstantFrom(
+    optionalTextField(formData, 'at'),
+    optionalTextField(formData, 'at_local'),
+  );
 
   if (at === null) {
     /*
