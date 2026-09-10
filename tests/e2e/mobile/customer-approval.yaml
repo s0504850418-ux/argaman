@@ -1,0 +1,55 @@
+# ARGAMAN — the customer approving extra time, on a device.
+#
+# The one flow in the customer app that commits somebody to a payment, and the
+# only one a site employee may not perform. The integration suite proves who
+# may approve and from which state; what needs a device is the rest of the
+# journey: that the notification arrives, that opening it lands on the right
+# record, and that the figure the customer is asked to agree to is the figure
+# on the screen.
+#
+# Runs against Staging, and writes a real approval into the Staging database.
+
+appId: co.il.argaman.argamancustomer
+env:
+  EMAIL: ${MAESTRO_ACCOUNT_OWNER_EMAIL}
+  PASSWORD: ${MAESTRO_ACCOUNT_OWNER_PASSWORD}
+---
+- launchApp:
+    clearState: true
+
+- tapOn:
+    id: 'email'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'password'
+- inputText: ${PASSWORD}
+- tapOn: 'כניסה'
+
+- assertVisible:
+    text: 'שלום.*'
+    timeout: 20000
+
+# The prompt on the home screen: something is waiting for a decision.
+- assertVisible: 'ממתין לאישורכם'
+- tapOn: 'ממתין לאישורכם'
+
+- assertVisible: 'ממתין להחלטתכם'
+- tapOn:
+    index: 0
+    text: '.*'
+
+# What is being agreed to, before agreeing to it.
+- assertVisible: 'עלות מוערכת'
+- assertVisible: 'תוספת זמן מוערכת'
+- assertVisible: 'הסיבה שנרשמה'
+
+- tapOn: 'אישור תוספת הזמן'
+- assertVisible: 'לאשר תוספת של.*'
+- tapOn: 'אישור'
+
+# The decision is recorded and the buttons are gone: it is no longer a
+# question.
+- assertVisible:
+    text: 'אושר'
+    timeout: 20000
+- assertNotVisible: 'אישור תוספת הזמן'

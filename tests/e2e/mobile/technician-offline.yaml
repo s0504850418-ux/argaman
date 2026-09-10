@@ -1,0 +1,66 @@
+# ARGAMAN — the offline scenario, on a device with the network taken away.
+#
+# OFFLINE_SYNC_SPEC.md section 9 lists the scenarios that must be covered, and
+# the offline suite under tests/offline already runs every one of them against
+# the real sync engine and a real database. What that suite cannot reach is the
+# device: whether the encrypted local database survives the app being killed,
+# whether the queue drains when the radio comes back, and whether a technician
+# standing in a basement can see what is still unsent.
+#
+# That is what this flow is for, and it is why it belongs on a real handset
+# rather than a simulator: airplane mode on a simulator is a setting, and on a
+# phone it is a radio.
+
+appId: co.il.argaman.argamantechnician
+env:
+  EMAIL: ${MAESTRO_TECHNICIAN_EMAIL}
+  PASSWORD: ${MAESTRO_TECHNICIAN_PASSWORD}
+---
+- launchApp:
+    clearState: true
+
+- tapOn:
+    id: 'email'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'password'
+- inputText: ${PASSWORD}
+- tapOn: 'כניסה'
+
+# Let the rolling window download before the network is taken away: the spec
+# caches today plus two days, and what was never fetched cannot be worked on.
+- assertVisible:
+    text: 'היום שלי'
+    timeout: 20000
+- tapOn: 'סנכרון'
+- assertVisible:
+    text: 'מסונכרן'
+    timeout: 30000
+
+- setAirplaneMode: enabled
+
+- tapOn:
+    index: 0
+    text: '.*ביקור.*'
+- tapOn:
+    index: 0
+    text: '.*'
+- tapOn: 'התחלת עבודה'
+
+# The change is legal offline and is queued, and the interface says so rather
+# than pretending it reached the server.
+- assertVisible: 'ממתין לסנכרון'
+
+# Force-quit mid-work: OFFLINE_SYNC_SPEC.md section 9 asks explicitly whether
+# the queue survives it.
+- stopApp
+- launchApp
+- assertVisible: 'ממתין לסנכרון'
+
+- setAirplaneMode: disabled
+- tapOn: 'סנכרון'
+
+- assertVisible:
+    text: 'מסונכרן'
+    timeout: 60000
+- assertNotVisible: 'ממתין לסנכרון'

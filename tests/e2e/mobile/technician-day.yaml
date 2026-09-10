@@ -1,0 +1,64 @@
+# ARGAMAN — the technician's day, on a device.
+#
+# PRE_IMPLEMENTATION_CHECKLIST.md section 9 chooses Maestro for mobile E2E and
+# limits it to the core vertical slice. This flow is the slice as a technician
+# lives it: sign in, find the day, work a ticket, photograph it, close it.
+#
+# Runs against Staging. It writes real rows into the Staging database and takes
+# a real photograph on the device, so it must never be pointed at Production.
+#
+# Prerequisites and the exact command: tests/e2e/README.md.
+
+appId: co.il.argaman.argamantechnician
+env:
+  EMAIL: ${MAESTRO_TECHNICIAN_EMAIL}
+  PASSWORD: ${MAESTRO_TECHNICIAN_PASSWORD}
+---
+- launchApp:
+    clearState: true
+    permissions:
+      # Granted up front so the run does not stall on a system dialogue the
+      # flow cannot see.
+      camera: allow
+      notifications: allow
+
+- assertVisible: 'כניסה לאזור הטכנאי'
+
+- tapOn:
+    id: 'email'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'password'
+- inputText: ${PASSWORD}
+- tapOn: 'כניסה'
+
+# The day view is the whole technician app: what is scheduled, in order.
+- assertVisible:
+    text: 'היום שלי'
+    timeout: 20000
+
+- tapOn:
+    index: 0
+    text: '.*ביקור.*'
+
+- assertVisible: 'הקריאות בביקור'
+- tapOn:
+    index: 0
+    text: '.*'
+
+# Working a ticket: start, then close. The state machine refuses a close
+# without a photograph, which is the next step rather than an error here.
+- tapOn: 'התחלת עבודה'
+- assertVisible: 'בטיפול'
+
+- tapOn: 'סיום העבודה'
+# The refusal is the point: a ticket cannot be closed without evidence.
+- assertVisible: 'נדרשת תמונה'
+
+- tapOn: 'צילום'
+- tapOn:
+    point: 50%, 85%
+- assertVisible: 'התמונה נשמרה'
+
+- tapOn: 'סיום העבודה'
+- assertVisible: 'הושלמה'

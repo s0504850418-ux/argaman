@@ -18,6 +18,10 @@ export default tseslint.config(
       // Deno-runtime entrypoints: linted by `deno lint`, not by the Node ESLint
       // toolchain, since they use Deno globals and URL/npm: import specifiers.
       'supabase/functions/**',
+      // End-to-end suites: written against Playwright and Maestro, which are
+      // installed on the machine that runs them rather than depended on here.
+      // See tests/e2e/README.md.
+      'tests/e2e/**',
     ],
   },
 
