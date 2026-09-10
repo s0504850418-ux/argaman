@@ -27,7 +27,7 @@ Status legend: **done** · **in progress** · **not started**
 | 12. Finance                          | done        | billing run, expenses, the Excel import flow and the dashboard   |
 | 13. Notifications                    | in progress | inbox and delivery worker done; external channels need credentials |
 | 14. Admin interface                  | done        | every operational area has a screen over the endpoints that exist  |
-| 15. Customer app                     | in progress | tickets, visits and ticket creation on the real API              |
+| 15. Customer app                     | done        | approvals, finance, SOS, plan, colleagues and the inbox           |
 | 16. Hardening                        | not started |                                                                 |
 
 ---
@@ -161,7 +161,7 @@ technician with no signal close a job they have genuinely finished.
 
 ## Interpretations applied
 
-Eight places where the specification left something for implementation time.
+Nine places where the specification left something for implementation time.
 Each was resolved in the narrowest way consistent with every document, and each
 is marked in the code.
 
@@ -267,6 +267,21 @@ plan change means the office already chooses the date new terms begin. The
 uniqueness that prevents a double invoice is keyed on the site and the period
 rather than on the plan version, so a mid-month change cannot bill the month
 twice.
+
+### 9. The customer half of the matrix has no `time_overages` read row
+
+`PERMISSION_MATRIX.md` gives a `primary_account_owner` the digital approval of
+an overage and names no read row, so the API layer refused them the record they
+were being asked to decide on — an authority to approve a spend without an
+authority to see it. The data layer had already resolved this the other way:
+`time_overages_select_account_owner` exists in the RLS migration, with the
+comment that the person who approves spend must be able to see what they are
+approving, and `overage_approvals_select_account_owner` sits beside it.
+
+Applied: read, for the account owner alone, bounded by their site access list.
+A `site_employee` is refused the record exactly as they are refused the
+decision. Found while building the customer app's approval screen, which cannot
+exist without it.
 
 ---
 
@@ -476,6 +491,46 @@ not placed.
 
 ---
 
+## The customer app, and the line it holds
+
+Ten screens over the same API the office uses, with one difference that shapes
+all of them: a customer sees their own sites and nothing else, and that is the
+server's doing rather than a filter written here.
+
+**The approval is the only thing that costs money.** It asks
+`evaluateOverageTransition` — the rule the server runs before it writes the
+approval — instead of restating who may approve spend. The decision carries the
+version it was made against, so an answer the office already recorded by
+telephone refuses it and hands back the current record. Approving and rejecting
+hold separate idempotency keys, because a retry must replay the same decision
+and never convert one into the other.
+
+**The two roles differ over money and nothing else.** A `site_employee` opens
+tickets, raises emergencies and reads the calendar. Finance, the plan, the
+approval queue and the colleague list are the account owner's, and where one of
+them would be, the screen names the person who can help instead of showing an
+empty list. The gate is courtesy: the API refuses these to a site employee, and
+so does RLS.
+
+**No offline layer, deliberately.** `OFFLINE_SYNC_SPEC.md` scopes offline to the
+technician app, and every one of its exclusions — live SOS state, an approval
+needing a live notification — is most of what this app does. A failed request
+says the connection failed and offers to try again; nothing is cached and
+nothing is queued, so no figure on this app is ever older than the request that
+fetched it.
+
+**Nothing is added up on the device.** The balance is the server's figure, and
+totalling the page here would produce a second number that disagrees with it as
+soon as the list paginates or a credit note exists. Business dates are split
+rather than parsed, so a March invoice never reads as February.
+
+**Absences are stated.** No payment is recorded, no visit is cancelled, no
+emergency is closed and no colleague is created, disabled or given a new
+password from this app — each because the authority belongs elsewhere or the
+endpoint does not exist. Every one of those places says so.
+
+---
+
 ## Deliberately not computed
 
 Two numbers the system does not invent, because inventing them would put a
@@ -504,8 +559,9 @@ Building it would add tables, permissions and screens beyond the frozen schema.
 Not building it leaves a confirmed MVP item unbuilt. Either way the MVP boundary
 moves, so this is a decision rather than an implementation detail.
 
-It blocks nothing before the Admin interface phase, so work continues in the
-meantime.
+It blocked nothing through phase 15. With the Admin interface and both mobile
+apps built, it is now the only frozen-scope item with no implementation at all,
+and the decision has to be made before the MVP boundary can be called settled.
 
 **What an SOS call-out costs.** Blocks the `sos` charge type and nothing else;
 everything around it is built and tested. A rate, a flat fee, or "quoted per
@@ -524,6 +580,22 @@ through the typed client so a changed response shape is a compile error, and
 the two pieces of real logic in it — the value formatters and the checklist item
 parser — have unit tests. The screens themselves are unexercised until a
 browser is available.
+
+**Device testing for both mobile apps.** Neither app has been run on a handset
+or a simulator here: Expo needs a device or an emulator image, and neither is
+available in this environment. The same substitutes apply — strict TypeScript,
+the typed client, and unit tests over every piece of logic that is not
+rendering — and the same gap remains. What specifically wants a real device on
+the customer side: the signed photo links rendering inside `Image`, the
+Hebrew right-to-left layout at a phone's width, and the session surviving a
+backgrounded app whose token refresh timer was suspended.
+
+**Photographs on a customer's ticket.** The customer app shows the
+technician's, and cannot add one. The upload path needs `expo-file-system` and
+`expo-image-manipulator`, which only the technician app depends on, and the
+frozen scope makes a photograph mandatory on completing work rather than on
+reporting a fault. Adding the two modules and reusing the existing pipeline is
+the whole of the work if the business wants it.
 
 **Creating a person.** Neither an employee nor a customer user can be created
 here, and for the same reason: the row references an auth identity, and issuing
