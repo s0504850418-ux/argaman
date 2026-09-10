@@ -159,17 +159,77 @@ describe('opening a request', () => {
     expect(sos.assigned_employee_id).toBe(technician.employeeId);
   });
 
-  it('refuses a site with no regular technician rather than picking one at random', async () => {
+  it('opens a request at a site with no regular technician, unassigned rather than guessed', async () => {
+    /*
+     * The frozen decision. A site nobody has ever visited has no regular
+     * technician, and the answer is not to refuse the emergency and not to
+     * pick somebody: the request is created exactly as any other and left
+     * unassigned, which is what places it in the office assignment queue.
+     */
     const response = await api.post(
       '/sos',
       { site_id: bareSiteId, description: 'אתר חדש' },
       { as: accountOwner.authUserId },
     );
 
-    expect(errorCode(response)).toBe('VALIDATION_FAILED');
-    expect((response.body as { error: { field: string } }).error.field).toBe(
-      'assigned_employee_id',
+    const created = expectData<SosRecord>(response);
+    expect(created.assigned_employee_id).toBeNull();
+    expect(created.status).toBe('open');
+    // The three-hour clock starts regardless. Waiting for a person to route it
+    // does not pause the commitment the customer was given.
+    expect(created.arrival_target_at).not.toBeNull();
+  });
+
+  it('lists an unassigned request as the office queue, and lets the office route it', async () => {
+    const created = expectData<SosRecord>(
+      await api.post(
+        '/sos',
+        { site_id: bareSiteId, description: 'ממתין לשיוך' },
+        { as: accountOwner.authUserId },
+      ),
     );
+
+    const queue = expectData<{ items: SosRecord[] }>(
+      await api.get('/sos?unassigned=1', { as: officeStaff.authUserId }),
+    );
+    expect(queue.items.map((item) => item.id)).toContain(created.id);
+
+    const assigned = expectData<SosRecord>(
+      await api.post(
+        `/sos/${created.id}/assign`,
+        { assigned_employee_id: otherTechnician.employeeId },
+        { as: officeStaff.authUserId },
+      ),
+    );
+    expect(assigned.assigned_employee_id).toBe(otherTechnician.employeeId);
+    // Assignment is not a state transition: the request was already open and
+    // stays open, because what was missing was a name and not a state.
+    expect(assigned.status).toBe('open');
+
+    const stillQueued = expectData<{ items: SosRecord[] }>(
+      await api.get('/sos?unassigned=1', { as: officeStaff.authUserId }),
+    );
+    expect(stillQueued.items.map((item) => item.id)).not.toContain(created.id);
+  });
+
+  it('never lets a technician route an emergency to a colleague', async () => {
+    const created = expectData<SosRecord>(
+      await api.post(
+        '/sos',
+        { site_id: bareSiteId, description: 'ממתין לשיוך' },
+        { as: accountOwner.authUserId },
+      ),
+    );
+
+    const response = await api.post(
+      `/sos/${created.id}/assign`,
+      { assigned_employee_id: otherTechnician.employeeId },
+      { as: technician.authUserId },
+    );
+
+    // The matrix mirrors visits (As): management, the office and a senior
+    // technician assign work. A technician claims, and does not delegate.
+    expect(errorCode(response)).toBe('ROLE_NOT_PERMITTED');
   });
 
   it('refuses a technician, who claims rather than opens', async () => {

@@ -165,3 +165,64 @@ export type BusinessEventType = (typeof BUSINESS_EVENT_TYPES)[number];
 
 export const CHECKLIST_ITEM_RESULTS = ['pass', 'fail', 'not_applicable'] as const;
 export type ChecklistItemResult = (typeof CHECKLIST_ITEM_RESULTS)[number];
+
+// ---------------------------------------------------------------------------
+// CRM — ERD.md section 14, added after the freeze.
+// ---------------------------------------------------------------------------
+
+export const LEAD_SOURCES = [
+  'website',
+  'whatsapp',
+  'phone',
+  'referral',
+  'outbound',
+  'other',
+] as const;
+export type LeadSource = (typeof LEAD_SOURCES)[number];
+
+/**
+ * STATE_MACHINES.md §8. The order of this array is the pipeline: a lead moves
+ * forward through it or out of it to `lost`, and never backwards.
+ */
+export const LEAD_STAGES = [
+  'new',
+  'contacted',
+  'needs_discovery',
+  'visit_meeting',
+  'quote_sent',
+  'negotiation',
+  'won',
+  'lost',
+] as const;
+export type LeadStage = (typeof LEAD_STAGES)[number];
+
+/** The stages that form the ordered pipeline, with the two outcomes removed. */
+export const LEAD_PIPELINE_STAGES = [
+  'new',
+  'contacted',
+  'needs_discovery',
+  'visit_meeting',
+  'quote_sent',
+  'negotiation',
+] as const;
+export type LeadPipelineStage = (typeof LEAD_PIPELINE_STAGES)[number];
+
+export const LEAD_ACTIVITY_TYPES = [
+  'created',
+  'details_changed',
+  'assignment_changed',
+  'stage_changed',
+  'follow_up_scheduled',
+  'follow_up_changed',
+  'follow_up_completed',
+  'note_added',
+  'quote_linked',
+  'won',
+  'lost',
+  'converted',
+] as const;
+export type LeadActivityType = (typeof LEAD_ACTIVITY_TYPES)[number];
+
+/** ERD.md section 14.5 — the push registry. */
+export const DEVICE_PLATFORMS = ['ios', 'android', 'web'] as const;
+export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];

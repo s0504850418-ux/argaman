@@ -4,6 +4,7 @@ import type {
   CustomerUserRole,
   EmployeeRole,
   IsoDate,
+  LeadStage,
   OverageStatus,
   QuoteOutcome,
   SosStatus,
@@ -16,6 +17,7 @@ import { RULE_OK, firstFailure, ruleFailure } from './rule-result.ts';
 import type { RuleResult } from './rule-result.ts';
 import {
   CHARGE_MACHINE,
+  LEAD_MACHINE,
   OVERAGE_MACHINE,
   QUOTE_MACHINE,
   SOS_MACHINE,
@@ -442,5 +444,80 @@ export function evaluateChargeTransition(input: ChargeTransitionInput): RuleResu
     );
   }
 
+  return RULE_OK;
+}
+
+// ---------------------------------------------------------------------------
+// Lead — STATE_MACHINES.md section 8
+// ---------------------------------------------------------------------------
+
+export interface LeadStageTransitionInput {
+  from: LeadStage;
+  to: LeadStage;
+  actor: TransitionActor;
+  /** Free text, required when the lead is being marked lost. */
+  lostReason: string | null;
+}
+
+/**
+ * Moving a lead along the pipeline.
+ *
+ * Two conditions beyond the shape of the move:
+ *
+ *   * Only management and the office may move one at all. That is the CRM row
+ *     in the matrix, mirrored here rather than assumed, so an offline or
+ *     scripted caller reaches the same verdict as a screen would.
+ *   * `lost` needs a reason. A pipeline full of leads that went cold for
+ *     reasons nobody wrote down is the one thing a CRM cannot be allowed to
+ *     become, and the table refuses it too.
+ */
+export function evaluateLeadStageTransition(input: LeadStageTransitionInput): RuleResult {
+  const shape = checkShape(LEAD_MACHINE, input.from, input.to);
+  if (!shape.ok) return shape;
+
+  if (input.actor.kind !== 'employee') {
+    return notPermitted('ניהול לידים מתבצע על ידי צוות ארגמן.');
+  }
+  if (input.actor.role !== 'owner_admin' && input.actor.role !== 'office_staff') {
+    return notPermitted('ניהול לידים מתבצע על ידי המשרד או ההנהלה.');
+  }
+
+  if (input.to === 'lost' && (input.lostReason === null || input.lostReason.trim() === '')) {
+    return ruleFailure(
+      API_ERROR_CODES.VALIDATION_FAILED,
+      'יש לציין מדוע הליד נסגר ללא עסקה.',
+      'lost_reason',
+    );
+  }
+
+  return RULE_OK;
+}
+
+/**
+ * Whether a lead may be turned into a customer.
+ *
+ * Kept apart from the stage machine on purpose: winning is one act and
+ * converting is another, and `STATE_MACHINES.md` section 8 says so in as many
+ * words. A won lead that nobody has converted yet is a normal, expected state
+ * — somebody still has to agree the site details before an operational record
+ * exists.
+ */
+export function evaluateLeadConversion(input: {
+  stage: LeadStage;
+  actor: TransitionActor;
+}): RuleResult {
+  if (input.actor.kind !== 'employee') {
+    return notPermitted('המרת ליד ללקוח מתבצעת על ידי צוות ארגמן.');
+  }
+  if (input.actor.role !== 'owner_admin' && input.actor.role !== 'office_staff') {
+    return notPermitted('המרת ליד ללקוח מתבצעת על ידי המשרד או ההנהלה.');
+  }
+  if (input.stage !== 'won') {
+    return ruleFailure(
+      API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+      'רק ליד שנסגר בהצלחה ניתן להמיר ללקוח.',
+      'stage',
+    );
+  }
   return RULE_OK;
 }

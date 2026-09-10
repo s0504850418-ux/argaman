@@ -19,7 +19,8 @@ export interface SosSummary {
   id: string;
   site_id: string;
   site_name: string;
-  assigned_employee_id: string;
+  /** Null at a site with no visit history: the office routes it by hand. */
+  assigned_employee_id: string | null;
   claimed_by_employee_id: string | null;
   escalated_to_employee_id: string | null;
   status: SosStatus;
@@ -60,6 +61,12 @@ export interface ListSosParams {
    * parameter is the only way to say "no".
    */
   open_only?: true | undefined;
+  /**
+   * The urgent assignment queue: emergencies at a site with no visit history,
+   * created unassigned and waiting for a person to route them. Sent only when
+   * true, for the same reason as `open_only`.
+   */
+  unassigned?: true | undefined;
   cursor?: string | null | undefined;
   limit?: number | undefined;
 }
@@ -109,6 +116,23 @@ export async function claimSos(
   options: RequestOptions = {},
 ): Promise<SosSummary> {
   const response = await client.post<SosSummary>(`/sos/${sosId}/claim`, body, options);
+  return response.data;
+}
+
+/**
+ * Routes an emergency by hand.
+ *
+ * For a request created with nobody to route it to, and for one that reached
+ * the wrong person. Not a status change: the request is already open and its
+ * clock is already running.
+ */
+export async function assignSos(
+  client: ApiClient,
+  sosId: string,
+  body: { assigned_employee_id: string; note?: string | null; client_change_id?: string | null },
+  options: RequestOptions = {},
+): Promise<SosSummary> {
+  const response = await client.post<SosSummary>(`/sos/${sosId}/assign`, body, options);
   return response.data;
 }
 

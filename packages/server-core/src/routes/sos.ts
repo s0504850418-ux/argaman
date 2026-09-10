@@ -13,6 +13,7 @@ import type {
   SosStatus,
 } from '@argaman/shared-types';
 import {
+  assignSosSchema,
   claimSosSchema,
   createSosSchema,
   escalateSosSchema,
@@ -21,6 +22,7 @@ import {
   updateSosStatusSchema,
 } from '@argaman/shared-validation';
 import type {
+  AssignSosInput,
   CreateSosInput,
   EscalateSosInput,
   ListSosQuery,
@@ -61,7 +63,8 @@ interface SosRow {
   id: string;
   site_id: string;
   site_name: string;
-  assigned_employee_id: string;
+  /** Null when the site had no visit history to route from. */
+  assigned_employee_id: string | null;
   claimed_by_employee_id: string | null;
   escalated_to_employee_id: string | null;
   status: SosStatus;
@@ -170,15 +173,27 @@ async function findRegularTechnician(sql: SqlExecutor, siteId: string): Promise<
   return rows[0]?.employee_id ?? null;
 }
 
-/** Everyone the broadcast reaches: the routed technician, seniors, management. */
+/**
+ * Everyone the broadcast reaches: the routed technician, seniors, management.
+ *
+ * With nobody routed — a site with no visit history — the office joins the
+ * audience. That is the whole of the "urgent assignment queue": the people who
+ * can assign a technician hear at the same moment as the people who could take
+ * the call, rather than the request waiting silently for somebody to refresh a
+ * screen.
+ */
 async function findSosAudience(
   sql: SqlExecutor,
-  assignedEmployeeId: string,
+  assignedEmployeeId: string | null,
 ): Promise<{ id: string }[]> {
   return sql.query<{ id: string }>(
     `select distinct id from public.employees
       where status = 'active' and deleted_at is null
-        and (id = $1 or role in ('senior_technician', 'owner_admin'))`,
+        and (
+          id = $1::uuid
+          or role in ('senior_technician', 'owner_admin')
+          or ($1::uuid is null and role = 'office_staff')
+        )`,
     [assignedEmployeeId],
   );
 }
@@ -213,18 +228,23 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
     // caller choose who gets sent, which is the office's decision.
     const requested =
       context.actor.kind === 'employee' ? (body.assigned_employee_id ?? null) : null;
-    const assignedEmployeeId = requested ?? (await findRegularTechnician(database, siteId));
 
-    if (assignedEmployeeId === null) {
-      throw new ApiError(
-        API_ERROR_CODES.VALIDATION_FAILED,
-        'לא נמצא טכנאי אחראי לאתר זה. פנו למשרד.',
-        {
-          field: 'assigned_employee_id',
-          cause: `site ${siteId} has no assignment history to route an SOS to`,
-        },
-      );
-    }
+    /*
+     * A site with no visit history has no regular technician.
+     *
+     * Frozen decision: **do not guess one.** The request is created exactly as
+     * any other — same state, same three-hour clock, same broadcast — and left
+     * unassigned, which is what places it in the office and management urgent
+     * assignment queue. Somebody routes it with POST /sos/:id/assign.
+     *
+     * The alternative this replaces was refusing the request and telling the
+     * caller to telephone, which turned an emergency into a dead end at
+     * precisely the moment it mattered most. Routing to an arbitrary available
+     * technician was never on the table: no availability or geographic rule
+     * has been defined, and inventing one would send somebody to a site nobody
+     * chose them for.
+     */
+    const assignedEmployeeId = requested ?? (await findRegularTechnician(database, siteId));
 
     const requestedAt = context.now;
     const arrivalTarget = sosArrivalTarget(requestedAt);
@@ -567,6 +587,9 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
           and ($1::uuid is null or s.site_id = $1::uuid)
           and ($2::text is null or s.status::text = $2::text)
           and ($3::boolean is not true or s.status <> 'resolved')
+          -- The urgent assignment queue: emergencies at a site with no visit
+          -- history, waiting for a person to route them.
+          and ($9::boolean is not true or s.assigned_employee_id is null)
           and ($4::boolean or s.site_id = any($5::uuid[]))
           -- A technician sees the calls routed to them, taken by them, or
           -- escalated to them, and no others.
@@ -588,6 +611,7 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
         technicianId,
         decodeSingleCursor(query.cursor),
         query.limit,
+        query.unassigned ?? null,
       ],
     );
 
@@ -712,12 +736,119 @@ function serialiseSos(request: SosRow) {
   };
 }
 
+/**
+ * Routing an emergency by hand.
+ *
+ * Added with the frozen decision on a site with no previous technician. Such a
+ * request is created unassigned and waits here until a person decides who
+ * goes — the office, a senior technician or management, which is exactly the
+ * authority that already assigns a technician to a visit.
+ *
+ * Assignment is **not** a state transition, and treating it as one would be
+ * wrong in a way that costs time: an unassigned request is already `open`, its
+ * three-hour clock started when it was raised, and the broadcast has already
+ * gone out. What is missing is a name, not a state.
+ *
+ * A resolved request cannot be reassigned. Everything before that can: a
+ * misrouted emergency at a site whose regular technician has left is a real
+ * situation, and refusing to correct it would leave the office with no answer
+ * but to raise a second one.
+ */
+export const assignSosRoute: RouteDefinition<AssignSosInput, never> = {
+  method: 'POST',
+  pattern: '/sos/:id/assign',
+  bodySchema: assignSosSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const request = await loadSos(database, params['id']!);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'sos_requests',
+      action: 'assign',
+      siteId: asBranded<SiteId>(request.site_id),
+    });
+
+    if (request.status === 'resolved') {
+      throw new ApiError(
+        API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+        'קריאת החירום כבר טופלה ואין למי לשייך אותה.',
+      );
+    }
+
+    const technicians = await database.query<{ id: string }>(
+      `select id from public.employees
+        where id = $1 and status = 'active' and deleted_at is null
+          and role in ('technician', 'senior_technician')`,
+      [body.assigned_employee_id],
+    );
+    if (technicians[0] === undefined) {
+      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'יש לבחור טכנאי פעיל.', {
+        field: 'assigned_employee_id',
+      });
+    }
+
+    const updated = await database.transaction(async (tx) => {
+      await tx.query(`update public.sos_requests set assigned_employee_id = $2 where id = $1`, [
+        request.id,
+        body.assigned_employee_id,
+      ]);
+
+      await writeSosEscalationEvent(tx, context, {
+        sosRequestId: request.id,
+        eventType: 'created',
+        previousState: request.status,
+        newState: request.status,
+        detail: body.note ?? 'שיוך טכנאי ידני',
+      });
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.SOS_ASSIGNED,
+        entityType: 'sos_requests',
+        entityId: request.id,
+        siteId: asBranded<SiteId>(request.site_id),
+        previousValue: { assigned_employee_id: request.assigned_employee_id },
+        newValue: { assigned_employee_id: body.assigned_employee_id },
+      });
+
+      const eventId = await recordBusinessEvent(tx, {
+        type: 'sos_created',
+        relatedEntityType: 'sos_requests',
+        relatedEntityId: request.id,
+        siteId: asBranded<SiteId>(request.site_id),
+        payload: { assigned_employee_id: body.assigned_employee_id, manual_assignment: true },
+      });
+
+      // The person now expected to go is told directly. Without this the
+      // assignment would be a database change nobody is aware of.
+      await queueNotifications(tx, {
+        businessEventId: eventId,
+        title: 'שויכה אליכם קריאת חירום',
+        body: request.description ?? 'נדרש טכנאי באתר',
+        recipients: [
+          {
+            type: 'employee' as const,
+            id: body.assigned_employee_id,
+            channels: SOS_BROADCAST_CHANNELS,
+          },
+        ],
+      });
+
+      return loadSos(tx, request.id);
+    });
+
+    return { status: 200, body: success(serialiseSos(updated), meta) };
+  },
+};
+
 export const sosRoutes = [
   createSosRoute,
   listSosRoute,
   getSosRoute,
   claimSosRoute,
   escalateSosRoute,
+  assignSosRoute,
   markSosArrivedRoute,
   updateSosStatusRoute,
 ];

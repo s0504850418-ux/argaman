@@ -110,3 +110,21 @@ export const MAX_PAGE_SIZE = 200;
 export const MONEY_SCALE = 2;
 export const MONEY_PRECISION = 12;
 export const DEFAULT_CURRENCY = 'ILS';
+
+/**
+ * What an SOS call-out costs. Confirmed business price.
+ *
+ * 500 ILS per hour, with 500 ILS as the minimum charge — which means any
+ * call-out of an hour or less is 500, since the minimum and one hour are the
+ * same figure.
+ *
+ * What is **not** decided, and is deliberately not guessed here: how a partial
+ * hour beyond the first is treated. Rounding up to the next hour, rounding to
+ * the nearest quarter and billing the exact minutes are all defensible and all
+ * produce different invoices, and nothing in any frozen document chooses one.
+ * `sosCallOutPrice` in @argaman/business-rules therefore prices what it can and
+ * refuses the rest by name rather than inventing a rule — see
+ * SOS_PARTIAL_HOUR_POLICY there.
+ */
+export const SOS_HOURLY_RATE = '500.00';
+export const SOS_MINIMUM_CHARGE = '500.00';

@@ -21,19 +21,33 @@ import {
  * recorded it.
  */
 
-export const createQuoteSchema = z.object({
-  site_id: uuidSchema,
-  source: z.enum(QUOTE_SOURCES),
-  description: nonEmptyText(2000, 'תיאור העבודה'),
-  /**
-   * Standard pricing needs no management approval; a custom price does, and
-   * must have it before the quote can be recorded as closed.
-   */
-  is_standard: z.boolean().default(true),
-  /** The quoted figure, when it is known at the time the quote is opened. */
-  agreed_price: moneySchema.nullish(),
-  client_change_id: clientChangeIdSchema.nullish(),
-});
+export const createQuoteSchema = z
+  .object({
+    /**
+     * The site the work is for, when there is one.
+     *
+     * Nullable since the CRM pass: a lead must be able to reach `quote sent`
+     * before it is a customer, and a lead has no site. Exactly one of the two
+     * is required — a quote for nobody is not a quote.
+     */
+    site_id: uuidSchema.nullish(),
+    /** The CRM lead the work is for, when the customer does not exist yet. */
+    lead_id: uuidSchema.nullish(),
+    source: z.enum(QUOTE_SOURCES),
+    description: nonEmptyText(2000, 'תיאור העבודה'),
+    /**
+     * Standard pricing needs no management approval; a custom price does, and
+     * must have it before the quote can be recorded as closed.
+     */
+    is_standard: z.boolean().default(true),
+    /** The quoted figure, when it is known at the time the quote is opened. */
+    agreed_price: moneySchema.nullish(),
+    client_change_id: clientChangeIdSchema.nullish(),
+  })
+  .refine((value) => (value.site_id == null) !== (value.lead_id == null), {
+    message: 'יש לשייך את ההצעה לאתר או לליד — לא לשניהם ולא לאף אחד.',
+    path: ['site_id'],
+  });
 
 export type CreateQuoteInput = z.infer<typeof createQuoteSchema>;
 
@@ -68,6 +82,8 @@ export type RecordQuoteOutcomeInput = z.infer<typeof recordQuoteOutcomeSchema>;
 
 export const listQuotesQuerySchema = paginationSchema.extend({
   site_id: uuidSchema.nullish(),
+  /** Quotes raised against one CRM lead. */
+  lead_id: uuidSchema.nullish(),
   outcome: z.enum(QUOTE_OUTCOMES).nullish(),
   /** Only the ones still open. What a follow-up list shows. */
   pending_only: z.coerce.boolean().nullish(),

@@ -133,8 +133,15 @@ export default async function QuotesPage({
 
   const columns: readonly Column<QuoteSummary>[] = [
     {
-      header: 'אתר',
-      cell: (quote) => <RowLink href={`/quotes/${quote.id}`} label={quote.site_name} />,
+      // A quote belongs to a site or to a lead that is not a customer yet, so
+      // the column names whichever it has rather than assuming a site.
+      header: 'אתר או ליד',
+      cell: (quote) => (
+        <RowLink
+          href={`/quotes/${quote.id}`}
+          label={quote.site_name ?? quote.lead_business_name ?? 'ללא שיוך'}
+        />
+      ),
     },
     { header: 'העבודה', cell: (quote) => quote.description },
     { header: 'מקור', cell: (quote) => QUOTE_SOURCE_LABELS[quote.source] },

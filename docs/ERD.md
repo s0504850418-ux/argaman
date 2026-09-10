@@ -162,7 +162,7 @@ General conventions:
 ### `sos_requests`
 - `id` PK
 - `site_id` FK
-- `assigned_employee_id` FK (the regular technician, default routing target)
+- `assigned_employee_id` FK **NULL** (the regular technician, default routing target). **Amended by the CRM/foundations pass — see §14.4.** Nullable because a site with no visit history has no regular technician to route to. Such a request is created normally and left unassigned, which is what places it in the office/management urgent assignment queue; a technician is attached later by `POST /sos/:id/assign`. The system never guesses one.
 - `status` — see STATE_MACHINES.md
 - `requested_at`
 - `arrival_target_at` (requested_at + 3h business SLA)
@@ -202,7 +202,8 @@ General conventions:
 
 ### `quotes`
 - `id` PK
-- `site_id` FK
+- `site_id` FK **NULL** — **amended by the CRM pass, see §14.3.** A quote may belong to an operational site *or* to a pre-customer `leads` row, so exactly one of the two was not enough: at conversion a lead's quote gains a `site_id` while keeping its `lead_id`, which is what keeps it billable and historically traceable at the same time. Constraint is therefore `CHECK (site_id IS NOT NULL OR lead_id IS NOT NULL)`.
+- `lead_id` FK → leads, NULL — **added by the CRM pass.** Set when the quote was raised against a lead rather than an existing site.
 - `source` ENUM: technician_identified | customer_requested
 - `description`
 - `is_standard` BOOLEAN (true = standard plan/pricing, no management approval needed; false = custom, requires management approval before closing)
@@ -334,12 +335,16 @@ General conventions:
 - `ticket_attachments`: same pattern on `uploaded_by_customer_user_id` / `uploaded_by_employee_id`.
 - `time_overages`: `CHECK ( (visit_id IS NOT NULL)::int + (ticket_id IS NOT NULL)::int + (sos_request_id IS NOT NULL)::int = 1 )` — exactly one source.
 - `overage_approvals`: `CHECK ( (approved_by_customer_user_id IS NOT NULL)::int + (approved_by_employee_id IS NOT NULL)::int = 1 )`.
+- `device_tokens` (§14.5): same pattern on `owner_employee_id` / `owner_customer_user_id`, plus a check that `owner_type` agrees with whichever is set.
+- `quotes` (§14.3): **not** exactly-one. `CHECK (site_id IS NOT NULL OR lead_id IS NOT NULL)` — a converted lead's quote legitimately carries both.
 - `charges`: `charge_type` + `source_id` pair must resolve to exactly one existing row in the corresponding source table — enforced at the application/service layer (a single polymorphic FK cannot carry a native DB-level FK constraint across multiple target tables); covered by a mandatory integration test per `PERMISSION_MATRIX.md` enforcement notes.
 
 ### Unique assignments / duplicate prevention
 - `visit_assignments`: `UNIQUE (visit_id, employee_id)` — a technician cannot be double-assigned to the same visit.
 - `customer_user_site_access`: `UNIQUE (customer_user_id, site_id)`.
-- `tickets`, `sos_requests`, `time_overages`, `charges`: each carries a nullable `client_change_id UUID` column with a `UNIQUE` index where present — this is the database-level backstop for the API-layer `Idempotency-Key` mechanism (`API_CONTRACTS.md` §5) and the offline `client_change_id` mechanism (`OFFLINE_SYNC_SPEC.md` §3), so a retried/replayed request cannot create a duplicate row even if the application-layer idempotency check is somehow bypassed.
+- `leads` (§14.1): `UNIQUE (converted_site_id) WHERE converted_site_id IS NOT NULL` — a retried conversion cannot produce a second site.
+- `device_tokens` (§14.5): `UNIQUE (token)` — one row per installation, moved rather than duplicated when the device changes hands.
+- `tickets`, `sos_requests`, `time_overages`, `charges`, `leads`: each carries a nullable `client_change_id UUID` column with a `UNIQUE` index where present — this is the database-level backstop for the API-layer `Idempotency-Key` mechanism (`API_CONTRACTS.md` §5) and the offline `client_change_id` mechanism (`OFFLINE_SYNC_SPEC.md` §3), so a retried/replayed request cannot create a duplicate row even if the application-layer idempotency check is somehow bypassed.
 
 ### Non-negative money values
 - `CHECK (amount >= 0)` on: `site_plans.monthly_price`, `charges.amount`, `charges.vat_amount`, `payments.amount`, `expenses.amount`, `time_overages.estimated_extra_cost`, `quotes.agreed_price`, `credit_notes.amount`.
@@ -352,6 +357,99 @@ General conventions:
 
 ### Row-Level Security anchor columns
 Every table above that is tenant-scoped carries (directly or via a one-hop join) a resolvable `site_id` for RLS policy purposes. Tables without a direct `site_id` column (e.g. `overage_approvals`, `ticket_status_history`, `sos_escalation_log`) resolve tenant scope via their parent FK (`time_overage_id` → `time_overages.visit_id/ticket_id/sos_request_id` → `site_id`, etc.) — each such join path must have a corresponding RLS policy and a negative-case test per `PERMISSION_MATRIX.md` enforcement notes, not just the directly-scoped tables.
+
+---
+
+## 14. CRM (Leads) — added after the freeze
+
+`PRE_IMPLEMENTATION_CHECKLIST.md` §2 confirms "Leads/CRM included in MVP", and no
+other frozen document ever gave it a table, a permission row or an endpoint.
+This section closes that gap. Everything here is **additive**: no existing
+column changes meaning, and the two amendments made to existing tables (§14.3
+and §14.4) only widen a `NOT NULL` to nullable, which no existing row violates.
+
+CRM lives in the same database as the operational system, and there is
+deliberately **no second customer store**. A lead is a record of a conversation
+before the business relationship exists; the moment it exists, the operational
+`customers` / `sites` / `customer_users` tables own it, and the lead keeps a
+pointer to them.
+
+### 14.1 `leads`
+- `id` PK
+- `business_name` (required — the only required field, because a lead arriving from a web form or a WhatsApp message may carry nothing else yet)
+- `contact_name`, `phone`, `email`, `address`, `service_area` — all NULL-able
+- `source` ENUM: website | whatsapp | phone | referral | outbound | other
+- `notes` — free text, the current state of the conversation
+- `assigned_employee_id` FK → employees, NULL — **a lead may exist unassigned, and nothing assigns one automatically.** Assignment is a deliberate manual act.
+- `stage` ENUM: new | contacted | needs_discovery | visit_meeting | quote_sent | negotiation | won | lost — see `STATE_MACHINES.md` §8
+- `next_follow_up_at` TIMESTAMPTZ NULL — the single "next action" date. Past follow-ups are not rows; they are entries in `lead_activities`, which is where the history of the conversation is read.
+- `lost_reason` TEXT NULL — required when `stage = 'lost'`
+- `won_at`, `lost_at` TIMESTAMPTZ NULL
+- `converted_customer_id` FK → customers NULL, `converted_site_id` FK → sites NULL, `converted_at` TIMESTAMPTZ NULL — the operational records this lead became. All three are set together or none of them is.
+- `created_by_employee_id` FK → employees
+- `client_change_id` UUID NULL (unique where present — the idempotency backstop, same mechanism as every other business-critical create)
+- `version` INTEGER — optimistic concurrency, same as `tickets` / `sos_requests` / `time_overages`
+- `created_at`, `updated_at`, `deleted_at`
+
+Constraints:
+- `CHECK (stage <> 'lost' OR (lost_reason IS NOT NULL AND length(btrim(lost_reason)) > 0))`
+- `CHECK (stage <> 'lost' OR lost_at IS NOT NULL)` and `CHECK (stage <> 'won' OR won_at IS NOT NULL)`
+- `CHECK` — the three conversion columns are all NULL or all populated
+- `CHECK (converted_at IS NULL OR stage = 'won')` — a lead cannot become a customer without first being won
+- `UNIQUE (converted_site_id) WHERE converted_site_id IS NOT NULL` — the database half of "retrying conversion cannot create a second site"
+
+Tenant note: a lead has **no `site_id` and no tenant**, because it is not yet
+anybody's customer. It belongs to the Argaman tenant, exactly as `employees`
+and `audit_log` do, and no customer-side role can read one under any
+circumstance.
+
+### 14.2 `lead_activities` (append-only)
+- `id` PK
+- `lead_id` FK → leads
+- `activity_type` ENUM: created | details_changed | assignment_changed | stage_changed | follow_up_scheduled | follow_up_changed | follow_up_completed | note_added | quote_linked | won | lost | converted
+- `actor_employee_id` FK NULL (NULL for a system-generated entry)
+- `body` TEXT NULL — the note, where the activity is a note
+- `previous_value`, `new_value` JSONB NULL — **the changed fields only, never a copy of the record.** A lead's notes and contact details are not duplicated into history on every edit; what is kept is which field moved and between which two values.
+- `occurred_at`, `created_at`
+
+No UPDATE and no DELETE, enforced by trigger, the same way `audit_log`,
+`business_events` and `sos_escalation_log` are. This is the CRM's own timeline;
+`audit_log` still receives the significant actions separately, because the two
+answer different questions (§12).
+
+### 14.3 `quotes` — amended for pre-customer leads
+See the amended field list in §7. The mismatch this closes, stated plainly
+rather than hidden: **the existing quote model is anchored to `site_id NOT
+NULL`, and a lead has no site.** A lead must be able to reach `quote_sent`
+before it is a customer, so:
+
+- `site_id` becomes nullable, `lead_id` is added, and `CHECK (site_id IS NOT NULL OR lead_id IS NOT NULL)` replaces the implicit "always a site".
+- Every existing quote rule is untouched: standard versus non-standard pricing, management approval before a non-standard quote can be recorded as closed, the deal being closed outside the system, and the `pending → accepted | declined` outcome machine.
+- **A lead quote is not billable while it is only a lead quote.** The billing run reads `charges.site_id`, which cannot be NULL, so `billQuotes` skips any quote with no site. Conversion sets `site_id` on the lead's quotes, and the accepted ones become billable at that moment — which is the correct business moment, since there was nobody to invoice before it.
+
+### 14.4 `sos_requests` — amended for a site with no technician history
+See §6. `assigned_employee_id` becomes nullable so that an emergency at a site
+nobody has visited is *created* rather than refused. It is routed to the
+office/management urgent assignment queue instead of to a guessed technician.
+
+### 14.5 `device_tokens` — the push registry
+Added by the same pass, closing the other gap the readiness audit recorded: the
+ERD defined no table for device registrations, so push could not send even with
+a credential.
+
+- `id` PK
+- `owner_type` ENUM: employee | customer_user, with `owner_employee_id` / `owner_customer_user_id` (exactly one populated, matching `owner_type` — the same polymorphic pattern as `notification_deliveries`)
+- `platform` ENUM: ios | android | web
+- `token` TEXT — **`UNIQUE`**, because a token identifies one installation of the app on one device. Re-registering a token that belonged to somebody else moves it rather than duplicating it, which is what makes a shared handset safe.
+- `device_name`, `app_version` TEXT NULL — operational metadata only. No advertising identifier, no location, nothing that is not needed to tell two of a person's devices apart in a support call.
+- `last_seen_at`, `revoked_at` TIMESTAMPTZ, `created_at`, `updated_at`
+
+Multiple devices per user are supported by construction. Rotation is an upsert
+on `token`. Logout and account disablement revoke; a revoked row is kept rather
+than deleted, so "this device stopped receiving on this date" stays answerable.
+The table has RLS enabled and **no policy at all** — it is server-owned, and no
+client, not even the token's own owner, reads it directly. No provider
+credential is ever stored here or anywhere a client can reach.
 
 ---
 

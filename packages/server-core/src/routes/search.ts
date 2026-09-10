@@ -1,7 +1,7 @@
 import { searchQuerySchema } from '@argaman/shared-validation';
 import type { SearchQuery } from '@argaman/shared-validation';
 
-import { assertAuthorized } from '../authorization.ts';
+import { assertAuthorized, checkAuthorization } from '../authorization.ts';
 import { success } from '../http.ts';
 import { toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -25,6 +25,12 @@ import type { RouteDefinition } from '../router.ts';
  * knows is where it is or when it is, so a visit matches on its site or on its
  * date — and the group stays useful rather than being dropped for want of a
  * column to match.
+ *
+ * A fifth group was added with CRM: leads. It is the group somebody most often
+ * wants when a company name returns nothing — "we spoke to them last spring"
+ * is a lead, not a customer — and it is the only group here that is narrower
+ * than the search row itself, because `global_search` reaches a senior
+ * technician and `leads` does not.
  *
  * Every group excludes soft-deleted rows. A deleted record is not a search
  * result; it is history, and the audit log is where history is read.
@@ -55,6 +61,16 @@ interface TicketHit {
   site_id: string;
   site_name: string;
   created_at: Date;
+}
+
+interface LeadHit {
+  id: string;
+  business_name: string;
+  contact_name: string | null;
+  phone: string | null;
+  stage: string;
+  source: string;
+  converted_site_id: string | null;
 }
 
 interface VisitHit {
@@ -120,6 +136,39 @@ export const globalSearchRoute: RouteDefinition<never, SearchQuery> = {
       [term, limit],
     );
 
+    /*
+     * Leads, but only for the roles that hold the CRM row.
+     *
+     * `global_search` is granted to a senior technician as well as to
+     * management and the office, and `leads` is not. So the group is asked for
+     * conditionally rather than filtered afterwards: a senior technician
+     * searching for a company name gets the customers and sites they may
+     * already read, and no group at all for the one they may not — which is
+     * the same answer they would get from the lead endpoints directly.
+     */
+    const mayReadLeads = checkAuthorization({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'leads',
+      action: 'read',
+    }).allowed;
+
+    const leads = mayReadLeads
+      ? await database.query<LeadHit>(
+          `select l.id, l.business_name, l.contact_name, l.phone, l.stage::text as stage,
+                  l.source::text as source, l.converted_site_id
+             from public.leads l
+            where l.deleted_at is null
+              and (position(lower($1) in lower(l.business_name)) > 0
+                or position(lower($1) in lower(coalesce(l.contact_name, ''))) > 0
+                or position(lower($1) in lower(coalesce(l.phone, ''))) > 0
+                or position(lower($1) in lower(coalesce(l.email, ''))) > 0)
+            order by l.created_at desc
+            limit $2`,
+          [term, limit],
+        )
+      : [];
+
     const visits = await database.query<VisitHit>(
       `select v.id, v.site_id, s.name as site_name, v.scheduled_date,
               v.scheduled_start_time, v.status::text as status
@@ -146,6 +195,10 @@ export const globalSearchRoute: RouteDefinition<never, SearchQuery> = {
             site_count: Number(row.site_count),
           })),
           sites,
+          // Present but empty for a role that may search and may not read
+          // leads, so a client can render the group without branching on who
+          // is signed in.
+          leads,
           tickets: tickets.map((row) => ({
             id: row.id,
             title: row.title,

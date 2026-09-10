@@ -52,6 +52,8 @@ Allowed transitions:
 
 Explicitly forbidden: `resolved` → anything (terminal). Escalation can only be triggered by the assigned technician, never skipped directly to senior without a `claimed` state first.
 
+Note (frozen decision, added after the freeze): **a site with no previous technician gets no guess.** The request is created and escalated exactly as any other, in state `open` with `assigned_employee_id` null, and it sits in the office/management urgent assignment queue until somebody assigns a technician through `POST /sos/:id/assign`. Assignment is not a state transition — an unassigned request is already `open`, its three-hour clock is already running, and the broadcast has already reached every senior technician and management. No availability heuristic and no geographic rule is applied, because none has been defined.
+
 Reminder/escalation timer logic (not a status per se, but governs `sos_escalation_log` events): reminders fire on a schedule until `claimed`; arriving after the 3-hour SLA (specifically from the 4th hour onward) triggers an automatic compensation flag on the eventual `charges` record — this is a side-effect, not a state transition.
 
 ---
@@ -86,6 +88,8 @@ Allowed transitions:
 
 Note: if `is_standard = false` (non-standard/custom pricing), a `management_approved_by` value is required **before** the quote can be sent/recorded as closed — enforced at API layer, not just documented.
 
+Note (CRM pass): a quote may now belong to a pre-customer `leads` row instead of a `site` (`ERD.md` §14.3). **None of the rules above changes.** The same states, the same management approval, the same "closed outside the system and recorded here". The one consequence is downstream rather than in this machine: an accepted quote becomes billable only once it has a site, which happens at conversion.
+
 ---
 
 ## 6. Charge
@@ -105,3 +109,27 @@ Explicitly forbidden: no transition back to `unpaid` once `paid` (correction req
 Not a status-transition state machine — governed by **insert-new-row, close-previous-row** versioning (see ERD.md `site_plans`). Business rules enforced at API layer:
 - Downgrade not permitted — only upgrade or lateral (freeze) changes.
 - Any change requires the "1 month notice" business rule to be respected (enforced as a `valid_from` date ≥ today + 30 days for standard changes; freeze may have different lead time per the customer-specific negotiation already established).
+
+---
+
+## 8. Lead (CRM) — added after the freeze
+
+States: `new` → `contacted` → `needs_discovery` → `visit_meeting` → `quote_sent` → `negotiation` → `won` | `lost`
+
+The pipeline is an **order**, and the order is the rule. Allowed transitions:
+
+- Any stage → any **later** stage in the list above. Skipping forward is allowed and is not a separate kind of move: a referral can arrive with a meeting already booked, and forcing it to be clicked through four stages first would only produce a false history.
+- Any non-terminal stage → `lost`, at any point, with a `lost_reason`. A conversation can go cold anywhere.
+- `new` is the only initial state.
+
+Explicitly forbidden:
+
+- **Backwards.** A lead does not return from `negotiation` to `contacted`. What actually happened stays visible in `lead_activities`; rewriting the stage would erase it.
+- `won` → anything, and `lost` → anything. Both are terminal (enforced by trigger as well as by the service layer, like every other terminal state in this document).
+- `lost` without a reason — refused with `VALIDATION_FAILED` on the `lost_reason` field, not silently accepted.
+
+**Winning is not converting.** `stage = 'won'` records that the deal was agreed; it creates nothing. The operational records are created by a separate, explicit `POST /leads/:id/convert`, which is only available once the lead is won, and which is idempotent: called twice it returns the same customer and the same site rather than a second pair. The lead row survives conversion and keeps its whole activity history, with `converted_customer_id` / `converted_site_id` / `converted_at` pointing at what it became.
+
+## 9. Follow-ups (CRM)
+
+Not a status machine. A lead carries one `next_follow_up_at`, which is the next action somebody owes it. Scheduling, changing and completing are all recorded in `lead_activities`; completing simply clears the date. "Today" and "overdue" are therefore comparisons against that single column in the business timezone, not a separate table with its own lifecycle.

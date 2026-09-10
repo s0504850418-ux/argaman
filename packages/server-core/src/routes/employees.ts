@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
+import { revokeAllDeviceTokens } from '../device-tokens.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -87,7 +88,7 @@ export const listEmployeesRoute: RouteDefinition<never, ListEmployeesQuery> = {
  *
  * Creating a member of staff is not here. An employee row references an auth
  * identity, and issuing one is a Supabase Auth admin operation rather than an
- * insert — see the blocker in docs/IMPLEMENTATION_PLAN.md.
+ * insert, so it lives behind the identity boundary in routes/identity.ts.
  */
 const updateEmployeeSchema = z
   .object({
@@ -201,6 +202,21 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
           previousValue: { status: employee.status },
           newValue: { status: body.status },
         });
+
+        /*
+         * Disabling somebody takes their devices with them.
+         *
+         * Every other door is already closed on the next request: `resolveActor`
+         * refuses a disabled account and every RLS helper resolves it to NULL.
+         * Push is the exception, because it does not go through either — a
+         * queued notification arrives on a lock screen whether or not the
+         * account behind it still works. Revoking here is what closes it, and
+         * it happens in the same transaction as the status change so the two
+         * cannot come apart.
+         */
+        if (body.status === 'disabled') {
+          await revokeAllDeviceTokens(tx, { type: 'employee', id: employee.id });
+        }
       }
 
       if (

@@ -6,6 +6,7 @@ import type { Database } from './database.ts';
 import { buildRequestContext } from './context.ts';
 import { ApiError } from './errors.ts';
 import { redact, success, toErrorResponse } from './http.ts';
+import type { IdentityPort } from './identity.ts';
 import { withIdempotency } from './idempotency.ts';
 import { RateLimitedError, consumeRateLimit, policyFor, subjectOf } from './rate-limit.ts';
 import type { StoragePort } from './storage.ts';
@@ -57,6 +58,14 @@ export interface HandlerArguments<TBody, TQuery> {
    * refusal instead of a crash.
    */
   storage: StoragePort | null;
+  /**
+   * The identity provider, when the deployment has one.
+   *
+   * Null in an environment with no adapter configured. A handler that needs it
+   * calls `requireIdentity`, which refuses with `NOT_CONFIGURED` rather than
+   * pretending an invitation was sent.
+   */
+  identity: IdentityPort | null;
   body: TBody;
   query: TQuery;
   params: Readonly<Record<string, string>>;
@@ -80,6 +89,8 @@ export interface RouteDefinition<TBody = unknown, TQuery = unknown> {
 export interface RouterOptions {
   database: Database;
   storage?: StoragePort;
+  /** Supabase Auth admin operations. Absent in a deployment without them. */
+  identity?: IdentityPort;
   /** Verifies the bearer token and returns the auth user id, or null. */
   authenticate: (headers: Headers) => Promise<string | null>;
   newRequestId: () => string;
@@ -175,6 +186,7 @@ export class Router {
           context,
           database: this.options.database,
           storage: this.options.storage ?? null,
+          identity: this.options.identity ?? null,
           body: body as never,
           query: query as never,
           params: match.params,

@@ -94,6 +94,20 @@ export interface SearchResults {
     customer_id: string;
     customer_name: string;
   }[];
+  /**
+   * Empty for a role that may search and may not read leads — a senior
+   * technician — so a screen can render the group without branching on who is
+   * signed in.
+   */
+  leads: {
+    id: string;
+    business_name: string;
+    contact_name: string | null;
+    phone: string | null;
+    stage: string;
+    source: string;
+    converted_site_id: string | null;
+  }[];
   tickets: {
     id: string;
     title: string;

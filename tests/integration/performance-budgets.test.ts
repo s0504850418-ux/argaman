@@ -70,14 +70,28 @@ describe('every list is bounded', () => {
      *     writes. Growth is bounded by a person typing them, and the technician
      *     app needs the whole set to fill one in.
      *   * `/expense-categories` — the expense vocabulary, the same shape.
+     *   * `/device-tokens` — the handsets one person is signed in on. Bounded
+     *     by how many phones somebody carries, and scoped to the caller, so it
+     *     cannot grow with the business at all.
      *
-     * Neither is tenant-scoped, neither grows with traffic, and neither is
+     * None is tenant-scoped in a way that grows with traffic, and none is
      * truncated: a cap would make the last template silently invisible, which
-     * is worse than a slow response. If either ever needs paginating, the sign
+     * is worse than a slow response. If any ever needs paginating, the sign
      * will be a row count, and `docs/PERFORMANCE.md` says which.
      */
-    const ANSWERS_WITH_ONE_OBJECT = new Set(['/me', '/financial-dashboard', '/expenses/totals']);
-    const CLOSED_VOCABULARY = new Set(['/checklist-templates', '/expense-categories']);
+    const ANSWERS_WITH_ONE_OBJECT = new Set([
+      '/me',
+      '/financial-dashboard',
+      '/expenses/totals',
+      // Aggregate counts, not a list. Its size is the number of pipeline
+      // stages, which is fixed by the state machine.
+      '/crm/dashboard',
+    ]);
+    const CLOSED_VOCABULARY = new Set([
+      '/checklist-templates',
+      '/expense-categories',
+      '/device-tokens',
+    ]);
 
     const unbounded = allRoutes
       .filter(

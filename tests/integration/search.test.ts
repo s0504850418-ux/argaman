@@ -85,7 +85,17 @@ describe('what it finds', () => {
   it('groups the answer by entity type', async () => {
     const results = await search('מאפיית');
 
-    expect(Object.keys(results)).toEqual(['query', 'customers', 'sites', 'tickets', 'visits']);
+    // Five groups since CRM. Leads sits with the customers and sites because
+    // that is the question somebody is usually asking: "have we spoken to
+    // these people before" has no answer without it.
+    expect(Object.keys(results)).toEqual([
+      'query',
+      'customers',
+      'sites',
+      'leads',
+      'tickets',
+      'visits',
+    ]);
     expect(results.customers.map((customer) => customer.name)).toEqual(['מאפיית הבוקר']);
   });
 

@@ -33,7 +33,41 @@ export function billingPeriodFor(date: IsoDate): BillingPeriod {
   return { start, end: addDaysToIsoDate(addMonthsToIsoDate(start, 1), -1) };
 }
 
-/** The month before the one containing `date`. What a run on the 1st bills for. */
+/**
+ * The service month a run on `date` bills for. **Advance billing** — frozen
+ * business decision.
+ *
+ * The recurring monthly subscription is billed for the service month at the
+ * start of that month, so a run on the first of October produces October's
+ * charges and not September's. The plan version used is the one in force on
+ * the first day of that same month, which is what keeps a mid-month plan change
+ * out of a charge already issued.
+ *
+ * The two consequences worth stating, because both are properties somebody
+ * will rely on:
+ *
+ *   * **An issued charge is never rewritten.** `charges` is append-only and
+ *     carries a unique index per source per period, so a rerun skips what it
+ *     already billed rather than recomputing it. A correction is a credit note
+ *     or a new charge, never an edit.
+ *   * **A plan that changes on the 10th does not change that month's charge.**
+ *     The thirty-day notice on a plan change means the office already chose
+ *     the date the new terms begin; billing in advance simply means that date
+ *     lands in a month whose invoice has not been issued yet.
+ */
+export function advanceBillingPeriodFor(date: IsoDate): BillingPeriod {
+  return billingPeriodFor(date);
+}
+
+/**
+ * The month before the one containing `date`.
+ *
+ * Kept because it is the arrears reading of the same calendar, and naming it
+ * makes the frozen choice legible: the billing run does **not** call this.
+ * Billing is in advance (`advanceBillingPeriodFor`). This exists so that
+ * "which month does a run bill?" has a visible answer with both options on the
+ * page rather than one buried default.
+ */
 export function previousBillingPeriod(date: IsoDate): BillingPeriod {
   return billingPeriodFor(addMonthsToIsoDate(`${date.slice(0, 7)}-01` as IsoDate, -1));
 }

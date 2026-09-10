@@ -23,6 +23,9 @@ export const PERMISSION_RESOURCES = [
   'sos_requests',
   'time_overages',
   'quotes',
+  'leads',
+  'lead_activities',
+  'device_tokens',
   'charges',
   'payments',
   'expenses',
@@ -56,6 +59,8 @@ export const PERMISSION_ACTIONS = [
   'approve_manual',
   'approve_management_review',
   'approve_non_standard',
+  /** Lead → customer. Its own action because it creates operational records. */
+  'convert',
   'record_payment',
   'import',
   'manage',
@@ -209,6 +214,17 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     note: 'technician-initiated only, on their own claimed request (STATE_MACHINES.md section 3)',
   },
   {
+    resource: 'sos_requests',
+    action: 'assign',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: N },
+    note:
+      'Added with the frozen decision on a site with no previous technician. Such a request is ' +
+      'now created unassigned rather than refused, so somebody has to be able to route it. ' +
+      'Mirrors visits (As — assign technician) exactly: attaching a technician to work is one ' +
+      'authority whether the work is a scheduled visit or an emergency. Not the same as claim — ' +
+      'a technician still cannot hand an emergency to a colleague.',
+  },
+  {
     resource: 'time_overages',
     action: 'read',
     scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: O },
@@ -249,6 +265,81 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     resource: 'quotes',
     action: 'approve_non_standard',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+
+  /*
+   * CRM.
+   *
+   * PERMISSION_MATRIX.md had no leads row at all until the CRM pass, which is
+   * the gap the readiness audit recorded: the checklist confirmed the area was
+   * in the MVP and no document ever assigned it an authority. Every row below
+   * mirrors the nearest row the matrix already held, and says which one, so
+   * the reasoning can be checked rather than taken on trust.
+   */
+  {
+    resource: 'leads',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note:
+      'Mirrors quotes (R). Both are commercial pre-work owned by management and the office; no ' +
+      'technician role holds a commercial row anywhere in this matrix, and CRM is not the first.',
+  },
+  {
+    resource: 'leads',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'leads',
+    action: 'update',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'details, pipeline stage and follow-up are all this row',
+  },
+  {
+    resource: 'leads',
+    action: 'assign',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'manual only — nothing in this system assigns a lead automatically',
+  },
+  {
+    resource: 'leads',
+    action: 'delete',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'soft-delete. Mirrors sites (D / cancel): destroying a record of a relationship is management alone.',
+  },
+  {
+    resource: 'leads',
+    action: 'convert',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note:
+      'Mirrors sites (C), because conversion performs exactly that plus customers (C). It can ' +
+      'hold no wider authority than the thing it does.',
+  },
+  {
+    resource: 'lead_activities',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'the timeline is the lead; splitting their audiences would let somebody act on a lead whose history they cannot read',
+  },
+  {
+    resource: 'lead_activities',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+
+  /*
+   * The push registry.
+   *
+   * Own-scope for every role, and it is not a business resource: it is a
+   * person registering the handset in their own pocket. Nobody at any role can
+   * register or revoke a device for somebody else, which is why there is no
+   * `all` anywhere in this row and no separate management authority over it.
+   */
+  {
+    resource: 'device_tokens',
+    action: 'manage',
+    scopes: { owner_admin: O, senior_technician: O, office_staff: O, technician: O },
+    note: 'their own devices only, on both sides of the matrix',
   },
   {
     resource: 'charges',
@@ -528,6 +619,29 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
     action: 'read',
     scopes: { primary_account_owner: N, site_employee: N },
     note: 'admin only',
+  },
+  {
+    resource: 'device_tokens',
+    action: 'manage',
+    scopes: { primary_account_owner: O, site_employee: O },
+    note: 'their own devices only. An account owner has no authority over a colleague’s handset.',
+  },
+  {
+    resource: 'leads',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'CRM is pre-sales and internal. A lead is never anybody’s customer record, and by the time it is, it is a site.',
+  },
+  {
+    resource: 'lead_activities',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+  },
+  {
+    resource: 'quotes',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'unchanged by the CRM pass — the customer half of the matrix has never had a quote row',
   },
 ];
 

@@ -69,6 +69,43 @@ const EXPECTED_EDGES: Record<StateMachineName, readonly (readonly [string, strin
   ],
   // section 6
   charge: [['unpaid', 'paid']],
+  /*
+   * Section 8 — the CRM pipeline.
+   *
+   * Written out in full rather than generated from the stage order, for the
+   * same reason as every other machine here: deriving the expectation from the
+   * same list the implementation uses would make the test agree with the code
+   * by construction. Every forward pair, plus `lost` from each open stage.
+   */
+  lead: [
+    ['new', 'contacted'],
+    ['new', 'needs_discovery'],
+    ['new', 'visit_meeting'],
+    ['new', 'quote_sent'],
+    ['new', 'negotiation'],
+    ['new', 'won'],
+    ['new', 'lost'],
+    ['contacted', 'needs_discovery'],
+    ['contacted', 'visit_meeting'],
+    ['contacted', 'quote_sent'],
+    ['contacted', 'negotiation'],
+    ['contacted', 'won'],
+    ['contacted', 'lost'],
+    ['needs_discovery', 'visit_meeting'],
+    ['needs_discovery', 'quote_sent'],
+    ['needs_discovery', 'negotiation'],
+    ['needs_discovery', 'won'],
+    ['needs_discovery', 'lost'],
+    ['visit_meeting', 'quote_sent'],
+    ['visit_meeting', 'negotiation'],
+    ['visit_meeting', 'won'],
+    ['visit_meeting', 'lost'],
+    ['quote_sent', 'negotiation'],
+    ['quote_sent', 'won'],
+    ['quote_sent', 'lost'],
+    ['negotiation', 'won'],
+    ['negotiation', 'lost'],
+  ],
 };
 
 const EXPECTED_TERMINALS: Record<StateMachineName, readonly string[]> = {
@@ -78,6 +115,7 @@ const EXPECTED_TERMINALS: Record<StateMachineName, readonly string[]> = {
   time_overage: ['rejected', 'management_reviewed'],
   quote: ['accepted', 'declined'],
   charge: ['paid'],
+  lead: ['won', 'lost'],
 };
 
 const MACHINE_NAMES = Object.keys(STATE_MACHINES) as StateMachineName[];

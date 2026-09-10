@@ -1,0 +1,345 @@
+import { API_ERROR_CODES } from '@argaman/shared-types';
+import type { RequestContext } from '@argaman/shared-types';
+import {
+  inviteCustomerUserSchema,
+  inviteEmployeeSchema,
+  sendPasswordResetSchema,
+} from '@argaman/shared-validation';
+import type { InviteCustomerUserInput, InviteEmployeeInput } from '@argaman/shared-validation';
+
+import { assertAuthorized } from '../authorization.ts';
+import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
+import type { SqlExecutor } from '../database.ts';
+import { ApiError } from '../errors.ts';
+import { requireIdentity } from '../identity.ts';
+import { success } from '../http.ts';
+import type { RouteDefinition } from '../router.ts';
+
+/**
+ * Creating a person, and sending them a way in.
+ *
+ * The order of operations here is the whole design, and it is deliberately the
+ * order that fails safe rather than the order that is tidy.
+ *
+ * The identity is created **first**, outside the transaction, because
+ * `auth_user_id` is `NOT NULL` on both `employees` and `customer_users`: there
+ * is no row to write until the provider has answered. If the row then fails to
+ * insert, an invited identity exists with no record behind it — and that
+ * identity is inert, because `resolveActor` refuses any caller with no active
+ * employee or customer user, and every RLS helper resolves them to NULL. The
+ * failure is reported and the operator retries; nothing is left half-usable.
+ *
+ * The reverse order has no such property. Writing the row first would mean
+ * inventing an `auth_user_id`, and a record pointing at an identity that does
+ * not exist is a login that silently never works.
+ *
+ * No password appears in this file, in either direction. Supabase sends the
+ * link; the person chooses their own secret at the far end.
+ */
+
+function employeeIdOf(context: RequestContext): string {
+  if (context.actor.kind !== 'employee') {
+    throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+  }
+  return context.actor.employeeId;
+}
+
+/**
+ * Refuses an address that already holds a record here.
+ *
+ * The database's own trigger stops one identity holding both an employee and a
+ * customer-user record, which is the rule that matters. This check exists so
+ * the refusal arrives as a clear message before an invitation e-mail is sent,
+ * rather than as a constraint violation after somebody has already been asked
+ * to set a password.
+ */
+async function assertAddressIsFree(sql: SqlExecutor, email: string): Promise<void> {
+  const rows = await sql.query<{ id: string }>(
+    `select id from public.customer_users
+      where lower(email) = lower($1) and deleted_at is null
+      limit 1`,
+    [email],
+  );
+  if (rows[0] !== undefined) {
+    throw new ApiError(API_ERROR_CODES.CONFLICT, 'כתובת הדוא״ל כבר משויכת למשתמש קיים.', {
+      field: 'email',
+    });
+  }
+}
+
+export const inviteEmployeeRoute: RouteDefinition<InviteEmployeeInput, never> = {
+  method: 'POST',
+  pattern: '/employees/invite',
+  bodySchema: inviteEmployeeSchema,
+  idempotent: true,
+  handle: async ({ context, database, identity, body, meta }) => {
+    // `employees` (C/U — role changes) is owner_admin alone. Creating a member
+    // of staff is choosing what they may do, which is the same authority.
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'employees',
+      action: 'create',
+    });
+
+    const provider = requireIdentity(identity);
+    const actingEmployeeId = employeeIdOf(context);
+    await assertAddressIsFree(database, body.email);
+
+    const invitation = await provider.inviteUser({
+      email: body.email,
+      fullName: body.full_name,
+    });
+
+    const existing = await database.query<{ id: string }>(
+      `select id from public.employees where auth_user_id = $1`,
+      [invitation.authUserId],
+    );
+    if (existing[0] !== undefined) {
+      // The identity already belongs to a member of staff. Answering with the
+      // record rather than failing makes a retried invitation harmless.
+      return {
+        status: 200,
+        body: success({ employee_id: existing[0].id, invited: false, already_existed: true }, meta),
+      };
+    }
+
+    const employeeId = await database.transaction(async (tx) => {
+      const rows = await tx.query<{ id: string }>(
+        `insert into public.employees (auth_user_id, role, full_name, phone, territory, status)
+         values ($1, $2::public.employee_role, $3, $4, $5, 'active')
+         returning id`,
+        [invitation.authUserId, body.role, body.full_name, body.phone, body.territory],
+      );
+      const id = rows[0]!.id;
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.EMPLOYEE_INVITED,
+        entityType: 'employees',
+        entityId: id,
+        // The address is recorded because who was invited is the whole point
+        // of the entry. Nothing else about the identity is.
+        newValue: { role: body.role, email: body.email, invited_by: actingEmployeeId },
+      });
+
+      return id;
+    });
+
+    return {
+      status: 201,
+      body: success({ employee_id: employeeId, invited: true, already_existed: false }, meta),
+    };
+  },
+};
+
+export const inviteCustomerUserRoute: RouteDefinition<InviteCustomerUserInput, never> = {
+  method: 'POST',
+  pattern: '/customer-users/invite',
+  bodySchema: inviteCustomerUserSchema,
+  idempotent: true,
+  handle: async ({ context, database, identity, body, meta }) => {
+    // `customer_users` (R, manage — from Argaman side): owner_admin and the
+    // office. The matrix's gloss is "reset access, disable — never view
+    // passwords", and this endpoint sees no password either.
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'customer_users',
+      action: 'manage',
+    });
+
+    const provider = requireIdentity(identity);
+    await assertAddressIsFree(database, body.email);
+
+    const customers = await database.query<{ id: string }>(
+      `select id from public.customers where id = $1 and deleted_at is null`,
+      [body.customer_id],
+    );
+    if (customers[0] === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הלקוח לא נמצא.', { field: 'customer_id' });
+    }
+
+    const invitation = await provider.inviteUser({
+      email: body.email,
+      fullName: body.full_name,
+    });
+
+    const existing = await database.query<{ id: string }>(
+      `select id from public.customer_users where auth_user_id = $1`,
+      [invitation.authUserId],
+    );
+    if (existing[0] !== undefined) {
+      return {
+        status: 200,
+        body: success(
+          { customer_user_id: existing[0].id, invited: false, already_existed: true },
+          meta,
+        ),
+      };
+    }
+
+    const customerUserId = await database.transaction(async (tx) => {
+      const rows = await tx.query<{ id: string }>(
+        `insert into public.customer_users
+           (customer_id, auth_user_id, role, full_name, phone, email, status)
+         values ($1, $2, $3::public.customer_user_role, $4, $5, $6, 'active')
+         returning id`,
+        [
+          body.customer_id,
+          invitation.authUserId,
+          body.role,
+          body.full_name,
+          body.phone,
+          body.email,
+        ],
+      );
+      const id = rows[0]!.id;
+
+      /*
+       * Explicit site rows only for a site_employee.
+       *
+       * A primary_account_owner reaches every site of their own customer
+       * implicitly, and writing access rows for them as well would create a
+       * second, divergent answer to "which sites may this person see" — one
+       * that would then drift the first time a new branch opened.
+       */
+      if (body.role === 'site_employee') {
+        for (const siteId of body.site_ids) {
+          await tx.query(
+            `insert into public.customer_user_site_access (customer_user_id, site_id)
+             select $1, s.id from public.sites s
+              where s.id = $2 and s.customer_id = $3 and s.deleted_at is null
+             on conflict (customer_user_id, site_id) do nothing`,
+            [id, siteId, body.customer_id],
+          );
+        }
+      }
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.CUSTOMER_USER_INVITED,
+        entityType: 'customer_users',
+        entityId: id,
+        newValue: { customer_id: body.customer_id, role: body.role, email: body.email },
+      });
+
+      return id;
+    });
+
+    return {
+      status: 201,
+      body: success(
+        { customer_user_id: customerUserId, invited: true, already_existed: false },
+        meta,
+      ),
+    };
+  },
+};
+
+/**
+ * Sending somebody a way back in.
+ *
+ * The address comes from the record, never from the request. Accepting one
+ * would turn a support action into a way to redirect an account recovery to
+ * somebody else's inbox — which is the whole of the attack, and it needs no
+ * password to work.
+ */
+export const resetEmployeePasswordRoute: RouteDefinition<Record<string, never>, never> = {
+  method: 'POST',
+  pattern: '/employees/:id/password-reset',
+  bodySchema: sendPasswordResetSchema,
+  idempotent: true,
+  handle: async ({ context, database, identity, params, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'employees',
+      action: 'update',
+    });
+
+    const provider = requireIdentity(identity);
+
+    const rows = await database.query<{ id: string; email: string | null }>(
+      `select e.id, u.email
+         from public.employees e
+         join auth.users u on u.id = e.auth_user_id
+        where e.id = $1 and e.deleted_at is null`,
+      [params['id']!],
+    );
+    const employee = rows[0];
+    if (employee === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'העובד לא נמצא.');
+    }
+    if (employee.email === null || employee.email === '') {
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'לא רשומה כתובת דוא״ל למשתמש זה, ולכן לא ניתן לשלוח קישור איפוס.',
+      );
+    }
+
+    await provider.sendPasswordReset({ email: employee.email });
+
+    await database.transaction(async (tx) => {
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.PASSWORD_RESET_SENT,
+        entityType: 'employees',
+        entityId: employee.id,
+      });
+    });
+
+    return { status: 200, body: success({ sent: true }, meta) };
+  },
+};
+
+export const resetCustomerUserPasswordRoute: RouteDefinition<Record<string, never>, never> = {
+  method: 'POST',
+  pattern: '/customer-users/:id/password-reset',
+  bodySchema: sendPasswordResetSchema,
+  idempotent: true,
+  handle: async ({ context, database, identity, params, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'customer_users',
+      action: 'manage',
+    });
+
+    const provider = requireIdentity(identity);
+
+    const rows = await database.query<{ id: string; email: string | null }>(
+      `select cu.id, coalesce(cu.email, u.email) as email
+         from public.customer_users cu
+         join auth.users u on u.id = cu.auth_user_id
+        where cu.id = $1 and cu.deleted_at is null`,
+      [params['id']!],
+    );
+    const user = rows[0];
+    if (user === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'המשתמש לא נמצא.');
+    }
+    if (user.email === null || user.email === '') {
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'לא רשומה כתובת דוא״ל למשתמש זה, ולכן לא ניתן לשלוח קישור איפוס.',
+      );
+    }
+
+    await provider.sendPasswordReset({ email: user.email });
+
+    await database.transaction(async (tx) => {
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.PASSWORD_RESET_SENT,
+        entityType: 'customer_users',
+        entityId: user.id,
+      });
+    });
+
+    return { status: 200, body: success({ sent: true }, meta) };
+  },
+};
+
+export const identityRoutes = [
+  inviteEmployeeRoute,
+  inviteCustomerUserRoute,
+  resetEmployeePasswordRoute,
+  resetCustomerUserPasswordRoute,
+];

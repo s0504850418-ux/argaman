@@ -1,0 +1,196 @@
+import { z } from 'zod';
+
+import { LEAD_SOURCES, LEAD_STAGES } from '@argaman/shared-types';
+
+import {
+  clientChangeIdSchema,
+  nonEmptyText,
+  optionalText,
+  paginationSchema,
+  uuidSchema,
+} from './primitives.ts';
+
+/**
+ * CRM leads.
+ *
+ * One rule shapes every schema here: **a lead is a record of a conversation,
+ * and a conversation may start with almost nothing.** A lead arriving from a
+ * web form, or forwarded as a WhatsApp message, might carry a company name and
+ * no telephone number for a day. Demanding more would mean the office either
+ * cannot write the lead down at all or invents a value to get past the form,
+ * and an invented telephone number is worse than an absent one.
+ *
+ * So `business_name` is required and nothing else is. Everything the pipeline
+ * genuinely needs — a reason before a lead is marked lost, a stage that only
+ * moves forward — is enforced where it actually matters, at the transition.
+ */
+
+const emailSchema = z
+  .string()
+  .trim()
+  .max(320)
+  .refine(
+    (value) => value === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+    'כתובת דוא״ל אינה תקינה.',
+  )
+  .nullish()
+  .transform((value) => (value == null || value === '' ? null : value));
+
+/**
+ * A telephone number, stored as typed.
+ *
+ * Length-bounded and nothing else. Numbers arrive as `052-555-1234`, as
+ * `+972 52 555 1234` and occasionally with an extension written after them;
+ * normalising here would lose information the office put in on purpose, and
+ * refusing an unusual one would lose the lead.
+ */
+const phoneSchema = optionalText(40);
+
+export const createLeadSchema = z.object({
+  business_name: nonEmptyText(200, 'שם העסק'),
+  contact_name: optionalText(200),
+  phone: phoneSchema,
+  email: emailSchema,
+  address: optionalText(500),
+  service_area: optionalText(200),
+  source: z.enum(LEAD_SOURCES).default('other'),
+  notes: optionalText(4000),
+  /** Optional at creation: a lead may exist before anybody owns it. */
+  assigned_employee_id: uuidSchema.nullish(),
+  next_follow_up_at: z.iso.datetime({ offset: true }).nullish(),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type CreateLeadInput = z.infer<typeof createLeadSchema>;
+
+/**
+ * Editing the details.
+ *
+ * Deliberately not the stage, the assignment or the follow-up: each of those
+ * is its own act with its own rule and its own timeline entry, and folding
+ * them into a general update would make "who moved this lead to negotiation"
+ * unanswerable.
+ *
+ * The body **replaces** the editable details rather than patching them one
+ * field at a time: an omitted optional field is cleared. That is what an edit
+ * form actually does — it submits every box, including the ones somebody
+ * emptied — and the alternative, treating absent and empty differently, gives
+ * a form no way to clear a value at all. `expected_version` is what makes it
+ * safe: two people editing the same lead produce a conflict rather than a
+ * silent overwrite.
+ */
+export const updateLeadSchema = z.object({
+  business_name: nonEmptyText(200, 'שם העסק'),
+  contact_name: optionalText(200),
+  phone: phoneSchema,
+  email: emailSchema,
+  address: optionalText(500),
+  service_area: optionalText(200),
+  source: z.enum(LEAD_SOURCES),
+  notes: optionalText(4000),
+  expected_version: z.number().int().positive().nullish(),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
+
+export const changeLeadStageSchema = z.object({
+  stage: z.enum(LEAD_STAGES),
+  /** Required when the stage is `lost`, refused by the evaluator otherwise. */
+  lost_reason: optionalText(1000),
+  note: optionalText(1000),
+  expected_version: z.number().int().positive().nullish(),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type ChangeLeadStageInput = z.infer<typeof changeLeadStageSchema>;
+
+/**
+ * Manual assignment, and only manual.
+ *
+ * `null` unassigns, which is a real act rather than an omission: a colleague
+ * leaving means their leads go back to the pool, and the timeline should say
+ * so. Nothing in this system assigns a lead automatically.
+ */
+export const assignLeadSchema = z.object({
+  assigned_employee_id: uuidSchema.nullable(),
+  note: optionalText(1000),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type AssignLeadInput = z.infer<typeof assignLeadSchema>;
+
+/**
+ * The single next follow-up.
+ *
+ * `at: null` completes it — the date is cleared and the timeline records that
+ * the follow-up was done, which is the only "completion" a single next-action
+ * date can have.
+ */
+export const scheduleFollowUpSchema = z.object({
+  at: z.iso.datetime({ offset: true }).nullable(),
+  note: optionalText(1000),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type ScheduleFollowUpInput = z.infer<typeof scheduleFollowUpSchema>;
+
+export const addLeadNoteSchema = z.object({
+  body: nonEmptyText(4000, 'הערה'),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type AddLeadNoteInput = z.infer<typeof addLeadNoteSchema>;
+
+/**
+ * Turning a won lead into a customer.
+ *
+ * The important detail is what is **not** here: nothing that would let the
+ * caller attach the lead to an unrelated existing customer by guessing an id
+ * they should not know. `customer_id` is accepted so a second branch of an
+ * existing customer can be opened from a lead, and the handler checks it
+ * exists before using it.
+ *
+ * No plan is set up here. Plans have their own versioned flow with its own
+ * rules, and a conversion that quietly created one would be a price nobody
+ * chose on a screen built for something else.
+ */
+export const convertLeadSchema = z.object({
+  /** Reuse an existing customer instead of creating one. */
+  customer_id: uuidSchema.nullish(),
+  /** Defaults to the lead's business name. */
+  customer_name: optionalText(200),
+  legal_name: optionalText(200),
+  site_name: optionalText(200),
+  site_address: nonEmptyText(500, 'כתובת האתר'),
+  service_area: optionalText(200),
+  /**
+   * The first customer-side user, when there is one to create.
+   *
+   * Optional because the account itself is a Supabase Auth operation with its
+   * own endpoint and its own invitation; conversion records who the person is
+   * and leaves inviting them to the flow built for it.
+   */
+  contact_full_name: optionalText(200),
+  contact_phone: phoneSchema,
+  contact_email: emailSchema,
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type ConvertLeadInput = z.infer<typeof convertLeadSchema>;
+
+export const listLeadsQuerySchema = paginationSchema.extend({
+  stage: z.enum(LEAD_STAGES).nullish(),
+  source: z.enum(LEAD_SOURCES).nullish(),
+  assigned_employee_id: uuidSchema.nullish(),
+  /** Sent only when true, like every other boolean on this API. */
+  unassigned: z.coerce.boolean().nullish(),
+  /** Leads still in the pipeline — neither won nor lost. */
+  open_only: z.coerce.boolean().nullish(),
+  /** `today`, `overdue` or `scheduled`, by business date. */
+  follow_up: z.enum(['today', 'overdue', 'scheduled']).nullish(),
+  /** Substring over business name, contact, telephone and address. */
+  q: optionalText(200),
+});
+
+export type ListLeadsQuery = z.infer<typeof listLeadsQuerySchema>;

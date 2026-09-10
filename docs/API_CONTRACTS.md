@@ -74,7 +74,8 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/tickets/:id/cancel` (customer self-cancel — server enforces the 1-day/16:00 cutoff, returns `error.code = CANCELLATION_WINDOW_CLOSED` if past it)
 
 ### SOS
-- `POST /api/v1/sos` (creation triggers the broadcast notification fan-out — WhatsApp + Push + In-App to technician, senior, management)
+- `POST /api/v1/sos` (creation triggers the broadcast notification fan-out — WhatsApp + Push + In-App to technician, senior, management). A site with no visit history produces an **unassigned** request rather than a refusal, per the frozen decision recorded in `STATE_MACHINES.md` §3.
+- `POST /api/v1/sos/:id/assign` (office/management/senior attach a technician to an unassigned or misrouted request — added with the same decision)
 - `POST /api/v1/sos/:id/claim`
 - `POST /api/v1/sos/:id/escalate` (technician-only, per state machine)
 
@@ -85,8 +86,37 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/overages/:id/management-review`
 
 ### Quotes
-- `POST /api/v1/quotes`
+- `POST /api/v1/quotes` (body carries **either** `site_id` **or** `lead_id` — see the CRM delta in §8)
 - `POST /api/v1/quotes/:id/record-outcome` (records deal closed outside the system — requires `management_approved_by` if `is_standard=false`)
+
+### CRM — Leads (added after the freeze; see §8)
+- `GET /api/v1/leads` (filters: `stage`, `source`, `assigned_employee_id`, `unassigned`, `follow_up` = `today` | `overdue` | `scheduled`, `q`)
+- `POST /api/v1/leads`
+- `GET /api/v1/leads/:id` (the lead, its activity timeline and its quotes)
+- `PATCH /api/v1/leads/:id` (details; optimistic `expected_version`)
+- `POST /api/v1/leads/:id/stage` (pipeline movement — `lost_reason` required when moving to `lost`)
+- `POST /api/v1/leads/:id/assign` (manual assignment; `assigned_employee_id: null` unassigns. Nothing assigns automatically)
+- `POST /api/v1/leads/:id/follow-up` (schedule, change or complete the single next follow-up)
+- `POST /api/v1/leads/:id/notes` (a quick note, appended to the timeline)
+- `POST /api/v1/leads/:id/convert` (**explicit**, idempotent, transaction-safe — creates or reuses the customer, the site and optionally the first customer user)
+- `GET /api/v1/crm/dashboard` (direct aggregates only: new leads, count per stage, won, lost, follow-ups due today, overdue)
+
+### Push device registry (added after the freeze; see §8)
+- `GET /api/v1/device-tokens` (the caller's own devices, never anybody else's)
+- `POST /api/v1/device-tokens` (register or rotate — upsert on the token itself)
+- `POST /api/v1/device-tokens/revoke`
+
+### Identity operations (added after the freeze; see §8)
+- `POST /api/v1/employees/invite` (creates the auth identity and the employee record together — `owner_admin` only)
+- `POST /api/v1/customer-users/invite` (the same for a customer-side user)
+- `POST /api/v1/customer-users/:id/password-reset`, `POST /api/v1/employees/:id/password-reset`
+
+All four run entirely server-side against Supabase Auth's admin API with the
+service role key, which never leaves the Edge Functions runtime. No password is
+ever chosen, transported or stored by this system: an invitation and a reset
+are both a link Supabase sends to the address on the record. A deployment with
+no identity adapter configured answers `NOT_CONFIGURED` rather than pretending
+to have sent one.
 
 ### Finance
 - `GET /api/v1/sites/:id/charges`
@@ -119,3 +149,43 @@ Cursor-based, not offset-based (avoids skip/duplicate issues under concurrent wr
 Once `/api/v1/...` ships to production and mobile apps are installed in the field:
 - Additive changes only (new optional fields, new endpoints) are safe within `v1`.
 - Any breaking change (removing/renaming a field, changing a field's type or meaning) requires a new `/api/v2/...` path, with `v1` kept functional until app-store adoption of the new client version is confirmed sufficient (per mobile release strategy, Doc 2 §19.15).
+
+## 8. The CRM delta, stated rather than hidden
+
+CRM was confirmed in the MVP by `PRE_IMPLEMENTATION_CHECKLIST.md` §2 and given
+no endpoint by this document. The endpoints listed above close that. Almost all
+of it is purely additive and therefore safe inside `v1` by §7. Two changes are
+not purely additive, and both are recorded here rather than left for somebody
+to discover:
+
+**1. `quotes.site_id` widens from always-present to nullable.**
+
+A lead must be able to reach `quote sent` before it is a customer, and the
+existing quote model is anchored to a site. The smallest clean extension is a
+nullable `site_id` alongside a new nullable `lead_id`, with at least one of the
+two required (`ERD.md` §14.3). Every quote rule — standard versus non-standard,
+management approval before closing, the outcome machine, the deal being closed
+outside the system — is preserved exactly.
+
+Strictly read, widening a field's type is the kind of change §7 sends to
+`/api/v2`. It is being made inside `v1` deliberately, and the reasons are
+narrow enough to check:
+
+- Nothing has shipped. There is no production deployment and no installed
+  client in the field, so there is no lagging consumer for the rule to protect.
+- Quotes are staff-only in every layer — the permission matrix, the RLS policy
+  and the API all confine them to `owner_admin` and `office_staff` — and the
+  only client that reads them is the Admin web, which deploys as a single unit
+  with the server. Neither mobile app has ever called a quote endpoint.
+- The direction is a widening, not a removal. A caller that always sends a
+  `site_id` and always reads one keeps working unchanged.
+
+If any of those three stops being true, the same change becomes a `v2` change.
+
+**2. `sos_requests.assigned_employee_id` widens the same way**, for the reason
+in `STATE_MACHINES.md` §3, and with the same three justifications: the field is
+read by the technician and admin clients, neither of which is installed
+anywhere yet, and a request that has a technician still reports one.
+
+Everything else in the CRM pass adds endpoints, adds optional request fields
+and adds response fields, all of which §7 already permits without qualification.

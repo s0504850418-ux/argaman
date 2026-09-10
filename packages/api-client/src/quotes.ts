@@ -14,8 +14,12 @@ import type { ListResult } from './resources.ts';
 
 export interface QuoteSummary {
   id: string;
-  site_id: string;
-  site_name: string;
+  /** Null while the quote belongs to a lead that has not been converted. */
+  site_id: string | null;
+  site_name: string | null;
+  /** Set when the quote was raised against a CRM lead. */
+  lead_id: string | null;
+  lead_business_name: string | null;
   source: QuoteSource;
   description: string;
   /** False means a price that needs management approval before it can close. */
@@ -34,6 +38,7 @@ export interface QuoteSummary {
 
 export interface ListQuotesParams {
   site_id?: string | undefined;
+  lead_id?: string | undefined;
   outcome?: QuoteOutcome | undefined;
   /** Only the ones still open. Sent only when true. */
   pending_only?: true | undefined;
@@ -63,7 +68,9 @@ export async function getQuote(
 }
 
 export interface CreateQuoteBody {
-  site_id: string;
+  /** Exactly one of these two. A lead quote has no site until conversion. */
+  site_id?: string | null;
+  lead_id?: string | null;
   source: QuoteSource;
   description: string;
   is_standard?: boolean;

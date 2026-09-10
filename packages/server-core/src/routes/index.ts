@@ -3,12 +3,16 @@ import type { RouteDefinition } from '../router.ts';
 import { attachmentRoutes } from './attachments.ts';
 import { billingRoutes } from './billing.ts';
 import { checklistRoutes } from './checklists.ts';
+import { crmDashboardRoutes } from './crm-dashboard.ts';
 import { customerUserRoutes } from './customer-users.ts';
+import { deviceTokenRoutes } from './device-tokens.ts';
 import { employeeRoutes } from './employees.ts';
 import { expenseImportRoutes } from './expense-imports.ts';
 import { expenseRoutes } from './expenses.ts';
 import { financeRoutes } from './finance.ts';
 import { financialDashboardRoutes } from './financial-dashboard.ts';
+import { identityRoutes } from './identity.ts';
+import { leadRoutes } from './leads.ts';
 import { meRoutes } from './me.ts';
 import { notificationRoutes } from './notifications.ts';
 import { overageRoutes } from './overages.ts';
@@ -25,12 +29,16 @@ import { visitRoutes } from './visits.ts';
 export * from './attachments.ts';
 export * from './billing.ts';
 export * from './checklists.ts';
+export * from './crm-dashboard.ts';
 export * from './customer-users.ts';
+export * from './device-tokens.ts';
 export * from './employees.ts';
 export * from './expense-imports.ts';
 export * from './expenses.ts';
 export * from './finance.ts';
 export * from './financial-dashboard.ts';
+export * from './identity.ts';
+export * from './leads.ts';
 export * from './me.ts';
 export * from './notifications.ts';
 export * from './overages.ts';
@@ -53,6 +61,10 @@ export const allRoutes = [
   ...sosRoutes,
   ...overageRoutes,
   ...quoteRoutes,
+  ...leadRoutes,
+  ...crmDashboardRoutes,
+  ...deviceTokenRoutes,
+  ...identityRoutes,
   ...notificationRoutes,
   ...searchRoutes,
   ...staffRecordRoutes,

@@ -192,6 +192,22 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'customer_user.access_changed': 'שינוי הרשאות אתרים',
   'tenant_boundary.override_used': 'שימוש בעקיפת גבול לקוח',
   'tenant_boundary.override_changed': 'שינוי הרשאת עקיפה',
+  'lead.created': 'נוצר ליד',
+  'lead.updated': 'עודכנו פרטי ליד',
+  'lead.assigned': 'שינוי אחראי לליד',
+  'lead.stage_changed': 'שינוי שלב בליד',
+  'lead.follow_up_changed': 'שינוי מועד מעקב',
+  'lead.won': 'ליד נסגר בהצלחה',
+  'lead.lost': 'ליד נסגר ללא עסקה',
+  'lead.converted': 'המרת ליד ללקוח',
+  'lead.deleted': 'מחיקת ליד',
+  'customer.created': 'נוצר לקוח',
+  'device_token.registered': 'רישום מכשיר להתראות',
+  'device_token.revoked': 'ביטול מכשיר להתראות',
+  'employee.invited': 'הזמנת עובד',
+  'customer_user.invited': 'הזמנת משתמש לקוח',
+  'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
+  'sos.assigned': 'שיוך טכנאי לקריאת חירום',
 };
 
 /** The event a notification was raised for. Free text for the same reason. */

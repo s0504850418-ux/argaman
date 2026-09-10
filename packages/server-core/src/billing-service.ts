@@ -3,6 +3,8 @@ import {
   businessDate,
   chargeAmountsFor,
   isBillableAmount,
+  sosBillableMinutes,
+  sosCallOutPrice,
 } from '@argaman/business-rules';
 import type { BillingPeriod } from '@argaman/business-rules';
 import { asBranded } from '@argaman/shared-types';
@@ -35,23 +37,27 @@ import { recordBusinessEvent } from './events.ts';
  *     malformed must not roll back everybody else's invoices.
  *   * **It invents no prices.** An overage is worth what the customer
  *     approved; a quote is worth what was agreed; a month is worth the plan in
- *     force. Where the schema holds no price, this file issues no charge —
- *     see the note on SOS below.
+ *     force; an emergency is worth the confirmed rate applied to the time the
+ *     technician was on site. Where a rule is missing, this file issues no
+ *     charge and reports why — see the note on SOS below.
+ *
+ * The month it bills is the month in progress: **billing is in advance**, so a
+ * run on the first of October issues October's subscription charges against
+ * the plan version in force on the first of October. `advanceBillingPeriodFor`
+ * in @argaman/business-rules names that decision.
  */
 
 /*
- * SOS call-outs are not billed here.
+ * SOS call-outs are billed here as of the confirmed price.
  *
- * `charges.charge_type` includes `sos` and STATE_MACHINES.md section 3 refers
- * to "the eventual charges record" for a late arrival, so an SOS is plainly
- * meant to be billable. But no document defines what one costs: `sos_requests`
- * has no price column, no rate is stored anywhere in the schema, and neither
- * the ERD nor Doc 2 gives a formula.
- *
- * Rather than invent a number that would appear on a customer's invoice, this
- * run leaves SOS unbilled and the gap is recorded in the implementation plan.
- * Everything else bills normally; the day a price exists, `sos` joins the list
- * below and the unique index already reserves its slot.
+ * 500 ILS per hour with a 500 ILS minimum, which between them answer every
+ * call-out of an hour or less and every whole number of hours. The one case
+ * they do not answer is a partial hour beyond the first, and nothing in any
+ * frozen document chooses between billing it as it runs, rounding it up, or
+ * rounding it to a part of an hour. Such a call-out is therefore **reported as
+ * a problem rather than priced** — the office sees an emergency waiting on a
+ * decision instead of an invoice somebody guessed at. See
+ * SOS_PARTIAL_HOUR_POLICY in @argaman/business-rules.
  */
 
 export interface ChargeIssued {
@@ -357,6 +363,12 @@ async function billQuotes(
        from public.quotes q
       where q.outcome = 'accepted'
         and q.deleted_at is null
+        -- A quote raised against a CRM lead has no site until the lead is
+        -- converted, and charges.site_id cannot be null. Such a quote is
+        -- skipped rather than reported as a problem: there is nobody to
+        -- invoice yet, which is a stage of the sale rather than a fault.
+        -- Conversion attaches the site, and the next run bills it.
+        and q.site_id is not null
         and ($1::uuid is null or q.site_id = $1::uuid)
         and not exists (
           select 1 from public.charges c
@@ -401,6 +413,88 @@ async function billQuotes(
   }
 }
 
+/**
+ * Resolved emergency call-outs.
+ *
+ * Priced from the confirmed rate, from the time the technician was on site —
+ * arrival to resolution. Billing from `requested_at` instead would charge the
+ * customer for the travel their three-hour arrival commitment already covers.
+ *
+ * Two things are never guessed. A call-out with no recorded arrival cannot be
+ * priced at all, and one whose billable time is a partial hour beyond the
+ * first has no rounding rule; both are reported with their reason and left
+ * unbilled. A late arrival is not discounted here either — compensation is a
+ * credit note decided per incident by `owner_admin` (ERD.md section 8), and
+ * inventing a percentage would be exactly the guess that rule exists to avoid.
+ */
+async function billSosCallOuts(
+  sql: SqlExecutor,
+  context: RequestContext,
+  siteFilter: string | null,
+  outcome: BillingRunOutcome,
+): Promise<void> {
+  const requests = await sql.query<{
+    id: string;
+    site_id: string;
+    technician_arrived_at: Date | null;
+    resolved_at: Date | null;
+    compensation_due: boolean;
+  }>(
+    `select s.id, s.site_id, s.technician_arrived_at, s.resolved_at, s.compensation_due
+       from public.sos_requests s
+      where s.status = 'resolved'
+        and s.deleted_at is null
+        and ($1::uuid is null or s.site_id = $1::uuid)
+        and not exists (
+          select 1 from public.charges c
+           where c.charge_type = 'sos' and c.source_id = s.id
+        )
+      order by s.resolved_at`,
+    [siteFilter],
+  );
+
+  for (const request of requests) {
+    const minutes = sosBillableMinutes({
+      arrivedAt: request.technician_arrived_at,
+      resolvedAt: request.resolved_at,
+    });
+
+    if (minutes === null) {
+      outcome.problems.push({
+        chargeType: 'sos',
+        sourceId: request.id,
+        reason: 'לא נרשם מועד הגעה או סיום לקריאת החירום, ולכן לא ניתן לחשב את החיוב.',
+      });
+      continue;
+    }
+
+    const price = sosCallOutPrice(minutes);
+    if (!price.ok) {
+      outcome.problems.push({ chargeType: 'sos', sourceId: request.id, reason: price.message });
+      continue;
+    }
+
+    const plan = await planInForce(
+      sql,
+      request.site_id,
+      businessDate(request.resolved_at ?? context.now),
+    );
+
+    const issued = await insertCharge(sql, context, {
+      siteId: request.site_id,
+      chargeType: 'sos',
+      sourceId: request.id,
+      netAmount: price.amount,
+      description: `קריאת חירום — ${String(price.billableHours)} שעות`,
+      plan,
+      period: null,
+    });
+
+    if (issued === null) outcome.skipped += 1;
+    else outcome.issued.push(issued);
+  }
+}
+
 export interface BillingRunInput {
   period: BillingPeriod;
   /** One site, or every site the caller can reach. */
@@ -409,7 +503,12 @@ export interface BillingRunInput {
   sources?: readonly ChargeType[];
 }
 
-export const BILLABLE_SOURCES: readonly ChargeType[] = ['plan_monthly', 'overage', 'quote_work'];
+export const BILLABLE_SOURCES: readonly ChargeType[] = [
+  'plan_monthly',
+  'overage',
+  'quote_work',
+  'sos',
+];
 
 /**
  * Runs the billing pass.
@@ -440,6 +539,9 @@ export async function runBilling(
   }
   if (sources.includes('quote_work')) {
     await billQuotes(sql, context, input.siteId, outcome);
+  }
+  if (sources.includes('sos')) {
+    await billSosCallOuts(sql, context, input.siteId, outcome);
   }
 
   return outcome;

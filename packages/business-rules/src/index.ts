@@ -1,5 +1,6 @@
 export * from './billing.ts';
 export * from './cancellation.ts';
+export * from './crm.ts';
 export * from './finance.ts';
 export * from './money.ts';
 export * from './notifications.ts';
@@ -7,6 +8,7 @@ export * from './overage.ts';
 export * from './plans.ts';
 export * from './rule-result.ts';
 export * from './scheduling.ts';
+export * from './sos-pricing.ts';
 export * from './state-machines.ts';
 export * from './time.ts';
 export * from './transitions.ts';

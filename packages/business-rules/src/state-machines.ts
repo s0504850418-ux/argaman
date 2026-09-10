@@ -1,5 +1,6 @@
 import {
   CHARGE_STATUSES,
+  LEAD_STAGES,
   OVERAGE_STATUSES,
   QUOTE_OUTCOMES,
   SOS_STATUSES,
@@ -8,6 +9,7 @@ import {
 } from '@argaman/shared-types';
 import type {
   ChargeStatus,
+  LeadStage,
   OverageStatus,
   QuoteOutcome,
   SosStatus,
@@ -162,6 +164,48 @@ export const CHARGE_MACHINE: StateMachine<ChargeStatus> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Lead — STATE_MACHINES.md section 8 (CRM, added after the freeze)
+// ---------------------------------------------------------------------------
+
+/**
+ * The pipeline is an order, and the order is the rule.
+ *
+ * A lead moves forward through the stages or out of them to `lost`. Skipping
+ * forward is allowed and is not a different kind of move — a referral can
+ * arrive with a meeting already booked, and making somebody click through four
+ * stages first would only write a history that did not happen.
+ *
+ * Backwards is refused. What actually happened is in `lead_activities`;
+ * rewriting the stage to an earlier one would erase it. Both outcomes are
+ * terminal, and `won` in particular creates nothing on its own: converting a
+ * won lead into a customer is a separate, explicit act.
+ */
+export const LEAD_MACHINE: StateMachine<LeadStage> = {
+  name: 'lead',
+  states: LEAD_STAGES,
+  initialStates: ['new'],
+  terminalStates: ['won', 'lost'],
+  transitions: {
+    new: [
+      'contacted',
+      'needs_discovery',
+      'visit_meeting',
+      'quote_sent',
+      'negotiation',
+      'won',
+      'lost',
+    ],
+    contacted: ['needs_discovery', 'visit_meeting', 'quote_sent', 'negotiation', 'won', 'lost'],
+    needs_discovery: ['visit_meeting', 'quote_sent', 'negotiation', 'won', 'lost'],
+    visit_meeting: ['quote_sent', 'negotiation', 'won', 'lost'],
+    quote_sent: ['negotiation', 'won', 'lost'],
+    negotiation: ['won', 'lost'],
+    won: [],
+    lost: [],
+  },
+};
+
 export const STATE_MACHINES = {
   ticket: TICKET_MACHINE,
   visit: VISIT_MACHINE,
@@ -169,6 +213,7 @@ export const STATE_MACHINES = {
   time_overage: OVERAGE_MACHINE,
   quote: QUOTE_MACHINE,
   charge: CHARGE_MACHINE,
+  lead: LEAD_MACHINE,
 } as const;
 
 export type StateMachineName = keyof typeof STATE_MACHINES;

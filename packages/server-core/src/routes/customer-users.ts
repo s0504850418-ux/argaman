@@ -6,6 +6,7 @@ import type { ListCustomerUsersQuery, UpdateCustomerUserInput } from '@argaman/s
 import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import type { SqlExecutor } from '../database.ts';
+import { revokeAllDeviceTokens } from '../device-tokens.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { toIsoString } from '../pagination.ts';
@@ -28,9 +29,10 @@ import type { RouteDefinition } from '../router.ts';
  * a customer who needs one disabled has an office to telephone.
  *
  * Nothing here touches a credential. Doc 2 section 2 keeps passwords in the
- * auth mechanism alone, and resetting one is a Supabase Auth admin operation
- * rather than a row in this schema — see the blocker note in
- * docs/IMPLEMENTATION_PLAN.md.
+ * auth mechanism alone, and both creating an account and resetting a password
+ * are Supabase Auth admin operations rather than rows in this schema — they
+ * live behind the identity boundary in routes/identity.ts, where no password
+ * appears in either direction.
  */
 
 interface CustomerUserRow {
@@ -262,6 +264,19 @@ export const updateCustomerUserRoute: RouteDefinition<UpdateCustomerUserInput, n
           previousValue: { status: user.status },
           newValue: { status: body.status },
         });
+
+        /*
+         * A disabled account keeps no devices.
+         *
+         * Every other route in is already shut on the next request — the actor
+         * resolves to nothing and the RLS helpers to NULL — but a queued push
+         * does not go through either, and would still arrive on a lock screen.
+         * Revoked in the same transaction as the status change, so the two
+         * cannot come apart.
+         */
+        if (body.status === 'disabled') {
+          await revokeAllDeviceTokens(tx, { type: 'customer_user', id: user.id });
+        }
       }
 
       if (body.site_ids != null) {

@@ -3,7 +3,11 @@ import type {
   ChargeStatus,
   ChargeType,
   CustomerUserRole,
+  DevicePlatform,
   EmployeeRole,
+  LeadActivityType,
+  LeadSource,
+  LeadStage,
   OverageStatus,
   PlanType,
   SiteStatus,
@@ -142,3 +146,55 @@ export const UPLOAD_STATUS_LABELS: Readonly<Record<string, string>> = {
 export function labelFor(labels: Readonly<Record<string, string>>, value: string): string {
   return labels[value] ?? value;
 }
+
+// ---------------------------------------------------------------------------
+// CRM
+// ---------------------------------------------------------------------------
+
+export const LEAD_SOURCE_LABELS: Readonly<Record<LeadSource, string>> = {
+  website: 'אתר',
+  whatsapp: 'וואטסאפ',
+  phone: 'טלפון',
+  referral: 'המלצה',
+  outbound: 'פנייה יזומה',
+  other: 'אחר',
+};
+
+export const LEAD_STAGE_LABELS: Readonly<Record<LeadStage, string>> = {
+  new: 'חדש',
+  contacted: 'נוצר קשר',
+  needs_discovery: 'בירור צרכים',
+  visit_meeting: 'פגישה או סיור',
+  quote_sent: 'נשלחה הצעת מחיר',
+  negotiation: 'משא ומתן',
+  won: 'נסגר בהצלחה',
+  lost: 'לא נסגר',
+};
+
+/**
+ * What the timeline says happened.
+ *
+ * Phrased as a completed act rather than as a field name, because this is read
+ * by a person scanning a conversation's history and not by a developer reading
+ * a log.
+ */
+export const LEAD_ACTIVITY_LABELS: Readonly<Record<LeadActivityType, string>> = {
+  created: 'הליד נוצר',
+  details_changed: 'עודכנו פרטים',
+  assignment_changed: 'שינוי אחראי',
+  stage_changed: 'שינוי שלב',
+  follow_up_scheduled: 'נקבע מעקב',
+  follow_up_changed: 'מועד המעקב שונה',
+  follow_up_completed: 'המעקב בוצע',
+  note_added: 'הערה',
+  quote_linked: 'שויכה הצעת מחיר',
+  won: 'נסגר בהצלחה',
+  lost: 'נסגר ללא עסקה',
+  converted: 'הומר ללקוח',
+};
+
+export const DEVICE_PLATFORM_LABELS: Readonly<Record<DevicePlatform, string>> = {
+  ios: 'iPhone',
+  android: 'Android',
+  web: 'דפדפן',
+};

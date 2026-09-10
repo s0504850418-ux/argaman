@@ -99,6 +99,20 @@ export class ApiClient {
     return this.request<T>('PATCH', path, body, options);
   }
 
+  /**
+   * A soft-delete, which is the only kind this API performs.
+   *
+   * No body: the resource being removed is named by the path, and a delete
+   * that took one would invite somebody to pass an option that changes what
+   * "delete" means.
+   */
+  async delete<T>(
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<{ data: T; meta: ResponseMeta }> {
+    return this.request<T>('DELETE', path, undefined, options);
+  }
+
   private async request<T>(
     method: string,
     path: string,

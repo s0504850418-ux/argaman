@@ -28,6 +28,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `tickets` (cancel, non-customer-initiated) | ✔ | ✘ | ✔ | ✘ |
 | `sos_requests` (R) | ✔ | ✔ | ✔ | ✔* |
 | `sos_requests` (claim/escalate) | ✘ (views only) | ✔ (claim) | ✘ | ✔* (claim own; escalate own only) |
+| `sos_requests` (As — manual assignment) | ✔ | ✔ | ✔ | ✘ |
 | `time_overages` (R) | ✔ | ✘ | ✔ | ✔* (create + view own) |
 | `time_overages` (C) | ✔ | ✘ | ✔ | ✔ (create from own ticket/visit) |
 | `time_overages` (Ap — manual approval) | ✔ | ✘ | ✔ | ✘ |
@@ -36,6 +37,13 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `quotes` (C, standard) | ✔ | ✘ | ✔ | ✘ |
 | `quotes` (C, non-standard) | ✔ | ✘ | ✔ (create only — see Ap) | ✘ |
 | `quotes` (Ap — non-standard approval) | ✔ | ✘ | ✘ | ✘ |
+| `leads` (R) | ✔ | ✘ | ✔ | ✘ |
+| `leads` (C/U) | ✔ | ✘ | ✔ | ✘ |
+| `leads` (As — assign owner) | ✔ | ✘ | ✔ | ✘ |
+| `leads` (D — soft-delete) | ✔ | ✘ | ✘ | ✘ |
+| `leads` (Convert to customer) | ✔ | ✘ | ✔ | ✘ |
+| `lead_activities` (R, C) | ✔ | ✘ | ✔ | ✘ |
+| `device_tokens` (manage — register/revoke) | ✔* | ✔* | ✔* | ✔* |
 | `charges` / `payments` (R, VF) | ✔ | ✘ | ✘ | ✘ |
 | `expenses` (R, C, VF) | ✔ | ✘ | ✘ | ✘ |
 | `credit_notes` (R, C — issue a compensation/waiver credit) | ✔ | ✘ | ✘ | ✘ |
@@ -63,6 +71,8 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `site_plans` (R — read own current + summary) | ✔ | ✘ |
 | `time_overages` (Ap — customer digital approval) | ✔ | ✘ (site_employee cannot approve spend) |
 | `customer_user_site_access` (manage own org's users) | ✔ | ✘ |
+| `device_tokens` (manage — register/revoke their own devices) | ✔* | ✔* |
+| `leads` / `lead_activities` (any action) | ✘ | ✘ (CRM is pre-sales and internal; a lead is never anybody's customer record) |
 | `internal_notes` | ✘ | ✘ (never visible to any customer role — hard rule, not just default) |
 | `audit_log` | ✘ | ✘ |
 | Other customers' data (any resource) | ✘ (enforced via RLS on `site_id` scope, tested explicitly per Doc 2 §19.1 IDOR checks) | ✘ |
@@ -71,4 +81,24 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 
 - Every row above must have a corresponding **automated test** (per Doc 2 §19.4 and §15) that asserts both the positive case (role can do X) and the negative case (role cannot do X) — especially cross-tenant negative cases (customer A cannot read customer B's data via any endpoint, not just the "obvious" ones).
 - RLS policies implement the data-layer half of this table; the API-layer authorization middleware implements the second, independent half — per the "defense in depth" principle already established for Tenant Isolation (Doc 2 §3). Neither layer alone is sufficient.
+### Rows added after the freeze (CRM and technical foundations)
+
+The eight `leads` / `lead_activities` / `device_tokens` / `sos_requests (As)`
+rows above were added when CRM was built, because the frozen matrix had no CRM
+row at all — the checklist confirmed the area was in the MVP and no document
+ever assigned it an authority. None of them is invented from nothing; each
+mirrors the closest row the matrix already contained, and the mirror is stated
+so the reasoning can be checked rather than trusted:
+
+| Added row | Mirrors | Why that one |
+|---|---|---|
+| `leads` (R, C/U, As) | `quotes` (R, C) | Both are commercial pre-work owned by management and the office. No technician role holds any commercial row anywhere in this matrix, and CRM does not become the first. |
+| `leads` (D) | `sites` (D / cancel) | Destroying a record of a business relationship is management's alone, as it already is for a site. |
+| `leads` (Convert to customer) | `sites` (C) | Conversion literally performs `sites` (C) plus `customers` (C). It can hold no wider authority than the thing it does. |
+| `lead_activities` (R, C) | `leads` (R, C/U) | The timeline is the lead; splitting their audiences would let somebody act on a lead whose history they cannot read. |
+| `sos_requests` (As) | `visits` (As — assign technician) | Attaching a technician to work is one authority, whether the work is a scheduled visit or an emergency. Needed because an SOS at a site with no visit history now arrives unassigned instead of being refused. |
+| `device_tokens` (manage) | — | Own-scope for every role on both sides, because it is not a business resource: it is a person registering the handset in their own pocket. Nobody, at any role, can register or revoke a device for somebody else. The registry is server-owned and has no client-readable policy at all. |
+
+### Enforcement notes (continued)
+
 - `office_staff` "✔ (U limited to non-financial fields)" on `sites` needs a concrete column-level allow-list defined at implementation time (e.g. contact info, address — not billing fields) — flagged here as a detail to finalize during Step 0, not a blocker to freezing this matrix's shape.

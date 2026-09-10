@@ -69,6 +69,8 @@ export const listSosQuerySchema = paginationSchema.extend({
   status: z.enum(SOS_STATUSES).nullish(),
   /** Only requests that have not been resolved. What a dispatch board shows. */
   open_only: z.coerce.boolean().nullish(),
+  /** Requests with no technician routed to them: the urgent assignment queue. */
+  unassigned: z.coerce.boolean().nullish(),
 });
 
 export type ListSosQuery = z.infer<typeof listSosQuerySchema>;
@@ -76,3 +78,20 @@ export type ListSosQuery = z.infer<typeof listSosQuerySchema>;
 export const markSosArrivedSchema = z.object({
   client_change_id: clientChangeIdSchema.nullish(),
 });
+
+/**
+ * Attaching a technician to a request nobody was routed to.
+ *
+ * Added with the frozen decision on a site with no previous technician: such a
+ * request is created unassigned rather than refused, and waits in the office
+ * queue until a person routes it. Assignment is not a state transition — the
+ * request is already `open`, its three-hour clock is already running, and the
+ * broadcast has already gone out.
+ */
+export const assignSosSchema = z.object({
+  assigned_employee_id: uuidSchema,
+  note: optionalText(1000),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type AssignSosInput = z.infer<typeof assignSosSchema>;

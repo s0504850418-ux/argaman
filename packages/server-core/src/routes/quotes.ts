@@ -51,8 +51,10 @@ import type { RouteDefinition } from '../router.ts';
 
 interface QuoteRow {
   id: string;
-  site_id: string;
-  site_name: string;
+  site_id: string | null;
+  site_name: string | null;
+  lead_id: string | null;
+  lead_business_name: string | null;
   source: QuoteSource;
   description: string;
   is_standard: boolean;
@@ -67,7 +69,8 @@ interface QuoteRow {
   created_at: Date;
 }
 
-const QUOTE_COLUMNS = `q.id, q.site_id, s.name as site_name, q.source::text as source,
+const QUOTE_COLUMNS = `q.id, q.site_id, s.name as site_name,
+        q.lead_id, l.business_name as lead_business_name, q.source::text as source,
         q.description, q.is_standard, q.management_approved_by, q.management_approved_at,
         q.closed_outside_system, q.closed_by_employee_id, q.closed_at,
         q.outcome::text as outcome, q.agreed_price::text as agreed_price,
@@ -77,7 +80,8 @@ async function loadQuote(sql: SqlExecutor, id: string): Promise<QuoteRow> {
   const rows = await sql.query<QuoteRow>(
     `select ${QUOTE_COLUMNS}
        from public.quotes q
-       join public.sites s on s.id = q.site_id
+       left join public.sites s on s.id = q.site_id
+       left join public.leads l on l.id = q.lead_id
       where q.id = $1 and q.deleted_at is null`,
     [id],
   );
@@ -93,6 +97,8 @@ function serialiseQuote(quote: QuoteRow) {
     id: quote.id,
     site_id: quote.site_id,
     site_name: quote.site_name,
+    lead_id: quote.lead_id,
+    lead_business_name: quote.lead_business_name,
     source: quote.source,
     description: quote.description,
     is_standard: quote.is_standard,
@@ -122,7 +128,17 @@ export const createQuoteRoute: RouteDefinition<CreateQuoteInput, never> = {
   bodySchema: createQuoteSchema,
   idempotent: true,
   handle: async ({ context, database, body, meta }) => {
-    const siteId = asBranded<SiteId>(body.site_id);
+    /*
+     * A quote belongs to a site or to a pre-customer lead.
+     *
+     * The schema refuses both and refuses neither, so exactly one of these two
+     * branches runs. A lead-owned quote carries no `siteId` into the
+     * authorization check — not as an omission, but because a lead has no
+     * tenant to be checked against, and CRM is confined to the same two roles
+     * that hold the quote rows anyway.
+     */
+    const siteId = body.site_id == null ? null : asBranded<SiteId>(body.site_id);
+    const leadId = body.lead_id ?? null;
 
     // The matrix separates standard from non-standard creation, so the check
     // asks about the one actually being made rather than collapsing them.
@@ -133,22 +149,35 @@ export const createQuoteRoute: RouteDefinition<CreateQuoteInput, never> = {
       tenant: context.tenant,
       resource: 'quotes',
       action: body.is_standard ? 'create_standard' : 'create_non_standard',
-      siteId,
+      ...(siteId === null ? {} : { siteId }),
     });
 
-    await loadSite(database, siteId);
+    if (siteId !== null) {
+      await loadSite(database, siteId);
+    } else {
+      // Raising a quote against a lead is a CRM act as well as a quote act, so
+      // it needs both authorities rather than either one alone.
+      assertAuthorized({
+        actor: context.actor,
+        tenant: context.tenant,
+        resource: 'leads',
+        action: 'update',
+      });
+      await assertLeadIsOpen(database, leadId!);
+    }
 
     const employeeId = employeeIdOf(context);
 
     const created = await database.transaction(async (tx) => {
       const rows = await tx.query<{ id: string }>(
         `insert into public.quotes
-           (site_id, source, description, is_standard, agreed_price, outcome,
+           (site_id, lead_id, source, description, is_standard, agreed_price, outcome,
             created_by_employee_id, client_change_id)
-         values ($1, $2::public.quote_source, $3, $4, $5::numeric, 'pending', $6, $7)
+         values ($1, $2, $3::public.quote_source, $4, $5, $6::numeric, 'pending', $7, $8)
          returning id`,
         [
           siteId,
+          leadId,
           body.source,
           body.description,
           body.is_standard,
@@ -169,8 +198,25 @@ export const createQuoteRoute: RouteDefinition<CreateQuoteInput, never> = {
           source: body.source,
           is_standard: body.is_standard,
           agreed_price: body.agreed_price ?? null,
+          lead_id: leadId,
         },
       });
+
+      if (leadId !== null) {
+        // The lead's own timeline says a quote was raised, so somebody reading
+        // the conversation sees it beside the calls and the notes rather than
+        // having to know that quotes are a separate screen.
+        await tx.query(
+          `insert into public.lead_activities
+             (lead_id, activity_type, actor_employee_id, new_value)
+           values ($1, 'quote_linked', $2, $3)`,
+          [
+            leadId,
+            employeeId,
+            JSON.stringify({ quote_id: quoteId, is_standard: body.is_standard }),
+          ],
+        );
+      }
 
       return loadQuote(tx, quoteId);
     });
@@ -178,6 +224,38 @@ export const createQuoteRoute: RouteDefinition<CreateQuoteInput, never> = {
     return { status: 201, body: success(serialiseQuote(created), meta) };
   },
 };
+
+/**
+ * A lead that can still be quoted.
+ *
+ * Refused for a lead that is lost or already converted: the first has no deal
+ * to price, and the second is a customer, so the quote belongs to their site.
+ */
+async function assertLeadIsOpen(sql: SqlExecutor, leadId: string): Promise<void> {
+  const rows = await sql.query<{ id: string; stage: string; converted_at: Date | null }>(
+    `select id, stage::text as stage, converted_at
+       from public.leads where id = $1 and deleted_at is null`,
+    [leadId],
+  );
+  const lead = rows[0];
+  if (lead === undefined) {
+    throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הליד לא נמצא.', { field: 'lead_id' });
+  }
+  if (lead.stage === 'lost') {
+    throw new ApiError(
+      API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+      'לא ניתן לפתוח הצעת מחיר לליד שנסגר ללא עסקה.',
+      { field: 'lead_id' },
+    );
+  }
+  if (lead.converted_at !== null) {
+    throw new ApiError(
+      API_ERROR_CODES.CONFLICT,
+      'הליד כבר הומר ללקוח. פתחו את ההצעה על האתר שנוצר.',
+      { field: 'lead_id' },
+    );
+  }
+}
 
 /**
  * Management approval for a non-standard price.
@@ -204,7 +282,7 @@ export const approveQuoteRoute: RouteDefinition<ApproveQuoteInput, never> = {
       tenant: context.tenant,
       resource: 'quotes',
       action: 'approve_non_standard',
-      siteId: asBranded<SiteId>(quote.site_id),
+      ...(quote.site_id === null ? {} : { siteId: asBranded<SiteId>(quote.site_id) }),
     });
 
     const employeeId = employeeIdOf(context);
@@ -237,7 +315,7 @@ export const approveQuoteRoute: RouteDefinition<ApproveQuoteInput, never> = {
         action: AUDIT_ACTIONS.QUOTE_APPROVED,
         entityType: 'quotes',
         entityId: quote.id,
-        siteId: asBranded<SiteId>(quote.site_id),
+        siteId: quote.site_id === null ? null : asBranded<SiteId>(quote.site_id),
         previousValue: { management_approved_by: quote.management_approved_by },
         newValue: { management_approved_by: employeeId, note: body.note },
       });
@@ -271,7 +349,7 @@ export const recordQuoteOutcomeRoute: RouteDefinition<RecordQuoteOutcomeInput, n
       tenant: context.tenant,
       resource: 'quotes',
       action: quote.is_standard ? 'create_standard' : 'create_non_standard',
-      siteId: asBranded<SiteId>(quote.site_id),
+      ...(quote.site_id === null ? {} : { siteId: asBranded<SiteId>(quote.site_id) }),
     });
 
     // Narrowed here rather than through a helper, because the evaluator needs
@@ -329,7 +407,7 @@ export const recordQuoteOutcomeRoute: RouteDefinition<RecordQuoteOutcomeInput, n
         action: AUDIT_ACTIONS.QUOTE_RECORDED,
         entityType: 'quotes',
         entityId: quote.id,
-        siteId: asBranded<SiteId>(quote.site_id),
+        siteId: quote.site_id === null ? null : asBranded<SiteId>(quote.site_id),
         previousValue: { outcome: quote.outcome },
         newValue: { outcome: body.outcome, agreed_price: agreedPrice, note: body.note },
       });
@@ -338,7 +416,7 @@ export const recordQuoteOutcomeRoute: RouteDefinition<RecordQuoteOutcomeInput, n
         type: 'quote_recorded',
         relatedEntityType: 'quotes',
         relatedEntityId: quote.id,
-        siteId: asBranded<SiteId>(quote.site_id),
+        siteId: quote.site_id === null ? null : asBranded<SiteId>(quote.site_id),
         payload: { outcome: body.outcome, agreed_price: agreedPrice },
       });
 
@@ -365,21 +443,28 @@ export const listQuotesRoute: RouteDefinition<never, ListQuotesQuery> = {
     const rows = await database.query<QuoteRow>(
       `select ${QUOTE_COLUMNS}
          from public.quotes q
-         join public.sites s on s.id = q.site_id
+         left join public.sites s on s.id = q.site_id
+         left join public.leads l on l.id = q.lead_id
         where q.deleted_at is null
           and ($1::uuid is null or q.site_id = $1::uuid)
           and ($2::text is null or q.outcome::text = $2::text)
           and ($3::boolean is not true or q.outcome = 'pending')
-          and ($4::boolean or q.site_id = any($5::uuid[]))
-          and ($6::timestamptz is null or q.created_at < $6::timestamptz)
+          -- Tenant scope. A lead quote has no site, so a caller without
+          -- tenant-wide reach sees none of them — which is correct rather
+          -- than incidental: the matrix gives no customer role a quote row
+          -- at all, and CRM is management and the office alone.
+          and ($4::boolean or (q.site_id is not null and q.site_id = any($5::uuid[])))
+          and ($6::uuid is null or q.lead_id = $6::uuid)
+          and ($7::timestamptz is null or q.created_at < $7::timestamptz)
         order by q.created_at desc, q.id desc
-        limit $7`,
+        limit $8`,
       [
         query.site_id ?? null,
         query.outcome ?? null,
         query.pending_only ?? null,
         context.tenant.allSites,
         context.tenant.allSites ? [] : context.tenant.siteIds,
+        query.lead_id ?? null,
         decodeSingleCursor(query.cursor),
         query.limit,
       ],
@@ -413,7 +498,7 @@ export const getQuoteRoute: RouteDefinition<never, never> = {
       tenant: context.tenant,
       resource: 'quotes',
       action: 'read',
-      siteId: asBranded<SiteId>(quote.site_id),
+      ...(quote.site_id === null ? {} : { siteId: asBranded<SiteId>(quote.site_id) }),
     });
 
     return { status: 200, body: success(serialiseQuote(quote), meta) };
