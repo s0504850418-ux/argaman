@@ -51,9 +51,14 @@ function isSosStatus(value: string | undefined): value is SosStatus {
   return value !== undefined && (SOS_STATUSES as readonly string[]).includes(value);
 }
 
-function sosHref(params: { status?: SosStatus | undefined; openOnly?: boolean }): string {
+function sosHref(params: {
+  status?: SosStatus | undefined;
+  openOnly?: boolean;
+  unassigned?: boolean;
+}): string {
   const query = new URLSearchParams();
   if (params.status !== undefined) query.set('status', params.status);
+  if (params.unassigned === true) query.set('unassigned', '1');
   // `open_only` is sent only when it is true: the server coerces the value and
   // any non-empty string, `false` included, coerces to true.
   if (params.openOnly === true) query.set('open', '1');
@@ -83,11 +88,18 @@ async function open(formData: FormData) {
 export default async function SosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; open?: string; error?: string; done?: string }>;
+  searchParams: Promise<{
+    status?: string;
+    open?: string;
+    unassigned?: string;
+    error?: string;
+    done?: string;
+  }>;
 }) {
   const params = await searchParams;
   const status = isSosStatus(params.status) ? params.status : undefined;
   const openOnly = params.open === '1';
+  const unassignedOnly = params.unassigned === '1';
   const client = serverApiClient();
   const actor = await currentActor();
   // sos_requests/create_on_behalf: management and the office. A technician
@@ -103,6 +115,7 @@ export default async function SosPage({
       listSos(client, {
         status,
         open_only: openOnly ? true : undefined,
+        unassigned: unassignedOnly ? true : undefined,
         limit: PAGE_SIZE,
       }),
       mayOpen ? listSites(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
@@ -145,6 +158,11 @@ export default async function SosPage({
         </>
       ),
     },
+    {
+      header: 'שויכה ל',
+      cell: (call) =>
+        call.assigned_employee_id === null ? <Badge label="ממתינה לשיוך" tone="danger" /> : 'שויכה',
+    },
     { header: 'הגעה בפועל', cell: (call) => formatInstant(call.technician_arrived_at) },
     {
       header: 'פיצוי',
@@ -153,8 +171,19 @@ export default async function SosPage({
   ];
 
   const tabs: FilterOption[] = [
-    { href: sosHref({}), label: 'הכול', active: status === undefined && !openOnly },
+    {
+      href: sosHref({}),
+      label: 'הכול',
+      active: status === undefined && !openOnly && !unassignedOnly,
+    },
     { href: sosHref({ openOnly: true }), label: 'פתוחות', active: openOnly },
+    {
+      // The urgent assignment queue: an emergency at a site with no visit
+      // history is created unassigned rather than refused, and waits here.
+      href: sosHref({ unassigned: true }),
+      label: 'ממתינות לשיוך',
+      active: unassignedOnly,
+    },
     ...SOS_STATUSES.map((value) => ({
       href: sosHref({ status: value }),
       label: SOS_STATUS_LABELS[value],
@@ -166,7 +195,7 @@ export default async function SosPage({
     <>
       <PageHeader
         title="קריאות חירום"
-        description="יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה שחלף יעד ההגעה שלה מסומנת באדום."
+        description="יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה שחלף יעד ההגעה שלה מסומנת באדום. קריאה מאתר שטרם היה בו ביקור נפתחת ללא טכנאי וממתינה לשיוך — המערכת אינה מנחשת מי יוצא."
       />
 
       <FormError code={params.error} />
@@ -185,7 +214,7 @@ export default async function SosPage({
         <Section title="פתיחת קריאת חירום">
           <FormCard
             title="קריאה חדשה"
-            description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של האתר. באתר שטרם היה בו ביקור אין טכנאי קבוע להסיק ממנו, והבקשה תידחה — במקרה כזה יש לבחור טכנאי במפורש."
+            description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של האתר. באתר שטרם היה בו ביקור אין טכנאי קבוע להסיק ממנו — הקריאה תיפתח כרגיל, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני ברשימה 'ממתינות לשיוך'."
             action={open}
           >
             <SelectField

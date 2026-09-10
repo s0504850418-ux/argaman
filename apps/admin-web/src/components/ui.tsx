@@ -564,3 +564,178 @@ export function BlockedNotice({ title, detail }: { title: string; detail: string
     </section>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Working quickly
+//
+// The CRM screens are operated between telephone calls, on a desktop and on a
+// narrow browser, and the difference between a lead being followed up and
+// forgotten is often how many taps it takes. These pieces exist so the common
+// acts — move a stage, set a follow-up, write two lines — cost one submission
+// rather than a form, a page and a confirmation.
+//
+// None of them is interactive in the React sense. They are plain forms with
+// one button each, which is what lets a server-rendered interface with no
+// client bundle still feel immediate.
+// ---------------------------------------------------------------------------
+
+/**
+ * One act, one button.
+ *
+ * A whole form collapsed into a single control: the values ride as hidden
+ * fields and the button is the only thing on screen. Several sit side by side
+ * as a row of choices — the stages a lead can move to next, the three dates a
+ * follow-up is usually set for.
+ */
+export function QuickAction({
+  action,
+  label,
+  values,
+  tone = 'secondary',
+}: {
+  action: (formData: FormData) => Promise<void>;
+  label: string;
+  values?: Readonly<Record<string, string>>;
+  tone?: 'primary' | 'secondary' | 'danger';
+}) {
+  const className =
+    tone === 'primary'
+      ? 'rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900'
+      : tone === 'danger'
+        ? 'rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-800 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950'
+        : 'rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800';
+
+  return (
+    <form action={action} className="inline">
+      {Object.entries(values ?? {}).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
+      <button type="submit" className={className}>
+        {label}
+      </button>
+    </form>
+  );
+}
+
+/** A row of quick actions that wraps rather than overflowing a phone. */
+export function ActionRow({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-2">{children}</div>;
+}
+
+/**
+ * A form with no card around it.
+ *
+ * For the two-field things that belong beside an action row rather than in a
+ * panel of their own: a note, a date, a reason.
+ */
+export function InlineForm({
+  action,
+  children,
+}: {
+  action: (formData: FormData) => Promise<void>;
+  children: ReactNode;
+}) {
+  return (
+    <form action={action} className="flex flex-wrap items-end gap-2">
+      {children}
+    </form>
+  );
+}
+
+/**
+ * Telephoning or messaging the person, from the record.
+ *
+ * A plain anchor, because `tel:` and `https://wa.me/…` are what the operating
+ * system already knows how to open — on a desk telephone integration, on a
+ * mobile browser, in the WhatsApp desktop application. Anything cleverer would
+ * need a client bundle to do something the browser does for free.
+ *
+ * Rendered as nothing at all when there is no number, rather than as a link
+ * that opens a conversation with whoever owns the mangled one.
+ */
+export function ContactAction({ href, label }: { href: string | null; label: string }) {
+  if (href === null) return null;
+
+  return (
+    <a
+      href={href}
+      className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+    >
+      {label}
+    </a>
+  );
+}
+
+export function DateTimeField({
+  name,
+  label,
+  defaultValue,
+  hint,
+}: {
+  name: string;
+  label: string;
+  defaultValue?: string;
+  hint?: string;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="mb-1 block font-medium">{label}</span>
+      <input
+        type="datetime-local"
+        name={name}
+        defaultValue={defaultValue}
+        className={CONTROL_CLASS}
+      />
+      {hint !== undefined && (
+        <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>
+      )}
+    </label>
+  );
+}
+
+export interface TimelineEntry {
+  id: string;
+  title: string;
+  detail?: string | null;
+  body?: string | null;
+  at: string;
+  who?: string | null;
+}
+
+/**
+ * What happened, newest first.
+ *
+ * The CRM's own history, and deliberately not the audit log: this is what
+ * somebody reads before picking up the telephone, so it is phrased as a
+ * sequence of acts rather than as a table of field changes.
+ */
+export function Timeline({ entries }: { entries: readonly TimelineEntry[] }) {
+  if (entries.length === 0) {
+    return <EmptyState label="אין עדיין היסטוריה." />;
+  }
+
+  return (
+    <ol className="space-y-2">
+      {entries.map((entry) => (
+        <li
+          key={entry.id}
+          className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-sm font-medium">{entry.title}</span>
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">
+              {entry.at}
+              {entry.who == null ? '' : ` · ${entry.who}`}
+            </span>
+          </div>
+          {entry.detail == null ? null : (
+            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">{entry.detail}</p>
+          )}
+          {entry.body == null ? null : (
+            <p className="mt-1 text-sm whitespace-pre-wrap">{entry.body}</p>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}

@@ -1,28 +1,46 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { listCustomerUsers, listSites, updateCustomerUser } from '@argaman/api-client';
+import {
+  inviteCustomerUser,
+  listCustomerUsers,
+  listSites,
+  sendCustomerUserPasswordReset,
+  updateCustomerUser,
+} from '@argaman/api-client';
 import type { CustomerUserSummary, SiteSummary } from '@argaman/api-client';
+import { CUSTOMER_USER_ROLES } from '@argaman/shared-types';
+import type { CustomerUserRole } from '@argaman/shared-types';
 
 import {
-  BlockedNotice,
   Card,
+  CheckboxField,
   DataTable,
   ErrorPanel,
+  FormCard,
   FormError,
   FormSuccess,
   HiddenField,
   PageHeader,
+  QuickAction,
   Section,
   SelectField,
   StatusBadge,
   SubmitButton,
+  TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { orDash } from '@/lib/format';
-import { multiField, runAction, textField, withDone, withError } from '@/lib/forms';
+import {
+  multiField,
+  optionalTextField,
+  runAction,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
 import { CUSTOMER_USER_ROLE_LABELS, STATUS_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -37,10 +55,53 @@ export const dynamic = 'force-dynamic';
  * outright. And site access is submitted as a complete list: an unchecked site
  * is a revoked site, which is the honest way to show a permission set.
  *
- * Resetting a password is not here. It is an operation of the identity service
- * and has no endpoint, so the screen says so instead of implying an office can
- * do it.
+ * Creating an account and sending a reset link are both operations of the
+ * identity service, performed server-side with a credential that never leaves
+ * it. No password appears on this screen in either direction: an invitation
+ * and a reset are both a link the provider sends to the address on the record,
+ * and the person chooses their own secret at the far end.
  */
+
+/**
+ * Creating a customer-side account.
+ *
+ * The site list only means anything for a site_employee: an account owner
+ * reaches every site of their customer through the customer itself, so ticking
+ * boxes for them would create a second, divergent answer to the same question.
+ * The server ignores them for that role, and this form says so rather than
+ * relying on it.
+ */
+async function invite(formData: FormData) {
+  'use server';
+
+  const failure = await runAction(async () => {
+    await inviteCustomerUser(serverApiClient(), {
+      customer_id: textField(formData, 'customer_id'),
+      email: textField(formData, 'email'),
+      full_name: textField(formData, 'full_name'),
+      role: textField(formData, 'role') as CustomerUserRole,
+      phone: optionalTextField(formData, 'phone'),
+      site_ids: multiField(formData, 'site_ids'),
+    });
+  });
+
+  revalidatePath('/customer-users');
+
+  if (failure !== null) redirect(withError('/customer-users', failure));
+  redirect(withDone('/customer-users'));
+}
+
+/** A reset link, to the address on the record and to no other. */
+async function resetPassword(formData: FormData) {
+  'use server';
+
+  const failure = await runAction(async () => {
+    await sendCustomerUserPasswordReset(serverApiClient(), textField(formData, 'customer_user_id'));
+  });
+
+  if (failure !== null) redirect(withError('/customer-users', failure));
+  redirect(withDone('/customer-users'));
+}
 
 async function update(formData: FormData) {
   'use server';
@@ -175,6 +236,16 @@ export default async function CustomerUsersPage({
         );
       },
     },
+    {
+      header: 'גישה',
+      cell: (user) => (
+        <QuickAction
+          action={resetPassword}
+          label="שליחת קישור לאיפוס"
+          values={{ customer_user_id: user.id }}
+        />
+      ),
+    },
   ];
 
   return (
@@ -220,11 +291,47 @@ export default async function CustomerUsersPage({
         </p>
       </Section>
 
-      <Section title="איפוס גישה">
-        <BlockedNotice
-          title="איפוס סיסמה אינו מתבצע כאן"
-          detail="הסיסמאות נשמרות בשירות ההזדהות בלבד, ואיפוס הוא פעולת ניהול שלו. אין לכך endpoint במערכת, ולכן גם אין כאן כפתור. השבתת חשבון — שהיא הפעולה שמונעת גישה מיידית — כן זמינה בטבלה למעלה."
-        />
+      <Section
+        title="הזמנת משתמש לקוח"
+        description="ההזמנה נשלחת בדוא״ל והמשתמש בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
+      >
+        <FormCard title="משתמש חדש" action={invite}>
+          <SelectField
+            name="customer_id"
+            label="לקוח"
+            required
+            options={[
+              { value: '', label: 'בחרו לקוח' },
+              ...[...new Map(sites.map((site) => [site.customer_id, site.customer_name]))].map(
+                ([value, label]) => ({ value, label }),
+              ),
+            ]}
+          />
+          <TextField name="full_name" label="שם מלא" required />
+          <TextField name="email" label="דוא״ל" type="email" required />
+          <TextField name="phone" label="טלפון" />
+          <SelectField
+            name="role"
+            label="תפקיד"
+            required
+            options={CUSTOMER_USER_ROLES.map((value) => ({
+              value,
+              label: CUSTOMER_USER_ROLE_LABELS[value],
+            }))}
+          />
+          <div className="space-y-1">
+            <span className="block text-sm">אתרים — לעובד באתר בלבד</span>
+            {sites.map((site) => (
+              <CheckboxField
+                key={site.id}
+                name="site_ids"
+                value={site.id}
+                label={`${site.customer_name} · ${site.name}`}
+              />
+            ))}
+          </div>
+          <SubmitButton label="שליחת הזמנה" />
+        </FormCard>
       </Section>
     </>
   );

@@ -95,6 +95,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
   {
     title: 'לקוחות',
     items: [
+      { href: '/crm', label: 'לידים', roles: OFFICE },
       { href: '/customers', label: 'לקוחות ואתרים', roles: OFFICE_AND_SENIOR },
       { href: '/customer-users', label: 'משתמשי לקוח', roles: OFFICE },
     ],

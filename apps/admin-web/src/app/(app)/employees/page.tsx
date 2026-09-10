@@ -1,28 +1,43 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { listEmployees, updateEmployee } from '@argaman/api-client';
+import {
+  inviteEmployee,
+  listEmployees,
+  sendEmployeePasswordReset,
+  updateEmployee,
+} from '@argaman/api-client';
 import type { EmployeeSummary } from '@argaman/api-client';
 import { EMPLOYEE_ROLES } from '@argaman/shared-types';
 import type { EmployeeRole } from '@argaman/shared-types';
 
 import {
-  BlockedNotice,
   DataTable,
   ErrorPanel,
   FilterTabs,
+  FormCard,
   FormError,
   FormSuccess,
   HiddenField,
   PageHeader,
+  QuickAction,
   Section,
+  SelectField,
   SubmitButton,
+  TextField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { asEmployee, currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { orDash } from '@/lib/format';
-import { booleanField, runAction, textField, withDone, withError } from '@/lib/forms';
+import {
+  booleanField,
+  optionalTextField,
+  runAction,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
 import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -45,6 +60,45 @@ function isRole(value: string | undefined): value is EmployeeRole {
 
 function employeesHref(role: EmployeeRole | undefined): string {
   return role === undefined ? '/employees' : `/employees?role=${role}`;
+}
+
+/**
+ * Bringing somebody onto the staff.
+ *
+ * No password is chosen here and none is shown: the identity service sends an
+ * invitation to the address given, and the person sets their own secret at the
+ * other end. This screen never holds a credential, which is the only
+ * arrangement in which it cannot leak one.
+ */
+async function invite(formData: FormData) {
+  'use server';
+
+  const failure = await runAction(async () => {
+    await inviteEmployee(serverApiClient(), {
+      email: textField(formData, 'email'),
+      full_name: textField(formData, 'full_name'),
+      role: textField(formData, 'role') as EmployeeRole,
+      phone: optionalTextField(formData, 'phone'),
+      territory: optionalTextField(formData, 'territory'),
+    });
+  });
+
+  revalidatePath('/employees');
+
+  if (failure !== null) redirect(withError('/employees', failure));
+  redirect(withDone('/employees'));
+}
+
+/** A reset link, to the address on the record and to no other. */
+async function resetPassword(formData: FormData) {
+  'use server';
+
+  const failure = await runAction(async () => {
+    await sendEmployeePasswordReset(serverApiClient(), textField(formData, 'employee_id'));
+  });
+
+  if (failure !== null) redirect(withError('/employees', failure));
+  redirect(withDone('/employees'));
 }
 
 async function update(formData: FormData) {
@@ -151,6 +205,16 @@ export default async function EmployeesPage({
                 </form>
               ),
           },
+          {
+            header: 'גישה',
+            cell: (employee: EmployeeSummary) => (
+              <QuickAction
+                action={resetPassword}
+                label="שליחת קישור לאיפוס"
+                values={{ employee_id: employee.id }}
+              />
+            ),
+          },
         ]
       : []),
   ];
@@ -192,12 +256,29 @@ export default async function EmployeesPage({
         </Section>
       )}
 
-      <Section title="הוספת עובד">
-        <BlockedNotice
-          title="לא ניתן להוסיף עובד מהמסך הזה"
-          detail="רשומת עובד מצביעה על זהות בשירות ההזדהות, והנפקת זהות היא פעולת ניהול של Supabase Auth ולא הוספת שורה. גם איפוס סיסמה אינו אפשרי כאן. עד שתיפתח פעולה כזו, יצירת עובד נעשית בכלי הניהול של שירות ההזדהות."
-        />
-      </Section>
+      {mayManage && (
+        <Section
+          title="הוספת עובד"
+          description="ההזמנה נשלחת בדוא״ל, והעובד בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
+        >
+          <FormCard title="הזמנת עובד חדש" action={invite}>
+            <TextField name="full_name" label="שם מלא" required />
+            <TextField name="email" label="דוא״ל" type="email" required />
+            <SelectField
+              name="role"
+              label="תפקיד"
+              required
+              options={EMPLOYEE_ROLES.map((value) => ({
+                value,
+                label: EMPLOYEE_ROLE_LABELS[value],
+              }))}
+            />
+            <TextField name="phone" label="טלפון" />
+            <TextField name="territory" label="אזור" />
+            <SubmitButton label="שליחת הזמנה" />
+          </FormCard>
+        </Section>
+      )}
     </>
   );
 }

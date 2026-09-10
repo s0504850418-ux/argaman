@@ -2,9 +2,11 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
 import {
+  assignSos,
   claimSos,
   escalateSos,
   getSos,
+  listEmployees,
   markSosArrived,
   updateSosStatus,
 } from '@argaman/api-client';
@@ -67,6 +69,32 @@ const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
 
 function sosHref(id: string): string {
   return `/sos/${id}`;
+}
+
+/**
+ * Routing an emergency by hand.
+ *
+ * For a call raised at a site with no visit history, which is created
+ * unassigned rather than refused, and for one that reached the wrong person.
+ * Not a status change: the call is already open and its clock is already
+ * running — what was missing is a name.
+ */
+async function assign(formData: FormData) {
+  'use server';
+
+  const id = textField(formData, 'sos_id');
+
+  const failure = await runAction(async () => {
+    await assignSos(serverApiClient(), id, {
+      assigned_employee_id: textField(formData, 'assigned_employee_id'),
+      note: optionalTextField(formData, 'note'),
+    });
+  });
+
+  revalidatePath(sosHref(id));
+
+  if (failure !== null) redirect(withError(sosHref(id), failure));
+  redirect(withDone(sosHref(id)));
 }
 
 async function claim(formData: FormData) {
@@ -142,7 +170,13 @@ export default async function SosDetailPage({
   const { error, done } = await searchParams;
 
   try {
-    const call = await getSos(serverApiClient(), id);
+    const client = serverApiClient();
+    const [call, technicians] = await Promise.all([
+      getSos(client, id),
+      // Any active technician, senior included: an emergency at a site nobody
+      // has visited is routed by a person choosing, not by a rule.
+      listEmployees(client).catch(() => []),
+    ]);
 
     const late =
       call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < Date.now();
@@ -233,6 +267,36 @@ export default async function SosDetailPage({
 
         <Section title="פעולות">
           <div className="grid gap-3 lg:grid-cols-2">
+            {call.status !== 'resolved' && (
+              <FormCard
+                title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
+                description={
+                  call.assigned_employee_id === null
+                    ? 'הקריאה נפתחה ללא טכנאי, כי באתר טרם היה ביקור. בחרו מי יוצא — המערכת אינה מנחשת.'
+                    : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
+                }
+                action={assign}
+              >
+                <HiddenField name="sos_id" value={call.id} />
+                <SelectField
+                  name="assigned_employee_id"
+                  label="טכנאי"
+                  required
+                  options={[
+                    { value: '', label: 'בחרו טכנאי' },
+                    ...technicians
+                      .filter(
+                        (employee) =>
+                          employee.role === 'technician' || employee.role === 'senior_technician',
+                      )
+                      .map((employee) => ({ value: employee.id, label: employee.full_name })),
+                  ]}
+                />
+                <TextAreaField name="note" label="הערה ליומן" rows={2} />
+                <SubmitButton label="שיוך" />
+              </FormCard>
+            )}
+
             <FormCard
               title="לקיחת הקריאה"
               description="הטכנאי שלוקח את הקריאה הופך לאחראי עליה."
