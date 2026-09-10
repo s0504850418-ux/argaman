@@ -112,6 +112,14 @@ channel adapter, and records what happened with backoff, a retry ceiling and a
 cutoff for a provider that is plainly down. Only the in-app channel has an
 adapter here; see the blockers below.
 
+**Preventive maintenance has its checklists.** A template is a name and a list
+of items, written by management or the office and readable by every employee —
+a technician cannot fill in a list they may not read. The filled form belongs
+to the visit, merges rather than replaces as it is filled, carries the version
+and the change id every offline-editable record carries, and blocks nothing: no
+document makes a checklist a gate, so an unfinished one never stops a visit
+closing.
+
 **Staff-only records are reachable.** A site carries internal notes that no
 customer role can read or write, and management can read the audit trail with
 filters for an entity, an action, a person, a window of days, and every use of
@@ -291,6 +299,17 @@ with a human decision in the middle.
 
 **`GET /financial-dashboard`** serves the matrix row that grants one. Section 4
 names no endpoint for it.
+
+**The checklist endpoints.** `GET`/`POST /checklist-templates`,
+`PATCH /checklist-templates/:id`, and `GET`/`POST /visits/:id/checklists`.
+`ERD.md` section 9 puts preventive maintenance in MVP scope and the matrix has
+the template rows; section 4 of the contracts names no endpoint for either.
+Filling one in is authorized as `visits` / `update_status` — writing down what
+was checked is part of doing the visit, and a permission of its own would be
+one no document describes. Reading a filled checklist is authorized as
+`maintenance_checklist_templates` / read rather than as a visit read, because a
+customer holds the visit row and a checklist is staff-only, exactly as the RLS
+policy has it.
 
 **`GET` and `POST /sites/:id/internal-notes`, and `GET /audit-log`.** Three more
 matrix rows with no endpoint in section 4. A note is staff-only twice over —
