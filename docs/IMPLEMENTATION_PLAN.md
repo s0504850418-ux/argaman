@@ -353,7 +353,7 @@ and a plan change landing before the technician finishes must not reprice it.
 It also makes a catch-up run months later reach the same figure as a run the
 same week, which is the property that lets billing be repeated at all.
 
-### 14. A site that is not active is neither scheduled nor billed
+### 15. A site that is not active is neither scheduled nor billed
 
 `sites.status` is `active | frozen | cancelled` and `PATCH /sites/:id` may set
 it, but no document says what a *frozen site* means for money. A frozen *plan*

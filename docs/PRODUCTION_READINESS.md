@@ -19,7 +19,7 @@ Four verdicts are used, and they mean different things:
 
 ## §1 Documents frozen — Complete
 
-All five specification documents are untouched. Nine places where they left
+All five specification documents are untouched. Fifteen places where they left
 something open are recorded as interpretations in `IMPLEMENTATION_PLAN.md`, each
 resolved in the narrowest way consistent with every document and marked in the
 code.
