@@ -45,21 +45,44 @@ function employeeIdOf(context: RequestContext): string {
 }
 
 /**
- * Refuses an address that already holds a record here.
+ * Refuses an address that already belongs to the other kind of person.
  *
  * The database's own trigger stops one identity holding both an employee and a
  * customer-user record, which is the rule that matters. This check exists so
- * the refusal arrives as a clear message before an invitation e-mail is sent,
- * rather than as a constraint violation after somebody has already been asked
- * to set a password.
+ * the refusal arrives as a clear message **before an invitation e-mail is
+ * sent**, rather than as a constraint violation after a member of staff has
+ * already been asked to set a password for a customer account.
+ *
+ * It is asked in one direction only, and deliberately: re-inviting somebody of
+ * the same kind is harmless and answers with the record they already have, so
+ * a resent invitation is not an error. Only the cross-kind case is refused.
+ *
+ * An employee's address lives on the auth identity rather than on the employee
+ * row — `employees` has no email column — so that half joins through
+ * `auth.users`.
  */
-async function assertAddressIsFree(sql: SqlExecutor, email: string): Promise<void> {
-  const rows = await sql.query<{ id: string }>(
-    `select id from public.customer_users
-      where lower(email) = lower($1) and deleted_at is null
-      limit 1`,
-    [email],
-  );
+async function assertAddressIsFree(
+  sql: SqlExecutor,
+  email: string,
+  inviting: 'employee' | 'customer_user',
+): Promise<void> {
+  const rows =
+    inviting === 'employee'
+      ? await sql.query<{ id: string }>(
+          `select id from public.customer_users
+            where lower(email) = lower($1) and deleted_at is null
+            limit 1`,
+          [email],
+        )
+      : await sql.query<{ id: string }>(
+          `select e.id
+             from public.employees e
+             join auth.users u on u.id = e.auth_user_id
+            where lower(u.email) = lower($1) and e.deleted_at is null
+            limit 1`,
+          [email],
+        );
+
   if (rows[0] !== undefined) {
     throw new ApiError(API_ERROR_CODES.CONFLICT, 'כתובת הדוא״ל כבר משויכת למשתמש קיים.', {
       field: 'email',
@@ -84,7 +107,7 @@ export const inviteEmployeeRoute: RouteDefinition<InviteEmployeeInput, never> = 
 
     const provider = requireIdentity(identity);
     const actingEmployeeId = employeeIdOf(context);
-    await assertAddressIsFree(database, body.email);
+    await assertAddressIsFree(database, body.email, 'employee');
 
     const invitation = await provider.inviteUser({
       email: body.email,
@@ -149,7 +172,7 @@ export const inviteCustomerUserRoute: RouteDefinition<InviteCustomerUserInput, n
     });
 
     const provider = requireIdentity(identity);
-    await assertAddressIsFree(database, body.email);
+    await assertAddressIsFree(database, body.email, 'customer_user');
 
     const customers = await database.query<{ id: string }>(
       `select id from public.customers where id = $1 and deleted_at is null`,
@@ -159,16 +182,52 @@ export const inviteCustomerUserRoute: RouteDefinition<InviteCustomerUserInput, n
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הלקוח לא נמצא.', { field: 'customer_id' });
     }
 
+    /*
+     * Every named site must belong to the customer, and it is checked before
+     * the e-mail goes out.
+     *
+     * Dropping a foreign site quietly would answer "invited" while the person
+     * cannot see the branch the office meant, and the office would learn it
+     * from the customer. Refusing is also what PATCH /customer-users/:id does
+     * for the same mistake, so the two ways of granting access agree.
+     */
+    const siteIds = body.role === 'site_employee' ? [...new Set(body.site_ids)] : [];
+    if (siteIds.length > 0) {
+      const belonging = await database.query<{ count: string }>(
+        `select count(*)::text as count from public.sites
+          where id = any($1::uuid[]) and customer_id = $2 and deleted_at is null`,
+        [siteIds, body.customer_id],
+      );
+      if (Number(belonging[0]?.count ?? '0') !== siteIds.length) {
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'אחד האתרים אינו שייך ללקוח זה.', {
+          field: 'site_ids',
+        });
+      }
+    }
+
     const invitation = await provider.inviteUser({
       email: body.email,
       fullName: body.full_name,
     });
 
-    const existing = await database.query<{ id: string }>(
-      `select id from public.customer_users where auth_user_id = $1`,
+    const existing = await database.query<{ id: string; customer_id: string }>(
+      `select id, customer_id from public.customer_users where auth_user_id = $1`,
       [invitation.authUserId],
     );
     if (existing[0] !== undefined) {
+      if (existing[0].customer_id !== body.customer_id) {
+        /*
+         * One address, one customer.
+         *
+         * The identity behind this address already signs in as a user of a
+         * different customer. Answering "already existed" here would hand the
+         * office that user's id as though it were the one they asked for, and
+         * a record cannot belong to two customers at once.
+         */
+        throw new ApiError(API_ERROR_CODES.CONFLICT, 'כתובת הדוא״ל כבר משויכת ללקוח אחר.', {
+          field: 'email',
+        });
+      }
       return {
         status: 200,
         body: success(
@@ -203,16 +262,17 @@ export const inviteCustomerUserRoute: RouteDefinition<InviteCustomerUserInput, n
        * second, divergent answer to "which sites may this person see" — one
        * that would then drift the first time a new branch opened.
        */
-      if (body.role === 'site_employee') {
-        for (const siteId of body.site_ids) {
-          await tx.query(
-            `insert into public.customer_user_site_access (customer_user_id, site_id)
-             select $1, s.id from public.sites s
-              where s.id = $2 and s.customer_id = $3 and s.deleted_at is null
-             on conflict (customer_user_id, site_id) do nothing`,
-            [id, siteId, body.customer_id],
-          );
-        }
+      if (siteIds.length > 0) {
+        // Already checked to belong to the customer, before the invitation
+        // went out. The condition is repeated here so the write can never be
+        // wider than the check, whatever changed in between.
+        await tx.query(
+          `insert into public.customer_user_site_access (customer_user_id, site_id)
+           select $1, s.id from public.sites s
+            where s.id = any($2::uuid[]) and s.customer_id = $3 and s.deleted_at is null
+           on conflict (customer_user_id, site_id) do nothing`,
+          [id, siteIds, body.customer_id],
+        );
       }
 
       await writeAuditEntry(tx, context, {

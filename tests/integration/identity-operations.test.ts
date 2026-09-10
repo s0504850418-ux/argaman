@@ -207,19 +207,50 @@ describe('inviting a customer-side user', () => {
     expect(rows[0]!.count).toBe('0');
   });
 
-  it('ignores a site belonging to another customer', async () => {
+  it('refuses a site belonging to another customer, before any e-mail is sent', async () => {
     const otherCustomer = await createCustomer(pool, 'רשת אחרת');
     const otherSite = await createSite(pool, otherCustomer, 'סניף אחר');
 
-    const result = expectData<{ customer_user_id: string }>(
-      await inviteCustomerUser(officeStaff.authUserId, { site_ids: [siteId, otherSite] }),
-    );
+    const response = await inviteCustomerUser(officeStaff.authUserId, {
+      site_ids: [siteId, otherSite],
+    });
 
-    const { rows } = await pool.query<{ site_id: string }>(
-      `select site_id from public.customer_user_site_access where customer_user_id = $1`,
-      [result.customer_user_id],
+    // Dropping the foreign site quietly would answer "invited" while the
+    // person cannot see the branch the office meant. Refused instead, and
+    // refused before the invitation goes out, so nobody is asked to set a
+    // password for an account that was never created.
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+    expect(api.identity.invitations).toEqual([]);
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.customer_users where full_name = 'עובד באתר'`,
     );
-    expect(rows.map((row) => row.site_id)).toEqual([siteId]);
+    expect(rows[0]!.count).toBe('0');
+  });
+
+  it('refuses an address that already signs in as another customer user', async () => {
+    const otherCustomer = await createCustomer(pool, 'רשת אחרת');
+    const otherSite = await createSite(pool, otherCustomer, 'סניף אחר');
+    expect(
+      (
+        await inviteCustomerUser(officeStaff.authUserId, {
+          customer_id: otherCustomer,
+          site_ids: [otherSite],
+        })
+      ).status,
+    ).toBe(201);
+
+    // The same address, now for the first customer. One identity cannot be a
+    // user of two customers, and answering "already existed" with the other
+    // customer's record would be worse than a refusal.
+    const response = await inviteCustomerUser(officeStaff.authUserId);
+
+    expect(errorCode(response)).toBe('CONFLICT');
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.customer_users where customer_id = $1`,
+      [customerId],
+    );
+    // The account owner from the fixture, and nobody else.
+    expect(rows[0]!.count).toBe('1');
   });
 
   it('serves management and the office, and nobody on the customer side', async () => {
@@ -345,6 +376,23 @@ describe('a deployment with no identity adapter', () => {
       `select count(*)::text as count from public.employees where full_name = 'טכנאי חדש'`,
     );
     expect(rows[0]!.count).toBe('0');
+  });
+
+  it('still disables an account, because the provider lock is only the backstop', async () => {
+    const response = await unconfigured.patch(
+      `/customer-users/${accountOwner.customerUserId}`,
+      { status: 'disabled' },
+      { as: officeStaff.authUserId },
+    );
+
+    // The row is the primary control and it is written. A deployment with no
+    // provider half simply has no lock to apply, which is not a failure.
+    expect(response.status).toBe(200);
+    const { rows } = await pool.query<{ status: string }>(
+      `select status::text as status from public.customer_users where id = $1`,
+      [accountOwner.customerUserId],
+    );
+    expect(rows[0]!.status).toBe('disabled');
   });
 
   it('checks the permission before it checks the configuration', async () => {

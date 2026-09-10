@@ -66,6 +66,17 @@ export interface HandlerArguments<TBody, TQuery> {
    * pretending an invitation was sent.
    */
   identity: IdentityPort | null;
+  /**
+   * The structured log, for a handler that has something to say about a
+   * side effect that did not fail the request.
+   *
+   * The one legitimate use is a best-effort call to an external provider
+   * whose failure is worth knowing and not worth failing the operation over —
+   * locking a disabled account at the identity provider, say. Everything that
+   * does fail the request still goes through the router's own error path,
+   * which redacts and reports; this hook is for the cases that must not.
+   */
+  log: (entry: Record<string, unknown>) => void;
   body: TBody;
   query: TQuery;
   params: Readonly<Record<string, string>>;
@@ -187,6 +198,7 @@ export class Router {
           database: this.options.database,
           storage: this.options.storage ?? null,
           identity: this.options.identity ?? null,
+          log: (entry) => this.options.log?.(entry),
           body: body as never,
           query: query as never,
           params: match.params,

@@ -178,6 +178,20 @@ describe('what Argaman may change', () => {
     ]);
   });
 
+  it('locks the identity at the provider as well as in the row', async () => {
+    api.identity.disables.length = 0;
+
+    await api.patch(
+      `/customer-users/${siteEmployee.customerUserId}`,
+      { status: 'disabled' },
+      { as: officeStaff.authUserId },
+    );
+
+    expect(api.identity.disables).toEqual([
+      { authUserId: siteEmployee.authUserId, disabled: true },
+    ]);
+  });
+
   it('writes nothing when the status is already what was asked for', async () => {
     await api.patch(
       `/customer-users/${siteEmployee.customerUserId}`,

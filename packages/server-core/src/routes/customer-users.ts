@@ -9,6 +9,7 @@ import type { SqlExecutor } from '../database.ts';
 import { revokeAllDeviceTokens } from '../device-tokens.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
+import { lockIdentityBestEffort } from '../identity.ts';
 import { toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -175,7 +176,7 @@ export const updateCustomerUserRoute: RouteDefinition<UpdateCustomerUserInput, n
   method: 'PATCH',
   pattern: '/customer-users/:id',
   bodySchema: updateCustomerUserSchema,
-  handle: async ({ context, database, body, params, meta }) => {
+  handle: async ({ context, database, identity, log, body, params, meta }) => {
     const ownCustomerId = authorizeManagement(context);
     const user = await loadCustomerUser(database, params['id']!);
 
@@ -292,6 +293,20 @@ export const updateCustomerUserRoute: RouteDefinition<UpdateCustomerUserInput, n
 
       return loadCustomerUser(tx, user.id);
     });
+
+    if (body.status != null && body.status !== user.status) {
+      // After the commit, best-effort, for the reason given on the employee
+      // route: the row is the control, the provider lock is the backstop.
+      await lockIdentityBestEffort({
+        identity,
+        log,
+        requestId: context.requestId,
+        authUserId: user.auth_user_id,
+        disabled: body.status === 'disabled',
+        entityType: 'customer_users',
+        entityId: user.id,
+      });
+    }
 
     return { status: 200, body: success(serialise(updated), meta) };
   },

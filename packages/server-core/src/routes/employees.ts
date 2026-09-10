@@ -7,6 +7,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { revokeAllDeviceTokens } from '../device-tokens.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
+import { lockIdentityBestEffort } from '../identity.ts';
 import type { RouteDefinition } from '../router.ts';
 
 /**
@@ -121,7 +122,7 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
   method: 'PATCH',
   pattern: '/employees/:id',
   bodySchema: updateEmployeeSchema,
-  handle: async ({ context, database, body, params, meta }) => {
+  handle: async ({ context, database, identity, log, body, params, meta }) => {
     assertAuthorized({
       actor: context.actor,
       tenant: context.tenant,
@@ -129,8 +130,9 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
       action: 'update',
     });
 
-    const existing = await database.query<EmployeeRecord>(
-      `select ${EMPLOYEE_COLUMNS} from public.employees where id = $1 and deleted_at is null`,
+    const existing = await database.query<EmployeeRecord & { auth_user_id: string }>(
+      `select ${EMPLOYEE_COLUMNS}, auth_user_id
+         from public.employees where id = $1 and deleted_at is null`,
       [params['id']],
     );
     const employee = existing[0];
@@ -239,6 +241,26 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
 
       return rows[0]!;
     });
+
+    if (body.status != null && body.status !== employee.status) {
+      /*
+       * After the commit, and best-effort.
+       *
+       * The row is the primary control and it is already written. Locking the
+       * identity at the provider as well is what stops a still-valid token
+       * being presented anywhere the database is not consulted, and a
+       * provider that is down must not undo a disablement that has happened.
+       */
+      await lockIdentityBestEffort({
+        identity,
+        log,
+        requestId: context.requestId,
+        authUserId: employee.auth_user_id,
+        disabled: body.status === 'disabled',
+        entityType: 'employees',
+        entityId: employee.id,
+      });
+    }
 
     return { status: 200, body: success(updated, meta) };
   },

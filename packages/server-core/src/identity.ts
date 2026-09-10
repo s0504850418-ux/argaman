@@ -1,6 +1,7 @@
 import { API_ERROR_CODES } from '@argaman/shared-types';
 
 import { ApiError } from './errors.ts';
+import { redact } from './http.ts';
 
 /**
  * The boundary between this system and the identity provider.
@@ -72,6 +73,52 @@ export interface IdentityPort {
    * being allowed to fail the operation that triggered it.
    */
   setUserDisabled: (input: { authUserId: string; disabled: boolean }) => Promise<void>;
+}
+
+/**
+ * Locks or unlocks an identity at the provider, and never fails the caller.
+ *
+ * Called after the status change has committed, because the database is the
+ * primary control: `resolveActor` refuses a disabled account on its next
+ * request and every RLS helper resolves it to NULL, whether or not the
+ * provider ever hears about it. This closes the remaining gap — the token
+ * itself stays valid to the provider until it expires — and it is exactly the
+ * kind of side effect whose failure is worth knowing and not worth undoing a
+ * disablement over. So a failure is logged with the request id, and the
+ * operation that triggered it stands.
+ *
+ * A deployment with no adapter simply has no provider half, which is the same
+ * state as before this existed and needs no message.
+ */
+export async function lockIdentityBestEffort(input: {
+  identity: IdentityPort | null;
+  log: (entry: Record<string, unknown>) => void;
+  requestId: string;
+  authUserId: string;
+  disabled: boolean;
+  entityType: string;
+  entityId: string;
+}): Promise<void> {
+  if (input.identity === null) return;
+
+  try {
+    await input.identity.setUserDisabled({
+      authUserId: input.authUserId,
+      disabled: input.disabled,
+    });
+  } catch (error) {
+    input.log({
+      level: 'warn',
+      request_id: input.requestId,
+      at: 'identity.set_user_disabled',
+      entity_type: input.entityType,
+      entity_id: input.entityId,
+      disabled: input.disabled,
+      // The account is already refused by the database. This is the provider
+      // half failing, which an operator should see and can repeat by hand.
+      cause: redact({ message: error instanceof Error ? error.message : String(error) }),
+    });
+  }
 }
 
 /**

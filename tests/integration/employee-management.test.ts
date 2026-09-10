@@ -155,6 +155,48 @@ describe('disabling an account', () => {
 
     expect(await auditFor(technician.employeeId)).toEqual(['employee.status_changed']);
   });
+
+  it('locks the identity at the provider as well, and unlocks it on re-enabling', async () => {
+    api.identity.disables.length = 0;
+
+    await api.patch(
+      `/employees/${technician.employeeId}`,
+      { status: 'disabled' },
+      { as: ownerAdmin.authUserId },
+    );
+    await api.patch(
+      `/employees/${technician.employeeId}`,
+      { status: 'active' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    // The row is the primary control; this is the backstop that stops a
+    // still-valid token being presented anywhere the database is not asked.
+    expect(api.identity.disables).toEqual([
+      { authUserId: technician.authUserId, disabled: true },
+      { authUserId: technician.authUserId, disabled: false },
+    ]);
+  });
+
+  it('keeps the disablement when the provider is down', async () => {
+    api.identity.disableFailure = new Error('provider unavailable');
+
+    const response = await api.patch(
+      `/employees/${technician.employeeId}`,
+      { status: 'disabled' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    // A provider outage must not undo a disablement that has happened. The
+    // failure is logged with the request id for an operator to repeat by hand.
+    expect(response.status).toBe(200);
+    const { rows } = await pool.query<{ status: string }>(
+      `select status::text as status from public.employees where id = $1`,
+      [technician.employeeId],
+    );
+    expect(rows[0]!.status).toBe('disabled');
+    expect(api.logs.some((entry) => entry['at'] === 'identity.set_user_disabled')).toBe(true);
+  });
 });
 
 describe('the tenant-boundary override', () => {

@@ -138,6 +138,14 @@ export interface RecordedIdentity extends IdentityPort {
   invitations: { email: string; fullName: string }[];
   resets: { email: string }[];
   disables: { authUserId: string; disabled: boolean }[];
+  /**
+   * Makes the next lock at the provider fail with this error.
+   *
+   * A provider that is down is a real situation, and the property under test
+   * is that a disablement already committed to the database is not undone by
+   * it. Cleared after one use, so a test cannot leave the next one broken.
+   */
+  disableFailure: Error | null;
 }
 
 export function recordingIdentity(pool: Pool): RecordedIdentity {
@@ -145,10 +153,11 @@ export function recordingIdentity(pool: Pool): RecordedIdentity {
   const resets: { email: string }[] = [];
   const disables: { authUserId: string; disabled: boolean }[] = [];
 
-  return {
+  const recorded: RecordedIdentity = {
     invitations,
     resets,
     disables,
+    disableFailure: null,
     inviteUser: async (input) => {
       invitations.push({ email: input.email, fullName: input.fullName });
 
@@ -173,10 +182,15 @@ export function recordingIdentity(pool: Pool): RecordedIdentity {
       return Promise.resolve();
     },
     setUserDisabled: (input) => {
+      const failure = recorded.disableFailure;
+      recorded.disableFailure = null;
+      if (failure !== null) return Promise.reject(failure);
       disables.push(input);
       return Promise.resolve();
     },
   };
+
+  return recorded;
 }
 
 export interface ApiClientOptions {
