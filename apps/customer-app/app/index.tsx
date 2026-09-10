@@ -1,15 +1,16 @@
 import { useCallback } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { listTickets, listVisits } from '@argaman/api-client';
-import { businessDate, addDaysToIsoDate } from '@argaman/business-rules';
+import { listNotifications, listOverages, listTickets, listVisits } from '@argaman/api-client';
+import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import {
   Badge,
   Button,
   Card,
   ErrorPanel,
   Loading,
+  Note,
   Row,
   SectionTitle,
   formatIsoDateLong,
@@ -19,33 +20,52 @@ import {
 } from '@argaman/mobile-core';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
+import { CUSTOMER_APP_ONLY, asCustomer, isAccountOwner } from '@/lib/actor';
+
 /**
- * The customer's home screen: what is coming, and what is still open.
+ * The customer's home screen: what is coming, what is open, what is waiting.
  *
- * Both reads are scoped server-side to the sites this customer user may reach,
+ * Every read is scoped server-side to the sites this customer user may reach,
  * so nothing here filters by site: asking for "my tickets" and receiving only
  * mine is a property of the API, not of this screen.
+ *
+ * The counts are read together and fail independently. A site employee has no
+ * approval queue at all, and an account owner whose approvals request fails
+ * should still see their visits — one refused read must not blank the page.
  */
 export default function HomeScreen() {
-  const { api, actor, actorError, reloadActor } = useSession();
+  const { api, actor, actorError, reloadActor, signOut } = useSession();
   const router = useRouter();
+
+  const customer = asCustomer(actor);
+  const mayApprove = isAccountOwner(actor);
 
   const today = businessDate(new Date());
   const horizon = addDaysToIsoDate(today, 30);
 
   const load = useCallback(
     async () => {
-      const [visits, tickets] = await Promise.all([
+      const [visits, tickets, inbox, approvals] = await Promise.all([
         listVisits(api, { from: today, to: horizon, status: 'scheduled', limit: 5 }),
         listTickets(api, { limit: 5 }),
+        listNotifications(api, { limit: 1 }).catch(() => null),
+        mayApprove
+          ? listOverages(api, { status: 'pending_customer_approval', limit: 50 }).catch(() => null)
+          : Promise.resolve(null),
       ]);
-      return { visits: visits.items, tickets: tickets.items };
+
+      return {
+        visits: visits.items,
+        tickets: tickets.items,
+        unread: inbox?.unread_count ?? 0,
+        waiting: approvals?.items.length ?? 0,
+      };
     },
     // The dates are derived from today and change only when the day does.
-    [api, today, horizon],
+    [api, today, horizon, mayApprove],
   );
 
-  const state = useAsync(load, [api, today]);
+  const state = useAsync(load, [api, today, mayApprove]);
 
   if (actorError !== null) {
     return (
@@ -55,14 +75,34 @@ export default function HomeScreen() {
     );
   }
 
+  const confirmSignOut = () => {
+    Alert.alert('יציאה', 'לצאת מהחשבון?', [
+      { text: 'חזרה', style: 'cancel' },
+      {
+        text: 'יציאה',
+        style: 'destructive',
+        onPress: () => {
+          void signOut();
+        },
+      },
+    ]);
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.greeting}>שלום {actor?.full_name ?? ''}</Text>
-      {actor?.customer_name == null ? null : (
-        <Text style={styles.muted}>{actor.customer_name}</Text>
+      {customer?.customer_name == null ? null : (
+        <Text style={styles.muted}>{customer.customer_name}</Text>
       )}
 
+      {actor !== null && customer === null ? (
+        // Staff hold accounts too, and a Supabase session is a session. Saying
+        // so beats a screen of empty lists that looks like missing data.
+        <Note>{CUSTOMER_APP_ONLY}</Note>
+      ) : null}
+
       <Button label="פתיחת קריאה חדשה" onPress={() => router.push('/tickets/new')} />
+      <Button label="קריאת חירום" tone="danger" onPress={() => router.push('/sos/new')} />
 
       {state.loading ? (
         <Loading />
@@ -70,9 +110,16 @@ export default function HomeScreen() {
         <ErrorPanel message={state.error} reference={state.errorReference} onRetry={state.reload} />
       ) : (
         <>
+          {state.data !== null && state.data.waiting > 0 ? (
+            <Card onPress={() => router.push('/approvals')}>
+              <Text style={styles.cardTitle}>ממתין לאישורכם</Text>
+              <Row label="בקשות לתוספת זמן" value={String(state.data.waiting)} />
+            </Card>
+          ) : null}
+
           <SectionTitle>הביקורים הקרובים</SectionTitle>
           {state.data === null || state.data.visits.length === 0 ? (
-            <Text style={styles.muted}>אין ביקורים מתוכננים בחודש הקרוב.</Text>
+            <Note>אין ביקורים מתוכננים בחודש הקרוב.</Note>
           ) : (
             state.data.visits.map((visit) => (
               <Card key={visit.id}>
@@ -87,7 +134,7 @@ export default function HomeScreen() {
 
           <SectionTitle>הקריאות האחרונות</SectionTitle>
           {state.data === null || state.data.tickets.length === 0 ? (
-            <Text style={styles.muted}>עדיין לא נפתחו קריאות.</Text>
+            <Note>עדיין לא נפתחו קריאות.</Note>
           ) : (
             state.data.tickets.map((ticket) => (
               <Card key={ticket.id} onPress={() => router.push(`/tickets/${ticket.id}`)}>
@@ -97,8 +144,44 @@ export default function HomeScreen() {
             ))
           )}
           <Button label="כל הקריאות" tone="secondary" onPress={() => router.push('/tickets')} />
+
+          <SectionTitle>עוד באזור האישי</SectionTitle>
+          <Button
+            label={
+              state.data !== null && state.data.unread > 0
+                ? `הודעות (${String(state.data.unread)})`
+                : 'הודעות'
+            }
+            tone="secondary"
+            onPress={() => router.push('/notifications')}
+          />
+          <Button label="קריאות חירום" tone="secondary" onPress={() => router.push('/sos')} />
+          {mayApprove ? (
+            <>
+              <Button
+                label="אישורי תוספת זמן"
+                tone="secondary"
+                onPress={() => router.push('/approvals')}
+              />
+              <Button
+                label="חיובים ויתרה"
+                tone="secondary"
+                onPress={() => router.push('/finance')}
+              />
+              <Button label="המסלול שלי" tone="secondary" onPress={() => router.push('/plan')} />
+              <Button
+                label="משתמשים והרשאות"
+                tone="secondary"
+                onPress={() => router.push('/team')}
+              />
+            </>
+          ) : (
+            <Note>חיובים, מסלול ואישור תוספות זמן פתוחים לבעל החשבון הראשי בארגון שלכם.</Note>
+          )}
         </>
       )}
+
+      <Button label="יציאה" tone="secondary" onPress={confirmSignOut} />
     </ScrollView>
   );
 }
