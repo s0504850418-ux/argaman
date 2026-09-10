@@ -1,0 +1,231 @@
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import { listCustomerUsers, listSites, updateCustomerUser } from '@argaman/api-client';
+import type { CustomerUserSummary, SiteSummary } from '@argaman/api-client';
+
+import {
+  BlockedNotice,
+  Card,
+  DataTable,
+  ErrorPanel,
+  FormError,
+  FormSuccess,
+  HiddenField,
+  PageHeader,
+  Section,
+  SelectField,
+  StatusBadge,
+  SubmitButton,
+} from '@/components/ui';
+import type { Column } from '@/components/ui';
+import { currentActor, hasRole } from '@/lib/actor';
+import { serverApiClient } from '@/lib/api';
+import { orDash } from '@/lib/format';
+import { multiField, runAction, textField, withDone, withError } from '@/lib/forms';
+import { CUSTOMER_USER_ROLE_LABELS, STATUS_LABELS, labelFor } from '@/lib/labels';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * The people on the customer's side, as Argaman manages them.
+ *
+ * Two rules the screen has to make visible rather than merely obey. An account
+ * owner reaches every site of their customer through the customer itself, so
+ * they get no site list at all and the checkboxes are absent for those rows —
+ * offering them would suggest the list is what decides, and the API refuses it
+ * outright. And site access is submitted as a complete list: an unchecked site
+ * is a revoked site, which is the honest way to show a permission set.
+ *
+ * Resetting a password is not here. It is an operation of the identity service
+ * and has no endpoint, so the screen says so instead of implying an office can
+ * do it.
+ */
+
+async function update(formData: FormData) {
+  'use server';
+
+  const back = textField(formData, 'back') === '' ? '/customer-users' : textField(formData, 'back');
+  const id = textField(formData, 'customer_user_id');
+  const status = textField(formData, 'status');
+
+  const failure = await runAction(async () => {
+    await updateCustomerUser(serverApiClient(), id, {
+      status: status === 'disabled' ? 'disabled' : 'active',
+      // Sent only for a site employee. An account owner has no list, and
+      // sending an empty one for them would be refused.
+      site_ids: formData.has('site_access_present') ? multiField(formData, 'site_id') : null,
+    });
+  });
+
+  revalidatePath('/customer-users');
+
+  if (failure !== null) redirect(withError(back, failure));
+  redirect(withDone(back));
+}
+
+export default async function CustomerUsersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ site_id?: string; error?: string; done?: string }>;
+}) {
+  const params = await searchParams;
+  const siteFilter = params.site_id === '' ? undefined : params.site_id;
+  const actor = await currentActor();
+  const mayManage = hasRole(actor, ['owner_admin', 'office_staff']);
+
+  if (!mayManage) {
+    return (
+      <>
+        <PageHeader title="משתמשי לקוח" />
+        <Card>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            ניהול משתמשי הלקוח פתוח להנהלה ולמשרד בלבד.
+          </p>
+        </Card>
+      </>
+    );
+  }
+
+  const client = serverApiClient();
+  let users: CustomerUserSummary[];
+  let sites: SiteSummary[] = [];
+
+  try {
+    const [userList, sitePage] = await Promise.all([
+      listCustomerUsers(client, { site_id: siteFilter }),
+      listSites(client, { limit: 200 }).catch(() => null),
+    ]);
+    users = userList;
+    sites = sitePage?.items ?? [];
+  } catch (error) {
+    return <ErrorPanel error={error} />;
+  }
+
+  const here =
+    siteFilter === undefined ? '/customer-users' : `/customer-users?site_id=${siteFilter}`;
+  const siteNames = new Map(sites.map((site) => [site.id, site.name]));
+
+  const columns: readonly Column<CustomerUserSummary>[] = [
+    { header: 'לקוח', cell: (user) => user.customer_name },
+    { header: 'שם', cell: (user) => user.full_name },
+    { header: 'תפקיד', cell: (user) => CUSTOMER_USER_ROLE_LABELS[user.role] },
+    { header: 'טלפון', cell: (user) => orDash(user.phone) },
+    { header: 'דוא״ל', cell: (user) => orDash(user.email) },
+    {
+      header: 'מצב',
+      cell: (user) => (
+        <StatusBadge status={user.status} label={labelFor(STATUS_LABELS, user.status)} />
+      ),
+    },
+    {
+      header: 'אתרים',
+      cell: (user) =>
+        user.role === 'primary_account_owner'
+          ? 'כל אתרי הלקוח'
+          : user.site_ids.length === 0
+            ? 'אין גישה לאתר'
+            : user.site_ids.map((id) => siteNames.get(id) ?? id).join(', '),
+    },
+    {
+      header: 'עדכון',
+      cell: (user) => {
+        const customerSites = sites.filter((site) => site.customer_id === user.customer_id);
+
+        return (
+          <form action={update} className="space-y-2">
+            <HiddenField name="back" value={here} />
+            <HiddenField name="customer_user_id" value={user.id} />
+            <label className="block text-sm">
+              <span className="mb-1 block">מצב החשבון</span>
+              <select
+                name="status"
+                defaultValue={user.status}
+                className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+              >
+                <option value="active">פעיל</option>
+                <option value="disabled">מושבת</option>
+              </select>
+            </label>
+
+            {user.role === 'site_employee' && (
+              <>
+                <HiddenField name="site_access_present" value="1" />
+                <div className="space-y-1">
+                  <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                    אתרים מותרים — הרשימה נשלחת במלואה
+                  </span>
+                  {customerSites.map((site) => (
+                    <label key={site.id} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        name="site_id"
+                        value={site.id}
+                        defaultChecked={user.site_ids.includes(site.id)}
+                      />
+                      <span>{site.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <SubmitButton label="שמירה" />
+          </form>
+        );
+      },
+    },
+  ];
+
+  return (
+    <>
+      <PageHeader
+        title="משתמשי לקוח"
+        description="מי מטעם הלקוחות משתמש במערכת, ולאילו אתרים יש לו גישה."
+      />
+
+      <FormError code={params.error} />
+      <FormSuccess message={params.done === '1' ? 'העדכון נשמר.' : undefined} />
+
+      <form className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="min-w-64">
+          <SelectField
+            name="site_id"
+            label="אתר"
+            defaultValue={siteFilter ?? ''}
+            options={[
+              { value: '', label: 'כל האתרים' },
+              ...sites.map((site) => ({
+                value: site.id,
+                label: `${site.customer_name} · ${site.name}`,
+              })),
+            ]}
+          />
+        </div>
+        <SubmitButton label="סינון" />
+      </form>
+
+      <DataTable
+        columns={columns}
+        rows={users}
+        rowKey={(user) => user.id}
+        empty="אין משתמשי לקוח שעונים על הסינון הזה."
+      />
+
+      <Section title="בעל חשבון ראשי">
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          בעל החשבון הראשי רואה את כל אתרי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת אתרים ואי
+          אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות האתרים של עובדי הלקוח מטעמו, באפליקציית
+          הלקוח.
+        </p>
+      </Section>
+
+      <Section title="איפוס גישה">
+        <BlockedNotice
+          title="איפוס סיסמה אינו מתבצע כאן"
+          detail="הסיסמאות נשמרות בשירות ההזדהות בלבד, ואיפוס הוא פעולת ניהול שלו. אין לכך endpoint במערכת, ולכן גם אין כאן כפתור. השבתת חשבון — שהיא הפעולה שמונעת גישה מיידית — כן זמינה בטבלה למעלה."
+        />
+      </Section>
+    </>
+  );
+}
