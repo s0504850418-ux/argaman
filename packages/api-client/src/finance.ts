@@ -169,6 +169,12 @@ export interface BillingRunResult {
     source_id: string;
     amount: string;
     vat_amount: string;
+    /**
+     * True on an SOS charge whose technician arrived from the fourth hour: the
+     * charge is waiting on an owner_admin credit-note decision. A flag and
+     * never an amount.
+     */
+    compensation_due: boolean;
   }[];
   /** Sources that could not be billed, each with the reason. Never a count. */
   problems: { charge_type: ChargeType; source_id: string; reason: string }[];

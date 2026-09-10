@@ -33,8 +33,10 @@ import { recordBusinessEvent } from './events.ts';
  *     the amount, the VAT and its own source at the moment it is issued
  *     (Doc 2 section 8), so a price change next month cannot alter an invoice
  *     already sent.
- *   * **It bills per site, in its own transaction.** A site whose data is
- *     malformed must not roll back everybody else's invoices.
+ *   * **It bills a run in one transaction.** A half-finished month of
+ *     invoices is a reconciliation problem, so if any site cannot be billed
+ *     nobody is, and the run is repeated once the cause is fixed — the unique
+ *     indexes make that repetition free. The route owns the boundary.
  *   * **It invents no prices.** An overage is worth what the customer
  *     approved; a quote is worth what was agreed; a month is worth the plan in
  *     force; an emergency is worth the confirmed rate applied to the time the
@@ -67,6 +69,14 @@ export interface ChargeIssued {
   sourceId: string;
   amount: MoneyString;
   vatAmount: MoneyString;
+  /**
+   * The late-arrival flag, carried from the SOS request onto its charge.
+   *
+   * STATE_MACHINES.md section 3 puts the flag "on the eventual charges
+   * record", and this is that record. It marks the charge for an owner_admin
+   * credit-note decision; it never prices one. False on every other source.
+   */
+  compensationDue: boolean;
 }
 
 export interface BillingRunOutcome {
@@ -136,6 +146,8 @@ interface InsertChargeInput {
   description: string;
   plan: PlanVersionRow | null;
   period: BillingPeriod | null;
+  /** The SOS late-arrival flag. Only an SOS charge carries one. */
+  compensationDue?: boolean;
 }
 
 /**
@@ -155,7 +167,12 @@ async function insertCharge(
   const amounts = chargeAmountsFor(input.netAmount);
   const snapshot = buildChargeSnapshot({
     plan: snapshotPlan(input.plan),
-    source: { type: input.chargeType, id: input.sourceId, description: input.description },
+    source: {
+      type: input.chargeType,
+      id: input.sourceId,
+      description: input.description,
+      ...(input.compensationDue === undefined ? {} : { compensation_due: input.compensationDue }),
+    },
     amounts,
     period: input.period,
   });
@@ -216,6 +233,7 @@ async function insertCharge(
     sourceId: input.sourceId,
     amount: amounts.amount,
     vatAmount: amounts.vatAmount,
+    compensationDue: input.compensationDue ?? false,
   };
 }
 
@@ -488,6 +506,10 @@ async function billSosCallOuts(
       description: `קריאת חירום — ${String(price.billableHours)} שעות`,
       plan,
       period: null,
+      // The late-arrival flag travels with the charge it flags. A flag and
+      // never a discount: the compensation is a credit note owner_admin
+      // decides per incident, and this is what tells them one is waiting.
+      compensationDue: request.compensation_due,
     });
 
     if (issued === null) outcome.skipped += 1;

@@ -37,6 +37,7 @@ interface BillingResult {
     source_id: string;
     amount: string;
     vat_amount: string;
+    compensation_due: boolean;
   }[];
   problems: { charge_type: string; source_id: string; reason: string }[];
 }
@@ -361,15 +362,16 @@ describe('quotes', () => {
 
 describe('SOS', () => {
   /** A resolved call-out that ran for exactly `minutes` on site. */
-  const resolvedCallOut = async (minutes: number): Promise<string> => {
+  const resolvedCallOut = async (minutes: number, compensationDue = false): Promise<string> => {
     const { rows } = await pool.query<{ id: string }>(
       `insert into public.sos_requests
          (site_id, assigned_employee_id, claimed_by_employee_id, arrival_target_at,
-          created_by_employee_id, status, claimed_at, technician_arrived_at, resolved_at)
+          created_by_employee_id, status, claimed_at, technician_arrived_at, resolved_at,
+          compensation_due)
        values ($1, $2, $2, now() + interval '3 hours', $3, 'resolved', now(),
-               now() - ($4 || ' minutes')::interval, now())
+               now() - ($4 || ' minutes')::interval, now(), $5)
        returning id`,
-      [siteId, technician.employeeId, ownerAdmin.employeeId, String(minutes)],
+      [siteId, technician.employeeId, ownerAdmin.employeeId, String(minutes), compensationDue],
     );
     return rows[0]!.id;
   };
@@ -438,6 +440,54 @@ describe('SOS', () => {
     expect(
       (await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos'),
     ).toHaveLength(1);
+  });
+
+  it('carries the late-arrival flag onto the charge, and never an amount', async () => {
+    /*
+     * STATE_MACHINES.md section 3: arriving from the fourth hour onward
+     * "triggers an automatic compensation flag on the eventual charges
+     * record". The charge is that record, so the flag travels with it — as a
+     * flag. What it is worth is an owner_admin judgement recorded as a credit
+     * note, and the charge is still the full price until one is issued.
+     */
+    const late = await resolvedCallOut(60, true);
+    const onTime = await resolvedCallOut(60, false);
+
+    const result = await run(ownerAdmin.authUserId);
+    const bySource = new Map(result.issued.map((charge) => [charge.source_id, charge]));
+
+    expect(bySource.get(late)?.compensation_due).toBe(true);
+    expect(bySource.get(late)?.amount).toBe('500.00');
+    expect(bySource.get(onTime)?.compensation_due).toBe(false);
+
+    const { rows } = await pool.query<{ plan_snapshot: { source: Record<string, unknown> } }>(
+      `select plan_snapshot from public.charges where charge_type = 'sos' and source_id = $1`,
+      [late],
+    );
+    expect(rows[0]!.plan_snapshot.source['compensation_due']).toBe(true);
+  });
+});
+
+describe('which month may be billed', () => {
+  it('refuses a month that has not started, because billing is in advance and no further', async () => {
+    // The run is anchored in March. April's plan version may still change
+    // under the thirty-day notice, and an April charge issued now would then
+    // block the corrected one as a duplicate of itself.
+    const response = await api.post(
+      '/billing/run',
+      { period_start: '2026-04-01' },
+      { as: ownerAdmin.authUserId, now: MARCH },
+    );
+
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+    expect(await chargesFor(siteId)).toEqual([]);
+  });
+
+  it('still bills an earlier month, which is a catch-up run', async () => {
+    const result = await run(ownerAdmin.authUserId, { period_start: '2026-02-01' });
+
+    expect(result.period.start).toBe('2026-02-01');
+    expect(result.charges_issued).toBe(1);
   });
 });
 

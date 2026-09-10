@@ -2,7 +2,7 @@ import type { IsoDate, MoneyString } from '@argaman/shared-types';
 
 import { vatFor } from './finance.ts';
 import { money } from './money.ts';
-import { addDaysToIsoDate, addMonthsToIsoDate } from './time.ts';
+import { addDaysToIsoDate, addMonthsToIsoDate, businessDate } from './time.ts';
 
 /**
  * Billing periods and what a charge is worth.
@@ -117,7 +117,20 @@ export interface ChargeSnapshotInput {
     valid_from: IsoDate;
     discount_notes: string | null;
   } | null;
-  source: { type: string; id: string; description?: string | null };
+  source: {
+    type: string;
+    id: string;
+    description?: string | null;
+    /**
+     * The SOS late-arrival flag, on an SOS charge only.
+     *
+     * STATE_MACHINES.md section 3 puts it "on the eventual charges record".
+     * It is a flag and never an amount: the compensation itself is an
+     * owner_admin judgement recorded as a credit note (ERD.md section 8), and
+     * the flag is what tells them this charge is waiting on one.
+     */
+    compensation_due?: boolean;
+  };
   amounts: ChargeAmounts;
   period?: BillingPeriod | null;
 }
@@ -129,10 +142,29 @@ export function buildChargeSnapshot(input: ChargeSnapshotInput): Record<string, 
       type: input.source.type,
       id: input.source.id,
       description: input.source.description ?? null,
+      // Present only where the source can carry it, so a plan or overage
+      // charge does not gain a field that means nothing for it.
+      ...(input.source.compensation_due === undefined
+        ? {}
+        : { compensation_due: input.source.compensation_due }),
     },
     amount: input.amounts.amount,
     vat_amount: input.amounts.vatAmount,
     billing_period:
       input.period == null ? null : { start: input.period.start, end: input.period.end },
   };
+}
+
+/**
+ * Whether a run may bill a period at all.
+ *
+ * Billing is in advance, so the latest billable month is the one in progress
+ * on the server clock, read in the business timezone. Anything later would
+ * invoice a month whose plan version may still change under the thirty-day
+ * notice, and the unique index per site per period would then refuse the
+ * corrected charge as a duplicate. Earlier months stay billable: that is a
+ * catch-up run, and it bills at the terms those months started on.
+ */
+export function isBillablePeriod(period: BillingPeriod, now: Date): boolean {
+  return period.start <= advanceBillingPeriodFor(businessDate(now)).start;
 }

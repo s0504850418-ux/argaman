@@ -1,5 +1,5 @@
-import { billingPeriodFor, businessDate } from '@argaman/business-rules';
-import { asBranded } from '@argaman/shared-types';
+import { billingPeriodFor, businessDate, isBillablePeriod } from '@argaman/business-rules';
+import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { IsoDate, SiteId } from '@argaman/shared-types';
 import { runBillingSchema } from '@argaman/shared-validation';
 import type { RunBillingInput } from '@argaman/shared-validation';
@@ -7,6 +7,7 @@ import type { RunBillingInput } from '@argaman/shared-validation';
 import { assertAuthorized } from '../authorization.ts';
 import { BILLABLE_SOURCES, runBilling } from '../billing-service.ts';
 import type { BillingRunOutcome } from '../billing-service.ts';
+import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -56,6 +57,24 @@ export const runBillingRoute: RouteDefinition<RunBillingInput, never> = {
     const sources = body.sources ?? BILLABLE_SOURCES;
 
     /*
+     * Never a month that has not started.
+     *
+     * Billing is in advance, which means the month in progress and no further:
+     * a run on the first of October issues October. A period after that would
+     * invoice a month whose plan version may still change under the thirty-day
+     * notice, and the unique index would then refuse the corrected charge as a
+     * duplicate. Earlier months stay allowed — that is a catch-up run, and it
+     * bills at the terms those months started on.
+     */
+    if (!isBillablePeriod(period, context.now)) {
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'לא ניתן להפיק חיובים לחודש שטרם התחיל.',
+        { field: 'period_start' },
+      );
+    }
+
+    /*
      * One transaction for the whole run rather than one per site.
      *
      * The opposite of the visit generator, and deliberately: a half-finished
@@ -87,6 +106,10 @@ export const runBillingRoute: RouteDefinition<RunBillingInput, never> = {
             source_id: charge.sourceId,
             amount: charge.amount,
             vat_amount: charge.vatAmount,
+            // True on an SOS charge whose technician arrived from the fourth
+            // hour: this charge is waiting on an owner_admin credit-note
+            // decision. Never an amount.
+            compensation_due: charge.compensationDue,
           })),
           // Never silent: a source that could not be billed is reported with
           // its reason rather than dropped from the count.

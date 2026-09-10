@@ -8,6 +8,7 @@ import {
   buildChargeSnapshot,
   chargeAmountsFor,
   isBillableAmount,
+  isBillablePeriod,
   previousBillingPeriod,
 } from './billing.ts';
 
@@ -123,6 +124,25 @@ describe('buildChargeSnapshot', () => {
     });
   });
 
+  it('carries the SOS late-arrival flag only where the source has one', () => {
+    const sos = buildChargeSnapshot({
+      plan,
+      source: { type: 'sos', id: 'sos-1', compensation_due: true },
+      amounts: chargeAmountsFor(price('500.00')),
+    });
+    const monthly = buildChargeSnapshot({
+      plan,
+      source: { type: 'site_plan', id: 'plan-1' },
+      amounts: chargeAmountsFor(price('2400.00')),
+    });
+
+    // A flag, never an amount: the charge is still the full price, and what
+    // the late arrival is worth is decided per incident as a credit note.
+    expect(sos['source']).toMatchObject({ compensation_due: true });
+    expect(sos['amount']).toBe('500.00');
+    expect(monthly['source']).not.toHaveProperty('compensation_due');
+  });
+
   it('records the absence of a plan rather than hiding it', () => {
     const snapshot = buildChargeSnapshot({
       plan: null,
@@ -139,5 +159,31 @@ describe('buildChargeSnapshot', () => {
       id: 'ov-1',
       description: 'תנור',
     });
+  });
+});
+
+describe('isBillablePeriod', () => {
+  // A run on 10 March, in the business timezone.
+  const now = new Date('2026-03-10T08:00:00.000Z');
+
+  it('allows the month in progress, which is what billing in advance means', () => {
+    expect(isBillablePeriod(billingPeriodFor(date('2026-03-01')), now)).toBe(true);
+  });
+
+  it('allows an earlier month, which is a catch-up run', () => {
+    expect(isBillablePeriod(billingPeriodFor(date('2026-01-01')), now)).toBe(true);
+  });
+
+  it('refuses a month that has not started', () => {
+    // April's plan version may still change under the thirty-day notice, and
+    // an April charge issued in March would block the corrected one.
+    expect(isBillablePeriod(billingPeriodFor(date('2026-04-01')), now)).toBe(false);
+  });
+
+  it('decides the month in the business timezone, not UTC', () => {
+    // 21:30 UTC on 31 March is already 1 April in Jerusalem, so April is the
+    // month in progress and may be billed.
+    const lateEvening = new Date('2026-03-31T21:30:00.000Z');
+    expect(isBillablePeriod(billingPeriodFor(date('2026-04-01')), lateEvening)).toBe(true);
   });
 });
