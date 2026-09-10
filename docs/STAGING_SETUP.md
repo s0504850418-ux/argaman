@@ -39,9 +39,15 @@ with a fallback is one that eventually deploys somewhere it should not.
 
 Each step is blocked by the one above it.
 
-1. **A GitHub remote.** The repository is local only today — `git remote -v`
-   returns nothing. Nothing in `.github/workflows/` can run until the code is
-   on GitHub, and the pipeline is how Staging is meant to be deployed.
+1. **A GitHub remote.** ✅ **Done, 2026-09-11.** `origin` is
+   `https://github.com/s0504850418-ux/argaman.git`, private, and `main` is
+   pushed. Nothing in `.github/workflows/` could run until the code was on
+   GitHub, and the pipeline is how Staging is meant to be deployed.
+
+   The `staging` branch is deliberately **not** created yet. Pushing it fires
+   `deploy-staging.yml` immediately, and a deploy with no project and no
+   secrets fails at the first step. The branch is created once §2 and §3 are
+   done, so its first run is a real attempt rather than a guaranteed failure.
 2. **The Supabase Staging project.** Everything points at it: the database, the
    Auth instance, the buckets, the Edge Function, and the URLs both mobile
    apps compile into their bundles.
@@ -72,6 +78,12 @@ finally measured.
 **Plan.** The free tier is enough for Staging. It pauses a project after a week
 of inactivity, which is a nuisance rather than a problem: resuming is one click,
 and Staging is used in bursts.
+
+**PostgreSQL major version: 17.** `supabase/config.toml` pins 17, CI starts a
+17 and applies every migration to it from zero, and the whole suite has only
+ever run against 17. If the project-creation form offers a choice, 17 is the
+answer; an older major would make Staging the first place a migration meets a
+different engine, which is exactly the surprise Staging exists to avoid.
 
 **Settings to change after the project exists**, none of which is a credential:
 
