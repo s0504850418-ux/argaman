@@ -1,78 +1,141 @@
-import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
 import {
-  ApiClientError,
   assignVisit,
+  cancelTicket,
+  getSite,
   getTicket,
+  getVisit,
   listEmployees,
   listTicketAttachments,
-  listVisits,
+  updateTicketStatus,
 } from '@argaman/api-client';
-import type { EmployeeSummary, TicketAttachmentSummary, VisitSummary } from '@argaman/api-client';
+import type { EmployeeSummary, TicketAttachmentSummary, VisitDetail } from '@argaman/api-client';
+import { TICKET_STATUSES } from '@argaman/shared-types';
 
+import {
+  Badge,
+  Card,
+  CheckboxField,
+  DataTable,
+  ErrorPanel,
+  Field,
+  FieldGrid,
+  FormCard,
+  FormError,
+  FormSuccess,
+  HiddenField,
+  PageHeader,
+  RowLink,
+  Section,
+  SelectField,
+  StatusBadge,
+  SubmitButton,
+  TextAreaField,
+} from '@/components/ui';
+import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
-import { ErrorPanel } from '../page';
+import { formatDateLong, formatInstant, formatMinutes, formatTime, orDash } from '@/lib/format';
+import {
+  multiField,
+  optionalTextField,
+  runAction,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
+import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, VISIT_STATUS_LABELS } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
 
-const STATUS_LABELS: Readonly<Record<string, string>> = {
-  open: 'פתוחה',
-  assigned_to_visit: 'משויכת לביקור',
-  in_progress: 'בטיפול',
-  done: 'הושלמה',
-  incomplete: 'לא הושלמה',
-  cancelled: 'בוטלה',
-};
+/**
+ * One ticket, with the two things the office does to it: move it along, and
+ * put technicians on the visit it sits on.
+ *
+ * The state machine is not repeated here. Every status is offered and the
+ * server decides which move is legal, because STATE_MACHINES.md §1 is enforced
+ * in one place and a second copy in the interface would be a second opinion —
+ * one that drifts, and that a person would eventually trust over the server.
+ */
 
-/**
- * Assigns technicians to the ticket's visit.
- *
- * The API takes the full set rather than a delta, so the form submits every
- * checked technician and a removal is expressed by absence. That also makes a
- * resubmitted form idempotent instead of adding a second assignment.
- */
-/**
- * Reads a text field from a form submission.
- *
- * A form entry is a string or a File, and a File stringifies to nothing
- * useful, so a non-string is treated as absent rather than coerced.
- */
-function textField(formData: FormData, name: string): string {
-  const value = formData.get(name);
-  return typeof value === 'string' ? value.trim() : '';
+function ticketHref(id: string): string {
+  return `/tickets/${id}`;
 }
 
+async function changeStatus(formData: FormData) {
+  'use server';
+
+  const ticketId = textField(formData, 'ticket_id');
+  const status = textField(formData, 'status');
+  const expected = textField(formData, 'expected_version');
+
+  const failure = await runAction(async () => {
+    await updateTicketStatus(serverApiClient(), ticketId, {
+      status: status as (typeof TICKET_STATUSES)[number],
+      incomplete_reason: optionalTextField(formData, 'incomplete_reason'),
+      note: optionalTextField(formData, 'note'),
+      // The version the screen was rendered from. A ticket that moved while
+      // this page was open is refused rather than overwritten.
+      expected_version: expected === '' ? null : Number(expected),
+    });
+  });
+
+  revalidatePath(ticketHref(ticketId));
+
+  if (failure !== null) redirect(withError(ticketHref(ticketId), failure));
+  redirect(withDone(ticketHref(ticketId)));
+}
+
+async function cancel(formData: FormData) {
+  'use server';
+
+  const ticketId = textField(formData, 'ticket_id');
+
+  const failure = await runAction(async () => {
+    await cancelTicket(serverApiClient(), ticketId, {
+      reason: optionalTextField(formData, 'reason'),
+    });
+  });
+
+  revalidatePath(ticketHref(ticketId));
+
+  if (failure !== null) redirect(withError(ticketHref(ticketId), failure));
+  redirect(withDone(ticketHref(ticketId)));
+}
+
+/**
+ * Puts technicians on the visit.
+ *
+ * The API takes the complete set rather than a change to it, so the form
+ * submits every checked person and a removal is expressed by absence. That
+ * also makes a resubmitted form idempotent instead of adding a second
+ * assignment for somebody who is already on the visit.
+ */
 async function assign(formData: FormData) {
   'use server';
 
-  const visitId = textField(formData, 'visit_id');
   const ticketId = textField(formData, 'ticket_id');
-  const employeeIds = formData
-    .getAll('employee_id')
-    .filter((value): value is string => typeof value === 'string' && value !== '');
+  const visitId = textField(formData, 'visit_id');
+  const employeeIds = multiField(formData, 'employee_id');
 
   if (visitId === '' || employeeIds.length === 0) {
-    redirect(`/tickets/${ticketId}?assign_error=no_technician`);
+    redirect(withError(ticketHref(ticketId), 'VALIDATION_FAILED'));
   }
 
-  let failure: string | null = null;
-  try {
+  const failure = await runAction(async () => {
     await assignVisit(serverApiClient(), visitId, {
-      assignments: employeeIds.map((employee_id) => ({ employee_id, role_on_visit: 'primary' })),
+      assignments: employeeIds.map((employee_id) => ({
+        employee_id,
+        role_on_visit: 'primary' as const,
+      })),
     });
-  } catch (error) {
-    // The API's own message is already safe to show, but the code is what the
-    // page branches on; the message travels via the request id in the log.
-    failure = error instanceof ApiClientError ? error.code : 'INTERNAL_ERROR';
-  }
+  });
 
-  if (failure !== null) {
-    redirect(`/tickets/${ticketId}?assign_error=${encodeURIComponent(failure)}`);
-  }
+  revalidatePath(ticketHref(ticketId));
 
-  revalidatePath(`/tickets/${ticketId}`);
+  if (failure !== null) redirect(withError(ticketHref(ticketId), failure));
+  redirect(withDone(ticketHref(ticketId)));
 }
 
 export default async function TicketPage({
@@ -80,164 +143,205 @@ export default async function TicketPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ assign_error?: string }>;
+  searchParams: Promise<{ error?: string; done?: string }>;
 }) {
   const { id } = await params;
-  const { assign_error: assignError } = await searchParams;
+  const { error, done } = await searchParams;
   const client = serverApiClient();
 
   try {
     const ticket = await getTicket(client, id);
 
-    const [attachments, visits, technicians] = await Promise.all([
+    const [attachments, visit, technicians, site] = await Promise.all([
       listTicketAttachments(client, id),
       ticket.visit_id === null
-        ? Promise.resolve({ items: [] as VisitSummary[] })
-        : listVisits(client, { site_id: ticket.site_id }),
-      listEmployees(client, { role: 'technician' }),
+        ? Promise.resolve(null)
+        : getVisit(client, ticket.visit_id).catch(() => null),
+      listEmployees(client, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
+      getSite(client, ticket.site_id).catch(() => null),
     ]);
 
-    const visit = visits.items.find((candidate) => candidate.id === ticket.visit_id) ?? null;
-
     return (
-      <section className="max-w-3xl space-y-6">
-        <div>
-          <Link href="/tickets" className="text-sm text-violet-700 dark:text-violet-400">
-            חזרה לרשימת הקריאות
-          </Link>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">{ticket.title}</h1>
-        </div>
+      <>
+        <PageHeader
+          title={ticket.title}
+          backHref="/tickets"
+          backLabel="חזרה לרשימת הקריאות"
+          actions={
+            <StatusBadge status={ticket.status} label={TICKET_STATUS_LABELS[ticket.status]} />
+          }
+        />
 
-        <dl className="grid grid-cols-2 gap-3 text-sm">
-          <Field label="סטטוס" value={STATUS_LABELS[ticket.status] ?? ticket.status} />
-          <Field label="דחיפות" value={ticket.priority} />
-          <Field
-            label="נפתחה"
-            value={new Date(ticket.created_at).toLocaleString('he-IL', {
-              timeZone: 'Asia/Jerusalem',
-            })}
-          />
-          <Field label="גרסה" value={String(ticket.version)} />
-          {ticket.incomplete_reason !== null && (
-            <Field label="סיבת אי-השלמה" value={ticket.incomplete_reason} />
+        <FormError code={error} />
+        <FormSuccess message={done === '1' ? 'הפעולה בוצעה.' : undefined} />
+
+        <Card>
+          <FieldGrid>
+            <Field
+              label="אתר"
+              value={
+                site === null ? (
+                  orDash(null)
+                ) : (
+                  <RowLink
+                    href={`/customers/${site.id}`}
+                    label={`${site.customer_name} · ${site.name}`}
+                  />
+                )
+              }
+            />
+            <Field
+              label="דחיפות"
+              value={
+                <StatusBadge
+                  status={ticket.priority}
+                  label={TICKET_PRIORITY_LABELS[ticket.priority]}
+                />
+              }
+            />
+            <Field label="נפתחה" value={formatInstant(ticket.created_at)} />
+            <Field label="גרסה" value={String(ticket.version)} />
+            {ticket.incomplete_reason !== null && (
+              <Field label="סיבת אי-השלמה" value={ticket.incomplete_reason} />
+            )}
+          </FieldGrid>
+
+          {ticket.description !== null && (
+            <p className="mt-4 text-sm whitespace-pre-wrap">{ticket.description}</p>
           )}
-        </dl>
+        </Card>
 
-        {ticket.description !== null && (
-          <p className="whitespace-pre-wrap text-sm text-neutral-700 dark:text-neutral-300">
-            {ticket.description}
-          </p>
+        <Section title="קבצים מצורפים">
+          <Attachments attachments={attachments} />
+        </Section>
+
+        {visit !== null && (
+          <Section title="הביקור">
+            <VisitCard visit={visit} />
+          </Section>
         )}
 
-        <Attachments attachments={attachments} />
+        <Section title="פעולות">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <FormCard
+              title="שינוי סטטוס"
+              description="המעברים המותרים נאכפים בשרת. סטטוס שאינו חוקי יידחה עם הסבר."
+              action={changeStatus}
+            >
+              <HiddenField name="ticket_id" value={ticket.id} />
+              <HiddenField name="expected_version" value={String(ticket.version)} />
+              <SelectField
+                name="status"
+                label="סטטוס חדש"
+                required
+                defaultValue={ticket.status}
+                options={TICKET_STATUSES.map((value) => ({
+                  value,
+                  label: TICKET_STATUS_LABELS[value],
+                }))}
+              />
+              <TextAreaField
+                name="incomplete_reason"
+                label="סיבת אי-השלמה (נדרשת רק כאשר הקריאה לא הושלמה)"
+                rows={2}
+              />
+              <TextAreaField name="note" label="הערה לתיעוד" rows={2} />
+              <SubmitButton label="עדכון" />
+            </FormCard>
 
-        {visit === null ? (
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            הקריאה אינה משויכת לביקור.
-          </p>
-        ) : (
-          <AssignForm
-            ticketId={ticket.id}
-            visit={visit}
-            technicians={technicians}
-            error={assignError}
-          />
-        )}
-      </section>
+            {visit === null && (
+              <Card>
+                <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                  הקריאה אינה משויכת לביקור, ולכן אין למי לשבץ טכנאים. שיוך לביקור מתבצע בעת פתיחת
+                  הקריאה או בלוח הביקורים.
+                </p>
+              </Card>
+            )}
+
+            {visit !== null && technicians.length > 0 && (
+              <FormCard
+                title={`שיבוץ טכנאים לביקור ב־${formatDateLong(visit.scheduled_date)}`}
+                description="הרשימה נשלחת במלואה: טכנאי שלא סומן יוסר מהביקור."
+                action={assign}
+              >
+                <HiddenField name="ticket_id" value={ticket.id} />
+                <HiddenField name="visit_id" value={visit.id} />
+                {technicians.map((technician) => (
+                  <CheckboxField
+                    key={technician.id}
+                    name="employee_id"
+                    value={technician.id}
+                    label={technician.full_name}
+                  />
+                ))}
+                <SubmitButton label="שיבוץ" />
+              </FormCard>
+            )}
+
+            <FormCard
+              title="ביטול הקריאה"
+              description="חלון הביטול ותנאיו נאכפים בשרת."
+              action={cancel}
+            >
+              <HiddenField name="ticket_id" value={ticket.id} />
+              <TextAreaField name="reason" label="סיבת הביטול" rows={2} />
+              <SubmitButton label="ביטול הקריאה" tone="danger" />
+            </FormCard>
+          </div>
+        </Section>
+      </>
     );
-  } catch (error) {
-    return <ErrorPanel error={error} />;
+  } catch (caught) {
+    return <ErrorPanel error={caught} />;
   }
-}
-
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-neutral-500 dark:text-neutral-400">{label}</dt>
-      <dd className="mt-0.5">{value}</dd>
-    </div>
-  );
 }
 
 function Attachments({ attachments }: { attachments: TicketAttachmentSummary[] }) {
-  if (attachments.length === 0) {
-    return <p className="text-sm text-neutral-600 dark:text-neutral-400">אין קבצים מצורפים.</p>;
-  }
+  const columns: readonly Column<TicketAttachmentSummary>[] = [
+    { header: 'סוג', cell: (attachment) => attachment.tag },
+    { header: 'קובץ', cell: (attachment) => attachment.file_type },
+    {
+      header: 'מצב העלאה',
+      cell: (attachment) =>
+        attachment.upload_status === 'uploaded' ? (
+          <Badge label="הועלה" tone="positive" />
+        ) : (
+          <Badge label="ממתין להעלאה" tone="warning" />
+        ),
+    },
+    { header: 'נוצר', cell: (attachment) => formatInstant(attachment.created_at) },
+  ];
 
   return (
-    <div>
-      <h2 className="text-sm font-medium">קבצים מצורפים</h2>
-      <ul className="mt-2 space-y-1 text-sm">
-        {attachments.map((attachment) => (
-          <li key={attachment.id} className="flex gap-2">
-            <span>{attachment.tag}</span>
-            <span className="text-neutral-500">{attachment.file_type}</span>
-            <span
-              className={
-                attachment.upload_status === 'uploaded'
-                  ? 'text-green-700 dark:text-green-400'
-                  : 'text-amber-700 dark:text-amber-400'
-              }
-            >
-              {attachment.upload_status === 'uploaded' ? 'הועלה' : 'ממתין להעלאה'}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <DataTable
+      columns={columns}
+      rows={attachments}
+      rowKey={(attachment) => attachment.id}
+      empty="אין קבצים מצורפים לקריאה זו."
+    />
   );
 }
 
-function AssignForm({
-  ticketId,
-  visit,
-  technicians,
-  error,
-}: {
-  ticketId: string;
-  visit: VisitSummary;
-  technicians: EmployeeSummary[];
-  error: string | undefined;
-}) {
+function VisitCard({ visit }: { visit: VisitDetail }) {
   return (
-    <form
-      action={assign}
-      className="space-y-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800"
-    >
-      <h2 className="text-sm font-medium">
-        שיבוץ טכנאים לביקור ב־{visit.scheduled_date} ({visit.site_name})
-      </h2>
-
-      <input type="hidden" name="ticket_id" value={ticketId} />
-      <input type="hidden" name="visit_id" value={visit.id} />
-
-      {error !== undefined && (
-        <p className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-          {error === 'no_technician' ? 'יש לבחור לפחות טכנאי אחד.' : 'השיבוץ נכשל.'}
-        </p>
-      )}
-
-      {technicians.length === 0 ? (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">אין טכנאים פעילים.</p>
-      ) : (
-        <ul className="space-y-1 text-sm">
-          {technicians.map((technician) => (
-            <li key={technician.id}>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" name="employee_id" value={technician.id} />
-                <span>{technician.full_name}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <button
-        type="submit"
-        className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
-      >
-        שבץ
-      </button>
-    </form>
+    <Card>
+      <FieldGrid>
+        <Field
+          label="מועד"
+          value={`${formatDateLong(visit.scheduled_date)} · ${formatTime(visit.scheduled_start_time)}`}
+        />
+        <Field label="אתר" value={`${visit.site_name} · ${visit.site_address}`} />
+        <Field label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
+        <Field
+          label="סטטוס"
+          value={<StatusBadge status={visit.status} label={VISIT_STATUS_LABELS[visit.status]} />}
+        />
+        <Field label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
+        <Field label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
+      </FieldGrid>
+      <p className="mt-3 text-sm">
+        <RowLink href={`/scheduling/${visit.id}`} label="פתיחת הביקור בלוח הביקורים" />
+      </p>
+    </Card>
   );
 }
