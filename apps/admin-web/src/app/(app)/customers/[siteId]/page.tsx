@@ -225,9 +225,7 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
     <>
       <Section
         title="המסלול בתוקף"
-        actions={
-          <RowLink href={`/scheduling?site_id=${siteId}`} label="שינוי מסלול בלוח הביקורים" />
-        }
+        actions={<RowLink href={`/plans/${siteId}`} label="מסלול האתר, שינוי והקפאה" />}
       >
         {plan.current === null ? (
           <Card>

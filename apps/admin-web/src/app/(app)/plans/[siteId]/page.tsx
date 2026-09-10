@@ -1,0 +1,289 @@
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import { changeSitePlan, freezeSitePlan, getSite, getSitePlan } from '@argaman/api-client';
+import type { SitePlan } from '@argaman/api-client';
+
+import {
+  Card,
+  DataTable,
+  ErrorPanel,
+  Field,
+  FieldGrid,
+  FormCard,
+  FormError,
+  FormSuccess,
+  HiddenField,
+  PageHeader,
+  RowLink,
+  Section,
+  SelectField,
+  SubmitButton,
+  TextAreaField,
+  TextField,
+} from '@/components/ui';
+import type { Column } from '@/components/ui';
+import { currentActor, hasRole } from '@/lib/actor';
+import { serverApiClient } from '@/lib/api';
+import { formatDate, formatMoney, orDash } from '@/lib/format';
+import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * The plan of one site, and the two ways it may move.
+ *
+ * Neither form decides anything. A change is upgrade-only and takes thirty
+ * days' notice; a freeze has its own price rule and its own minimum. All of
+ * that lives in the business rules and is enforced by the API, which also
+ * rewrites the visits already generated for the version being replaced and
+ * reports how many it withdrew and created. The screen's job is to collect the
+ * figures and show the answer, including the refusal when there is one.
+ *
+ * Money is a decimal string from the form to the API. Nothing here multiplies,
+ * halves or rounds a price: the freeze's default of half the current price is
+ * computed by the server, which is why the field may simply be left empty.
+ */
+
+function planHref(siteId: string): string {
+  return `/plans/${siteId}`;
+}
+
+async function change(formData: FormData) {
+  'use server';
+
+  const siteId = textField(formData, 'site_id');
+  let withdrawn = 0;
+  let created = 0;
+
+  const failure = await runAction(async () => {
+    const result = await changeSitePlan(serverApiClient(), siteId, {
+      plan_type: textField(formData, 'plan_type') === 'frozen' ? 'frozen' : 'standard',
+      visits_per_month: Number(textField(formData, 'visits_per_month')),
+      hours_per_visit: textField(formData, 'hours_per_visit'),
+      monthly_price: textField(formData, 'monthly_price'),
+      min_visits_guaranteed:
+        textField(formData, 'min_visits_guaranteed') === ''
+          ? null
+          : Number(textField(formData, 'min_visits_guaranteed')),
+      discount_notes: optionalTextField(formData, 'discount_notes'),
+      valid_from: textField(formData, 'valid_from'),
+      change_reason: optionalTextField(formData, 'change_reason'),
+    });
+    withdrawn = result.visits_withdrawn;
+    created = result.visits_created;
+  });
+
+  revalidatePath(planHref(siteId));
+
+  if (failure !== null) redirect(withError(planHref(siteId), failure));
+  redirect(
+    `${withDone(planHref(siteId))}&withdrawn=${String(withdrawn)}&created=${String(created)}`,
+  );
+}
+
+async function freeze(formData: FormData) {
+  'use server';
+
+  const siteId = textField(formData, 'site_id');
+  let withdrawn = 0;
+  let created = 0;
+
+  const failure = await runAction(async () => {
+    const result = await freezeSitePlan(serverApiClient(), siteId, {
+      valid_from: textField(formData, 'valid_from'),
+      // Left empty on purpose: the server takes half the current price. The
+      // interface must not compute that itself.
+      monthly_price: optionalTextField(formData, 'monthly_price'),
+      min_visits_guaranteed:
+        textField(formData, 'min_visits_guaranteed') === ''
+          ? null
+          : Number(textField(formData, 'min_visits_guaranteed')),
+      change_reason: optionalTextField(formData, 'change_reason'),
+    });
+    withdrawn = result.visits_withdrawn;
+    created = result.visits_created;
+  });
+
+  revalidatePath(planHref(siteId));
+
+  if (failure !== null) redirect(withError(planHref(siteId), failure));
+  redirect(
+    `${withDone(planHref(siteId))}&withdrawn=${String(withdrawn)}&created=${String(created)}`,
+  );
+}
+
+export default async function PlanPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ siteId: string }>;
+  searchParams: Promise<{ error?: string; done?: string; withdrawn?: string; created?: string }>;
+}) {
+  const { siteId } = await params;
+  const { error, done, withdrawn, created } = await searchParams;
+  const client = serverApiClient();
+  const actor = await currentActor();
+  const mayChange = hasRole(actor, ['owner_admin', 'office_staff']);
+
+  try {
+    const [site, plan] = await Promise.all([getSite(client, siteId), getSitePlan(client, siteId)]);
+
+    const historyColumns: readonly Column<SitePlan>[] = [
+      { header: 'בתוקף מ־', cell: (version) => formatDate(version.valid_from) },
+      {
+        header: 'בתוקף עד',
+        cell: (version) => (version.valid_to === null ? 'בתוקף כעת' : formatDate(version.valid_to)),
+      },
+      { header: 'סוג', cell: (version) => (version.plan_type === 'frozen' ? 'מוקפא' : 'רגיל') },
+      {
+        header: 'ביקורים בחודש',
+        cell: (version) => String(version.visits_per_month),
+        numeric: true,
+      },
+      { header: 'שעות לביקור', cell: (version) => version.hours_per_visit, numeric: true },
+      {
+        header: 'מחיר חודשי',
+        cell: (version) => formatMoney(version.monthly_price),
+        numeric: true,
+      },
+      { header: 'סיבה', cell: (version) => orDash(version.change_reason) },
+    ];
+
+    const current = plan.current;
+
+    return (
+      <>
+        <PageHeader
+          title={`מסלול · ${site.name}`}
+          description={`${site.customer_name} · ${site.address}`}
+          backHref={`/customers/${siteId}`}
+          backLabel="חזרה לכרטיס האתר"
+          actions={<RowLink href={`/scheduling?site_id=${siteId}`} label="הביקורים של האתר" />}
+        />
+
+        <FormError code={error} />
+        <FormSuccess
+          message={
+            done === '1'
+              ? `המסלול עודכן. בוטלו ${withdrawn ?? '0'} ביקורים עתידיים ונוצרו ${created ?? '0'} חדשים.`
+              : undefined
+          }
+        />
+
+        <Section title="המסלול בתוקף">
+          {current === null ? (
+            <Card>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                לאתר זה אין מסלול בתוקף.
+              </p>
+            </Card>
+          ) : (
+            <Card>
+              <FieldGrid>
+                <Field label="סוג" value={current.plan_type === 'frozen' ? 'מוקפא' : 'רגיל'} />
+                <Field label="ביקורים בחודש" value={String(current.visits_per_month)} />
+                <Field label="שעות לביקור" value={current.hours_per_visit} />
+                <Field label="מחיר חודשי" value={formatMoney(current.monthly_price)} />
+                <Field label="בתוקף מ־" value={formatDate(current.valid_from)} />
+                <Field label="מינימום ביקורים" value={orDash(current.min_visits_guaranteed)} />
+                <Field label="הערות הנחה" value={orDash(current.discount_notes)} />
+              </FieldGrid>
+            </Card>
+          )}
+        </Section>
+
+        {mayChange && (
+          <Section title="שינוי המסלול">
+            <div className="grid gap-3 lg:grid-cols-2">
+              <FormCard
+                title="גרסת מסלול חדשה"
+                description="שדרוג בלבד, עם הודעה מראש. הכללים נאכפים בשרת, והביקורים העתידיים של הגרסה המוחלפת נכתבים מחדש."
+                action={change}
+              >
+                <HiddenField name="site_id" value={siteId} />
+                <SelectField
+                  name="plan_type"
+                  label="סוג המסלול"
+                  defaultValue={current?.plan_type ?? 'standard'}
+                  options={[
+                    { value: 'standard', label: 'רגיל' },
+                    { value: 'frozen', label: 'מוקפא' },
+                  ]}
+                />
+                <TextField
+                  name="visits_per_month"
+                  label="ביקורים בחודש"
+                  type="number"
+                  required
+                  defaultValue={current === null ? '' : String(current.visits_per_month)}
+                />
+                <TextField
+                  name="hours_per_visit"
+                  label="שעות לביקור"
+                  required
+                  defaultValue={current?.hours_per_visit ?? ''}
+                  hint="מספר עשרוני, למשל 3.00"
+                />
+                <TextField
+                  name="monthly_price"
+                  label="מחיר חודשי"
+                  required
+                  defaultValue={current?.monthly_price ?? ''}
+                  hint="מספר עשרוני בשקלים, למשל 4200.00"
+                />
+                <TextField
+                  name="min_visits_guaranteed"
+                  label="מינימום ביקורים מובטח"
+                  type="number"
+                  defaultValue={
+                    current?.min_visits_guaranteed == null
+                      ? ''
+                      : String(current.min_visits_guaranteed)
+                  }
+                />
+                <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
+                <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
+                <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
+                <SubmitButton label="החלת המסלול" />
+              </FormCard>
+
+              <FormCard
+                title="הקפאת המסלול"
+                description="השאירו את המחיר ריק כדי לקחת את ברירת המחדל שהשרת מחשב מהמחיר הנוכחי. אין לחשב אותה כאן."
+                action={freeze}
+              >
+                <HiddenField name="site_id" value={siteId} />
+                <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
+                <TextField
+                  name="monthly_price"
+                  label="מחיר חודשי בהקפאה"
+                  hint="ריק = ברירת המחדל שהשרת קובע"
+                />
+                <TextField
+                  name="min_visits_guaranteed"
+                  label="מינימום ביקורים בהקפאה"
+                  type="number"
+                  hint="ריק = ברירת המחדל"
+                />
+                <TextAreaField name="change_reason" label="סיבת ההקפאה" rows={2} />
+                <SubmitButton label="הקפאה" />
+              </FormCard>
+            </div>
+          </Section>
+        )}
+
+        <Section title="היסטוריית המסלולים" description="כל גרסה נשמרת; מסלול לעולם אינו נדרס.">
+          <DataTable
+            columns={historyColumns}
+            rows={plan.history}
+            rowKey={(version) => version.id}
+            empty="לא נרשמו גרסאות מסלול."
+          />
+        </Section>
+      </>
+    );
+  } catch (caught) {
+    return <ErrorPanel error={caught} />;
+  }
+}
