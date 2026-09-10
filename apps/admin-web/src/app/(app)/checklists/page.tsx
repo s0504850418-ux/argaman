@@ -6,7 +6,7 @@ import {
   listChecklistTemplates,
   updateChecklistTemplate,
 } from '@argaman/api-client';
-import type { ChecklistItem, ChecklistTemplate } from '@argaman/api-client';
+import type { ChecklistTemplate } from '@argaman/api-client';
 
 import {
   Badge,
@@ -24,6 +24,7 @@ import {
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
+import { parseChecklistItems } from '@/lib/checklist-items';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
 import { booleanField, runAction, textField, withDone, withError } from '@/lib/forms';
@@ -43,42 +44,10 @@ export const dynamic = 'force-dynamic';
  * template being chosen again.
  */
 
-/**
- * Parses the item editor's `key: label` lines.
- *
- * A plain HTML form cannot submit an array of objects, and a checklist item is
- * two fields. One line per item is the smallest thing a person can type
- * without a client-side editor, which this interface deliberately does not
- * have.
- */
-function parseItems(text: string): { items: ChecklistItem[]; error: string | null } {
-  const items: ChecklistItem[] = [];
-  const keys = new Set<string>();
-
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed === '') continue;
-
-    const separator = trimmed.indexOf(':');
-    if (separator <= 0) return { items: [], error: 'VALIDATION_FAILED' };
-
-    const key = trimmed.slice(0, separator).trim();
-    const label = trimmed.slice(separator + 1).trim();
-    if (key === '' || label === '' || keys.has(key)) {
-      return { items: [], error: 'VALIDATION_FAILED' };
-    }
-
-    keys.add(key);
-    items.push({ key, label });
-  }
-
-  return items.length === 0 ? { items: [], error: 'VALIDATION_FAILED' } : { items, error: null };
-}
-
 async function create(formData: FormData) {
   'use server';
 
-  const parsed = parseItems(textField(formData, 'items'));
+  const parsed = parseChecklistItems(textField(formData, 'items'));
   if (parsed.error !== null) {
     redirect(withError('/checklists', parsed.error));
   }
