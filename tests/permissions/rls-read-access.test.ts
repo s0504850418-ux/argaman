@@ -315,6 +315,35 @@ describe('scope edges', () => {
     expect(seen).toEqual([]);
   });
 
+  it('shows an account owner the overage they are asked to approve, and no colleague', async () => {
+    /*
+     * Not in the generated table above, because the staff half of this policy
+     * does not fit its shape: an overage is visible to the technician who
+     * raised it, and the two tenants' overages were raised by different
+     * employees. The customer half is the part the customer app depends on, so
+     * it is asserted directly.
+     *
+     * Approving a spend and reading what is being spent are one authority.
+     * Withholding the record while granting the decision would put the account
+     * owner in front of a figure they cannot see.
+     */
+    const ownerSees = await visibleIds(
+      pool,
+      world.tenantA.accountOwner.authUserId,
+      'time_overages',
+      [world.tenantA.overageId, world.tenantB.overageId],
+    );
+    expect(ownerSees).toEqual([world.tenantA.overageId]);
+
+    const employeeSees = await visibleIds(
+      pool,
+      world.tenantA.siteEmployee.authUserId,
+      'time_overages',
+      [world.tenantA.overageId],
+    );
+    expect(employeeSees).toEqual([]);
+  });
+
   it('shows an account owner every site under their customer without an access row', async () => {
     const extraSiteResult = await pool.query<{ id: string }>(
       `insert into public.sites (customer_id, name, address)

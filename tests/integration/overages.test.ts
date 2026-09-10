@@ -468,6 +468,58 @@ describe('reading', () => {
     expect(response.status).toBe(403);
   });
 
+  it('shows the account owner what they are being asked to approve', async () => {
+    const overage = await raiseOverage(technician.authUserId, {
+      estimated_extra_minutes: 60,
+      estimated_extra_cost: '240.00',
+    });
+
+    // Approving a spend without being able to read it is not a coherent
+    // permission: the customer app has to show the figure before it asks for a
+    // decision on it. The RLS policy already said the same thing.
+    const detail = expectData<OverageRecord>(
+      await api.get(`/overages/${overage.id}`, { as: accountOwner.authUserId }),
+    );
+
+    expect(detail.estimated_extra_cost).toBe('240.00');
+    expect(detail.estimated_extra_minutes).toBe(60);
+  });
+
+  it('lists an account owner only the overages on their own sites', async () => {
+    await raiseOverage(technician.authUserId);
+
+    const mine = expectData<{ items: OverageRecord[] }>(
+      await api.get('/overages', { as: accountOwner.authUserId }),
+    );
+    const rival = expectData<{ items: OverageRecord[] }>(
+      await api.get('/overages', { as: rivalOwner.authUserId }),
+    );
+
+    expect(mine.items).toHaveLength(1);
+    expect(rival.items).toEqual([]);
+  });
+
+  it('refuses a site employee, who cannot see spend any more than approve it', async () => {
+    const overage = await raiseOverage(technician.authUserId);
+
+    const list = await api.get('/overages', { as: siteEmployee.authUserId });
+    const one = await api.get(`/overages/${overage.id}`, { as: siteEmployee.authUserId });
+
+    expect(list.status).toBe(403);
+    expect(one.status).toBe(403);
+  });
+
+  it('refuses another customer the record entirely', async () => {
+    const overage = await raiseOverage(technician.authUserId);
+
+    const response = await api.get(`/overages/${overage.id}`, { as: rivalOwner.authUserId });
+
+    expect(response.status).toBe(403);
+    // Refused as a tenant boundary, and worded as a not-found: confirming the
+    // record exists under another customer would itself be a disclosure.
+    expect(errorCode(response)).toBe('CROSS_TENANT_ACCESS_DENIED');
+  });
+
   it('filters to what is still waiting on somebody', async () => {
     const overage = await raiseOverage(technician.authUserId);
     await api.post(

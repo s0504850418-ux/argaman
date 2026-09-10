@@ -623,22 +623,36 @@ export const getSosRoute: RouteDefinition<never, never> = {
       ownership: { isOwnRecord: isHandler(context, request) },
     });
 
-    // The escalation journal, which Doc 2 section 8 keeps as its own table
-    // precisely so it can be read back as a history rather than a blob.
-    const events = await database.query<{
-      event_type: string;
-      previous_state: string | null;
-      new_state: string | null;
-      detail: string | null;
-      occurred_at: Date;
-    }>(
-      `select event_type::text as event_type, previous_state::text as previous_state,
+    /*
+     * The escalation journal, which Doc 2 section 8 keeps as its own table
+     * precisely so it can be read back as a history rather than a blob.
+     *
+     * Staff only. `sos_escalation_log` has no customer-side RLS policy — the
+     * data layer refuses it to both customer roles — and it records internal
+     * handling: which technician was reassigned to whom, and why. A customer
+     * reading their own emergency sees the request's own timestamps instead,
+     * which is what they actually need: when it was raised, when it was taken,
+     * when somebody arrived. Returning the journal here would leave the API
+     * broader than the data layer, and the two halves of the enforcement are
+     * meant to agree.
+     */
+    const events =
+      context.actor.kind !== 'employee'
+        ? []
+        : await database.query<{
+            event_type: string;
+            previous_state: string | null;
+            new_state: string | null;
+            detail: string | null;
+            occurred_at: Date;
+          }>(
+            `select event_type::text as event_type, previous_state::text as previous_state,
               new_state::text as new_state, detail, occurred_at
          from public.sos_escalation_log
         where sos_request_id = $1
         order by occurred_at`,
-      [request.id],
-    );
+            [request.id],
+          );
 
     return {
       status: 200,

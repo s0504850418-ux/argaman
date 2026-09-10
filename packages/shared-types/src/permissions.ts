@@ -478,6 +478,21 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
   },
   {
     resource: 'time_overages',
+    action: 'read',
+    scopes: { primary_account_owner: A, site_employee: N },
+    note:
+      'Derived, not transcribed. The customer half of PERMISSION_MATRIX.md names only the ' +
+      'approval row below, but an authority to approve a spend without an authority to read ' +
+      'what is being spent is not a coherent permission: the account owner would be asked for ' +
+      'a decision on a figure they cannot see. The data layer already resolved this the same ' +
+      'way — rls_policies.sql carries time_overages_select_account_owner with the comment ' +
+      '"the account owner is the one who approves spend, so they must be able to see what ' +
+      'they are approving", and overage_approvals_select_account_owner beside it — so without ' +
+      'this row the API layer alone would contradict both the data layer and the approval row ' +
+      'it sits next to. Read only, and refused to a site_employee exactly as the approval is.',
+  },
+  {
+    resource: 'time_overages',
     action: 'approve_customer',
     scopes: { primary_account_owner: A, site_employee: N },
     note: 'site_employee cannot approve spend',

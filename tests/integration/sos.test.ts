@@ -35,6 +35,7 @@ interface SosRecord {
   status: string;
   requested_at: string;
   arrival_target_at: string;
+  claimed_at: string | null;
   technician_arrived_at: string | null;
   compensation_due: boolean;
   version: number;
@@ -481,6 +482,37 @@ describe('reading', () => {
 
     expect(mine.items).toHaveLength(1);
     expect(rival.items).toEqual([]);
+  });
+
+  it('keeps the escalation journal on the staff side of the API', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+    await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId });
+    await api.post(
+      `/sos/${sos.id}/escalate`,
+      { reason: 'נדרש ציוד' },
+      { as: technician.authUserId },
+    );
+
+    const staffView = expectData<SosRecord>(
+      await api.get(`/sos/${sos.id}`, { as: ownerAdmin.authUserId }),
+    );
+    const customerView = expectData<SosRecord>(
+      await api.get(`/sos/${sos.id}`, { as: accountOwner.authUserId }),
+    );
+
+    /*
+     * `sos_escalation_log` has no customer-side RLS policy: the data layer
+     * refuses it to both customer roles. The API is the second, independent
+     * half of the same enforcement, so it must refuse it too — otherwise a
+     * customer reading their own emergency would be handed Argaman's internal
+     * record of who the call was passed to and why. The request's own
+     * timestamps, which the customer app builds its timeline from, still come
+     * back on both.
+     */
+    expect(staffView.events?.length).toBeGreaterThan(1);
+    expect(customerView.events).toEqual([]);
+    expect(customerView.status).toBe('escalated');
+    expect(customerView.claimed_at).not.toBeNull();
   });
 
   it('filters to the calls still needing somebody', async () => {
