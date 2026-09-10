@@ -8,5 +8,6 @@ export * from './quotes.ts';
 export * from './search.ts';
 export * from './sites.ts';
 export * from './sos.ts';
+export * from './staff-records.ts';
 export * from './tickets.ts';
 export * from './visits.ts';

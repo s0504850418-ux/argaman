@@ -112,6 +112,13 @@ channel adapter, and records what happened with backoff, a retry ceiling and a
 cutoff for a provider that is plainly down. Only the in-app channel has an
 adapter here; see the blockers below.
 
+**Staff-only records are reachable.** A site carries internal notes that no
+customer role can read or write, and management can read the audit trail with
+filters for an entity, an action, a person, a window of days, and every use of
+the super-admin boundary override. A day in that window means a day in
+Jerusalem, stated in the query rather than inherited from whatever timezone the
+connection happens to have.
+
 **One term finds a customer, a site, a ticket or a visit.** Matching is a
 plain case-insensitive substring done with `position` rather than `like`, so a
 search for a per-cent sign finds one instead of matching everything. A visit
@@ -284,6 +291,13 @@ with a human decision in the middle.
 
 **`GET /financial-dashboard`** serves the matrix row that grants one. Section 4
 names no endpoint for it.
+
+**`GET` and `POST /sites/:id/internal-notes`, and `GET /audit-log`.** Three more
+matrix rows with no endpoint in section 4. A note is staff-only twice over —
+no customer role appears in the row, so default-deny refuses one before the
+RLS policy is consulted. The audit log has no write endpoint and never will:
+every entry is written by the operation it describes, and the table refuses
+UPDATE and DELETE at the grant level.
 
 **`GET /quotes`, `GET /quotes/:id` and `POST /quotes/:id/approve`.** Section 4
 names creation and recording the outcome. Reading is required by the matrix's

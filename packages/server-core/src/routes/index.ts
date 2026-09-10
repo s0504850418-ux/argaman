@@ -15,6 +15,7 @@ import { quoteRoutes } from './quotes.ts';
 import { schedulingRoutes } from './scheduling.ts';
 import { searchRoutes } from './search.ts';
 import { siteRoutes } from './sites.ts';
+import { staffRecordRoutes } from './staff-records.ts';
 import { sosRoutes } from './sos.ts';
 import { ticketRoutes } from './tickets.ts';
 import { visitRoutes } from './visits.ts';
@@ -34,6 +35,7 @@ export * from './quotes.ts';
 export * from './scheduling.ts';
 export * from './search.ts';
 export * from './sites.ts';
+export * from './staff-records.ts';
 export * from './sos.ts';
 export * from './tickets.ts';
 export * from './visits.ts';
@@ -49,6 +51,7 @@ export const allRoutes = [
   ...quoteRoutes,
   ...notificationRoutes,
   ...searchRoutes,
+  ...staffRecordRoutes,
   ...financeRoutes,
   ...billingRoutes,
   ...expenseRoutes,
