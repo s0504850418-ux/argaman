@@ -376,43 +376,107 @@ describe('SOS', () => {
     return rows[0]!.id;
   };
 
-  it('charges the minimum for a call-out of an hour or less', async () => {
-    // The confirmed price is 500 an hour with a minimum of 500, and those are
-    // the same figure — so there is no rounding question below an hour at all.
-    await resolvedCallOut(25);
-
-    const result = await run(ownerAdmin.authUserId);
-    const sos = result.issued.filter((charge) => charge.charge_type === 'sos');
-
-    expect(sos).toHaveLength(1);
-    expect(sos[0]!.amount).toBe('500.00');
-  });
-
-  it('charges the rate for a whole number of hours', async () => {
-    await resolvedCallOut(180);
-
-    const result = await run(ownerAdmin.authUserId);
-    const sos = result.issued.filter((charge) => charge.charge_type === 'sos');
-
-    expect(sos).toHaveLength(1);
-    expect(sos[0]!.amount).toBe('1500.00');
-  });
-
-  it('refuses to price a partial hour, and says why instead of guessing', async () => {
+  it('bills in proportion to the time on site, at the package rate', async () => {
     /*
-     * Ninety minutes is 750 if a partial hour is billed as it runs, 1000 if it
-     * rounds up, and 875 if it rounds to the nearest quarter. All three are
-     * ordinary practice and no frozen document chooses one, so the run reports
-     * the call-out and issues nothing — the office sees an emergency waiting
-     * on a decision rather than an invoice somebody guessed at.
+     * The confirmed rule and its worked examples. The package sets the hourly
+     * rate; the call-out is billed for the minutes it actually took. Ninety
+     * minutes on the 200 package is 300 — not a rounded-up second hour, and not
+     * a minimum.
      */
+    await pool.query(`update public.site_plans set sos_hourly_rate = '200.00' where id = $1`, [
+      sitePlanId,
+    ]);
+    await resolvedCallOut(90);
+
+    const result = await run(ownerAdmin.authUserId);
+    const sos = result.issued.filter((charge) => charge.charge_type === 'sos');
+
+    expect(sos).toHaveLength(1);
+    expect(sos[0]!.amount).toBe('300.00');
+  });
+
+  it('bills half an hour as half the rate', async () => {
+    await pool.query(`update public.site_plans set sos_hourly_rate = '300.00' where id = $1`, [
+      sitePlanId,
+    ]);
+    await resolvedCallOut(30);
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.issued.find((charge) => charge.charge_type === 'sos')?.amount).toBe('150.00');
+  });
+
+  it('bills two and a quarter hours exactly', async () => {
+    await pool.query(`update public.site_plans set sos_hourly_rate = '400.00' where id = $1`, [
+      sitePlanId,
+    ]);
+    await resolvedCallOut(135);
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.issued.find((charge) => charge.charge_type === 'sos')?.amount).toBe('900.00');
+  });
+
+  it('bills at the package rate in force when the call-out was raised', async () => {
+    /*
+     * Historical correctness, which is the reason the rate lives on the
+     * versioned plan rather than in a settings table. The site was on the 200
+     * package in February and moved to the 400 package in March; a February
+     * call-out billed afterwards is still 200 an hour.
+     */
+    await pool.query(
+      `update public.site_plans set sos_hourly_rate = '200.00', valid_to = '2026-03-01'
+        where id = $1`,
+      [sitePlanId],
+    );
+    await createSitePlan(pool, siteId, ownerAdmin.employeeId, {
+      validFrom: '2026-03-01',
+      sosHourlyRate: '400.00',
+    });
+
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.sos_requests
+         (site_id, assigned_employee_id, claimed_by_employee_id, requested_at, arrival_target_at,
+          created_by_employee_id, status, claimed_at, technician_arrived_at, resolved_at)
+       values ($1, $2, $2, '2026-02-20T08:00:00Z', '2026-02-20T11:00:00Z', $3, 'resolved',
+               '2026-02-20T09:00:00Z', '2026-02-20T09:00:00Z', '2026-02-20T10:00:00Z')
+       returning id`,
+      [siteId, technician.employeeId, ownerAdmin.employeeId],
+    );
+
+    const result = await run(ownerAdmin.authUserId);
+    const sos = result.issued.find((charge) => charge.source_id === rows[0]!.id);
+
+    expect(sos?.amount).toBe('200.00');
+  });
+
+  it('freezes the rate it used into the charge snapshot', async () => {
+    await pool.query(`update public.site_plans set sos_hourly_rate = '300.00' where id = $1`, [
+      sitePlanId,
+    ]);
+    const id = await resolvedCallOut(60);
+
+    await run(ownerAdmin.authUserId);
+
+    const { rows } = await pool.query<{ plan_snapshot: { plan: { sos_hourly_rate: string } } }>(
+      `select plan_snapshot from public.charges where charge_type = 'sos' and source_id = $1`,
+      [id],
+    );
+    // A price change next month cannot alter an invoice already sent, and the
+    // rate that produced it reads back without re-deriving anything.
+    expect(rows[0]!.plan_snapshot.plan.sos_hourly_rate).toBe('300.00');
+  });
+
+  it('reports a package with no emergency rate rather than pricing one', async () => {
+    await pool.query(`update public.site_plans set sos_hourly_rate = null where id = $1`, [
+      sitePlanId,
+    ]);
     const id = await resolvedCallOut(90);
 
     const result = await run(ownerAdmin.authUserId);
 
     expect(result.issued.filter((charge) => charge.charge_type === 'sos')).toEqual([]);
     expect(result.problems.map((problem) => problem.source_id)).toContain(id);
-    expect((await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos')).toEqual([]);
   });
 
   it('reports a call-out with no recorded arrival rather than treating it as free', async () => {
@@ -437,9 +501,10 @@ describe('SOS', () => {
     await run(ownerAdmin.authUserId);
     await run(ownerAdmin.authUserId);
 
-    expect(
-      (await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos'),
-    ).toHaveLength(1);
+    const charges = (await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos');
+    expect(charges).toHaveLength(1);
+    // A rerun must not change the figure either, not only the count.
+    expect(charges[0]?.amount).toBe('400.00');
   });
 
   it('carries the late-arrival flag onto the charge, and never an amount', async () => {
@@ -457,7 +522,7 @@ describe('SOS', () => {
     const bySource = new Map(result.issued.map((charge) => [charge.source_id, charge]));
 
     expect(bySource.get(late)?.compensation_due).toBe(true);
-    expect(bySource.get(late)?.amount).toBe('500.00');
+    expect(bySource.get(late)?.amount).toBe('400.00');
     expect(bySource.get(onTime)?.compensation_due).toBe(false);
 
     const { rows } = await pool.query<{ plan_snapshot: { source: Record<string, unknown> } }>(

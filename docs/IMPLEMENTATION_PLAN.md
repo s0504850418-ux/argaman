@@ -29,7 +29,8 @@ Status legend: **done** · **in progress** · **not started**
 | 14. Admin interface                  | done        | every operational area has a screen over the endpoints that exist  |
 | 15. Customer app                     | done        | approvals, finance, SOS, plan, colleagues and the inbox           |
 | 16. Hardening                        | done        | throttling, observability, the docs, and an honest readiness verdict |
-| 17. CRM and the frozen decisions     | done        | leads, conversion, lead quotes, SOS pricing and routing, push and identity |
+| 17. CRM and the frozen decisions     | done        | leads, conversion, lead quotes, SOS routing, push and identity |
+| 18. SOS pricing                      | done        | the package sets the hourly rate; billing is proportional to the actual duration |
 
 ---
 
@@ -340,6 +341,18 @@ three-hour arrival commitment already covers. A call-out with no recorded
 arrival is reported rather than priced, because the alternative would be to
 guess at travel time.
 
+### 14. Which plan version prices a call-out
+
+The rate is a term of the package and packages are versioned, so a call-out
+raised under one version and resolved under another has two candidate rates.
+The documents name neither.
+
+Applied: the version in force when the call-out was **raised**. An emergency
+rung in on the thirtieth belongs to the terms the customer had when they rang,
+and a plan change landing before the technician finishes must not reprice it.
+It also makes a catch-up run months later reach the same figure as a run the
+same week, which is the property that lets billing be repeated at all.
+
 ### 14. A site that is not active is neither scheduled nor billed
 
 `sites.status` is `active | frozen | cancelled` and `PATCH /sites/:id` may set
@@ -476,14 +489,21 @@ whose invoice has not been issued. `advanceBillingPeriodFor` names the decision;
 `previousBillingPeriod` is kept beside it so the choice is legible rather than
 buried.
 
-**SOS call-outs are billed, up to the point the price stops being decided.**
-500 ILS per hour with a 500 ILS minimum, measured from arrival to resolution.
-Those two figures answer every call-out of an hour or less — the minimum and one
-hour are the same number — and every whole number of hours. A partial hour
-beyond the first has no rule anywhere, so the run **reports** such a call-out
-with its reason and issues nothing, in the same list as an accepted quote with
-no price. The office sees an emergency waiting on a decision rather than an
-invoice somebody guessed at.
+**SOS call-outs are billed at the package's own rate, in proportion to the
+time on site.** The rate is a term of the customer's plan — three are in use,
+400, 300 and 200 ILS an hour — so it is read from the plan version in force
+when the call-out was **raised** and frozen into the charge snapshot beside
+every other term. A February call-out billed in March is priced at February's
+package.
+
+Proportional means proportional: ninety minutes on the 200 package is 300.
+There is no rounding up to the next hour and no minimum charge, and the
+arithmetic runs in minor units with bigint, so `rate × minutes ÷ 60` never
+passes through a float.
+
+Two cases are reported rather than priced, and both are gaps in what was
+recorded rather than free work: a call-out with no arrival time, and one whose
+package carries no emergency rate at all.
 
 **The Excel import reads `.xlsx` and CSV, not the legacy `.xls`.** The old
 binary format is a different file structure entirely and needs a library that
@@ -691,10 +711,6 @@ snapshot can never disagree with what the customer saw.
 flags the charge; the amount is an `owner_admin` judgement per incident,
 recorded as a credit note. `ERD.md` section 8 states this explicitly.
 
-**A partial hour of an SOS call-out.** Priced up to an hour by the minimum,
-priced at whole hours by the rate, and refused in between. See the open
-questions below.
-
 **Anything about a lead beyond counting it.** The CRM dashboard reports counts
 of rows that exist. There is no lead score, no probability, no forecast and no
 projected revenue, because each would be a claim about the future dressed as a
@@ -807,30 +823,6 @@ questions — and no alert is configured against any of it, because there is no
 Supabase project to configure one in. `docs/OPERATIONS.md` section 4.3 lists the
 four to set up on the first Staging deploy, in order. Until then the first notice
 of an outage is somebody telephoning.
-
-**What a partial hour of an SOS call-out costs.** The rate itself is decided:
-500 ILS per hour with a 500 ILS minimum. Those two figures answer every
-call-out of an hour or less — the minimum and one hour are the same number —
-and every whole number of hours. They do not answer ninety minutes, which is
-750 billed as it runs, 1000 rounded up, or 875 rounded to the nearest quarter.
-All three are ordinary practice and no frozen document chooses one.
-
-The billing run therefore prices what is decided and **reports** the rest: a
-call-out with a partial hour appears in the run's `problems` list with its
-reason, alongside an accepted quote with no price, and issues no charge. The
-policy is named `SOS_PARTIAL_HOUR_POLICY` in `@argaman/business-rules` so it can
-be searched for. Deciding it is a one-line change there.
-
-The same run also reports a call-out with no recorded arrival, which cannot be
-priced at all. That is a gap in what was written down rather than a free
-call-out.
-
-**What a frozen site owes.** `sites.status = 'frozen'` is a switch the office
-can set and no document defines. The code treats it as suspension — no visits
-generated, no monthly charge — which is the reversible direction (interpretation
-14). If the business means a frozen site to keep paying its frozen-plan price,
-the change is one line in the billing run's site filter. Until somebody says
-which, the office should freeze the *plan* and leave the site `active`.
 
 **End-to-end tests for the Admin interface.** `PRE_IMPLEMENTATION_CHECKLIST.md`
 names Playwright for this, and the browsers it drives cannot be downloaded in

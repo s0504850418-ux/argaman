@@ -318,6 +318,13 @@ export interface SitePlan {
   /** Decimal strings, never numbers. */
   hours_per_visit: string;
   monthly_price: string;
+  /**
+   * What an emergency call-out costs per hour under this package.
+   *
+   * Null on a package whose emergency terms nobody has set. The billing run
+   * reports such a call-out rather than pricing it.
+   */
+  sos_hourly_rate: string | null;
   min_visits_guaranteed: number | null;
   discount_notes: string | null;
   /** Business dates. `valid_to` is null on the version in force. */
@@ -365,6 +372,8 @@ export interface ChangePlanBody {
   /** Decimal strings. */
   hours_per_visit: string;
   monthly_price: string;
+  /** The package emergency rate. Billed in proportion to the actual duration. */
+  sos_hourly_rate?: string | null;
   min_visits_guaranteed?: number | null;
   discount_notes?: string | null;
   /** Business date the new version takes effect. */

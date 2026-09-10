@@ -68,6 +68,7 @@ General conventions:
 - `visits_per_month`
 - `hours_per_visit`
 - `monthly_price` NUMERIC
+- `sos_hourly_rate` NUMERIC NULL — **added after the freeze.** The emergency hourly rate this package charges. Three are in use: 400, 300 and 200 ILS. Copied into a `site_plans` row as a snapshot, so a template edit never rewrites what a site agreed to.
 - `is_active` BOOLEAN
 
 ### `site_plans` (the actual plan instance applied to a site — fully versioned)
@@ -76,6 +77,7 @@ General conventions:
 - `based_on_template_id` FK nullable (nullable = fully custom)
 - `plan_type` ENUM: standard | frozen (explicit column — drives the freeze-specific fields below and the application-layer rules in STATE_MACHINES.md)
 - `visits_per_month`, `hours_per_visit`, `monthly_price` (snapshot fields — can diverge from template)
+- `sos_hourly_rate` NUMERIC NULL — **added after the freeze.** What an emergency call-out costs per hour under these terms. A snapshot like every other field here, which is what makes an old call-out billable at the rate its package carried on the day rather than at today's. Nullable because a package whose emergency terms nobody has set yet is a real state; such a call-out is reported by the billing run rather than priced.
 - `min_visits_guaranteed` INTEGER NULL (only meaningful when `plan_type = 'frozen'`; default 2 per business decision, overridable per site)
 - `discount_notes` (free text)
 - `valid_from` DATE NOT NULL

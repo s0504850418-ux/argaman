@@ -103,6 +103,7 @@ describe('buildChargeSnapshot', () => {
     min_visits_guaranteed: null,
     valid_from: date('2026-01-01'),
     discount_notes: null,
+    sos_hourly_rate: null,
   };
 
   it('freezes price, plan, VAT and the source together', () => {

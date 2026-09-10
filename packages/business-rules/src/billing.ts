@@ -116,6 +116,8 @@ export interface ChargeSnapshotInput {
     min_visits_guaranteed: number | null;
     valid_from: IsoDate;
     discount_notes: string | null;
+    /** What an emergency call-out cost per hour under these terms. */
+    sos_hourly_rate: MoneyString | null;
   } | null;
   source: {
     type: string;

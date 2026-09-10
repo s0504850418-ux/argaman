@@ -56,6 +56,16 @@ const planTermsShape = {
   visits_per_month: positiveInteger('ביקורים בחודש').max(31),
   hours_per_visit: hoursPerVisitSchema,
   monthly_price: moneySchema,
+  /**
+   * What an emergency call-out costs per hour under these terms.
+   *
+   * A term of the package like every other field here, so it is versioned with
+   * them: an old call-out is billed at the rate the customer had on the day.
+   * Optional because a package whose emergency terms nobody has set yet is a
+   * real state — the billing run reports such a call-out rather than pricing
+   * it, which is better than a figure nobody chose.
+   */
+  sos_hourly_rate: moneySchema.nullish(),
   min_visits_guaranteed: z.number().int().min(0).max(31).nullish(),
   discount_notes: optionalText(1000),
 };

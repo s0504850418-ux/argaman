@@ -112,19 +112,19 @@ export const MONEY_PRECISION = 12;
 export const DEFAULT_CURRENCY = 'ILS';
 
 /**
- * What an SOS call-out costs. Confirmed business price.
+ * The SOS hourly rates in use today, as choices rather than as a rule.
  *
- * 500 ILS per hour, with 500 ILS as the minimum charge — which means any
- * call-out of an hour or less is 500, since the minimum and one hour are the
- * same figure.
+ * An emergency call-out is billed per hour at a rate the customer's **package**
+ * sets, and billing is proportional to the actual duration — 200 an hour for
+ * ninety minutes is 300. The rate therefore lives on the plan
+ * (`site_plans.sos_hourly_rate`, snapshotted from `plan_templates`), where it
+ * is versioned alongside every other term, and not here.
  *
- * What is **not** decided, and is deliberately not guessed here: how a partial
- * hour beyond the first is treated. Rounding up to the next hour, rounding to
- * the nearest quarter and billing the exact minutes are all defensible and all
- * produce different invoices, and nothing in any frozen document chooses one.
- * `sosCallOutPrice` in @argaman/business-rules therefore prices what it can and
- * refuses the rest by name rather than inventing a rule — see
- * SOS_PARTIAL_HOUR_POLICY there.
+ * These three are what the packages charge today, offered so the office picks
+ * from a list instead of typing a figure. They are deliberately **not** a
+ * constraint: `plan_templates` is editable by management by design, and a
+ * fourth package at a fourth rate is a business decision this file has no
+ * business refusing.
  */
-export const SOS_HOURLY_RATE = '500.00';
-export const SOS_MINIMUM_CHARGE = '500.00';
+export const SOS_HOURLY_RATE_OPTIONS = ['400.00', '300.00', '200.00'] as const;
+export type SosHourlyRateOption = (typeof SOS_HOURLY_RATE_OPTIONS)[number];

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { changeSitePlan, freezeSitePlan, getSite, getSitePlan } from '@argaman/api-client';
 import type { SitePlan } from '@argaman/api-client';
+import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 import {
   Card,
@@ -62,6 +63,7 @@ async function change(formData: FormData) {
       visits_per_month: Number(textField(formData, 'visits_per_month')),
       hours_per_visit: textField(formData, 'hours_per_visit'),
       monthly_price: textField(formData, 'monthly_price'),
+      sos_hourly_rate: optionalTextField(formData, 'sos_hourly_rate'),
       min_visits_guaranteed:
         textField(formData, 'min_visits_guaranteed') === ''
           ? null
@@ -147,6 +149,11 @@ export default async function PlanPage({
         cell: (version) => formatMoney(version.monthly_price),
         numeric: true,
       },
+      {
+        header: 'קריאת חירום לשעה',
+        cell: (version) => formatMoney(version.sos_hourly_rate),
+        numeric: true,
+      },
       { header: 'סיבה', cell: (version) => orDash(version.change_reason) },
     ];
 
@@ -185,6 +192,14 @@ export default async function PlanPage({
                 <Field label="ביקורים בחודש" value={String(current.visits_per_month)} />
                 <Field label="שעות לביקור" value={current.hours_per_visit} />
                 <Field label="מחיר חודשי" value={formatMoney(current.monthly_price)} />
+                <Field
+                  label="קריאת חירום לשעה"
+                  value={
+                    current.sos_hourly_rate === null
+                      ? 'לא הוגדר — קריאת חירום לא תחויב'
+                      : formatMoney(current.sos_hourly_rate)
+                  }
+                />
                 <Field label="בתוקף מ־" value={formatDate(current.valid_from)} />
                 <Field label="מינימום ביקורים" value={orDash(current.min_visits_guaranteed)} />
                 <Field label="הערות הנחה" value={orDash(current.discount_notes)} />
@@ -231,6 +246,12 @@ export default async function PlanPage({
                   required
                   defaultValue={current?.monthly_price ?? ''}
                   hint="מספר עשרוני בשקלים, למשל 4200.00"
+                />
+                <TextField
+                  name="sos_hourly_rate"
+                  label="קריאת חירום לשעה"
+                  defaultValue={current?.sos_hourly_rate ?? ''}
+                  hint={`התעריפים בשימוש: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. החיוב יחסי לזמן בפועל — חצי שעה היא חצי מהתעריף, ואין חיוב מינימום. ריק = קריאות חירום במסלול זה לא יחויבו.`}
                 />
                 <TextField
                   name="min_visits_guaranteed"

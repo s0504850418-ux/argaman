@@ -50,16 +50,17 @@ import { recordBusinessEvent } from './events.ts';
  */
 
 /*
- * SOS call-outs are billed here as of the confirmed price.
+ * SOS call-outs are billed at the package's own hourly rate, in proportion to
+ * the time the technician was on site.
  *
- * 500 ILS per hour with a 500 ILS minimum, which between them answer every
- * call-out of an hour or less and every whole number of hours. The one case
- * they do not answer is a partial hour beyond the first, and nothing in any
- * frozen document chooses between billing it as it runs, rounding it up, or
- * rounding it to a part of an hour. Such a call-out is therefore **reported as
- * a problem rather than priced** — the office sees an emergency waiting on a
- * decision instead of an invoice somebody guessed at. See
- * SOS_PARTIAL_HOUR_POLICY in @argaman/business-rules.
+ * The rate is a term of the customer's plan — three are in use, 400, 300 and
+ * 200 — so it is read from the plan version in force when the call-out was
+ * raised, and frozen into the charge snapshot beside every other term. There
+ * is no rounding up and no minimum: half an hour is half the rate.
+ *
+ * A package with no SOS rate set is reported rather than priced. That is a
+ * package whose emergency terms nobody has filled in, not a free call-out, and
+ * the office sees it waiting alongside a call-out with no recorded arrival.
  */
 
 export interface ChargeIssued {
@@ -97,6 +98,8 @@ interface PlanVersionRow {
   monthly_price: string;
   min_visits_guaranteed: number | null;
   discount_notes: string | null;
+  /** Null when this package has no SOS terms set. Not a free call-out. */
+  sos_hourly_rate: string | null;
   valid_from: IsoDate;
 }
 
@@ -109,7 +112,8 @@ async function planInForce(
   const rows = await sql.query<PlanVersionRow>(
     `select id, site_id, plan_type::text as plan_type, visits_per_month,
             hours_per_visit::text as hours_per_visit, monthly_price::text as monthly_price,
-            min_visits_guaranteed, discount_notes, valid_from
+            min_visits_guaranteed, discount_notes,
+            sos_hourly_rate::text as sos_hourly_rate, valid_from
        from public.site_plans
       where site_id = $1 and valid_from <= $2::date and (valid_to is null or valid_to > $2::date)`,
     [siteId, onDate],
@@ -125,6 +129,7 @@ function snapshotPlan(plan: PlanVersionRow | null): {
   min_visits_guaranteed: number | null;
   valid_from: IsoDate;
   discount_notes: string | null;
+  sos_hourly_rate: MoneyString | null;
 } | null {
   if (plan === null) return null;
   return {
@@ -135,6 +140,10 @@ function snapshotPlan(plan: PlanVersionRow | null): {
     min_visits_guaranteed: plan.min_visits_guaranteed,
     valid_from: plan.valid_from,
     discount_notes: plan.discount_notes,
+    // Frozen with the rest of the terms, so an SOS invoice can be explained a
+    // year later without re-reading a package that has since changed.
+    sos_hourly_rate:
+      plan.sos_hourly_rate === null ? null : asBranded<MoneyString>(plan.sos_hourly_rate),
   };
 }
 
@@ -454,11 +463,13 @@ async function billSosCallOuts(
   const requests = await sql.query<{
     id: string;
     site_id: string;
+    requested_at: Date;
     technician_arrived_at: Date | null;
     resolved_at: Date | null;
     compensation_due: boolean;
   }>(
-    `select s.id, s.site_id, s.technician_arrived_at, s.resolved_at, s.compensation_due
+    `select s.id, s.site_id, s.requested_at, s.technician_arrived_at, s.resolved_at,
+            s.compensation_due
        from public.sos_requests s
       where s.status = 'resolved'
         and s.deleted_at is null
@@ -486,24 +497,39 @@ async function billSosCallOuts(
       continue;
     }
 
-    const price = sosCallOutPrice(minutes);
+    /*
+     * The package as it stood **when the call-out happened**.
+     *
+     * `requested_at` rather than `resolved_at`: an emergency raised on the
+     * thirtieth and resolved on the second belongs to the terms the customer
+     * had when they rang, and a plan change landing between the two must not
+     * reprice it. A catch-up run months later reaches the same figure for the
+     * same reason — the version is looked up by date, not by "now".
+     */
+    const plan = await planInForce(sql, request.site_id, businessDate(request.requested_at));
+
+    const price = sosCallOutPrice({
+      billableMinutes: minutes,
+      hourlyRate: plan?.sos_hourly_rate ?? null,
+    });
+
     if (!price.ok) {
       outcome.problems.push({ chargeType: 'sos', sourceId: request.id, reason: price.message });
       continue;
     }
 
-    const plan = await planInForce(
-      sql,
-      request.site_id,
-      businessDate(request.resolved_at ?? context.now),
-    );
+    if (!isBillableAmount(price.amount)) {
+      // A package may legitimately include emergency call-outs at no charge.
+      // Nothing to invoice, and an invoice for zero is noise a customer reads.
+      continue;
+    }
 
     const issued = await insertCharge(sql, context, {
       siteId: request.site_id,
       chargeType: 'sos',
       sourceId: request.id,
       netAmount: price.amount,
-      description: `קריאת חירום — ${String(price.billableHours)} שעות`,
+      description: `קריאת חירום — ${String(price.billableMinutes)} דקות לפי ${price.hourlyRate} לשעה`,
       plan,
       period: null,
       // The late-arrival flag travels with the charge it flags. A flag and

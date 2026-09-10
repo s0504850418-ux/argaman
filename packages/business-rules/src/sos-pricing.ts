@@ -1,61 +1,47 @@
-import { API_ERROR_CODES, SOS_HOURLY_RATE, SOS_MINIMUM_CHARGE } from '@argaman/shared-types';
+import { API_ERROR_CODES } from '@argaman/shared-types';
 import type { ApiErrorCode, MoneyString } from '@argaman/shared-types';
 
-import { compare, money, multiplyByRatio, toMoneyString } from './money.ts';
+import { multiplyByRatio, toMoneyString } from './money.ts';
 
 /**
  * What an emergency call-out costs.
  *
- * The business price is confirmed: **500 ILS per hour, with 500 ILS as the
- * minimum charge.** Both figures live in `@argaman/shared-types` beside every
- * other policy number, and neither is derived from anything.
+ * The confirmed business rule, in one sentence: **the customer's package sets
+ * an hourly rate, and the call-out is billed in proportion to how long it
+ * actually took.** Three rates are in use today — 400, 300 and 200 ILS per
+ * hour — and which one applies is a property of the package, not of this
+ * function. Two hundred an hour for ninety minutes is three hundred.
  *
- * What is confirmed covers more of the range than it first appears. The
- * minimum and one hour are the same figure, so every call-out of an hour or
- * less is 500 — there is no rounding question there, because the minimum
- * already answers it. Whole hours beyond the first are the rate multiplied by
- * the hours, which is arithmetic rather than policy.
+ * Three things this deliberately does not do, each of which it used to:
  *
- * The gap is narrow and real: **a partial hour beyond the first**. Ninety
- * minutes is 750 if partial hours are billed as they run, 1000 if they round
- * up to the next hour, and 875 if they round to the nearest quarter. All three
- * are ordinary practice, all three produce a different invoice, and no frozen
- * document chooses one. So this function prices what the confirmed decision
- * covers and refuses the rest by name.
+ *   * **No rounding up.** Half an hour is half the rate. A partial hour is not
+ *     promoted to a full one, so a thirty-minute call-out on the 300 package
+ *     is 150 rather than 300.
+ *   * **No minimum charge.** There is no floor: the price is the rate times
+ *     the time, and nothing else.
+ *   * **No single system-wide rate.** The rate comes from the plan version in
+ *     force when the call-out happened, so an old call-out is priced at the
+ *     terms that customer's package carried on the day rather than at today's.
  *
- * That refusal is deliberately visible rather than convenient. The billing run
- * reports such a call-out as a problem with its reason, exactly as it reports
- * an accepted quote with no price, and the office sees an emergency waiting on
- * a decision rather than an invoice somebody guessed at.
+ * The arithmetic is exact. `multiplyByRatio` works in minor units with bigint
+ * and a numerator over a denominator, so `rate × minutes / 60` never passes
+ * through a float — which is the whole reason money is a decimal string in
+ * this system.
  */
-
-/**
- * The one open business decision in SOS pricing, named so it can be searched
- * for and so a report can point at it.
- */
-export const SOS_PARTIAL_HOUR_POLICY = {
-  status: 'undecided',
-  question:
-    'How is a partial hour beyond the first billed — as it runs, rounded up to the next hour, ' +
-    'or rounded to the nearest part of an hour?',
-  affects:
-    'Any SOS call-out whose billable time is more than 60 minutes and not a whole number of hours.',
-} as const;
 
 /** Minutes in the hour the rate is quoted against. Not a policy knob. */
-const MINUTES_PER_HOUR = 60;
+const MINUTES_PER_HOUR = 60n;
 
-export type SosPriceRefusal =
-  'no_billable_time' | 'arrival_or_resolution_missing' | 'partial_hour_rule_undecided';
+export type SosPriceRefusal = 'no_billable_time' | 'no_rate_on_plan';
 
 export type SosPriceResult =
   | {
       ok: true;
       amount: MoneyString;
-      /** Whole hours the price was computed from. */
-      billableHours: number;
-      /** True when the 500 minimum decided the figure rather than the rate. */
-      minimumApplied: boolean;
+      /** The exact minutes the price was computed from. Never rounded up. */
+      billableMinutes: number;
+      /** The package rate that produced it, for the charge snapshot. */
+      hourlyRate: MoneyString;
     }
   | { ok: false; reason: SosPriceRefusal; code: ApiErrorCode; message: string };
 
@@ -82,7 +68,22 @@ export function sosBillableMinutes(input: {
   return Math.round(milliseconds / 60_000);
 }
 
-export function sosCallOutPrice(billableMinutes: number): SosPriceResult {
+export interface SosPriceInput {
+  /** Exact minutes on site, from `sosBillableMinutes`. */
+  billableMinutes: number;
+  /**
+   * The hourly rate of the package in force when the call-out happened.
+   *
+   * Null when that plan version carries none, which is not a free call-out: it
+   * is a package whose SOS terms nobody has set, and the caller reports it
+   * rather than choosing a figure.
+   */
+  hourlyRate: MoneyString | string | null;
+}
+
+export function sosCallOutPrice(input: SosPriceInput): SosPriceResult {
+  const { billableMinutes, hourlyRate } = input;
+
   if (!Number.isFinite(billableMinutes) || billableMinutes <= 0) {
     return {
       ok: false,
@@ -92,44 +93,31 @@ export function sosCallOutPrice(billableMinutes: number): SosPriceResult {
     };
   }
 
-  // At or under an hour the minimum decides it, and the minimum happens to be
-  // the hourly rate — so there is no partial-hour question to answer here.
-  if (billableMinutes <= MINUTES_PER_HOUR) {
-    return {
-      ok: true,
-      amount: SOS_MINIMUM_CHARGE as MoneyString,
-      billableHours: 1,
-      minimumApplied: true,
-    };
-  }
-
-  if (billableMinutes % MINUTES_PER_HOUR !== 0) {
+  if (hourlyRate === null) {
     return {
       ok: false,
-      reason: 'partial_hour_rule_undecided',
+      reason: 'no_rate_on_plan',
       code: API_ERROR_CODES.NOT_CONFIGURED,
       message:
-        'לא הוגדר כיצד מחויבת שעה חלקית בקריאת חירום. יש להשלים את ההחלטה העסקית לפני הפקת החיוב.',
+        'לא הוגדר תעריף שעתי לקריאת חירום במסלול שהיה בתוקף באותו מועד. יש להשלים את תנאי המסלול לפני הפקת החיוב.',
     };
   }
 
-  const hours = billableMinutes / MINUTES_PER_HOUR;
-  const byRate = multiplyByRatio(SOS_HOURLY_RATE, BigInt(hours), 1n);
-
-  // The minimum is never below the rate for one hour, so this can only bind on
-  // a future change to either figure. Checked anyway, because "minimum charge"
-  // means exactly that and a silent regression here would undercharge.
-  const minimumBinds = compare(byRate, SOS_MINIMUM_CHARGE) < 0;
+  /*
+   * rate × minutes ÷ 60, in minor units, with no float anywhere.
+   *
+   * `multiplyByRatio` rounds half away from zero at the last agora, which is
+   * the convention Israeli invoicing uses and the same one VAT already goes
+   * through — so a customer checking the arithmetic on paper reaches the same
+   * total. The three rates and 60 divide cleanly for every quarter hour, so
+   * the rounding only ever engages on an odd number of minutes.
+   */
+  const amount = multiplyByRatio(hourlyRate, BigInt(Math.trunc(billableMinutes)), MINUTES_PER_HOUR);
 
   return {
     ok: true,
-    amount: minimumBinds ? (SOS_MINIMUM_CHARGE as MoneyString) : toMoneyString(byRate),
-    billableHours: hours,
-    minimumApplied: minimumBinds,
+    amount: toMoneyString(amount),
+    billableMinutes,
+    hourlyRate: toMoneyString(multiplyByRatio(hourlyRate, 1n, 1n)),
   };
-}
-
-/** The rate as a money value, for anything that needs to show it. */
-export function sosHourlyRate(): MoneyString {
-  return toMoneyString(money(SOS_HOURLY_RATE));
 }

@@ -137,13 +137,15 @@ export async function createSitePlan(
     planType?: 'standard' | 'frozen';
     minVisitsGuaranteed?: number | null;
     visitsPerMonth?: number;
+    /** The package's emergency rate. Null is a package with no SOS terms set. */
+    sosHourlyRate?: string | null;
   } = {},
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
     `insert into public.site_plans
        (site_id, based_on_template_id, plan_type, visits_per_month, hours_per_visit,
-        monthly_price, min_visits_guaranteed, valid_from, valid_to, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        monthly_price, sos_hourly_rate, min_visits_guaranteed, valid_from, valid_to, created_by)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      returning id`,
     [
       siteId,
@@ -152,6 +154,9 @@ export async function createSitePlan(
       options.visitsPerMonth ?? 4,
       '3.00',
       options.monthlyPrice ?? '2400.00',
+      // Fixtures carry a rate by default so a case about something else does
+      // not accidentally exercise the no-rate refusal.
+      options.sosHourlyRate === undefined ? '400.00' : options.sosHourlyRate,
       options.minVisitsGuaranteed ?? null,
       options.validFrom ?? '2026-01-01',
       options.validTo ?? null,

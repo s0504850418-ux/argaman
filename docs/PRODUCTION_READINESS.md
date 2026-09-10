@@ -33,7 +33,7 @@ with management review, no partial payments, payment recording restricted to
 `owner_admin`, preventive checklists, assets deferred, and SOS compensation as a
 credit note.
 
-**Five of these were decided after the freeze, and are now built.** Recorded
+**Six of these were decided after the freeze, and are now built.** Recorded
 here rather than deleted, because what changed and when is the useful half:
 
 | Item | The decision | Where it lives now |
@@ -43,12 +43,9 @@ here rather than deleted, because what changed and when is the useful half:
 | SOS at a site with no visit history | Create it unassigned and route it to the office queue. Guess nobody | `STATE_MACHINES.md` §3, `POST /sos/:id/assign`, the "waiting to be assigned" board |
 | Push device-token schema | A server-owned registry, unique per installation, revoked on logout and on disablement | `ERD.md` §14.5, `device_tokens`, three endpoints |
 | Identity operations | Server-side Supabase Auth admin, behind a port, with no password in either direction | `packages/server-core/src/identity.ts`, four endpoints, the Supabase adapter |
+| SOS call-out pricing | The package sets the hourly rate — 400, 300 or 200 — and billing is proportional to the actual duration, with no rounding up and no minimum | `site_plans.sos_hourly_rate`, versioned with the rest of the package |
 
-**Still blocked by a business decision:**
-
-| Item | Why it is blocked | What it blocks |
-|---|---|---|
-| How a partial hour of an SOS call-out is billed | The rate and the minimum are confirmed — 500 ILS per hour, 500 ILS minimum — and between them they price every call-out of an hour or less and every whole hour. Ninety minutes is 750, 1000 or 875 depending on a rounding rule nobody has chosen | Only that case. The run prices what is decided and reports the rest with its reason, issuing nothing rather than guessing |
+**Still blocked by a business decision: none.**
 
 ## §3 Environment strategy — Blocked externally
 
@@ -152,16 +149,19 @@ EAS builds have no `eas.json`, which cannot be written without the project ids
 an Expo account assigns. The profile shape it needs is specified in
 `docs/RELEASE.md` §3.1.
 
-## §11 "Genuine remaining business blockers: None" — one left
+## §11 "Genuine remaining business blockers: None" — true again
 
-That line was accurate at the freeze. Five decisions surfaced during
-implementation; five have since been made and built. One remains, and it is
-narrow: how a partial hour of an SOS call-out is billed. See §2.
+That line was accurate at the freeze. Six decisions surfaced during
+implementation, and all six have since been made and built. None was invented
+by the implementation: each was a place where the documents were silent and the
+code would otherwise have had to guess, and in every case the code refused
+rather than guessing until somebody decided.
 
-None of the six was invented by the implementation. Each was a place where the
-documents were silent and the code would otherwise have had to guess, and the
-one that is left is refused rather than guessed at — a call-out with a partial
-hour is reported to the office with its reason and issues no charge.
+The last of them was SOS pricing, and its shape is worth recording. A temporary
+reading of 500 an hour with a 500 minimum was in the code and reported as
+unresolved; the confirmed rule turned out to be neither of those figures and
+neither of those mechanics. That is the argument for refusing rather than
+guessing, in one example.
 
 ---
 
@@ -242,12 +242,10 @@ Four things stand in the way, in order:
    them. Going live without it means the first notice of an outage is a
    customer telephoning.
 
-The one business decision left in §2 does not block Production: a call-out with
-a partial hour is reported to the office rather than invoiced, which is a
-correct outcome rather than a broken one. Leads and CRM — the item that did
-block a verdict, because it was a confirmed MVP area with no implementation —
-is built, and so are the four technical foundations that were waiting behind a
-decision.
+No business decision is outstanding. Leads and CRM — the item that did block a
+verdict, because it was a confirmed MVP area with no implementation — is built,
+and so are the five technical and pricing decisions that were waiting behind
+one.
 
 What is left is the same four things, in the same order, and every one of them
 is outside this repository.

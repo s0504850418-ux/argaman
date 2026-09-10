@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   LEAD_MACHINE,
-  SOS_PARTIAL_HOUR_POLICY,
   advanceBillingPeriodFor,
   evaluateLeadConversion,
   evaluateLeadStageTransition,
@@ -16,7 +15,7 @@ import {
   sosCallOutPrice,
   whatsAppDigits,
 } from '@argaman/business-rules';
-import { LEAD_PIPELINE_STAGES, SOS_HOURLY_RATE, SOS_MINIMUM_CHARGE } from '@argaman/shared-types';
+import { LEAD_PIPELINE_STAGES, SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 import type { IsoDate } from '@argaman/shared-types';
 
 /**
@@ -215,38 +214,120 @@ describe('a WhatsApp link', () => {
 });
 
 describe('what an SOS call-out costs', () => {
-  it('charges the minimum for anything up to an hour', () => {
-    for (const minutes of [1, 25, 59, 60]) {
-      const price = sosCallOutPrice(minutes);
-      expect(price).toMatchObject({ ok: true, amount: SOS_MINIMUM_CHARGE, minimumApplied: true });
+  /*
+   * The confirmed rule: the customer's package sets an hourly rate, and the
+   * call-out is billed in proportion to how long it actually took. No rounding
+   * up to the next hour, and no minimum charge — both of which an earlier
+   * temporary assumption had, and neither of which is the business's rule.
+   */
+  it('bills the three worked examples exactly', () => {
+    expect(sosCallOutPrice({ billableMinutes: 90, hourlyRate: '200.00' })).toMatchObject({
+      ok: true,
+      amount: '300.00',
+    });
+    expect(sosCallOutPrice({ billableMinutes: 30, hourlyRate: '300.00' })).toMatchObject({
+      ok: true,
+      amount: '150.00',
+    });
+    expect(sosCallOutPrice({ billableMinutes: 135, hourlyRate: '400.00' })).toMatchObject({
+      ok: true,
+      amount: '900.00',
+    });
+  });
+
+  it('bills every package rate for the same hour', () => {
+    for (const rate of SOS_HOURLY_RATE_OPTIONS) {
+      expect(sosCallOutPrice({ billableMinutes: 60, hourlyRate: rate })).toMatchObject({
+        ok: true,
+        amount: rate,
+      });
     }
   });
 
-  it('charges the rate for whole hours', () => {
-    expect(sosCallOutPrice(120)).toMatchObject({ ok: true, amount: '1000.00', billableHours: 2 });
-    expect(sosCallOutPrice(300)).toMatchObject({ ok: true, amount: '2500.00', billableHours: 5 });
+  it('never rounds a partial hour up to a whole one', () => {
+    // The regression against the rule that was removed. Under it, ninety
+    // minutes cost a full second hour and half an hour cost a whole one.
+    expect(sosCallOutPrice({ billableMinutes: 90, hourlyRate: '400.00' })).toMatchObject({
+      amount: '600.00',
+    });
+    expect(sosCallOutPrice({ billableMinutes: 30, hourlyRate: '400.00' })).toMatchObject({
+      amount: '200.00',
+    });
+    expect(sosCallOutPrice({ billableMinutes: 15, hourlyRate: '200.00' })).toMatchObject({
+      amount: '50.00',
+    });
   });
 
-  it('refuses a partial hour rather than choosing a rounding rule nobody decided', () => {
-    /*
-     * Ninety minutes is 750 billed as it runs, 1000 rounded up, 875 rounded to
-     * the nearest quarter. All three are ordinary practice and no document
-     * chooses one, so this returns the refusal by name.
-     */
-    const price = sosCallOutPrice(90);
+  it('applies no minimum, however short the call-out', () => {
+    // A five-minute call-out on the 300 package is 25, not 300 and not 500.
+    expect(sosCallOutPrice({ billableMinutes: 5, hourlyRate: '300.00' })).toMatchObject({
+      amount: '25.00',
+    });
+    expect(sosCallOutPrice({ billableMinutes: 1, hourlyRate: '200.00' })).toMatchObject({
+      amount: '3.33',
+    });
+  });
 
-    expect(price).toMatchObject({ ok: false, reason: 'partial_hour_rule_undecided' });
-    expect(SOS_PARTIAL_HOUR_POLICY.status).toBe('undecided');
+  it('stays exact across long call-outs and odd minutes', () => {
+    /*
+     * Decimal correctness. 200 × 7 ÷ 60 is 23.333… and lands on 23.33; 400 ×
+     * 505 ÷ 60 is 3366.666… and lands on 3366.67. Both are computed in minor
+     * units with bigint, so neither passes through a float on the way.
+     */
+    expect(sosCallOutPrice({ billableMinutes: 7, hourlyRate: '200.00' })).toMatchObject({
+      amount: '23.33',
+    });
+    expect(sosCallOutPrice({ billableMinutes: 505, hourlyRate: '400.00' })).toMatchObject({
+      amount: '3366.67',
+    });
+    expect(sosCallOutPrice({ billableMinutes: 1440, hourlyRate: '300.00' })).toMatchObject({
+      amount: '7200.00',
+    });
+  });
+
+  it('adds up the same way twice, which is what a customer checks', () => {
+    // Four quarter-hours at 400 is the same as one hour at 400. A rule that
+    // rounded, or arithmetic that drifted, would break this.
+    const quarter = sosCallOutPrice({ billableMinutes: 15, hourlyRate: '400.00' });
+    const hour = sosCallOutPrice({ billableMinutes: 60, hourlyRate: '400.00' });
+
+    expect(quarter).toMatchObject({ amount: '100.00' });
+    expect(hour).toMatchObject({ amount: '400.00' });
   });
 
   it('refuses a call-out with no time on it', () => {
-    expect(sosCallOutPrice(0)).toMatchObject({ ok: false, reason: 'no_billable_time' });
-    expect(sosCallOutPrice(-30)).toMatchObject({ ok: false, reason: 'no_billable_time' });
+    expect(sosCallOutPrice({ billableMinutes: 0, hourlyRate: '400.00' })).toMatchObject({
+      ok: false,
+      reason: 'no_billable_time',
+    });
+    expect(sosCallOutPrice({ billableMinutes: -30, hourlyRate: '400.00' })).toMatchObject({
+      ok: false,
+      reason: 'no_billable_time',
+    });
   });
 
-  it('quotes the confirmed rate and nothing derived from it', () => {
-    expect(SOS_HOURLY_RATE).toBe('500.00');
-    expect(SOS_MINIMUM_CHARGE).toBe('500.00');
+  it('refuses a package with no emergency rate rather than choosing one', () => {
+    // Not a free call-out: a package whose SOS terms nobody has filled in. The
+    // billing run reports it, and issues nothing.
+    expect(sosCallOutPrice({ billableMinutes: 90, hourlyRate: null })).toMatchObject({
+      ok: false,
+      reason: 'no_rate_on_plan',
+    });
+  });
+
+  it('reports the rate it used, so a charge can be explained later', () => {
+    const price = sosCallOutPrice({ billableMinutes: 90, hourlyRate: '200.00' });
+
+    expect(price).toMatchObject({ ok: true, hourlyRate: '200.00', billableMinutes: 90 });
+  });
+
+  it('offers the three rates in use without making them the only ones allowed', () => {
+    // Packages are editable by management by design, so a fourth rate is a
+    // business decision rather than something the code refuses.
+    expect([...SOS_HOURLY_RATE_OPTIONS]).toEqual(['400.00', '300.00', '200.00']);
+    expect(sosCallOutPrice({ billableMinutes: 60, hourlyRate: '350.00' })).toMatchObject({
+      amount: '350.00',
+    });
   });
 
   it('measures the time the technician was on site', () => {

@@ -43,6 +43,7 @@ interface SitePlanRow {
   visits_per_month: number;
   hours_per_visit: string;
   monthly_price: string;
+  sos_hourly_rate: string | null;
   min_visits_guaranteed: number | null;
   discount_notes: string | null;
   valid_from: IsoDate;
@@ -53,7 +54,8 @@ interface SitePlanRow {
 
 const PLAN_COLUMNS = `id, site_id, based_on_template_id, plan_type::text as plan_type,
         visits_per_month, hours_per_visit::text as hours_per_visit,
-        monthly_price::text as monthly_price, min_visits_guaranteed, discount_notes,
+        monthly_price::text as monthly_price,
+        sos_hourly_rate::text as sos_hourly_rate, min_visits_guaranteed, discount_notes,
         valid_from, valid_to, change_reason, created_at`;
 
 function toPlanVersion(row: SitePlanRow): PlanVersion {
@@ -77,6 +79,7 @@ function serialisePlan(row: SitePlanRow) {
     visits_per_month: row.visits_per_month,
     hours_per_visit: row.hours_per_visit,
     monthly_price: row.monthly_price,
+    sos_hourly_rate: row.sos_hourly_rate,
     min_visits_guaranteed: row.min_visits_guaranteed,
     discount_notes: row.discount_notes,
     valid_from: row.valid_from,
@@ -172,6 +175,8 @@ async function applyPlanChange(
     validFrom: IsoDate;
     changeReason: string | null;
     discountNotes: string | null;
+    /** The package's emergency rate, carried onto the new version. */
+    sosHourlyRate: string | null;
     pattern: RecurringPatternInput | null;
     audit: (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
   },
@@ -199,10 +204,10 @@ async function applyPlanChange(
   const inserted = await tx.query<SitePlanRow>(
     `insert into public.site_plans
        (site_id, based_on_template_id, plan_type, visits_per_month, hours_per_visit,
-        monthly_price, min_visits_guaranteed, discount_notes, valid_from, valid_to,
-        change_reason, created_by)
-     values ($1, $2, $3::public.plan_type, $4, $5::numeric, $6::numeric, $7, $8, $9::date,
-             null, $10, $11)
+        monthly_price, sos_hourly_rate, min_visits_guaranteed, discount_notes, valid_from,
+        valid_to, change_reason, created_by)
+     values ($1, $2, $3::public.plan_type, $4, $5::numeric, $6::numeric, $7::numeric, $8, $9,
+             $10::date, null, $11, $12)
      returning ${PLAN_COLUMNS}`,
     [
       input.siteId,
@@ -211,6 +216,7 @@ async function applyPlanChange(
       change.insert.visitsPerMonth,
       change.insert.hoursPerVisit,
       change.insert.monthlyPrice,
+      input.sosHourlyRate,
       change.insert.minVisitsGuaranteed,
       input.discountNotes,
       change.insert.validFrom,
@@ -346,6 +352,7 @@ export const changeSitePlanRoute: RouteDefinition<ChangePlanInput, never> = {
         validFrom: asBranded<IsoDate>(body.valid_from),
         changeReason: body.change_reason,
         discountNotes: body.discount_notes,
+        sosHourlyRate: body.sos_hourly_rate ?? null,
         pattern: body.pattern ?? null,
         audit: AUDIT_ACTIONS.PLAN_CHANGED,
       }),
@@ -428,6 +435,15 @@ export const freezeSitePlanRoute: RouteDefinition<FreezePlanInput, never> = {
         validFrom: asBranded<IsoDate>(body.valid_from),
         changeReason: body.change_reason ?? 'הקפאת מסלול',
         discountNotes: current.discount_notes,
+        /*
+         * A freeze carries the emergency rate forward.
+         *
+         * Freezing reduces the subscription and the visit commitment; nothing
+         * in the confirmed defaults touches what a call-out costs. Dropping
+         * the rate here would silently make every emergency during a freeze
+         * unbillable, which is a price change nobody asked for.
+         */
+        sosHourlyRate: current.sos_hourly_rate,
         // A freeze keeps the cadence and changes the commercial terms, so the
         // existing pattern carries over.
         pattern: null,
