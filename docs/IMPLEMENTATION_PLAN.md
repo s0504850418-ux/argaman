@@ -162,7 +162,7 @@ technician with no signal close a job they have genuinely finished.
 
 ## Interpretations applied
 
-Nine places where the specification left something for implementation time.
+Fourteen places where the specification left something for implementation time.
 Each was resolved in the narrowest way consistent with every document, and each
 is marked in the code.
 
@@ -339,6 +339,22 @@ Billing from `requested_at` would charge the customer for the travel their
 three-hour arrival commitment already covers. A call-out with no recorded
 arrival is reported rather than priced, because the alternative would be to
 guess at travel time.
+
+### 14. A site that is not active is neither scheduled nor billed
+
+`sites.status` is `active | frozen | cancelled` and `PATCH /sites/:id` may set
+it, but no document says what a *frozen site* means for money. A frozen *plan*
+is defined — half price, two guaranteed visits — and is a plan version on a site
+that stays `active`. The site status is a separate, undefined switch.
+
+Applied: the visit generator and the billing run both take only `active`
+sites, so marking a site `frozen` suspends its service and its invoices
+together, and a frozen plan on an active site bills at its reduced price as
+intended. This is the conservative reading: an invoice that should not have
+been issued needs a credit note to undo, while a month that was not billed can
+be billed by the next run at the terms it started on. The review of the
+product-completion delta recorded this as a question rather than a defect, and
+it is listed under the open questions below.
 
 ---
 
@@ -724,6 +740,60 @@ to do what the browser does for free.
 
 ---
 
+## The review of the product-completion delta, and what it changed
+
+After phase 17 an independent, read-only review went over everything committed
+since the last verified baseline — CRM, lead quotes, the unassigned SOS route,
+the push registry, the identity boundary, advance billing and SOS pricing —
+along five dimensions: authorization and tenant isolation, data integrity and
+races, business-rule consistency, `/api/v1` compatibility, and security. It
+found no Critical and no High issue: no cross-tenant path, no role escalation,
+no double conversion, no duplicate invoice, no service-role exposure. It found
+seven things worth fixing, and each was an implementation defect rather than a
+decision the business had not made. All seven are fixed and tested.
+
+**Money (Medium).** The SOS late-arrival flag was read off the request and
+dropped, although `STATE_MACHINES.md` section 3 puts it on the eventual
+charge; it now travels in the charge snapshot and in the run's report, as a
+flag and never an amount. And the run accepted any `period_start`, so a future
+month could be invoiced against a plan version still open to change under the
+thirty-day notice; a period after the month in progress is now refused, and
+earlier months remain a catch-up run.
+
+**Identity (Medium and Low).** `setUserDisabled` was defined on the port and
+implemented by the Supabase adapter and called by nothing, so disabling an
+account left the token valid at the provider. It is applied after the status
+change commits, best-effort, through a log hook the router now hands every
+handler — a provider outage is logged with the request id and never undoes a
+disablement. Inviting a customer user silently dropped a site belonging to
+another customer and said "invited"; it is refused before any e-mail goes out,
+as the access endpoint already did. Inviting an address that already signs in
+for a different customer answered with that customer's record; it is a
+conflict. The cross-kind address check now runs in both directions.
+
+**Journal, registry and throttling (Low).** A hand-routed emergency wrote
+itself into the escalation journal as `created`; it is its own `assigned`
+event, appended to the enum by an additive migration. The audit entry for a
+push token changing hands named only the new owner; it names both. The four
+identity operations send e-mail on the system's behalf and were unthrottled;
+they share one allowance, and lead creation and conversion gain a load limit.
+
+**CRM (Low).** A closed lead kept reporting its old follow-up as overdue while
+every list and count already excluded it; the record now agrees. The Admin
+follow-up form could submit an empty date, which the API reads as "done"; it is
+refused. A lead quote's Admin page titled itself with a null site name.
+
+**Found and left as it is, with the reason.** A resolved call-out with no
+recorded arrival is reported by every run until an arrival is recorded — that
+is the correct outcome, and the noise is the point. `GET /health` states the
+environment and release without authentication, which `OPERATIONS.md` section
+4.4 chose deliberately for an uptime monitor. A lead may be assigned to any
+active employee, including a technician who cannot read leads; whether the
+assignee must hold the CRM row is a product question, not a defect. And the
+frozen-site reading is interpretation 14 above.
+
+---
+
 ## Open questions
 
 Every one of these is a place where the frozen documents are silent and the code
@@ -754,6 +824,13 @@ be searched for. Deciding it is a one-line change there.
 The same run also reports a call-out with no recorded arrival, which cannot be
 priced at all. That is a gap in what was written down rather than a free
 call-out.
+
+**What a frozen site owes.** `sites.status = 'frozen'` is a switch the office
+can set and no document defines. The code treats it as suspension — no visits
+generated, no monthly charge — which is the reversible direction (interpretation
+14). If the business means a frozen site to keep paying its frozen-plan price,
+the change is one line in the billing run's site filter. Until somebody says
+which, the office should freeze the *plan* and leave the site `active`.
 
 **End-to-end tests for the Admin interface.** `PRE_IMPLEMENTATION_CHECKLIST.md`
 names Playwright for this, and the browsers it drives cannot be downloaded in

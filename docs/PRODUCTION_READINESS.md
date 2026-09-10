@@ -207,7 +207,10 @@ Everything below is built and believed, not known.
 - Creating a person, and resetting a password. Both are built, on both sides of
   the boundary: the endpoints, the permission checks, the audit entries and the
   Supabase adapter. What has never run is the adapter itself, because sending an
-  invitation needs a project and a service role key.
+  invitation needs a project and a service role key. The same is true of the
+  lock applied at the provider when an account is disabled: the call is made,
+  best-effort, and whether Supabase honours `ban_duration` as expected is a
+  Staging question.
 
 ---
 
