@@ -54,8 +54,8 @@ describe('money is never negative', () => {
     const tenant = await seedTenant(pool, ownerAdminId);
     await expectRejected(
       pool.query(
-        `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot)
-         values ($1, 'plan_monthly', $2, -1, '{}'::jsonb)`,
+        `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot, billing_period_start, billing_period_end)
+         values ($1, 'plan_monthly', $2, -1, '{}'::jsonb, '2026-01-01', '2026-01-31')`,
         [tenant.siteId, tenant.sitePlanId],
       ),
       /charges_amount_non_negative/,
@@ -233,8 +233,8 @@ describe('tenant boundaries', () => {
     const tenantB = await seedTenant(pool, ownerAdminId, 'B');
     await expectRejected(
       pool.query(
-        `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot)
-         values ($1, 'plan_monthly', $2, 100, '{}'::jsonb)`,
+        `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot, billing_period_start, billing_period_end)
+         values ($1, 'plan_monthly', $2, 100, '{}'::jsonb, '2026-01-01', '2026-01-31')`,
         [tenantA.siteId, tenantB.sitePlanId],
       ),
       /does not match the site of its source/,
@@ -257,8 +257,8 @@ describe('tenant boundaries', () => {
     const tenantA = await seedTenant(pool, ownerAdminId, 'A');
     const tenantB = await seedTenant(pool, ownerAdminId, 'B');
     const { rows } = await pool.query<{ id: string }>(
-      `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot)
-       values ($1, 'plan_monthly', $2, 100, '{}'::jsonb) returning id`,
+      `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot, billing_period_start, billing_period_end)
+       values ($1, 'plan_monthly', $2, 100, '{}'::jsonb, '2026-01-01', '2026-01-31') returning id`,
       [tenantA.siteId, tenantA.sitePlanId],
     );
     await expectRejected(
@@ -396,8 +396,8 @@ describe('append-only tables', () => {
   it('refuses to delete a charge', async () => {
     const tenant = await seedTenant(pool, ownerAdminId);
     await pool.query(
-      `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot)
-       values ($1, 'plan_monthly', $2, 100, '{}'::jsonb)`,
+      `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot, billing_period_start, billing_period_end)
+       values ($1, 'plan_monthly', $2, 100, '{}'::jsonb, '2026-01-01', '2026-01-31')`,
       [tenant.siteId, tenant.sitePlanId],
     );
     await expectRejected(pool.query(`delete from public.charges`), /never deletes/);
@@ -439,8 +439,8 @@ describe('terminal states', () => {
     const tenant = await seedTenant(pool, ownerAdminId);
     const { rows } = await pool.query<{ id: string }>(
       `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot,
-                                   status, paid_at)
-       values ($1, 'plan_monthly', $2, 100, '{}'::jsonb, 'paid', now())
+                                   status, paid_at, billing_period_start, billing_period_end)
+       values ($1, 'plan_monthly', $2, 100, '{}'::jsonb, 'paid', now(), '2026-01-01', '2026-01-31')
        returning id`,
       [tenant.siteId, tenant.sitePlanId],
     );
@@ -611,8 +611,8 @@ describe('financial invariants', () => {
     const tenant = await seedTenant(pool, ownerAdminId);
     const { rows } = await pool.query<{ id: string }>(
       `insert into public.charges (site_id, charge_type, source_id, amount, vat_amount,
-                                   plan_snapshot)
-       values ($1, 'plan_monthly', $2, 1000, 180, '{}'::jsonb) returning id`,
+                                   plan_snapshot, billing_period_start, billing_period_end)
+       values ($1, 'plan_monthly', $2, 1000, 180, '{}'::jsonb, '2026-01-01', '2026-01-31') returning id`,
       [tenant.siteId, tenant.sitePlanId],
     );
     await expectRejected(
@@ -629,8 +629,8 @@ describe('financial invariants', () => {
     const tenant = await seedTenant(pool, ownerAdminId);
     const { rows } = await pool.query<{ id: string }>(
       `insert into public.charges (site_id, charge_type, source_id, amount, vat_amount,
-                                   plan_snapshot)
-       values ($1, 'plan_monthly', $2, 1000, 180, '{}'::jsonb) returning id`,
+                                   plan_snapshot, billing_period_start, billing_period_end)
+       values ($1, 'plan_monthly', $2, 1000, 180, '{}'::jsonb, '2026-01-01', '2026-01-31') returning id`,
       [tenant.siteId, tenant.sitePlanId],
     );
     await expect(
@@ -645,8 +645,8 @@ describe('financial invariants', () => {
   it('refuses a second payment against the same charge', async () => {
     const tenant = await seedTenant(pool, ownerAdminId);
     const { rows } = await pool.query<{ id: string }>(
-      `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot)
-       values ($1, 'plan_monthly', $2, 500, '{}'::jsonb) returning id`,
+      `insert into public.charges (site_id, charge_type, source_id, amount, plan_snapshot, billing_period_start, billing_period_end)
+       values ($1, 'plan_monthly', $2, 500, '{}'::jsonb, '2026-01-01', '2026-01-31') returning id`,
       [tenant.siteId, tenant.sitePlanId],
     );
     await pool.query(

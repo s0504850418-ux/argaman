@@ -181,8 +181,9 @@ async function buildTenant(
 
   const charge = await pool.query<{ id: string }>(
     `insert into public.charges (site_id, charge_type, source_id, amount, vat_amount,
-                                 plan_snapshot)
-     values ($1, 'plan_monthly', $2, 1000, 180, '{"monthly_price": "1000.00"}'::jsonb)
+                                 plan_snapshot, billing_period_start, billing_period_end)
+     values ($1, 'plan_monthly', $2, 1000, 180, '{"monthly_price": "1000.00"}'::jsonb,
+             '2026-01-01', '2026-01-31')
      returning id`,
     [siteId, sitePlanId],
   );

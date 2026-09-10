@@ -57,3 +57,26 @@ export const createCreditNoteSchema = z.object({
 });
 
 export type CreateCreditNoteInput = z.infer<typeof createCreditNoteSchema>;
+
+/**
+ * The billing run.
+ *
+ * `period_start` names the month to bill, and defaults on the server to the
+ * month now in progress. It is a month rather than a free date range: a plan
+ * is a monthly subscription, and letting a caller pick an arbitrary window
+ * would produce invoices covering periods nothing in the schema describes.
+ *
+ * `sources` narrows which kinds of charge to issue, for a run that only needs
+ * to catch up one of them. Omitted, every priced source is billed.
+ */
+export const runBillingSchema = z.object({
+  period_start: isoDateSchema.nullish(),
+  site_id: uuidSchema.nullish(),
+  sources: z
+    .array(z.enum(['plan_monthly', 'overage', 'quote_work']))
+    .min(1)
+    .nullish(),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type RunBillingInput = z.infer<typeof runBillingSchema>;

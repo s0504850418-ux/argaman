@@ -54,17 +54,24 @@ let chargeId: string;
 /**
  * A charge, inserted directly.
  *
- * Issuing charges is the billing run, which is not built yet; what is under
- * test here is what happens to one once it exists.
+ * The billing run has its own suite; what is under test here is what happens
+ * to a charge once it exists, so these are built by hand rather than issued.
  */
 async function createCharge(
-  options: { amount?: string; vat?: string; status?: 'unpaid' | 'paid' } = {},
+  options: {
+    amount?: string;
+    vat?: string;
+    status?: 'unpaid' | 'paid';
+    periodStart?: string;
+    periodEnd?: string;
+  } = {},
 ): Promise<string> {
   const { rows } = await pool.query<{ id: string }>(
     `insert into public.charges
        (site_id, charge_type, source_id, amount, vat_amount, plan_snapshot, description, status,
-        paid_at)
-     values ($1, 'plan_monthly', $2, $3::numeric, $4::numeric, $5::jsonb, $6, $7, $8)
+        paid_at, billing_period_start, billing_period_end)
+     values ($1, 'plan_monthly', $2, $3::numeric, $4::numeric, $5::jsonb, $6, $7, $8,
+             $9::date, $10::date)
      returning id`,
     [
       siteId,
@@ -75,6 +82,11 @@ async function createCharge(
       'מנוי חודשי',
       options.status ?? 'unpaid',
       options.status === 'paid' ? new Date().toISOString() : null,
+      // A monthly charge must say which month it covers: the period is the
+      // whole basis of the amount, and the uniqueness that stops a month being
+      // billed twice is keyed on it.
+      options.periodStart ?? '2026-01-01',
+      options.periodEnd ?? '2026-01-31',
     ],
   );
   return rows[0]!.id;
@@ -156,7 +168,14 @@ describe('reading charges', () => {
   });
 
   it('excludes a paid charge from the balance', async () => {
-    await createCharge({ amount: '100.00', vat: '18.00', status: 'paid' });
+    // A different month: one plan charge per site per period.
+    await createCharge({
+      amount: '100.00',
+      vat: '18.00',
+      status: 'paid',
+      periodStart: '2026-02-01',
+      periodEnd: '2026-02-28',
+    });
 
     const data = expectData<{ outstanding_balance: string }>(
       await api.get(`/sites/${siteId}/charges`, { as: ownerAdmin.authUserId }),

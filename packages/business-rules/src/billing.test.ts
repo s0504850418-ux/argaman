@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+
+import { asBranded } from '@argaman/shared-types';
+import type { IsoDate, MoneyString } from '@argaman/shared-types';
+
+import {
+  billingPeriodFor,
+  buildChargeSnapshot,
+  chargeAmountsFor,
+  isBillableAmount,
+  previousBillingPeriod,
+} from './billing.ts';
+
+const date = (value: string): IsoDate => asBranded<IsoDate>(value);
+const price = (value: string): MoneyString => asBranded<MoneyString>(value);
+
+/**
+ * The billing run is replayable, so its arithmetic has to be too: asked for
+ * the same month twice it must produce the same period, the same figures and
+ * the same snapshot, whatever day it happens to run on.
+ */
+
+describe('billingPeriodFor', () => {
+  it('is the calendar month containing the date, inclusive at both ends', () => {
+    expect(billingPeriodFor(date('2026-03-17'))).toEqual({
+      start: '2026-03-01',
+      end: '2026-03-31',
+    });
+  });
+
+  it('handles a short month', () => {
+    expect(billingPeriodFor(date('2026-02-10')).end).toBe('2026-02-28');
+  });
+
+  it('handles a leap February', () => {
+    expect(billingPeriodFor(date('2028-02-10')).end).toBe('2028-02-29');
+  });
+
+  it('handles December without rolling the year wrong', () => {
+    expect(billingPeriodFor(date('2026-12-31'))).toEqual({
+      start: '2026-12-01',
+      end: '2026-12-31',
+    });
+  });
+
+  it('gives the same period for any day in the month, which is what makes a rerun safe', () => {
+    const first = billingPeriodFor(date('2026-05-01'));
+    const last = billingPeriodFor(date('2026-05-31'));
+    expect(first).toEqual(last);
+  });
+});
+
+describe('previousBillingPeriod', () => {
+  it('is the month before, which is what a run on the first bills for', () => {
+    expect(previousBillingPeriod(date('2026-03-01'))).toEqual({
+      start: '2026-02-01',
+      end: '2026-02-28',
+    });
+  });
+
+  it('crosses the year boundary backwards', () => {
+    expect(previousBillingPeriod(date('2026-01-15'))).toEqual({
+      start: '2025-12-01',
+      end: '2025-12-31',
+    });
+  });
+});
+
+describe('chargeAmountsFor', () => {
+  it('keeps VAT in its own column rather than folding it into the price', () => {
+    // 18% of 2400 is 432 exactly.
+    expect(chargeAmountsFor(price('2400.00'))).toEqual({
+      amount: '2400.00',
+      vatAmount: '432.00',
+    });
+  });
+
+  it('rounds VAT to the agora, half away from zero', () => {
+    // 18% of 175.55 is 31.599, which rounds to 31.60.
+    expect(chargeAmountsFor(price('175.55')).vatAmount).toBe('31.60');
+  });
+
+  it('never puts a price through a float', () => {
+    // 0.1 + 0.2 arithmetic would surface here as 0.30000000000000004 * 0.18.
+    expect(chargeAmountsFor(price('0.30')).vatAmount).toBe('0.05');
+  });
+});
+
+describe('isBillableAmount', () => {
+  it('refuses to raise a charge for nothing', () => {
+    expect(isBillableAmount(price('0.00'))).toBe(false);
+    expect(isBillableAmount(price('0.01'))).toBe(true);
+  });
+});
+
+describe('buildChargeSnapshot', () => {
+  const plan = {
+    plan_type: 'standard',
+    visits_per_month: 4,
+    hours_per_visit: '3.00',
+    monthly_price: price('2400.00'),
+    min_visits_guaranteed: null,
+    valid_from: date('2026-01-01'),
+    discount_notes: null,
+  };
+
+  it('freezes price, plan, VAT and the source together', () => {
+    const snapshot = buildChargeSnapshot({
+      plan,
+      source: { type: 'site_plan', id: 'plan-1' },
+      amounts: chargeAmountsFor(price('2400.00')),
+      period: billingPeriodFor(date('2026-03-05')),
+    });
+
+    // Doc 2 section 8: price, plan, discount, terms, VAT and the source of the
+    // charge, all captured at charge time.
+    expect(snapshot).toMatchObject({
+      plan: { monthly_price: '2400.00', valid_from: '2026-01-01' },
+      source: { type: 'site_plan', id: 'plan-1' },
+      amount: '2400.00',
+      vat_amount: '432.00',
+      billing_period: { start: '2026-03-01', end: '2026-03-31' },
+    });
+  });
+
+  it('records the absence of a plan rather than hiding it', () => {
+    const snapshot = buildChargeSnapshot({
+      plan: null,
+      source: { type: 'time_overage', id: 'ov-1', description: 'תנור' },
+      amounts: chargeAmountsFor(price('300.00')),
+    });
+
+    // A site between contracts still gets an explicable invoice: "there was no
+    // plan" is the explanation, not a gap.
+    expect(snapshot['plan']).toBeNull();
+    expect(snapshot['billing_period']).toBeNull();
+    expect(snapshot['source']).toEqual({
+      type: 'time_overage',
+      id: 'ov-1',
+      description: 'תנור',
+    });
+  });
+});

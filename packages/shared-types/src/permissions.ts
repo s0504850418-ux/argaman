@@ -257,6 +257,19 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
   },
   {
     resource: 'charges',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note:
+      'Derived, not transcribed. PERMISSION_MATRIX.md gives charges R and VF to owner_admin ' +
+      'alone but names no create row, while STATE_MACHINES.md section 6 has a charge created ' +
+      'from a plan billing cycle, an approved overage, a resolved SOS or an accepted quote — ' +
+      'so something must be permitted to issue one. Filled in at the narrowest scope the ' +
+      'document supports: every financial row in the matrix is owner_admin-exclusive, and ' +
+      'API_CONTRACTS.md section 4 restates that office_staff is excluded from finance despite ' +
+      'their breadth elsewhere. Issuing an invoice is not a wider act than reading one.',
+  },
+  {
+    resource: 'charges',
     action: 'view_financials',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
   },

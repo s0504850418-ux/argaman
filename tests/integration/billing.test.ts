@@ -1,0 +1,432 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import type { Pool } from 'pg';
+
+import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
+import type { TestApi } from '../helpers/api.ts';
+import { createPool } from '../helpers/database.ts';
+import {
+  assignVisit,
+  createCustomer,
+  createCustomerUser,
+  createEmployee,
+  createSite,
+  createSitePlan,
+  createTicket,
+  createVisit,
+  truncateAll,
+} from '../helpers/factories.ts';
+
+/**
+ * The billing run.
+ *
+ * For money, "safe to run twice" is not a nicety — a second invoice for the
+ * same month is a customer ringing up angry. So most of what is asserted here
+ * is about what the run does NOT do: bill twice, bill an unreviewed overage,
+ * bill a quote nobody accepted, or recalculate a price that was already
+ * frozen.
+ */
+
+interface BillingResult {
+  period: { start: string; end: string };
+  charges_issued: number;
+  already_billed: number;
+  issued: {
+    charge_id: string;
+    site_id: string;
+    charge_type: string;
+    source_id: string;
+    amount: string;
+    vat_amount: string;
+  }[];
+  problems: { charge_type: string; source_id: string; reason: string }[];
+}
+
+let pool: Pool;
+let api: TestApi;
+
+let ownerAdmin: { employeeId: string; authUserId: string };
+let officeStaff: { employeeId: string; authUserId: string };
+let technician: { employeeId: string; authUserId: string };
+let accountOwner: { customerUserId: string; authUserId: string };
+
+let siteId: string;
+let sitePlanId: string;
+
+/** A run anchored in March 2026, so the period under test is fixed. */
+const MARCH = new Date('2026-03-10T08:00:00.000Z');
+
+async function run(as: string, body: Record<string, unknown> = {}): Promise<BillingResult> {
+  return expectData<BillingResult>(
+    await api.post('/billing/run', { period_start: '2026-03-01', ...body }, { as, now: MARCH }),
+  );
+}
+
+async function chargesFor(
+  site: string,
+): Promise<
+  { charge_type: string; amount: string; vat_amount: string; billing_period_start: string | null }[]
+> {
+  const { rows } = await pool.query<{
+    charge_type: string;
+    amount: string;
+    vat_amount: string;
+    billing_period_start: string | null;
+  }>(
+    `select charge_type::text as charge_type, amount::text as amount,
+            vat_amount::text as vat_amount, billing_period_start
+       from public.charges where site_id = $1 order by charge_type, created_at`,
+    [site],
+  );
+  return rows;
+}
+
+/** An overage that has passed every gate and is ready to be billed. */
+async function reviewedOverage(cost = '300.00', tolerance = false): Promise<string> {
+  const visitId = await createVisit(pool, siteId, sitePlanId, { scheduledDate: '2026-03-02' });
+  await assignVisit(pool, visitId, technician.employeeId);
+  const ticketId = await createTicket(pool, siteId, {
+    visitId,
+    createdByEmployeeId: officeStaff.employeeId,
+  });
+
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into public.time_overages
+       (ticket_id, site_id, estimated_extra_minutes, estimated_extra_cost, reason, status,
+        tolerance_applied, created_by_employee_id, management_reviewed_by_employee_id,
+        management_reviewed_at)
+     values ($1, $2, 90, $3::numeric, 'תנור דרש פירוק', 'management_reviewed', $4, $5, $6, now())
+     returning id`,
+    [ticketId, siteId, cost, tolerance, technician.employeeId, ownerAdmin.employeeId],
+  );
+  return rows[0]!.id;
+}
+
+async function acceptedQuote(price: string | null = '1500.00'): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into public.quotes
+       (site_id, source, description, is_standard, outcome, agreed_price,
+        closed_by_employee_id, closed_at, created_by_employee_id)
+     values ($1, 'technician_identified', 'החלפת מנוע', true, 'accepted', $2::numeric, $3, now(), $3)
+     returning id`,
+    [siteId, price, ownerAdmin.employeeId],
+  );
+  return rows[0]!.id;
+}
+
+beforeAll(() => {
+  pool = createPool(inject('databaseUrl'));
+  api = createTestApi(pool);
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+beforeEach(async () => {
+  await truncateAll(pool);
+
+  ownerAdmin = await createEmployee(pool, 'owner_admin');
+  officeStaff = await createEmployee(pool, 'office_staff');
+  technician = await createEmployee(pool, 'technician');
+
+  const customerId = await createCustomer(pool, 'Bakery');
+  siteId = await createSite(pool, customerId, 'Bakery branch');
+  sitePlanId = await createSitePlan(pool, siteId, ownerAdmin.employeeId, {
+    validFrom: '2026-01-01',
+    monthlyPrice: '2400.00',
+  });
+
+  accountOwner = await createCustomerUser(pool, customerId, 'primary_account_owner');
+});
+
+describe('the monthly plan charge', () => {
+  it('issues one per site for the month, split into net and VAT', async () => {
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.period).toEqual({ start: '2026-03-01', end: '2026-03-31' });
+    expect(result.charges_issued).toBe(1);
+
+    const charges = await chargesFor(siteId);
+    expect(charges).toHaveLength(1);
+    expect(charges[0]).toMatchObject({
+      charge_type: 'plan_monthly',
+      amount: '2400.00',
+      vat_amount: '432.00',
+      billing_period_start: '2026-03-01',
+    });
+  });
+
+  it('freezes the plan terms, so a later price change cannot rewrite the invoice', async () => {
+    await run(ownerAdmin.authUserId);
+
+    // The plan is superseded at a higher price.
+    await pool.query(`update public.site_plans set valid_to = '2026-04-01' where id = $1`, [
+      sitePlanId,
+    ]);
+    await createSitePlan(pool, siteId, ownerAdmin.employeeId, {
+      validFrom: '2026-04-01',
+      monthlyPrice: '4200.00',
+    });
+
+    const { rows } = await pool.query<{ plan_snapshot: { plan: { monthly_price: string } } }>(
+      `select plan_snapshot from public.charges where site_id = $1`,
+      [siteId],
+    );
+    expect(rows[0]!.plan_snapshot.plan.monthly_price).toBe('2400.00');
+  });
+
+  it('creates nothing on a second run, which is the whole point for money', async () => {
+    const first = await run(ownerAdmin.authUserId);
+    const second = await run(ownerAdmin.authUserId);
+
+    expect(first.charges_issued).toBe(1);
+    expect(second.charges_issued).toBe(0);
+    expect(second.already_billed).toBeGreaterThan(0);
+    expect(await chargesFor(siteId)).toHaveLength(1);
+  });
+
+  it('bills a month once even when the plan changed mid-month', async () => {
+    // The plan is replaced on the 15th. The site is still one subscriber
+    // owing one monthly amount.
+    await pool.query(`update public.site_plans set valid_to = '2026-03-15' where id = $1`, [
+      sitePlanId,
+    ]);
+    await createSitePlan(pool, siteId, ownerAdmin.employeeId, {
+      validFrom: '2026-03-15',
+      monthlyPrice: '4200.00',
+    });
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.charges_issued).toBe(1);
+    const charges = await chargesFor(siteId);
+    expect(charges).toHaveLength(1);
+    // At the terms the month started on. Nothing in the documents defines
+    // proration, so none is invented.
+    expect(charges[0]?.amount).toBe('2400.00');
+  });
+
+  it('skips a site with no plan version covering the month', async () => {
+    const bare = await createSite(pool, await createCustomer(pool, 'Other'), 'No plan yet');
+
+    await run(ownerAdmin.authUserId);
+
+    expect(await chargesFor(bare)).toEqual([]);
+  });
+
+  it('skips a plan worth nothing rather than issuing an invoice for zero', async () => {
+    const freeSite = await createSite(pool, await createCustomer(pool, 'Free'), 'Frozen site');
+    await createSitePlan(pool, freeSite, ownerAdmin.employeeId, {
+      validFrom: '2026-01-01',
+      monthlyPrice: '0.00',
+      planType: 'frozen',
+      minVisitsGuaranteed: 2,
+    });
+
+    await run(ownerAdmin.authUserId);
+
+    expect(await chargesFor(freeSite)).toEqual([]);
+  });
+
+  it('bills only the named site when one is given', async () => {
+    const other = await createSite(pool, await createCustomer(pool, 'Other'), 'Other branch');
+    await createSitePlan(pool, other, ownerAdmin.employeeId, { validFrom: '2026-01-01' });
+
+    await run(ownerAdmin.authUserId, { site_id: siteId });
+
+    expect(await chargesFor(siteId)).toHaveLength(1);
+    expect(await chargesFor(other)).toEqual([]);
+  });
+
+  it('defaults to the month in progress on the server clock', async () => {
+    const result = expectData<BillingResult>(
+      await api.post('/billing/run', {}, { as: ownerAdmin.authUserId, now: MARCH }),
+    );
+    expect(result.period).toEqual({ start: '2026-03-01', end: '2026-03-31' });
+  });
+});
+
+describe('overages', () => {
+  it('bills one that has passed management review', async () => {
+    const overageId = await reviewedOverage('300.00');
+
+    const result = await run(ownerAdmin.authUserId);
+
+    const overageCharge = result.issued.find((charge) => charge.charge_type === 'overage');
+    expect(overageCharge).toMatchObject({
+      source_id: overageId,
+      amount: '300.00',
+      vat_amount: '54.00',
+    });
+  });
+
+  it('leaves an overage that has not been reviewed alone', async () => {
+    const visitId = await createVisit(pool, siteId, sitePlanId, { scheduledDate: '2026-03-02' });
+    await assignVisit(pool, visitId, technician.employeeId);
+    const ticketId = await createTicket(pool, siteId, {
+      visitId,
+      createdByEmployeeId: officeStaff.employeeId,
+    });
+
+    for (const status of ['pending_customer_approval', 'pending_manual_approval', 'approved']) {
+      await pool.query(
+        `insert into public.time_overages
+           (ticket_id, site_id, estimated_extra_minutes, estimated_extra_cost, reason, status,
+            created_by_employee_id)
+         values ($1, $2, 60, 200, 'טרם אושר', $3::public.overage_status, $4)`,
+        [ticketId, siteId, status, technician.employeeId],
+      );
+    }
+
+    const result = await run(ownerAdmin.authUserId);
+
+    // STATE_MACHINES.md section 4: management review is the last gate before
+    // an overage may become a charge.
+    expect(result.issued.filter((charge) => charge.charge_type === 'overage')).toEqual([]);
+  });
+
+  it('does not bill extra time that fell inside the tolerance', async () => {
+    await reviewedOverage('0.00', true);
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.issued.filter((charge) => charge.charge_type === 'overage')).toEqual([]);
+  });
+
+  it('bills one overage once, however often the run repeats', async () => {
+    await reviewedOverage('300.00');
+
+    await run(ownerAdmin.authUserId);
+    await run(ownerAdmin.authUserId);
+
+    const overageCharges = (await chargesFor(siteId)).filter(
+      (charge) => charge.charge_type === 'overage',
+    );
+    expect(overageCharges).toHaveLength(1);
+  });
+
+  it('carries no billing period, because an overage is an occasion not a month', async () => {
+    await reviewedOverage('300.00');
+    await run(ownerAdmin.authUserId);
+
+    const overageCharge = (await chargesFor(siteId)).find(
+      (charge) => charge.charge_type === 'overage',
+    );
+    expect(overageCharge?.billing_period_start).toBeNull();
+  });
+});
+
+describe('quotes', () => {
+  it('bills an accepted quote at the price that was agreed', async () => {
+    const quoteId = await acceptedQuote('1500.00');
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.issued.find((charge) => charge.charge_type === 'quote_work')).toMatchObject({
+      source_id: quoteId,
+      amount: '1500.00',
+      vat_amount: '270.00',
+    });
+  });
+
+  it('leaves a pending or declined quote alone', async () => {
+    for (const outcome of ['pending', 'declined']) {
+      await pool.query(
+        `insert into public.quotes
+           (site_id, source, description, outcome, agreed_price, closed_by_employee_id, closed_at,
+            created_by_employee_id)
+         values ($1, 'technician_identified', 'לא נסגר', $2::public.quote_outcome, 900,
+                 case when $2 = 'pending' then null else $3::uuid end,
+                 case when $2 = 'pending' then null else now() end, $3)`,
+        [siteId, outcome, ownerAdmin.employeeId],
+      );
+    }
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.issued.filter((charge) => charge.charge_type === 'quote_work')).toEqual([]);
+  });
+
+  it('bills an accepted quote once', async () => {
+    await acceptedQuote('1500.00');
+
+    await run(ownerAdmin.authUserId);
+    await run(ownerAdmin.authUserId);
+
+    expect(
+      (await chargesFor(siteId)).filter((charge) => charge.charge_type === 'quote_work'),
+    ).toHaveLength(1);
+  });
+});
+
+describe('SOS', () => {
+  it('is left unbilled, because no document defines what a call-out costs', async () => {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.sos_requests
+         (site_id, assigned_employee_id, claimed_by_employee_id, arrival_target_at,
+          created_by_employee_id, status, claimed_at, resolved_at)
+       values ($1, $2, $2, now() + interval '3 hours', $3, 'resolved', now(), now())
+       returning id`,
+      [siteId, technician.employeeId, ownerAdmin.employeeId],
+    );
+    expect(rows[0]!.id).toBeTruthy();
+
+    const result = await run(ownerAdmin.authUserId);
+
+    /*
+     * charges.charge_type includes 'sos' and STATE_MACHINES.md section 3
+     * refers to "the eventual charges record", so an SOS is plainly meant to
+     * be billable — but sos_requests has no price column and no document
+     * gives a rate or a formula. Inventing one would put a figure nobody chose
+     * on a customer's invoice, so the run leaves it alone. Recorded as an open
+     * question in the implementation plan.
+     */
+    expect(result.issued.filter((charge) => charge.charge_type === 'sos')).toEqual([]);
+    expect((await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos')).toEqual([]);
+  });
+});
+
+describe('who may run it', () => {
+  it('is management alone', async () => {
+    for (const actor of [officeStaff, technician, accountOwner]) {
+      const response = await api.post(
+        '/billing/run',
+        { period_start: '2026-03-01' },
+        { as: actor.authUserId, now: MARCH },
+      );
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it('requires an idempotency key like every other business-critical write', async () => {
+    const response = await api.post(
+      '/billing/run',
+      {},
+      { as: ownerAdmin.authUserId, idempotencyKey: null, now: MARCH },
+    );
+    expect(errorCode(response)).toBe('MISSING_IDEMPOTENCY_KEY');
+  });
+});
+
+describe('a run that touches several sources at once', () => {
+  it('issues one charge per source and reports them all', async () => {
+    await reviewedOverage('300.00');
+    await acceptedQuote('1500.00');
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.charges_issued).toBe(3);
+    expect(new Set(result.issued.map((charge) => charge.charge_type))).toEqual(
+      new Set(['plan_monthly', 'overage', 'quote_work']),
+    );
+    expect(result.problems).toEqual([]);
+  });
+
+  it('bills only the sources it was asked for', async () => {
+    await reviewedOverage('300.00');
+
+    const result = await run(ownerAdmin.authUserId, { sources: ['overage'] });
+
+    expect(result.issued.map((charge) => charge.charge_type)).toEqual(['overage']);
+  });
+});
