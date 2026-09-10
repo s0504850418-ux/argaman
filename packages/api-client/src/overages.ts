@@ -1,0 +1,134 @@
+import type { OverageStatus } from '@argaman/shared-types';
+
+import type { ApiClient, RequestOptions } from './client.ts';
+import type { ListResult } from './resources.ts';
+
+/**
+ * Time overages.
+ *
+ * The cost is a decimal string the technician typed, never a number and never
+ * computed here: no hourly rate exists anywhere in the schema, and the figure
+ * the customer approved is the figure that must appear everywhere afterwards.
+ *
+ * Four routes change one, and they are four rather than one because they are
+ * four different acts by four different people. The customer decides their
+ * own; the office records a decision that arrived by telephone; the office
+ * hands an unanswered request to the manual track; management reviews an
+ * approved one before finance may bill it.
+ */
+export interface OverageSummary {
+  id: string;
+  site_id: string;
+  visit_id: string | null;
+  ticket_id: string | null;
+  sos_request_id: string | null;
+  estimated_extra_minutes: number;
+  /** Money, as a decimal string. */
+  estimated_extra_cost: string;
+  status: OverageStatus;
+  reason: string;
+  tolerance_applied: boolean;
+  emergency_proceed: boolean;
+  created_by_employee_id: string;
+  management_reviewed_at: string | null;
+  version: number;
+  created_at: string;
+}
+
+/** One decision, with the hourly rate it was made at. */
+export interface OverageApproval {
+  approval_channel: string;
+  decision: string;
+  /** Money, as a decimal string. */
+  rate_at_time_of_approval: string;
+  note: string | null;
+  decided_at: string;
+}
+
+export interface OverageDetail extends OverageSummary {
+  approvals: OverageApproval[];
+}
+
+export interface ListOveragesParams {
+  site_id?: string | undefined;
+  status?: OverageStatus | undefined;
+  /** Only the two waiting states. Sent only when true, like `open_only`. */
+  pending_only?: true | undefined;
+  cursor?: string | null | undefined;
+  limit?: number | undefined;
+}
+
+export async function listOverages(
+  client: ApiClient,
+  params: ListOveragesParams = {},
+  options: RequestOptions = {},
+): Promise<ListResult<OverageSummary>> {
+  const response = await client.get<{ items: OverageSummary[] }>('/overages', {
+    ...options,
+    query: { ...params },
+  });
+  return { items: response.data.items, meta: response.meta };
+}
+
+export async function getOverage(
+  client: ApiClient,
+  overageId: string,
+  options: RequestOptions = {},
+): Promise<OverageDetail> {
+  const response = await client.get<OverageDetail>(`/overages/${overageId}`, options);
+  return response.data;
+}
+
+export interface ManualApprovalBody {
+  decision: 'approved' | 'rejected';
+  /** Required here alone: it is the record of how the answer arrived. */
+  note: string;
+  expected_version?: number | null;
+  client_change_id?: string | null;
+}
+
+export async function recordManualOverageApproval(
+  client: ApiClient,
+  overageId: string,
+  body: ManualApprovalBody,
+  options: RequestOptions = {},
+): Promise<OverageSummary> {
+  const response = await client.post<OverageSummary>(
+    `/overages/${overageId}/manual-approval`,
+    body,
+    options,
+  );
+  return response.data;
+}
+
+export async function handOverageToManual(
+  client: ApiClient,
+  overageId: string,
+  body: { note?: string | null; client_change_id?: string | null } = {},
+  options: RequestOptions = {},
+): Promise<OverageSummary> {
+  const response = await client.post<OverageSummary>(
+    `/overages/${overageId}/manual-fallback`,
+    body,
+    options,
+  );
+  return response.data;
+}
+
+export async function reviewOverage(
+  client: ApiClient,
+  overageId: string,
+  body: {
+    note?: string | null;
+    expected_version?: number | null;
+    client_change_id?: string | null;
+  } = {},
+  options: RequestOptions = {},
+): Promise<OverageSummary> {
+  const response = await client.post<OverageSummary>(
+    `/overages/${overageId}/management-review`,
+    body,
+    options,
+  );
+  return response.data;
+}

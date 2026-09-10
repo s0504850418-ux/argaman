@@ -1,0 +1,242 @@
+import type {
+  ChargeStatus,
+  ChargeType,
+  ChecklistItemResult,
+  CustomerUserRole,
+  EmployeeRole,
+  ImportBatchStatus,
+  NotificationChannel,
+  NotificationDeliveryStatus,
+  OverageStatus,
+  QuoteOutcome,
+  QuoteSource,
+  SosStatus,
+  TicketPriority,
+  TicketStatus,
+  VisitStatus,
+} from '@argaman/shared-types';
+
+/**
+ * Every enumerated value, in Hebrew, in one place.
+ *
+ * The interface is Hebrew-first, and a status shown in English is a status
+ * nobody in the office reads. Keeping the maps here rather than beside each
+ * screen means one wording per concept: a ticket that is `done` is "הושלמה"
+ * on the list, on the detail page and in the audit trail.
+ *
+ * Every map is `Record<Enum, string>`, so adding a value to
+ * `@argaman/shared-types` without translating it is a compile error rather
+ * than a screen showing `pending_manual_approval` to a person.
+ */
+
+export const TICKET_STATUS_LABELS: Readonly<Record<TicketStatus, string>> = {
+  open: 'פתוחה',
+  assigned_to_visit: 'משויכת לביקור',
+  in_progress: 'בטיפול',
+  done: 'הושלמה',
+  incomplete: 'לא הושלמה',
+  cancelled: 'בוטלה',
+};
+
+export const TICKET_PRIORITY_LABELS: Readonly<Record<TicketPriority, string>> = {
+  low: 'נמוכה',
+  normal: 'רגילה',
+  high: 'גבוהה',
+  sos: 'חירום',
+};
+
+export const VISIT_STATUS_LABELS: Readonly<Record<VisitStatus, string>> = {
+  scheduled: 'מתוכנן',
+  in_progress: 'בביצוע',
+  completed: 'הושלם',
+  cancelled: 'בוטל',
+};
+
+export const SOS_STATUS_LABELS: Readonly<Record<SosStatus, string>> = {
+  open: 'פתוחה',
+  claimed: 'נלקחה',
+  en_route: 'בדרך',
+  escalated: 'הוסלמה',
+  resolved: 'טופלה',
+};
+
+export const OVERAGE_STATUS_LABELS: Readonly<Record<OverageStatus, string>> = {
+  pending_customer_approval: 'ממתין לאישור הלקוח',
+  pending_manual_approval: 'ממתין לאישור ידני',
+  approved: 'אושר',
+  rejected: 'נדחה',
+  management_reviewed: 'נסקר בהנהלה',
+};
+
+export const QUOTE_OUTCOME_LABELS: Readonly<Record<QuoteOutcome, string>> = {
+  pending: 'ממתינה',
+  accepted: 'התקבלה',
+  declined: 'נדחתה',
+};
+
+export const QUOTE_SOURCE_LABELS: Readonly<Record<QuoteSource, string>> = {
+  technician_identified: 'זוהתה על ידי טכנאי',
+  customer_requested: 'בקשת לקוח',
+};
+
+export const CHARGE_TYPE_LABELS: Readonly<Record<ChargeType, string>> = {
+  plan_monthly: 'מנוי חודשי',
+  sos: 'קריאת חירום',
+  overage: 'חריגת זמן',
+  quote_work: 'עבודה לפי הצעת מחיר',
+};
+
+export const CHARGE_STATUS_LABELS: Readonly<Record<ChargeStatus, string>> = {
+  unpaid: 'לא שולם',
+  paid: 'שולם',
+};
+
+export const NOTIFICATION_CHANNEL_LABELS: Readonly<Record<NotificationChannel, string>> = {
+  in_app: 'באפליקציה',
+  push: 'התראת דחיפה',
+  whatsapp: 'וואטסאפ',
+  sms: 'מסרון',
+  email: 'דוא״ל',
+};
+
+export const DELIVERY_STATUS_LABELS: Readonly<Record<NotificationDeliveryStatus, string>> = {
+  pending: 'ממתינה',
+  sent: 'נשלחה',
+  failed: 'נכשלה',
+  delivered: 'נמסרה',
+};
+
+export const IMPORT_STATUS_LABELS: Readonly<Record<ImportBatchStatus, string>> = {
+  uploaded: 'הועלה',
+  validated: 'עבר בדיקה',
+  previewed: 'בתצוגה מקדימה',
+  confirmed: 'אושר',
+  imported: 'יובא',
+  failed: 'נכשל',
+};
+
+export const EMPLOYEE_ROLE_LABELS: Readonly<Record<EmployeeRole, string>> = {
+  owner_admin: 'הנהלה',
+  senior_technician: 'טכנאי בכיר',
+  office_staff: 'עובדת משרד',
+  technician: 'טכנאי',
+};
+
+export const CUSTOMER_USER_ROLE_LABELS: Readonly<Record<CustomerUserRole, string>> = {
+  primary_account_owner: 'בעל חשבון ראשי',
+  site_employee: 'עובד באתר',
+};
+
+export const CHECKLIST_RESULT_LABELS: Readonly<Record<ChecklistItemResult, string>> = {
+  pass: 'תקין',
+  fail: 'תקלה',
+  not_applicable: 'לא רלוונטי',
+};
+
+/** `active` / `frozen` / `cancelled` / `disabled`, shared by several resources. */
+export const STATUS_LABELS: Readonly<Record<string, string>> = {
+  active: 'פעיל',
+  frozen: 'מוקפא',
+  cancelled: 'מבוטל',
+  disabled: 'מושבת',
+};
+
+export const EXPENSE_SOURCE_LABELS: Readonly<Record<string, string>> = {
+  manual: 'הוזן ידנית',
+  excel_import: 'יובא מאקסל',
+};
+
+/**
+ * Audit actions, in the words of the thing that happened.
+ *
+ * A `Record<string, string>` rather than a closed union: the action is stored
+ * as free text in `audit_log`, and an entry written by a future feature should
+ * still display as its own action rather than blanking the row. Unknown
+ * actions fall through to the raw value.
+ */
+export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
+  'ticket.created': 'נפתחה קריאה',
+  'ticket.status_changed': 'שינוי סטטוס קריאה',
+  'ticket.cancelled': 'ביטול קריאה',
+  'visit.assigned': 'שיבוץ לביקור',
+  'visit.status_changed': 'שינוי סטטוס ביקור',
+  'visit.cancelled': 'ביטול ביקור',
+  'plan.changed': 'שינוי מסלול',
+  'plan.frozen': 'הקפאת מסלול',
+  'sos.created': 'נפתחה קריאת חירום',
+  'sos.claimed': 'לקיחת קריאת חירום',
+  'sos.escalated': 'הסלמת קריאת חירום',
+  'sos.resolved': 'סגירת קריאת חירום',
+  'overage.raised': 'דיווח חריגת זמן',
+  'overage.approved': 'אישור חריגה',
+  'overage.rejected': 'דחיית חריגה',
+  'overage.management_reviewed': 'סקירת הנהלה לחריגה',
+  'quote.created': 'נפתחה הצעת מחיר',
+  'quote.approved': 'אישור הנהלה להצעת מחיר',
+  'quote.recorded': 'רישום תוצאת הצעת מחיר',
+  'charge.created': 'הונפק חיוב',
+  'charge.paid': 'חיוב שולם',
+  'credit_note.issued': 'הונפק זיכוי',
+  'expense.recorded': 'נרשמה הוצאה',
+  'expense.imported': 'ייבוא הוצאות',
+  'role.changed': 'שינוי תפקיד',
+  'employee.status_changed': 'שינוי מצב עובד',
+  'customer_user.disabled': 'השבתת משתמש לקוח',
+  'customer_user.enabled': 'הפעלת משתמש לקוח',
+  'customer_user.access_changed': 'שינוי הרשאות אתרים',
+  'tenant_boundary.override_used': 'שימוש בעקיפת גבול לקוח',
+  'tenant_boundary.override_changed': 'שינוי הרשאת עקיפה',
+};
+
+/** The event a notification was raised for. Free text for the same reason. */
+export const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
+  visit_scheduled: 'נקבע ביקור',
+  visit_cancelled: 'בוטל ביקור',
+  visit_completed: 'הושלם ביקור',
+  technician_en_route: 'טכנאי בדרך',
+  ticket_created: 'נפתחה קריאה',
+  ticket_assigned_to_visit: 'קריאה שויכה לביקור',
+  ticket_completed: 'קריאה הושלמה',
+  ticket_incomplete: 'קריאה לא הושלמה',
+  ticket_cancelled: 'קריאה בוטלה',
+  sos_created: 'נפתחה קריאת חירום',
+  sos_claimed: 'קריאת חירום נלקחה',
+  sos_en_route: 'טכנאי בדרך לקריאת חירום',
+  sos_escalated: 'קריאת חירום הוסלמה',
+  sos_resolved: 'קריאת חירום טופלה',
+  sos_reminder_due: 'תזכורת לקריאת חירום',
+  overage_approval_needed: 'חריגה ממתינה לאישור',
+  overage_customer_decided: 'הלקוח החליט על חריגה',
+  overage_management_reviewed: 'חריגה נסקרה בהנהלה',
+  quote_recorded: 'נרשמה תוצאת הצעת מחיר',
+  charge_created: 'הונפק חיוב',
+  charge_paid: 'חיוב שולם',
+  credit_note_issued: 'הונפק זיכוי',
+  plan_changed: 'שונה מסלול',
+  plan_frozen: 'הוקפא מסלול',
+};
+
+/**
+ * What to call an error the API refused a form with.
+ *
+ * Only the codes a screen can do something about are listed. Anything else
+ * falls back to the message the API sent, which is already written to be shown
+ * to a person (API_CONTRACTS.md §2).
+ */
+export const ERROR_LABELS: Readonly<Record<string, string>> = {
+  VALIDATION_FAILED: 'אחד השדות אינו תקין.',
+  ROLE_NOT_PERMITTED: 'אין לך הרשאה לבצע פעולה זו.',
+  FORBIDDEN: 'הפריט אינו שייך לך.',
+  CROSS_TENANT_ACCESS_DENIED: 'הפריט המבוקש לא נמצא.',
+  NOT_FOUND: 'הפריט המבוקש לא נמצא.',
+  CONFLICT: 'הפעולה מתנגשת עם רשומה קיימת.',
+  VERSION_CONFLICT: 'הרשומה עודכנה במקום אחר. רעננו ונסו שוב.',
+  INVALID_STATUS_TRANSITION: 'לא ניתן לבצע את המעבר הזה.',
+  MISSING_IDEMPOTENCY_KEY: 'הבקשה נשלחה ללא מפתח ייחודיות.',
+  INTERNAL_ERROR: 'אירעה שגיאה. נסו שוב.',
+};
+
+/** Looks a label up without letting a missing one blank the screen. */
+export function labelFor(labels: Readonly<Record<string, string>>, value: string): string {
+  return labels[value] ?? value;
+}

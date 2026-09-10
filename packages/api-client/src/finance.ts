@@ -1,0 +1,228 @@
+import type { ChargeStatus, ChargeType } from '@argaman/shared-types';
+
+import type { ApiClient, RequestOptions } from './client.ts';
+import type { ListResult } from './resources.ts';
+
+/**
+ * Charges, payments, credit notes, the billing run and the dashboard.
+ *
+ * Every amount is a decimal string and stays one all the way to the screen.
+ * The moment a money value becomes a JavaScript number it has been through
+ * binary floating point, which is exactly what a `numeric(12,2)` schema and a
+ * repository-wide ban on `parseFloat` exist to prevent.
+ *
+ * A charge freezes its terms in `plan_snapshot` when it is issued, so a plan
+ * that changes afterwards never rewrites an invoice that was already sent.
+ */
+
+export interface ChargeSummary {
+  id: string;
+  site_id: string;
+  charge_type: ChargeType;
+  /** The overage, quote or plan the charge was raised from. */
+  source_id: string;
+  /** Money, as decimal strings. `total` is amount + VAT. */
+  amount: string;
+  vat_amount: string;
+  total: string;
+  /** The terms as they stood when the charge was issued. */
+  plan_snapshot: unknown;
+  description: string | null;
+  /** Business dates, on a plan charge only. */
+  billing_period_start: string | null;
+  billing_period_end: string | null;
+  status: ChargeStatus;
+  payment_method: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface ChargePayment {
+  amount: string;
+  method: string;
+  paid_at: string;
+  note: string | null;
+}
+
+export interface ChargeCreditNote {
+  amount: string;
+  reason: string;
+  issued_at: string;
+}
+
+export interface ChargeDetail extends ChargeSummary {
+  /** At most one: a charge is settled in full or not at all. */
+  payments: ChargePayment[];
+  credit_notes: ChargeCreditNote[];
+}
+
+export interface SiteCharges {
+  items: ChargeSummary[];
+  /**
+   * What the site owes in total, not what this page shows.
+   *
+   * Unpaid charges including VAT, less every credit note for the site. It can
+   * be negative when the credits exceed what is owed.
+   */
+  outstanding_balance: string;
+  next_cursor: string | null;
+}
+
+export interface ListChargesParams {
+  status?: ChargeStatus | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  cursor?: string | null | undefined;
+  limit?: number | undefined;
+}
+
+export async function listSiteCharges(
+  client: ApiClient,
+  siteId: string,
+  params: ListChargesParams = {},
+  options: RequestOptions = {},
+): Promise<SiteCharges> {
+  const response = await client.get<{ items: ChargeSummary[]; outstanding_balance: string }>(
+    `/sites/${siteId}/charges`,
+    { ...options, query: { ...params } },
+  );
+  return {
+    items: response.data.items,
+    outstanding_balance: response.data.outstanding_balance,
+    next_cursor: response.meta.next_cursor ?? null,
+  };
+}
+
+export async function getSiteCharge(
+  client: ApiClient,
+  siteId: string,
+  chargeId: string,
+  options: RequestOptions = {},
+): Promise<ChargeDetail> {
+  const response = await client.get<ChargeDetail>(`/sites/${siteId}/charges/${chargeId}`, options);
+  return response.data;
+}
+
+export interface RecordPaymentBody {
+  /** Must equal the charge's total exactly: no partial payments exist. */
+  amount: string;
+  method: string;
+  note?: string | null;
+  client_change_id?: string | null;
+}
+
+export async function recordChargePayment(
+  client: ApiClient,
+  chargeId: string,
+  body: RecordPaymentBody,
+  options: RequestOptions = {},
+): Promise<ChargeSummary> {
+  const response = await client.post<ChargeSummary>(`/charges/${chargeId}/payment`, body, options);
+  return response.data;
+}
+
+export interface CreateCreditNoteBody {
+  site_id: string;
+  /** Omitted for a credit against the site rather than one charge. */
+  related_charge_id?: string | null;
+  /** Money, as a decimal string, always positive: it is applied as a deduction. */
+  amount: string;
+  reason: string;
+  client_change_id?: string | null;
+}
+
+export interface CreditNote {
+  id: string;
+  site_id: string;
+  related_charge_id: string | null;
+  amount: string;
+  reason: string;
+  issued_at: string;
+}
+
+export async function createCreditNote(
+  client: ApiClient,
+  body: CreateCreditNoteBody,
+  options: RequestOptions = {},
+): Promise<CreditNote> {
+  const response = await client.post<CreditNote>('/credit-notes', body, options);
+  return response.data;
+}
+
+export interface BillingRunBody {
+  /** Any day in the month to bill. Absent means the month in progress. */
+  period_start?: string | null;
+  site_id?: string | null;
+  client_change_id?: string | null;
+}
+
+export interface BillingRunResult {
+  period: { start: string; end: string };
+  sources: string[];
+  charges_issued: number;
+  /** Sources skipped because they were billed already. A rerun says so. */
+  already_billed: number;
+  issued: {
+    charge_id: string;
+    site_id: string;
+    charge_type: ChargeType;
+    source_id: string;
+    amount: string;
+    vat_amount: string;
+  }[];
+  /** Sources that could not be billed, each with the reason. Never a count. */
+  problems: { charge_type: ChargeType; source_id: string; reason: string }[];
+}
+
+export async function runBilling(
+  client: ApiClient,
+  body: BillingRunBody = {},
+  options: RequestOptions = {},
+): Promise<BillingRunResult> {
+  const response = await client.post<BillingRunResult>('/billing/run', body, options);
+  return response.data;
+}
+
+export interface FinancialDashboard {
+  period: { from: string | null; to: string | null };
+  receivables: {
+    outstanding_balance: string;
+    by_site: { site_id: string; site_name: string; outstanding_balance: string }[];
+  };
+  charges: {
+    by_type: {
+      charge_type: string;
+      status: string;
+      charge_count: number;
+      net_total: string;
+      vat_total: string;
+    }[];
+  };
+  expenses: {
+    total: string;
+    by_category: { category_name: string; total: string; expense_count: number }[];
+  };
+  credit_notes: { issued_total: string; issued_count: number };
+}
+
+/**
+ * The figures the documents define, and no others.
+ *
+ * There is no margin, no revenue recognition and no trend here because no
+ * document defines one. A number nobody specified is a number nobody can
+ * check, and it would be read as fact the moment it appeared on a screen.
+ */
+export async function getFinancialDashboard(
+  client: ApiClient,
+  params: { from?: string | undefined; to?: string | undefined } = {},
+  options: RequestOptions = {},
+): Promise<FinancialDashboard> {
+  const response = await client.get<FinancialDashboard>('/financial-dashboard', {
+    ...options,
+    query: { ...params },
+  });
+  return response.data;
+}
+
+/** Re-exported so a screen can type a page of charges without two imports. */
+export type ChargeList = ListResult<ChargeSummary>;

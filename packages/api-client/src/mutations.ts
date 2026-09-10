@@ -160,6 +160,30 @@ export async function confirmTicketAttachment(
   return response.data;
 }
 
+/**
+ * Cancels a visit.
+ *
+ * A thin alias for the status route: the server delegates it to the same
+ * handler with `cancelled`, so the cancellation window and the role rules in
+ * STATE_MACHINES.md §2 are enforced in exactly one place. The reason is
+ * accepted by the schema and not persisted anywhere, so a screen should not
+ * promise the customer it was recorded.
+ */
+export async function cancelVisit(
+  client: ApiClient,
+  visitId: string,
+  body: { reason?: string | null; client_change_id?: string | null } = {},
+  options: RequestOptions = {},
+): Promise<{ id: string; site_id: string; status: VisitStatus; version: number }> {
+  const response = await client.post<{
+    id: string;
+    site_id: string;
+    status: VisitStatus;
+    version: number;
+  }>(`/visits/${visitId}/cancel`, body, withKey(body, options));
+  return response.data;
+}
+
 export interface UpdateVisitStatusBody {
   status: VisitStatus;
   expected_version?: number | null;

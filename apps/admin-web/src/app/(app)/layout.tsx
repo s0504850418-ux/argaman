@@ -1,39 +1,157 @@
 import Link from 'next/link';
 
-/**
- * Admin shell navigation. Sections exist from the start so vertical slices can
- * land into a real place in the interface instead of a scratch page; each one
- * is filled in by its own phase.
- */
-const NAV_SECTIONS = [
-  { href: '/dashboard', label: 'לוח בקרה' },
-  { href: '/customers', label: 'לקוחות ואתרים' },
-  { href: '/scheduling', label: 'לוח ביקורים' },
-  { href: '/tickets', label: 'קריאות' },
-  { href: '/approvals', label: 'אישורים' },
-  { href: '/finance', label: 'כספים' },
-  { href: '/notifications', label: 'התראות' },
-] as const;
+import type { EmployeeRole } from '@argaman/shared-types';
 
-export default function AppLayout({ children }: { children: React.ReactNode }) {
+import { asEmployee, currentActor } from '@/lib/actor';
+import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
+
+export const dynamic = 'force-dynamic';
+
+const ALL_STAFF: readonly EmployeeRole[] = [
+  'owner_admin',
+  'senior_technician',
+  'office_staff',
+  'technician',
+];
+const OFFICE: readonly EmployeeRole[] = ['owner_admin', 'office_staff'];
+const OFFICE_AND_SENIOR: readonly EmployeeRole[] = [
+  'owner_admin',
+  'senior_technician',
+  'office_staff',
+];
+const MANAGEMENT: readonly EmployeeRole[] = ['owner_admin'];
+
+interface NavItem {
+  href: string;
+  label: string;
+  /** The roles the matrix lets through to the screen behind this link. */
+  roles: readonly EmployeeRole[];
+}
+
+interface NavGroup {
+  title: string;
+  items: readonly NavItem[];
+}
+
+/**
+ * The shell's navigation, filtered by what the signed-in role may reach.
+ *
+ * The role lists mirror `PERMISSION_MATRIX.md` and exist to keep the interface
+ * honest rather than to enforce anything: a link nobody may follow is a link
+ * that produces a refusal, and a screen full of those teaches the office to
+ * ignore refusals. The API and RLS still decide, twice, whatever is on screen.
+ */
+const NAV_GROUPS: readonly NavGroup[] = [
+  {
+    title: 'עבודה',
+    items: [
+      { href: '/dashboard', label: 'לוח בקרה', roles: OFFICE_AND_SENIOR },
+      { href: '/scheduling', label: 'לוח ביקורים', roles: OFFICE_AND_SENIOR },
+      { href: '/tickets', label: 'קריאות', roles: ALL_STAFF },
+      { href: '/sos', label: 'קריאות חירום', roles: ALL_STAFF },
+      { href: '/approvals', label: 'אישורי חריגה', roles: OFFICE_AND_SENIOR },
+      { href: '/quotes', label: 'הצעות מחיר', roles: OFFICE },
+    ],
+  },
+  {
+    title: 'לקוחות',
+    items: [
+      { href: '/customers', label: 'לקוחות ואתרים', roles: OFFICE_AND_SENIOR },
+      { href: '/customer-users', label: 'משתמשי לקוח', roles: OFFICE },
+    ],
+  },
+  {
+    title: 'כספים',
+    items: [
+      { href: '/finance', label: 'חיובים ותשלומים', roles: MANAGEMENT },
+      { href: '/expenses', label: 'הוצאות', roles: MANAGEMENT },
+    ],
+  },
+  {
+    title: 'מערכת',
+    items: [
+      { href: '/notifications', label: 'התראות', roles: ALL_STAFF },
+      { href: '/checklists', label: 'רשימות בדיקה', roles: ALL_STAFF },
+      { href: '/employees', label: 'צוות', roles: OFFICE_AND_SENIOR },
+      { href: '/audit', label: 'יומן פעולות', roles: MANAGEMENT },
+    ],
+  },
+];
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const actor = await currentActor();
+  const employee = asEmployee(actor);
+  const role = employee?.role;
+
   return (
     <div className="flex min-h-screen">
-      <nav className="w-56 shrink-0 border-e border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="mb-6 text-lg font-semibold tracking-tight">ארגמן</div>
-        <ul className="space-y-1">
-          {NAV_SECTIONS.map((section) => (
-            <li key={section.href}>
-              <Link
-                href={section.href}
-                className="block rounded-md px-3 py-2 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              >
-                {section.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
+      <nav className="w-60 shrink-0 border-e border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="mb-1 text-lg font-semibold tracking-tight">ארגמן</div>
+        <div className="mb-5 text-xs text-neutral-500 dark:text-neutral-400">
+          {employee === null
+            ? 'לא מזוהה'
+            : `${employee.full_name} · ${EMPLOYEE_ROLE_LABELS[employee.role]}`}
+        </div>
+
+        <form action="/search" className="mb-5">
+          <input
+            name="q"
+            type="search"
+            placeholder="חיפוש"
+            aria-label="חיפוש כללי"
+            className="w-full rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+          />
+        </form>
+
+        {NAV_GROUPS.map((group) => {
+          const visible = group.items.filter(
+            (item) => role !== undefined && item.roles.includes(role),
+          );
+          if (visible.length === 0) return null;
+
+          return (
+            <div key={group.title} className="mb-4">
+              <div className="mb-1 px-3 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                {group.title}
+              </div>
+              <ul className="space-y-0.5">
+                {visible.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      className="block rounded-md px-3 py-1.5 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </nav>
-      <main className="flex-1 p-8">{children}</main>
+
+      <main className="flex-1 p-8">
+        {actor !== null && employee === null ? <CustomerNotice /> : children}
+      </main>
     </div>
+  );
+}
+
+/**
+ * A customer identity that reached the Admin interface.
+ *
+ * Their own portal is a different application. Rendering the staff screens for
+ * them would produce a wall of refusals from the API, which is correct but
+ * unreadable; saying so plainly is better.
+ */
+function CustomerNotice() {
+  return (
+    <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-900 dark:bg-amber-950">
+      <p className="font-medium text-amber-900 dark:text-amber-200">ממשק זה מיועד לצוות ארגמן.</p>
+      <p className="mt-1 text-amber-800 dark:text-amber-300">
+        החשבון שלכם הוא חשבון לקוח. השירותים ללקוחות זמינים באפליקציית הלקוח.
+      </p>
+    </section>
   );
 }

@@ -1,0 +1,566 @@
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+
+import { ApiClientError } from '@argaman/api-client';
+
+import { ERROR_LABELS } from '@/lib/labels';
+
+/**
+ * The whole visual vocabulary of the Admin interface, in one file.
+ *
+ * Every screen is written in terms of these pieces and none of them writes a
+ * Tailwind class of its own. That is the point: the Argaman design system has
+ * not been decided yet, and when it is, this file changes and the twenty
+ * screens that compose it do not. A screen that reached for its own colour
+ * would be a screen that has to be rewritten twice.
+ *
+ * Everything here is a server component. Nothing holds state, nothing is
+ * interactive beyond a link or a form submission, and no `use client`
+ * directive appears anywhere in the interface — the session and the access
+ * token stay on the server, which is the arrangement the app was built with
+ * and not something to relax for a nicer widget.
+ *
+ * Right-to-left is structural rather than a stylesheet override: the document
+ * carries `dir="rtl"` and every spacing utility here is logical (`ms-`, `me-`,
+ * `border-e`, `text-start`), so nothing needs mirroring by hand.
+ */
+
+// ---------------------------------------------------------------------------
+// Page structure
+// ---------------------------------------------------------------------------
+
+export function PageHeader({
+  title,
+  description,
+  backHref,
+  backLabel,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  backHref?: string;
+  backLabel?: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="mb-6">
+      {backHref !== undefined && (
+        <Link href={backHref} className="text-sm text-violet-700 dark:text-violet-400">
+          {backLabel ?? 'חזרה'}
+        </Link>
+      )}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {actions}
+      </div>
+      {description !== undefined && (
+        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
+      )}
+    </header>
+  );
+}
+
+export function Section({
+  title,
+  description,
+  children,
+  actions,
+}: {
+  title?: string;
+  description?: string;
+  children: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <section className="mt-6">
+      {(title !== undefined || actions !== undefined) && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          {title !== undefined && <h2 className="text-sm font-semibold">{title}</h2>}
+          {actions}
+        </div>
+      )}
+      {description !== undefined && (
+        <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Card({ children }: { children: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+      {children}
+    </div>
+  );
+}
+
+export function CardGrid({ children }: { children: ReactNode }) {
+  return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
+}
+
+/** One headline number. The dashboard is made of these. */
+export function Stat({
+  label,
+  value,
+  hint,
+  href,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  href?: string;
+}) {
+  const body = (
+    <>
+      <div className="text-sm text-neutral-600 dark:text-neutral-400">{label}</div>
+      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+      {hint !== undefined && (
+        <div className="mt-1 text-xs text-neutral-500 dark:text-neutral-500">{hint}</div>
+      )}
+    </>
+  );
+
+  if (href === undefined) return <Card>{body}</Card>;
+
+  return (
+    <Link
+      href={href}
+      className="block rounded-lg border border-neutral-200 bg-white p-4 hover:border-violet-400 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-violet-700"
+    >
+      {body}
+    </Link>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------
+
+export function Field({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs text-neutral-500 dark:text-neutral-400">{label}</dt>
+      <dd className="mt-0.5 text-sm">{value}</dd>
+    </div>
+  );
+}
+
+export function FieldGrid({ children }: { children: ReactNode }) {
+  return <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">{children}</dl>;
+}
+
+export type Tone = 'neutral' | 'positive' | 'warning' | 'danger' | 'info';
+
+const TONE_CLASSES: Readonly<Record<Tone, string>> = {
+  neutral: 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
+  positive: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300',
+  warning: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300',
+  danger: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
+  info: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300',
+};
+
+export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Tone }) {
+  return (
+    <span
+      className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${TONE_CLASSES[tone]}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+/**
+ * The tone a status is shown in.
+ *
+ * Gathered here so one idea of "this needs attention" runs through every
+ * screen: a ticket waiting, an overage waiting and a delivery that failed all
+ * look the same amount of urgent wherever they appear.
+ */
+const STATUS_TONES: Readonly<Record<string, Tone>> = {
+  open: 'warning',
+  pending: 'warning',
+  pending_customer_approval: 'warning',
+  pending_manual_approval: 'warning',
+  uploaded: 'warning',
+  validated: 'info',
+  previewed: 'info',
+  confirmed: 'info',
+  assigned_to_visit: 'info',
+  scheduled: 'info',
+  in_progress: 'info',
+  claimed: 'info',
+  en_route: 'info',
+  escalated: 'danger',
+  sos: 'danger',
+  high: 'warning',
+  failed: 'danger',
+  rejected: 'danger',
+  declined: 'danger',
+  cancelled: 'neutral',
+  incomplete: 'danger',
+  unpaid: 'warning',
+  disabled: 'neutral',
+  frozen: 'neutral',
+  done: 'positive',
+  completed: 'positive',
+  resolved: 'positive',
+  approved: 'positive',
+  accepted: 'positive',
+  management_reviewed: 'positive',
+  paid: 'positive',
+  imported: 'positive',
+  active: 'positive',
+  delivered: 'positive',
+  sent: 'info',
+  pass: 'positive',
+  fail: 'danger',
+  not_applicable: 'neutral',
+};
+
+export function StatusBadge({ status, label }: { status: string; label: string }) {
+  return <Badge label={label} tone={STATUS_TONES[status] ?? 'neutral'} />;
+}
+
+// ---------------------------------------------------------------------------
+// Tables
+// ---------------------------------------------------------------------------
+
+export interface Column<T> {
+  header: string;
+  cell: (row: T) => ReactNode;
+  /** Right-aligned numerals for money and counts, so columns line up. */
+  numeric?: boolean;
+}
+
+export function DataTable<T>({
+  columns,
+  rows,
+  rowKey,
+  empty,
+}: {
+  columns: readonly Column<T>[];
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  empty: string;
+}) {
+  if (rows.length === 0) return <EmptyState label={empty} />;
+
+  return (
+    <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+      <table className="w-full border-collapse text-sm">
+        <thead className="bg-neutral-50 dark:bg-neutral-900">
+          <tr>
+            {columns.map((column) => (
+              <th key={column.header} className="p-2 text-start font-medium whitespace-nowrap">
+                {column.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={rowKey(row)}
+              className="border-t border-neutral-100 bg-white hover:bg-neutral-50 dark:border-neutral-900 dark:bg-neutral-950 dark:hover:bg-neutral-900"
+            >
+              {columns.map((column) => (
+                <td
+                  key={column.header}
+                  className={column.numeric === true ? 'p-2 tabular-nums' : 'p-2'}
+                >
+                  {column.cell(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function EmptyState({ label }: { label: string }) {
+  return (
+    <p className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
+      {label}
+    </p>
+  );
+}
+
+export function RowLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link href={href} className="text-violet-700 hover:underline dark:text-violet-400">
+      {label}
+    </Link>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Filters
+// ---------------------------------------------------------------------------
+
+export interface FilterOption {
+  href: string;
+  label: string;
+  active: boolean;
+}
+
+export function FilterTabs({ options }: { options: readonly FilterOption[] }) {
+  return (
+    <nav className="mb-4 flex flex-wrap gap-2 text-sm">
+      {options.map((option) => (
+        <Link
+          key={option.href}
+          href={option.href}
+          className={
+            option.active
+              ? 'rounded-md bg-neutral-900 px-3 py-1 text-white dark:bg-neutral-100 dark:text-neutral-900'
+              : 'rounded-md border border-neutral-300 px-3 py-1 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+          }
+        >
+          {option.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Forms
+// ---------------------------------------------------------------------------
+
+const CONTROL_CLASS =
+  'w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-800';
+
+export function FormCard({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  description?: string;
+  action: (formData: FormData) => Promise<void>;
+  children: ReactNode;
+}) {
+  return (
+    <form
+      action={action}
+      className="space-y-3 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+    >
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {description !== undefined && (
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">{description}</p>
+      )}
+      {children}
+    </form>
+  );
+}
+
+export function TextField({
+  name,
+  label,
+  type = 'text',
+  required = false,
+  defaultValue,
+  placeholder,
+  hint,
+}: {
+  name: string;
+  label: string;
+  type?: 'text' | 'date' | 'number' | 'email' | 'search';
+  required?: boolean;
+  defaultValue?: string;
+  placeholder?: string;
+  hint?: string;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="mb-1 block">{label}</span>
+      <input
+        name={name}
+        type={type}
+        required={required}
+        defaultValue={defaultValue}
+        placeholder={placeholder}
+        className={CONTROL_CLASS}
+      />
+      {hint !== undefined && (
+        <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>
+      )}
+    </label>
+  );
+}
+
+export function TextAreaField({
+  name,
+  label,
+  required = false,
+  rows = 3,
+  defaultValue,
+}: {
+  name: string;
+  label: string;
+  required?: boolean;
+  rows?: number;
+  defaultValue?: string;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="mb-1 block">{label}</span>
+      <textarea
+        name={name}
+        required={required}
+        rows={rows}
+        defaultValue={defaultValue}
+        className={CONTROL_CLASS}
+      />
+    </label>
+  );
+}
+
+export function SelectField({
+  name,
+  label,
+  options,
+  defaultValue,
+  required = false,
+}: {
+  name: string;
+  label: string;
+  options: readonly { value: string; label: string }[];
+  defaultValue?: string;
+  required?: boolean;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="mb-1 block">{label}</span>
+      <select name={name} defaultValue={defaultValue} required={required} className={CONTROL_CLASS}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function CheckboxField({
+  name,
+  value,
+  label,
+  defaultChecked = false,
+}: {
+  name: string;
+  value: string;
+  label: string;
+  defaultChecked?: boolean;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" name={name} value={value} defaultChecked={defaultChecked} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+export function HiddenField({ name, value }: { name: string; value: string }) {
+  return <input type="hidden" name={name} value={value} />;
+}
+
+export function SubmitButton({
+  label,
+  tone = 'primary',
+}: {
+  label: string;
+  tone?: 'primary' | 'danger';
+}) {
+  return (
+    <button
+      type="submit"
+      className={
+        tone === 'danger'
+          ? 'rounded-md bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800'
+          : 'rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900'
+      }
+    >
+      {label}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Failure
+// ---------------------------------------------------------------------------
+
+/**
+ * What the API said, rather than a generic apology.
+ *
+ * The messages the API returns are written to be shown to a person
+ * (API_CONTRACTS.md §2), so they are shown. The request id goes with them,
+ * because that is what turns a telephone call about "an error" into a line in
+ * a server log.
+ */
+export function ErrorPanel({ error }: { error: unknown }) {
+  const apiError = error instanceof ApiClientError ? error : null;
+
+  return (
+    <section className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm dark:border-red-900 dark:bg-red-950">
+      <p className="font-medium text-red-800 dark:text-red-300">
+        {apiError?.message ?? 'אירעה שגיאה בטעינת הנתונים.'}
+      </p>
+      {apiError?.requestId !== undefined && (
+        <p className="mt-1 text-xs text-red-700 dark:text-red-400">
+          מזהה בקשה: {apiError.requestId}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A refusal a form came back with.
+ *
+ * Forms report failure through the query string rather than through client
+ * state, because the whole interface is server-rendered and a redirect is the
+ * only thing a server action can hand back without turning the page into a
+ * client component.
+ */
+export function FormError({ code }: { code: string | undefined }) {
+  if (code === undefined || code === '') return null;
+
+  return (
+    <p className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+      {ERROR_LABELS[code] ?? 'הפעולה נכשלה.'}
+    </p>
+  );
+}
+
+/** Says a thing was done, after a redirect back to the same screen. */
+export function FormSuccess({ message }: { message: string | undefined }) {
+  if (message === undefined || message === '') return null;
+
+  return (
+    <p className="rounded-md bg-green-50 p-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-300">
+      {message}
+    </p>
+  );
+}
+
+/**
+ * A note that an area is deliberately unbuilt, with the reason.
+ *
+ * Used where an endpoint exists but a business decision or a credential does
+ * not — an empty screen with no explanation reads as a bug, and the office
+ * should be able to see that somebody knows.
+ */
+export function BlockedNotice({ title, detail }: { title: string; detail: string }) {
+  return (
+    <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-900 dark:bg-amber-950">
+      <p className="font-medium text-amber-900 dark:text-amber-200">{title}</p>
+      <p className="mt-1 text-amber-800 dark:text-amber-300">{detail}</p>
+    </section>
+  );
+}
