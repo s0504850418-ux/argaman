@@ -60,7 +60,8 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
 
 All of them are external. None is a business decision; none is a code defect.
 
-1. No Supabase Staging project exists.
+1. Supabase Staging exists (ref `rxupwboaoqxcndmhusiy`) but is not yet configured: no
+   buckets, no auth settings, no access token.
 2. No Vercel project, no Sentry project, no Expo account.
 3. No notification provider credentials, so push, e-mail, SMS and WhatsApp have
    adapters and no way to send.
@@ -69,8 +70,9 @@ All of them are external. None is a business decision; none is a code defect.
 
 ## Current next task
 
-The owner creates the Supabase Staging project. See `STAGING_RUNBOOK.md` step
-2. Everything after it is blocked on it.
+The owner configures the Supabase Staging project: both private storage
+buckets, the three auth settings, and a personal access token for CI. See
+`STAGING_RUNBOOK.md` step 3.
 
 ## Instructions for a new session
 

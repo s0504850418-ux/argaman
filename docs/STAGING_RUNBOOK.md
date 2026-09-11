@@ -69,7 +69,23 @@ a deploy.
 
 ---
 
-# Step 2 — Supabase Staging project ← **the current next action**
+# Step 2 — Supabase Staging project — **DONE 2026-09-11**
+
+| | |
+|---|---|
+| Project | `argaman-staging` |
+| Ref | `rxupwboaoqxcndmhusiy` |
+| URL | `https://rxupwboaoqxcndmhusiy.supabase.co` |
+| Region | Central EU, Frankfurt |
+| Status | Healthy |
+
+Neither the ref nor the URL is a secret: the URL is compiled into every client
+bundle by design. The database password was never reported and is not recorded
+anywhere in this repository.
+
+**Still to confirm:** the PostgreSQL major version. It is checked in step 3.
+
+<details><summary>The original instructions, kept for the Production project</summary>
 
 **[OWNER]** At `https://supabase.com/dashboard`:
 
@@ -97,11 +113,14 @@ version it actually got. **Do not report the password or any key.**
 
 **[VERIFY]** The project reaches "Active healthy" in the dashboard.
 
+</details>
+
 ---
 
-# Step 3 — Supabase settings, buckets and a token
+# Step 3 — Supabase settings, buckets and a token ← **the current next action**
 
-All dashboard work. **[OWNER]** throughout.
+All dashboard work, all of it in the project from step 2. **[OWNER]**
+throughout.
 
 **3a. Auth settings.** None of these is a credential.
 
@@ -110,7 +129,7 @@ All dashboard work. **[OWNER]** throughout.
 | Auth → Email → Confirm email | on |
 | Auth → Sessions → Access token expiry | 3600 seconds |
 | Auth → Sessions → Refresh token rotation | on |
-| Auth → URL Configuration → Site URL | the Vercel URL, once step 4 exists |
+| Auth → URL Configuration → Site URL | **deferred to step 4** — it is the Vercel URL, which does not exist yet |
 
 **3b. Storage buckets.** `supabase/config.toml` describes buckets for the local
 stack only and is never applied to a hosted project, so both are created by
@@ -124,7 +143,13 @@ hand. **Both private.** A public bucket would undo the whole signed-URL design.
 **3c. Access token.** Supabase → Account → Access Tokens → generate one for CI.
 Keep the tab open; it is shown once.
 
-**[VERIFY]** Both buckets exist and both are listed as private.
+**3d. PostgreSQL version.** Settings → Database, or Settings → Infrastructure.
+Read the major version off the page.
+
+**[VERIFY]** Both buckets exist, both are listed as private, and the PostgreSQL
+major version is **17**. If it is 15, stop and report it: every migration in
+this repository has only ever been applied to 17, and Staging finding that out
+during a deploy is the surprise Staging exists to prevent.
 
 ---
 

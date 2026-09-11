@@ -129,7 +129,7 @@ before serious external demos. The interface today is deliberately plain.
 
 | Blocker | Blocks |
 |---|---|
-| No Supabase Staging project | The database, Auth, Storage, the Edge Function, and every URL the mobile apps compile in |
+| Supabase Staging **exists** as of 2026-09-11 | Not a blocker any more. Its buckets, auth settings and access token are still to be configured |
 | No Vercel project | The Admin web deployment, and therefore Playwright |
 | No Sentry project | Error reporting. Failures are logged and not reported |
 | No Expo account | `eas.json` cannot be written; it needs project ids Expo assigns. Both mobile builds, and Maestro |
@@ -146,15 +146,16 @@ In order. Each is blocked by the one above it. Full instructions in
 `STAGING_RUNBOOK.md`, tracking in `EXTERNAL_SETUP_CHECKLIST.md`.
 
 1. ~~Create the GitHub repository and push~~ — **done 2026-09-11**
-2. **Create the Supabase Staging project** ← the current next action
-3. Put the seventeen named secrets into GitHub, and two into Supabase
-4. Create the Vercel project
-5. Approve the first Staging deploy
-6. Create the six test accounts, one per role
-7. Run Playwright against Staging
-8. Perform the restore drill
-9. Create the Sentry project
-10. Create the Expo account, then the mobile builds
+2. ~~Create the Supabase Staging project~~ — **done 2026-09-11**, ref `rxupwboaoqxcndmhusiy`, Frankfurt, Healthy
+3. **Configure the project: auth settings, both private buckets, an access token** ← the current next action
+4. Put the seventeen named secrets into GitHub, and two into Supabase
+5. Create the Vercel project
+6. Approve the first Staging deploy
+7. Create the six test accounts, one per role
+8. Run Playwright against Staging
+9. Perform the restore drill
+10. Create the Sentry project
+11. Create the Expo account, then the mobile builds
 
 ---
 
@@ -163,6 +164,7 @@ In order. Each is blocked by the one above it. Full instructions in
 | Date | Change |
 |---|---|
 | 2026-09-11 | Two migrations shared a version prefix; renamed, and a unit test now holds the property. It would have failed the first hosted `supabase db push` |
+| 2026-09-11 | Supabase Staging project created: `argaman-staging`, Frankfurt, ref `rxupwboaoqxcndmhusiy` |
 | 2026-09-11 | GitHub remote connected, `main` pushed |
 | 2026-09-10 | SOS pricing rewritten to the confirmed rule: the package sets the hourly rate, billing is proportional, no rounding, no minimum |
 | 2026-09-10 | Five adversarial-review defects fixed, each with a regression test |

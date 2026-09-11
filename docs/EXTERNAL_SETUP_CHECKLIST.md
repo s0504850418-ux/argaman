@@ -40,12 +40,13 @@ An item can carry two marks. Most owner actions unblock an automatable one.
 
 | Item | Status |
 |---|---|
-| Supabase account | **REQUIRES OWNER ACTION** |
-| Organization `Argaman`, free plan | **REQUIRES OWNER ACTION** |
-| Project `argaman-staging`, Frankfurt `eu-central-1`, PostgreSQL 17 | **REQUIRES OWNER ACTION** ← **the current next action** |
-| Database password chosen and stored in a password manager | **REQUIRES OWNER ACTION** |
-| Personal access token for the CLI | **REQUIRES OWNER ACTION** |
-| Auth settings: confirm e-mail on, access token expiry 3600 s, refresh rotation on, site URL | **REQUIRES OWNER ACTION** — dashboard only, none of these is a credential |
+| Supabase account | **DONE** (2026-09-11) |
+| Organization and free plan | **DONE** (2026-09-11) |
+| Project `argaman-staging`, Frankfurt, ref `rxupwboaoqxcndmhusiy` | **DONE** (2026-09-11), Healthy |
+| PostgreSQL major version confirmed as 17 | **REQUIRES OWNER ACTION** — read it off Settings → Database. Not yet reported |
+| Database password chosen and stored in a password manager | **DONE** (2026-09-11), never reported here |
+| Personal access token for the CLI | **REQUIRES OWNER ACTION** ← **part of the current next action** |
+| Auth settings: confirm e-mail on, access token expiry 3600 s, refresh rotation on | **REQUIRES OWNER ACTION** ← **part of the current next action**. Dashboard only, none is a credential. The site URL waits for Vercel |
 | Storage bucket `ticket-attachments`, **private**, 15 MiB, image and PDF MIME allow-list | **REQUIRES OWNER ACTION** — `supabase/config.toml` describes buckets for the local stack only and is never applied to a hosted project |
 | Storage bucket `expense-imports`, **private**, 15 MiB, spreadsheet and CSV allow-list | **REQUIRES OWNER ACTION** |
 | Apply migrations | **AUTOMATABLE** by the pipeline, once the secrets exist |
