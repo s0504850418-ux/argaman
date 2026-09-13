@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "ARGAMAN",
+    "slug": "argaman",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "argaman",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "co.il.argaman.app"
+    },
+    "android": {
+      "package": "co.il.argaman.app",
+      "edgeToEdgeEnabled": true
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      "expo-camera",
+      "expo-image-picker"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "argamanEnv": "local"
+    }
+  }
+}

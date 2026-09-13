@@ -65,7 +65,7 @@ Purpose: the single gate to check before running the first migration / writing t
 
 | Layer | Choice | Why |
 |---|---|---|
-| Monorepo/package manager | **pnpm workspaces** | Fast, disk-efficient, strong monorepo support; single repo with `apps/admin-web`, `apps/technician-app`, `apps/customer-app`, `packages/shared-types`, `supabase/`. |
+| Monorepo/package manager | **pnpm workspaces** | Fast, disk-efficient, strong monorepo support; single repo with `apps/admin-web`, `apps/mobile-app` (one role-aware app since 2026-09-13 — `DECISIONS.md` §18; two apps before that), `packages/shared-types`, `supabase/`. |
 | Admin/Desktop | **Next.js + Tailwind CSS + shadcn/ui** | Strong TypeScript support, easy deploy, large ecosystem — solo-maintainable, matches the "Desktop-friendly web interface" requirement from Doc 1. |
 | Technician + Customer apps | **React Native + Expo** (already decided earlier) | Cross-platform installable apps without maintaining two native codebases; Expo Router for navigation. |
 | Backend/API | **Supabase Edge Functions (Deno + TypeScript)** | Keeps the entire backend inside one platform (fewer moving parts, no separate server to operate) — directly serves the "no DevOps team" requirement from Doc 1/Doc 2. Business-logic-sensitive endpoints only (pricing, overage, SOS, approvals, notifications, imports); simple reads go direct through the Supabase client + RLS. |

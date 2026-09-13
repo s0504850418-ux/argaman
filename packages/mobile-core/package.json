@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Session, secure storage and API wiring shared by the Technician and Customer apps.",
+  "description": "Session, secure storage, role surfaces and API wiring for the mobile app.",
   "exports": {
     ".": "./src/index.ts"
   },

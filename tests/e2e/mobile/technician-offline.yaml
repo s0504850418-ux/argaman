@@ -10,8 +10,11 @@
 # That is what this flow is for, and it is why it belongs on a real handset
 # rather than a simulator: airplane mode on a simulator is a setting, and on a
 # phone it is a radio.
+#
+# The strings below are the ones the screens render. A label change is a change
+# here too.
 
-appId: co.il.argaman.argamantechnician
+appId: co.il.argaman.app
 env:
   EMAIL: ${MAESTRO_TECHNICIAN_EMAIL}
   PASSWORD: ${MAESTRO_TECHNICIAN_PASSWORD}
@@ -30,37 +33,42 @@ env:
 # Let the rolling window download before the network is taken away: the spec
 # caches today plus two days, and what was never fetched cannot be worked on.
 - assertVisible:
-    text: 'היום שלי'
+    text: 'יום העבודה'
     timeout: 20000
-- tapOn: 'סנכרון'
+- tapOn: 'מצב סנכרון'
+- tapOn: 'סנכרון עכשיו'
 - assertVisible:
-    text: 'מסונכרן'
+    text: 'הכול מסונכרן.*'
     timeout: 30000
+- back
 
 - setAirplaneMode: enabled
 
 - tapOn:
     index: 0
-    text: '.*ביקור.*'
+    text: 'מתוכנן'
 - tapOn:
     index: 0
-    text: '.*'
-- tapOn: 'התחלת עבודה'
+    text: 'דחיפות'
+- tapOn: 'התחלת טיפול'
 
 # The change is legal offline and is queued, and the interface says so rather
 # than pretending it reached the server.
-- assertVisible: 'ממתין לסנכרון'
+- assertVisible: 'העדכון נשמר במכשיר ויישלח כשתהיה רשת.'
 
 # Force-quit mid-work: OFFLINE_SYNC_SPEC.md section 9 asks explicitly whether
-# the queue survives it.
+# the queue survives it. The banner on the day view is the answer.
 - stopApp
 - launchApp
-- assertVisible: 'ממתין לסנכרון'
+- assertVisible:
+    text: '.*ממתינים לסנכרון.*'
+    timeout: 20000
 
 - setAirplaneMode: disabled
-- tapOn: 'סנכרון'
+- tapOn: 'מצב סנכרון'
+- tapOn: 'סנכרון עכשיו'
 
 - assertVisible:
-    text: 'מסונכרן'
+    text: 'הכול מסונכרן.*'
     timeout: 60000
-- assertNotVisible: 'ממתין לסנכרון'
+- assertNotVisible: '.*ממתינים לסנכרון.*'

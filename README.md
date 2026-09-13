@@ -1,8 +1,7 @@
 # ARGAMAN
 
-Field-service management system: an Admin/Desktop web interface, an installed
-Technician app, an installed Customer app, and a Supabase backend behind all
-three.
+Field-service management system: one web application for staff and customers,
+one role-aware mobile app, and a Supabase backend behind both.
 
 > **Picking this up in a new session, human or otherwise? Read
 > [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md) first.** It is short, it
@@ -41,13 +40,12 @@ are kept current:
 ```
 apps/
   admin-web/         Next.js — management and office staff
-  technician-app/    Expo — technician, works offline
-  customer-app/      Expo — customer portal
+  mobile-app/        Expo — one app, three surfaces: field (works offline), portal, staff
 packages/
   shared-types/      Domain types, enums, error codes, the permission matrix as data
   shared-validation/ Zod schemas shared by server validation and client forms
   business-rules/    State machines, money, plan versioning, scheduling. Pure, no I/O
-  api-client/        Typed client for /api/v1, used by all three apps
+  api-client/        Typed client for /api/v1, used by both apps
   server-core/       Routing, auth middleware, services. Runs on Deno and under Vitest
 supabase/
   migrations/        The single source of schema truth
@@ -59,7 +57,7 @@ docs/                The frozen specification
 
 Workspace packages are consumed as TypeScript source rather than build output,
 so there is no intermediate build step to keep in sync and one definition of
-every type reaches the server, the web app and both mobile apps.
+every type reaches the server, the web app and the mobile app.
 
 ## Getting started
 
@@ -82,8 +80,7 @@ Then run whichever surface you are working on:
 
 ```bash
 pnpm --filter @argaman/admin-web dev
-pnpm --filter @argaman/technician-app start
-pnpm --filter @argaman/customer-app start
+pnpm --filter @argaman/mobile-app start
 ```
 
 ## Checks

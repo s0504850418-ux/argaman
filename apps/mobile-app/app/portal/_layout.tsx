@@ -1,0 +1,39 @@
+import { Stack } from 'expo-router';
+
+import { SurfaceGate } from '@/components/surface-gate';
+
+/**
+ * The customer portal.
+ *
+ * Every read here is scoped server-side to the sites this customer user may
+ * reach, so no screen filters by site: asking for "my tickets" and receiving
+ * only mine is a property of the API, not of a screen. Which of the two
+ * customer roles is holding the phone decides what is offered, and the API
+ * refuses the rest a second time.
+ */
+export default function PortalLayout() {
+  return (
+    <SurfaceGate surface="portal">
+      <Stack screenOptions={{ headerTitleAlign: 'center' }}>
+        <Stack.Screen name="index" options={{ title: 'ארגמן' }} />
+        <Stack.Screen name="tickets/index" options={{ title: 'הקריאות שלי' }} />
+        <Stack.Screen name="tickets/new" options={{ title: 'פתיחת קריאה' }} />
+        <Stack.Screen name="tickets/[id]" options={{ title: 'פרטי קריאה' }} />
+        <Stack.Screen name="visits" options={{ title: 'ביקורים' }} />
+        <Stack.Screen name="notifications" options={{ title: 'הודעות' }} />
+        <Stack.Screen name="sos/index" options={{ title: 'קריאות חירום' }} />
+        <Stack.Screen name="sos/new" options={{ title: 'פתיחת קריאת חירום' }} />
+        <Stack.Screen name="sos/[id]" options={{ title: 'קריאת חירום' }} />
+        <Stack.Screen name="approvals/index" options={{ title: 'אישורי תוספת זמן' }} />
+        <Stack.Screen name="approvals/[id]" options={{ title: 'בקשה לתוספת זמן' }} />
+        <Stack.Screen name="finance/index" options={{ title: 'חיובים ויתרה' }} />
+        <Stack.Screen name="finance/[siteId]/index" options={{ title: 'חיובי האתר' }} />
+        <Stack.Screen name="finance/[siteId]/[chargeId]" options={{ title: 'פרטי חיוב' }} />
+        <Stack.Screen name="plan/index" options={{ title: 'המסלול שלי' }} />
+        <Stack.Screen name="plan/[siteId]" options={{ title: 'מסלול האתר' }} />
+        <Stack.Screen name="team/index" options={{ title: 'משתמשים והרשאות' }} />
+        <Stack.Screen name="team/[id]" options={{ title: 'הרשאות משתמש' }} />
+      </Stack>
+    </SurfaceGate>
+  );
+}

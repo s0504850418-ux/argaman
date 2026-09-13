@@ -8,11 +8,8 @@ import {
   ACCOUNT_OWNER_ONLY,
   asCustomer,
   isAccountOwner,
-} from '../../apps/customer-app/src/lib/actor.ts';
-import {
-  awaitingDecision,
-  customerDecisionGate,
-} from '../../apps/customer-app/src/lib/approvals.ts';
+} from '../../apps/mobile-app/src/lib/actor.ts';
+import { awaitingDecision, customerDecisionGate } from '../../apps/mobile-app/src/lib/approvals.ts';
 
 /**
  * The one decision the customer app makes that costs money.

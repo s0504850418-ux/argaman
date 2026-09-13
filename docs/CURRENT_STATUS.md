@@ -54,7 +54,7 @@ Phases 1 to 18. The table in `IMPLEMENTATION_PLAN.md` carries one line each.
 | 14–16 Admin interface, customer app, hardening | done |
 | 17 CRM and the frozen decisions | done |
 | 18 SOS pricing | done |
-| 19 One mobile app | **in progress** — decided 2026-09-13 (`DECISIONS.md` §18); the two Expo apps merge into `apps/mobile-app` |
+| 19 One mobile app | done — `apps/mobile-app`: the field, portal and staff surfaces; the offline layer opens only for a field-role session (`DECISIONS.md` §18) |
 | 20 Customer web portal | **in progress** — decided 2026-09-13 (`DECISIONS.md` §19); the web application gains `/portal` for the customer roles |
 
 ## What is built
@@ -72,10 +72,10 @@ CRM leads, the pipeline, conversion to customer, and lead-owned quotes ·
 identity operations · the push device-token registry · rate limiting ·
 observability, health and readiness.
 
-Two client applications, as decided on 2026-09-13: one web application for
-staff and customers, and one role-aware mobile app. Until the alignment
-commits land, the tree still holds the earlier three shells — the Admin web,
-the technician app and the customer app.
+Two client applications: the web application — staff screens today, the
+customer portal in the next commit — and one role-aware mobile app with three
+surfaces, field, portal and staff, whose offline layer opens only for a
+field-role session.
 
 ## What is verified
 
@@ -98,7 +98,7 @@ See the blockers below and `TESTING_STATUS.md`.
 ### READY FOR STAGING: **YES**
 
 Everything a Staging deploy needs is in the repository: the schema and its
-migrations, the API and its two enforcement layers, three applications, the
+migrations, the API and its two enforcement layers, two applications, the
 pipelines, health and readiness endpoints, and a suite that runs from zero
 against a real database.
 
@@ -138,8 +138,8 @@ before serious external demos. The interface today is deliberately plain.
 | Supabase Staging **exists** as of 2026-09-11 | Not a blocker any more. Its buckets, auth settings and access token are still to be configured |
 | No Vercel project | The Admin web deployment, and therefore Playwright |
 | No Sentry project | Error reporting. Failures are logged and not reported |
-| No Expo account | `eas.json` cannot be written; it needs project ids Expo assigns. Both mobile builds, and Maestro |
-| No Apple Developer or Google Play account | Distribution of either mobile app |
+| No Expo account | `eas.json` cannot be written; it needs the project id Expo assigns. The mobile build, and Maestro |
+| No Apple Developer or Google Play account | Distribution of the mobile app |
 | No notification provider credentials | Push, e-mail, SMS and WhatsApp. All four have adapters and a worker; none can send |
 
 Deferring the notification providers costs nothing and blocks nothing: the

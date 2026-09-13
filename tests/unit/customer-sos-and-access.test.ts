@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { CustomerUserSummary, SosSummary } from '@argaman/api-client';
 
-import { destinationFor } from '../../apps/customer-app/src/lib/inbox.ts';
+import { destinationFor } from '../../apps/mobile-app/src/lib/inbox.ts';
 import {
   accessChanged,
   reachesEverySite,
   toggleSite,
-} from '../../apps/customer-app/src/lib/site-access.ts';
-import { missedArrivalTarget, sosTimeline } from '../../apps/customer-app/src/lib/sos-timeline.ts';
+} from '../../apps/mobile-app/src/lib/site-access.ts';
+import { missedArrivalTarget, sosTimeline } from '../../apps/mobile-app/src/lib/sos-timeline.ts';
 
 function sos(overrides: Partial<SosSummary> = {}): SosSummary {
   return {
@@ -100,14 +100,14 @@ describe('the state of an emergency call', () => {
 describe('where a notification leads', () => {
   it('opens the record the event was about', () => {
     expect(destinationFor({ related_entity_type: 'tickets', related_entity_id: 'ticket-1' })).toBe(
-      '/tickets/ticket-1',
+      '/portal/tickets/ticket-1',
     );
     expect(
       destinationFor({ related_entity_type: 'sos_requests', related_entity_id: 'sos-1' }),
-    ).toBe('/sos/sos-1');
+    ).toBe('/portal/sos/sos-1');
     expect(
       destinationFor({ related_entity_type: 'time_overages', related_entity_id: 'overage-1' }),
-    ).toBe('/approvals/overage-1');
+    ).toBe('/portal/approvals/overage-1');
   });
 
   it('opens nothing for an entity this app has no screen for', () => {

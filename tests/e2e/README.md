@@ -52,9 +52,10 @@ variable fails the run and names itself.
 Prerequisites, in order:
 
 1. Maestro on the machine: `curl -Ls https://get.maestro.mobile.dev | bash`.
-2. A build of each app installed on the target. `eas build --profile staging
-   --platform android` produces one; `eas build --profile staging --platform
-   ios` the other. See `docs/RELEASE.md` for the profiles.
+2. A build of the mobile app installed on the target, and always the custom
+   development build. `eas build --profile staging --platform android`
+   produces the Android one; `eas build --profile staging --platform ios` the
+   iOS one. See `docs/RELEASE.md` for the profiles.
 3. A device or emulator attached, with the app installed:
    - Android: a device over `adb`, or an emulator image.
    - iOS: a simulator, or a registered device for an internal TestFlight build.

@@ -2,7 +2,7 @@
   "name": "argaman-system",
   "version": "0.1.0",
   "private": true,
-  "description": "ARGAMAN — field-service management system (Admin web, Technician app, Customer app, Supabase backend).",
+  "description": "ARGAMAN — field-service management system (web application, mobile app, Supabase backend).",
   "license": "UNLICENSED",
   "packageManager": "pnpm@9.15.4",
   "engines": {

@@ -64,7 +64,8 @@ that would fail.
 Money arithmetic, business dates and the Asia/Jerusalem conversions, SOS
 pricing, overage tolerance, scheduling and visit generation, plan versioning,
 the notification rules, the API compatibility fixture, secret hygiene, the
-Admin screen helpers, the workbook parser, and the migration filename rules.
+Admin screen helpers, the mobile role surfaces and the offline gate, the
+workbook parser, and the migration filename rules.
 
 ### statemachine
 
@@ -154,8 +155,16 @@ no fallback base URL: a missing variable fails the run and names itself.
 
 - Flows: `tests/e2e/mobile/technician-day.yaml`,
   `technician-offline.yaml`, `customer-approval.yaml`.
-- Needs, in order: Maestro installed, an EAS build of each app on the target,
-  and a device or emulator with the app installed.
+- Needs, in order: Maestro installed, an EAS build of the one mobile app on
+  the target — the custom development build, always — and a device or
+  emulator with it installed. All three flows target `co.il.argaman.app`.
+- The flows assert the strings the screens render. They were rewritten on
+  2026-09-13 to the actual labels and field ids; before that they asserted
+  wording no screen had ever shown and tapped ids no field carried.
+- **Known gap the offline flow will hit:** a cold start with no network stops
+  at the identity error, because `GET /me` is what unlocks a surface and
+  nothing caches its answer. That predates the merge, and is recorded here
+  rather than fixed.
 - Blocked by the absence of an Expo account, which is what assigns the project
   ids `eas.json` needs.
 
@@ -167,7 +176,7 @@ no fallback base URL: a missing variable fails the run and names itself.
 |---|---|---|
 | No Docker on the development machine | Supabase Storage and the Edge Runtime cannot start locally | Storage is exercised through its port; the suite records the signing call rather than making it. **Signed URLs are unverified until Staging** |
 | No browser binaries | Playwright cannot run | Deferred to a machine with a network, against Staging |
-| No handset or simulator | Neither mobile app has ever started | Deferred to a real device |
+| No handset or simulator | The mobile app has never started | Deferred to a real device |
 | Windows file handles | See the flake below | Fixed |
 | No hosted project | Migrations have never been applied by the Supabase CLI to a hosted database, only by the harness | **This is the single biggest untested seam.** See the migration-version flake below |
 
@@ -220,7 +229,7 @@ All of it is green today, except the alignment line added on 2026-09-13.
 - [x] integration against real PostgreSQL with real RLS
 - [x] permissions, generated from the matrix
 - [x] offline scenario harness
-- [x] `pnpm run build` for all three applications
+- [x] `pnpm run build` for both applications
 - [x] secret scan: no tracked environment file with values, no key-shaped string
 - [x] migrations apply from zero, with unique version prefixes
 - [x] working tree clean, commit pushed
@@ -234,7 +243,7 @@ repository has never had:
 
 - [ ] The **full Playwright suite green against Staging.** This is the
       project's own stated Production gate and it is currently unmet.
-- [ ] The **Maestro flows green on a real device**, both apps.
+- [ ] The **Maestro flows green on a real device**, all three.
 - [ ] A **restore drill actually performed**, per `OPERATIONS.md` §2.5. An
       untested backup is a hope.
 - [ ] **Alerting exists and fires.** Every signal is emitted today and nothing

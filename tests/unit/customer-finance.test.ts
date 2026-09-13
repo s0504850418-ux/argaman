@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { ChargeSummary } from '@argaman/api-client';
 
-import { chargePeriod, isInCredit, unpaidCount } from '../../apps/customer-app/src/lib/charges.ts';
-import { hoursToMinutes, weekdayName } from '../../apps/customer-app/src/lib/plan.ts';
+import { chargePeriod, isInCredit, unpaidCount } from '../../apps/mobile-app/src/lib/charges.ts';
+import { hoursToMinutes, weekdayName } from '../../apps/mobile-app/src/lib/plan.ts';
 
 /**
  * Money and dates on a customer's phone.

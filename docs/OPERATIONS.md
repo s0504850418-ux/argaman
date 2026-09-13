@@ -111,8 +111,8 @@ irreversible until the data is known good.
    - one signed-in read per role through the API, which exercises RLS rather
      than trusting it.
 5. **Re-point the clients.** The Admin web and the Edge Functions take the new
-   project's URL and keys. **The mobile apps cannot be re-pointed remotely** —
-   their Supabase URL is compiled into the bundle. Restoring into a new project
+   project's URL and keys. **The mobile app cannot be re-pointed remotely** —
+   its Supabase URL is compiled into the bundle. Restoring into a new project
    therefore requires a mobile release, which takes app-store time. If the RTO
    matters more than the forensics, restore in place and accept the loss of
    evidence. This trade-off is the single most important line in this document.
@@ -207,7 +207,7 @@ a real outage risk:
 6. Revoke the old key.
 7. Record the date below.
 
-**How to rotate the anon key.** It is compiled into both mobile bundles, so
+**How to rotate the anon key.** It is compiled into the mobile bundle, so
 rotating it requires a mobile release and an adoption window. Treat it as a
 release, not as an operation: plan it, ship it, wait for adoption per
 `docs/RELEASE.md`, and only then revoke.
@@ -236,7 +236,7 @@ committed. If one does, rotate first and investigate second.
   carrying the request id, the method, the path, the frozen error code, the
   message, and a redacted cause. Supabase collects stdout into the project logs.
 - **Every request already carries a correlation id**, returned to the client in
-  `meta.request_id` and shown to a person on both mobile apps as the first eight
+  `meta.request_id` and shown to a person on the mobile app as the first eight
   characters. A support call quoting them finds the exact log line.
 - **Server-side faults only are reported** to Sentry, when a DSN is configured.
   A refused permission, a failed validation and a version conflict are the

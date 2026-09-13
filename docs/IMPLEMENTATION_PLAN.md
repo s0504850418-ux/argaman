@@ -34,17 +34,17 @@ separately; the two axes share numbers and not meanings.
 | 16. Hardening                        | done        | throttling, observability, the docs, and an honest readiness verdict |
 | 17. CRM and the frozen decisions     | done        | leads, conversion, lead quotes, SOS routing, push and identity |
 | 18. SOS pricing                      | done        | the package sets the hourly rate; billing is proportional to the actual duration |
-| 19. One mobile app                   | in progress | the technician and customer apps merge into one role-aware app; offline only for field roles (`DECISIONS.md` §18) |
+| 19. One mobile app                   | done        | `apps/mobile-app`: the field, portal and staff surfaces; offline only for field roles (`DECISIONS.md` §18) |
 | 20. Customer web portal              | in progress | the web application serves customers under `/portal`; one role-aware desktop surface (`DECISIONS.md` §19) |
 
 ---
 
 ## What exists today
 
-**One repository, five shared packages, three application shells.** Workspace
+**One repository, seven shared packages, two application shells.** Workspace
 packages are consumed as TypeScript source rather than build output, so one
-definition of every type reaches the Edge Functions, the Admin web app and both
-mobile apps with no intermediate build to keep in sync.
+definition of every type reaches the Edge Functions, the web application and
+the mobile app with no intermediate build to keep in sync.
 
 **The schema, with its rules in the database.** Money is `numeric(12,2)`
 throughout and no float column exists anywhere. Timestamps are all
@@ -61,8 +61,8 @@ hand-written, so the document and the enforcement cannot drift apart.
 
 **The business rules, shared.** State machines, money arithmetic, plan
 versioning, cancellation windows, overage tolerance and visit generation live in
-one pure package used by the server, the web forms and — when it is built — the
-technician app's offline queue. That last one is the reason they are shared: a
+one pure package used by the server, the web forms and the mobile app's
+offline queue. That last one is the reason they are shared: a
 change made with no signal has to be judged by the same rules as one made
 online.
 
@@ -685,7 +685,7 @@ permission is a reporter somebody mutes.
 a committed fixture that a test compares against, so a removed route or error
 code fails the build. The secret rules are now a test too: templates carry names
 only, nothing points off the developer's machine, and the service role key is
-read by nothing in the three application shells.
+read by nothing in the two application shells.
 
 **Three gaps the audit found, and closed.** The Admin interface had sign-in and
 no sign-out, which on a shared office computer is a session that ends when
@@ -838,7 +838,7 @@ the two pieces of real logic in it — the value formatters and the checklist it
 parser — have unit tests. The screens themselves are unexercised until a
 browser is available.
 
-**Device testing for both mobile apps.** Neither app has been run on a handset
+**Device testing for the mobile app.** It has never been run on a handset
 or a simulator here: Expo needs a device or an emulator image, and neither is
 available in this environment. The same substitutes apply — strict TypeScript,
 the typed client, and unit tests over every piece of logic that is not
@@ -847,12 +847,12 @@ the customer side: the signed photo links rendering inside `Image`, the
 Hebrew right-to-left layout at a phone's width, and the session surviving a
 backgrounded app whose token refresh timer was suspended.
 
-**Photographs on a customer's ticket.** The customer app shows the
+**Photographs on a customer's ticket.** The customer portal shows the
 technician's, and cannot add one. The upload path needs `expo-file-system` and
-`expo-image-manipulator`, which only the technician app depends on, and the
-frozen scope makes a photograph mandatory on completing work rather than on
-reporting a fault. Adding the two modules and reusing the existing pipeline is
-the whole of the work if the business wants it.
+`expo-image-manipulator`, which the one app now carries for the field surface,
+and the frozen scope makes a photograph mandatory on completing work rather
+than on reporting a fault. Reusing the existing pipeline from a portal screen
+is the whole of the work if the business wants it.
 
 **Credentials for WhatsApp, push, SMS and email.** Blocked locally and
 deliberately: `PRE_IMPLEMENTATION_CHECKLIST.md` section 4 and Doc 2 section

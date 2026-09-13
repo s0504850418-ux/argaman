@@ -19,12 +19,12 @@ Six, and every one of them is a place where something must be checked again.
 
 | # | Boundary | Crossed by | What is untrusted on the far side |
 |---|---|---|---|
-| 1 | Device to API | Every request from the Admin web, both apps | Everything: identity claims, ids, amounts, status transitions, file metadata |
+| 1 | Device to API | Every request from the web application and the mobile app | Everything: identity claims, ids, amounts, status transitions, file metadata |
 | 2 | API to database | Every handler | Nothing — but the connection is `service_role` and bypasses RLS, which is why boundary 1 is checked first |
 | 3 | Signed-in actor to another tenant | Any request naming a site id | The site id, always. Tenant scope is resolved server-side and never taken from the request |
 | 4 | API to object store | Upload and download signing | The declared MIME type and size, both re-checked; the storage key is derived server-side and never accepted |
 | 5 | API to notification provider | The dispatcher | The provider's availability and its response; nothing it returns is trusted as a business fact |
-| 6 | Device to its own local storage | The technician app's offline cache | The device itself: it may be lost, and the cache holds real customer data |
+| 6 | Device to its own local storage | The field surface's offline cache, on a technician's phone | The device itself: it may be lost, and the cache holds real customer data |
 
 The Admin web adds a seventh, narrower one: the browser never receives an access
 token at all. The session is an httpOnly cookie, every read happens on the
@@ -196,9 +196,10 @@ another app on a rooted device.
 - A day's cache is purged automatically 48 hours after that day has passed and
   synced, and everything is wiped on logout or when a remote disable is
   detected.
-- Nothing financial is cached. The customer app has no offline layer at all:
-  its content is approvals, balances and live emergency state, every one of
-  which the offline specification excludes.
+- Nothing financial is cached. The customer portal has no offline layer: the
+  store is never opened for a customer session — nor for the office or the
+  owner — and its content is approvals, balances and live emergency state,
+  every one of which the offline specification excludes.
 
 **What is still open.** A rooted or jailbroken device is not defended against
 and cannot be; the keychain is the boundary. Remote wipe depends on the device

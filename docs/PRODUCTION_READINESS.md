@@ -64,7 +64,7 @@ than checked by eye: the four committed templates carry names and non-secret
 local defaults only, no value points off the developer's machine, none looks
 like a key, `.env.*` stays ignored with the templates exempted back in, and the
 service role key is named by no client-side variable and read by nothing in the
-three application shells.
+two application shells.
 
 Ownership and the rotation procedure are in `docs/OPERATIONS.md` §3. The
 rotation log is empty because no production secret exists.
@@ -120,7 +120,7 @@ late-arrival compensation and goodwill waivers are recorded.
 | Upload security | **Complete**, with a stated limitation: the API never holds the bytes, so content sniffing beyond the declared type is the bucket's allow-list |
 | Audit logging, server-side only | **Complete.** Append-only enforced by grant, not by policy |
 | Secrets | **Complete** (§4) |
-| Offline data protection | **Complete.** Encrypted, keychain-held, rolling window, wiped on logout — and the wipe is now reachable, because the technician app had no sign-out |
+| Offline data protection | **Complete.** Encrypted, keychain-held, rolling window, wiped on logout — and the wipe is now reachable, because the field surface had no sign-out |
 | Dependency scanning | **Complete**, non-blocking in CI as the checklist specifies |
 | Logging without sensitive data | **Complete as of this phase**, and now enforced by test rather than by discipline |
 
@@ -185,8 +185,8 @@ Everything below is built and believed, not known.
 
 **Requires a real device:**
 
-- That either mobile app starts at all. Neither has run on a handset or a
-  simulator.
+- That the mobile app starts at all, and that each role lands on its surface.
+  It has never run on a handset or a simulator.
 - The Hebrew right-to-left layout at a phone's width.
 - The camera, the photograph pipeline, and the upload from a weak connection.
 - The encrypted SQLite database, and that it survives a force-quit.
@@ -219,7 +219,7 @@ Everything below is built and believed, not known.
 **READY FOR STAGING: YES.**
 
 Everything a Staging deploy needs is in the repository: the schema and its
-migrations, the API and its two enforcement layers, three applications, the
+migrations, the API and its two enforcement layers, two applications, the
 pipelines, the health and readiness endpoints, and a test suite that runs from
 zero against a real database. What Staging is *for* is the list above — it is
 where the unverified becomes known.

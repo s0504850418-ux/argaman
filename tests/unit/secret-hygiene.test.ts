@@ -31,8 +31,7 @@ function read(relative: string): string {
 const ENV_EXAMPLES = [
   '.env.example',
   'apps/admin-web/.env.example',
-  'apps/customer-app/.env.example',
-  'apps/technician-app/.env.example',
+  'apps/mobile-app/.env.example',
 ];
 
 /**
@@ -191,7 +190,7 @@ describe('the service role key', () => {
       }
     };
 
-    for (const app of ['apps/admin-web/src', 'apps/customer-app', 'apps/technician-app']) {
+    for (const app of ['apps/admin-web/src', 'apps/mobile-app']) {
       walk(app);
     }
 

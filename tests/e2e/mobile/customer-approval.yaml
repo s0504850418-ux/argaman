@@ -1,6 +1,6 @@
 # ARGAMAN — the customer approving extra time, on a device.
 #
-# The one flow in the customer app that commits somebody to a payment, and the
+# The one flow in the customer portal that commits somebody to a payment, and the
 # only one a site employee may not perform. The integration suite proves who
 # may approve and from which state; what needs a device is the rest of the
 # journey: that the notification arrives, that opening it lands on the right
@@ -9,7 +9,7 @@
 #
 # Runs against Staging, and writes a real approval into the Staging database.
 
-appId: co.il.argaman.argamancustomer
+appId: co.il.argaman.app
 env:
   EMAIL: ${MAESTRO_ACCOUNT_OWNER_EMAIL}
   PASSWORD: ${MAESTRO_ACCOUNT_OWNER_PASSWORD}

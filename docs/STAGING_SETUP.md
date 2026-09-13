@@ -24,10 +24,10 @@ and credentials, not code.
 | Storage buckets | declared private with MIME allow-lists and a 15 MiB ceiling | `supabase/config.toml` |
 | Edge Function | the whole `/api/v1` surface, plus `/health` and `/ready` | `supabase/functions/api/` |
 | Admin web | builds; every page server-rendered, no client bundle holds a token | `apps/admin-web/` |
-| Both mobile apps | typecheck and bundle; never run on a device | `apps/*-app/` |
+| The mobile app | typecheck and bundle; never run on a device | `apps/mobile-app/` |
 | Playwright suite | written in full, never run | `tests/e2e/admin/` |
 | Maestro flows | written in full, never run | `tests/e2e/mobile/` |
-| Environment templates | names and non-secret local defaults only, enforced by test | the four `.env.example` files |
+| Environment templates | names and non-secret local defaults only, enforced by test | the three `.env.example` files |
 
 The pipeline reads every credential by name from GitHub secrets and fails loudly
 on a missing one. It has no fallback target, deliberately: a deploy pipeline
@@ -49,8 +49,8 @@ Each step is blocked by the one above it.
    secrets fails at the first step. The branch is created once §2 and §3 are
    done, so its first run is a real attempt rather than a guaranteed failure.
 2. **The Supabase Staging project.** Everything points at it: the database, the
-   Auth instance, the buckets, the Edge Function, and the URLs both mobile
-   apps compile into their bundles.
+   Auth instance, the buckets, the Edge Function, and the URLs the mobile app
+   compiles into its bundle.
 3. **Secrets into GitHub.** Named exactly as the workflow reads them.
 4. **First deploy.** Migrations, then the function, then readiness, then the web
    app — in that order, because the function is written against the schema.
@@ -220,9 +220,9 @@ hope.
 
 `docs/OPERATIONS.md` §2.4 has the procedure and §2.5 has the checklist. The
 drill is done **on Staging**, restoring Staging into a scratch project, and the
-thing it is really testing is step 5: whether the mobile apps can be re-pointed
-at a restored database, since the URL and anon key are compiled into their
-bundles.
+thing it is really testing is step 5: whether the mobile app can be re-pointed
+at a restored database, since the URL and anon key are compiled into its
+bundle.
 
 Until this has been done once, `docs/PRODUCTION_READINESS.md` keeps its third
 reason for refusing a Production verdict.
@@ -283,7 +283,7 @@ and anon key are compiled into the bundle, so a Staging build cannot be
 re-pointed at Production. That is a safety property, not a limitation.
 
 Android before iOS. An Apple Developer account costs money and takes days to
-approve; a Play internal testing track does not, and the technician app is the
+approve; a Play internal testing track does not, and the field surface is the
 one that most needs a real device — for the encrypted local database, the
 camera, and airplane-mode behaviour on an actual radio rather than a simulator
 toggle.

@@ -105,7 +105,7 @@ the Playwright base URL, and one GitHub secret.
 | Item | Status |
 |---|---|
 | Expo account | **REQUIRES OWNER ACTION** |
-| EAS project ids for both apps | **REQUIRES OWNER ACTION** |
+| EAS project id for the one mobile app (`DECISIONS.md` §18) | **REQUIRES OWNER ACTION** |
 | `eas.json` with the staging and production profiles | **BLOCKED**, then **AUTOMATABLE**. It cannot be written without the ids Expo assigns. The profile shape it needs is specified in `RELEASE.md` §3.1 |
 | `expo-notifications` client half of push | **BLOCKED** by the Expo project id |
 | Over-the-air update channels | **BLOCKED** |

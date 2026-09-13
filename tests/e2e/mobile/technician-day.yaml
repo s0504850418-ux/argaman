@@ -2,14 +2,19 @@
 #
 # PRE_IMPLEMENTATION_CHECKLIST.md section 9 chooses Maestro for mobile E2E and
 # limits it to the core vertical slice. This flow is the slice as a technician
-# lives it: sign in, find the day, work a ticket, photograph it, close it.
+# lives it: sign in, land on the field surface, find the day, work a ticket,
+# photograph it, close it.
 #
 # Runs against Staging. It writes real rows into the Staging database and takes
 # a real photograph on the device, so it must never be pointed at Production.
 #
+# The strings below are the ones the screens render — the sign-in subheading,
+# the field surface's header, the button labels and the badge labels from
+# shared-types. A label change is a change here too.
+#
 # Prerequisites and the exact command: tests/e2e/README.md.
 
-appId: co.il.argaman.argamantechnician
+appId: co.il.argaman.app
 env:
   EMAIL: ${MAESTRO_TECHNICIAN_EMAIL}
   PASSWORD: ${MAESTRO_TECHNICIAN_PASSWORD}
@@ -22,7 +27,7 @@ env:
       camera: allow
       notifications: allow
 
-- assertVisible: 'כניסה לאזור הטכנאי'
+- assertVisible: 'כניסה למערכת'
 
 - tapOn:
     id: 'email'
@@ -32,33 +37,37 @@ env:
 - inputText: ${PASSWORD}
 - tapOn: 'כניסה'
 
-# The day view is the whole technician app: what is scheduled, in order.
+# The landing resolves the role and opens the field surface. The day view is
+# the whole of a technician's app: what is scheduled, in order.
 - assertVisible:
-    text: 'היום שלי'
+    text: 'יום העבודה'
     timeout: 20000
 
+# Each visit card carries its status badge; the first scheduled one is today's
+# first job, and the card opens as a whole.
 - tapOn:
     index: 0
-    text: '.*ביקור.*'
+    text: 'מתוכנן'
 
-- assertVisible: 'הקריאות בביקור'
+- assertVisible: 'קריאות בביקור'
 - tapOn:
     index: 0
-    text: '.*'
+    text: 'דחיפות'
 
 # Working a ticket: start, then close. The state machine refuses a close
-# without a photograph, which is the next step rather than an error here.
-- tapOn: 'התחלת עבודה'
+# without a photograph — the close button stays disabled and the screen says
+# why — which is the next step rather than an error here.
+- tapOn: 'התחלת טיפול'
 - assertVisible: 'בטיפול'
+- assertVisible: 'לא ניתן לסגור קריאה ללא צילום תיעוד.'
 
-- tapOn: 'סיום העבודה'
-# The refusal is the point: a ticket cannot be closed without evidence.
-- assertVisible: 'נדרשת תמונה'
-
-- tapOn: 'צילום'
+- tapOn: 'צילום תיעוד'
 - tapOn:
     point: 50%, 85%
-- assertVisible: 'התמונה נשמרה'
+- assertVisible: 'התמונה נשמרה.*'
 
-- tapOn: 'סיום העבודה'
-- assertVisible: 'הושלמה'
+- tapOn: 'סיום הקריאה'
+- tapOn: 'סגירה'
+- assertVisible:
+    text: 'הושלמה'
+    timeout: 20000

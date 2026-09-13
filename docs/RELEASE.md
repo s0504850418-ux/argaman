@@ -96,9 +96,11 @@ number containing older code — which is why §3.7 calls it a roll-forward.
 
 ## 3. Mobile releases
 
-Two apps, `argaman-technician` and `argaman-customer`, built with EAS per
-`PRE_IMPLEMENTATION_CHECKLIST.md` section 6, batched per release rather than per
-commit (Doc 2 section 19.15).
+One role-aware app, `argaman` — `co.il.argaman.app` on both stores
+(`DECISIONS.md` §18) — built with EAS per `PRE_IMPLEMENTATION_CHECKLIST.md`
+section 6, batched per release rather than per commit (Doc 2 section 19.15).
+Every build is the custom development build: the technician's encrypted layer
+is part of the one codebase, so Expo Go does not apply.
 
 ### 3.1 Channels
 
@@ -106,7 +108,7 @@ commit (Doc 2 section 19.15).
 |---|---|---|---|
 | `development` | local Supabase or `argaman-dev` | dev client, internal | Whoever is developing |
 | `staging` | `argaman-staging` | TestFlight internal, Play internal testing | E2E runs, and the owner's own review |
-| `production` | `argaman-production` | App Store, Play Store | Customers and technicians |
+| `production` | `argaman-production` | App Store, Play Store | Every role |
 
 The Supabase URL and anon key are compiled into the bundle, so **the channel is
 the environment**. A staging build cannot be re-pointed at Production, and that
@@ -120,14 +122,14 @@ specification for it.
 
 ### 3.2 Signing
 
-- **Android.** One upload keystore per app, generated once and held by EAS
+- **Android.** One upload keystore, generated once and held by EAS
   (`eas credentials`). Play App Signing holds the release key. **Losing the
   upload keystore without Play App Signing enabled means the app can never be
   updated again** — a new package name and every install lost. Confirm Play App
   Signing is on before the first upload, and keep a copy of the upload keystore
   in the owner's password manager.
 - **iOS.** An Apple Developer account, a distribution certificate and a
-  provisioning profile per app, managed by EAS. The certificate expires
+  provisioning profile, managed by EAS. The certificate expires
   annually; an expired one is discovered when a build fails, which is a bad
   moment to discover it. Put the expiry in a calendar.
 
@@ -137,8 +139,8 @@ Neither exists yet. No signing material is in this repository and none may be.
 
 1. Merge to `staging`. The pipeline deploys the backend and runs the Admin E2E
    suite.
-2. Bump `expo.version` and both build numbers in each app's `app.json`.
-3. `eas build --profile staging --platform all` for each app.
+2. Bump `expo.version` and both build numbers in `apps/mobile-app/app.json`.
+3. `eas build --profile staging --platform all`.
 4. Install on a device and run the Maestro flows in `tests/e2e/mobile/`. The
    offline flow needs a handset, not a simulator: airplane mode on a simulator
    is a setting, and the scenario is a radio.
@@ -170,8 +172,8 @@ The mechanism does not exist yet and is the honest gap in this document.
 
 **What is needed.** The API learns the client's version, and refuses a version
 below the floor with a code that means "update the app" rather than a generic
-failure. That requires an agreed header — `X-Argaman-Client: technician/1.4.0`
-is the obvious shape — a configured floor, and a screen in both apps that
+failure. That requires an agreed header — `X-Argaman-Client: mobile/1.4.0`
+is the obvious shape — a configured floor, and a screen in the app that
 handles the refusal by sending the person to the store.
 
 **Why it is not implemented.** Adding it means adding an error code and a header
@@ -216,10 +218,10 @@ mobile release goes out to 10% before it goes to everybody.
 
 - [ ] `pnpm run verify` green on the exact tag.
 - [ ] Staging deployed, Admin E2E green.
-- [ ] Maestro flows run on a real device, both apps.
+- [ ] Maestro flows run on a real device, all three.
 - [ ] `api-v1-surface.json` unchanged, or changed only by additions.
 - [ ] No migration removes or renames anything an installed app reads.
-- [ ] Version and both build numbers bumped in each `app.json`.
+- [ ] Version and both build numbers bumped in `apps/mobile-app/app.json`.
 - [ ] Owner has reviewed the build.
 - [ ] Backend deployed before the apps.
 - [ ] Staged rollout started, not a full release.

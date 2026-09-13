@@ -2,7 +2,7 @@
 
 Status: FINAL FOR IMPLEMENTATION
 
-Purpose: define the shared "language" between the three app shells (Admin/Desktop, Technician App, Customer App) and the backend, so all three are built against one agreed contract instead of improvised per-screen shapes.
+Purpose: define the shared "language" between the client surfaces (the web application's staff screens and customer portal; the mobile app's field, portal and staff surfaces) and the backend, so all of them are built against one agreed contract instead of improvised per-screen shapes.
 
 ## 1. General principles
 
@@ -81,7 +81,7 @@ Every API response — success or failure — uses one consistent shape (per Gap
 
 ### Overages
 - `POST /api/v1/overages` (technician creates from a ticket/visit/SOS — triggers customer approval request)
-- `POST /api/v1/overages/:id/customer-decision` (customer app only)
+- `POST /api/v1/overages/:id/customer-decision` (customer surfaces only)
 - `POST /api/v1/overages/:id/manual-approval` (office staff only — enforced server-side by role check, not just UI hiding)
 - `POST /api/v1/overages/:id/management-review`
 
@@ -176,7 +176,7 @@ narrow enough to check:
 - Quotes are staff-only in every layer — the permission matrix, the RLS policy
   and the API all confine them to `owner_admin` and `office_staff` — and the
   only client that reads them is the Admin web, which deploys as a single unit
-  with the server. Neither mobile app has ever called a quote endpoint.
+  with the server. The mobile app has never called a quote endpoint.
 - The direction is a widening, not a removal. A caller that always sends a
   `site_id` and always reads one keeps working unchanged.
 

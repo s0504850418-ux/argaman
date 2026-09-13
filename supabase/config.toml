@@ -73,8 +73,7 @@ enabled = true
 site_url = "http://127.0.0.1:3000"
 additional_redirect_urls = [
   "http://127.0.0.1:3000",
-  "argaman-technician://",
-  "argaman-customer://",
+  "argaman://",
 ]
 # Short access-token lifetime plus refresh-token rotation, so a stolen token is
 # useful for minutes rather than days (PRE_IMPLEMENTATION_CHECKLIST.md

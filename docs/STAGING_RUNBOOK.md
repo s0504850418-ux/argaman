@@ -338,15 +338,19 @@ exactly the sort of thing a drill surfaces before it matters.
 straight from a link with no Play account, which is the fastest route to a real
 device.
 
-1. Create an Expo account and a project for each app.
-2. Report the two EAS project ids.
+1. Create an Expo account and a project for the one mobile app.
+2. Report the EAS project id.
 3. **[AUTOMATABLE]** Write `eas.json` with the profiles specified in
    `RELEASE.md` §3.1. It cannot be written before the ids exist.
-4. Build for Android, install on a handset.
+4. Build for Android — the custom development build, always; Expo Go does not
+   apply — and install on a handset.
 
 **[VERIFY]** — none of this has ever happened:
 
-- Either app **starts at all**
+- The app **starts at all**, and each of the six roles lands on its own
+  surface: field, portal or staff
+- A customer or office session never opens the encrypted store; a
+  technician's does
 - Hebrew right-to-left layout at a phone's width
 - The camera and the photograph upload on a weak connection
 - The encrypted SQLite cache surviving a force-quit

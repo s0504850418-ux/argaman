@@ -24,9 +24,9 @@ the server core; two applications consume them — a web application built on
 Next.js App Router with **no `use client` anywhere**, serving staff and, under
 `/portal`, customers; and one role-aware Expo React Native app for all six
 roles, whose offline layer is mounted only for a field-role session. That is
-the layout decided on 2026-09-13 (`DECISIONS.md` §18–19); the commits that
-follow the reconciliation implement it, and until they land the tree still
-holds the earlier Admin web plus two mobile apps. The API is one Supabase Edge Function on
+the layout decided on 2026-09-13 (`DECISIONS.md` §18–19). The mobile app is
+merged (`apps/mobile-app`); the customer portal on the web is the commit
+after the merge. The API is one Supabase Edge Function on
 Deno that mounts `@argaman/server-core`, so the same routes run under Node in
 the test suite. Data is PostgreSQL 17 through Supabase. Authorization is
 **two independent layers** — Postgres RLS and API middleware — both generated

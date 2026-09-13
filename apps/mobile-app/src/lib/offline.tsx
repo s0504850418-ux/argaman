@@ -1,0 +1,277 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { ReactNode } from 'react';
+import { File } from 'expo-file-system';
+import NetInfo from '@react-native-community/netinfo';
+
+import { SyncEngine, createMemoryStore } from '@argaman/offline-core';
+import type {
+  LocalStore,
+  PendingSummary,
+  QueuedChange,
+  QueuedPhoto,
+  SyncReport,
+} from '@argaman/offline-core';
+import { newClientChangeId, offlineEnabledFor, useSession } from '@argaman/mobile-core';
+import { TICKET_ATTACHMENTS_BUCKET } from '@argaman/shared-types';
+
+/**
+ * The offline layer, mounted for the length of the application and alive only
+ * for a field-role session.
+ *
+ * DECISIONS.md section 18: the encrypted store and the sync engine are
+ * initialised for a technician or a senior technician and for nobody else. The
+ * provider is therefore in two states. For a field role it owns the engine and
+ * decides when it runs — on regaining connectivity, after any locally made
+ * change, and when the technician asks. For everyone else it holds nothing:
+ * no store is opened, the store module is never even loaded, no connectivity
+ * listener is registered, and every value below is empty.
+ *
+ * The gate is the resolved identity from `GET /me`, not anything on the
+ * device, so a customer's phone never carries an encrypted database it has no
+ * use for, and a technician's opens one only once the server has said who
+ * they are.
+ *
+ * The pending summary is republished after every run because
+ * OFFLINE_SYNC_SPEC.md §8 requires the count to be visible wherever ticket or
+ * visit data is shown, not tucked behind an icon.
+ */
+
+export interface OfflineValue {
+  /** True for a field-role session. False means every other field is inert. */
+  enabled: boolean;
+  ready: boolean;
+  /** True when the encrypted database would not open and memory is standing in. */
+  degraded: boolean;
+  online: boolean;
+  summary: PendingSummary;
+  /** The queue itself, for the screens that show what is waiting. */
+  changes: QueuedChange[];
+  photos: QueuedPhoto[];
+  engine: SyncEngine | null;
+  /** Sends the queue and the photos, then refreshes the cache. */
+  syncNow: () => Promise<SyncReport | null>;
+  /** Re-reads the counts after a change was queued. */
+  refresh: () => Promise<void>;
+  store: LocalStore | null;
+}
+
+const EMPTY_SUMMARY: PendingSummary = {
+  pendingChanges: 0,
+  pendingPhotos: 0,
+  failed: 0,
+  unacknowledgedConflicts: 0,
+};
+
+interface OpenStore {
+  store: LocalStore;
+  degraded: boolean;
+  close: () => Promise<void>;
+}
+
+const OfflineContext = createContext<OfflineValue | null>(null);
+
+export function OfflineProvider({ children }: { children: ReactNode }) {
+  const { api, supabase, actor, status } = useSession();
+
+  const enabled = offlineEnabledFor(actor);
+
+  const [opened, setOpened] = useState<OpenStore | null>(null);
+  const [online, setOnline] = useState(true);
+  const [summary, setSummary] = useState<PendingSummary>(EMPTY_SUMMARY);
+  const [changes, setChanges] = useState<QueuedChange[]>([]);
+  const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
+  const syncing = useRef(false);
+
+  const store = opened?.store ?? null;
+  const degraded = opened?.degraded ?? false;
+
+  /*
+   * Opening the store, lazily.
+   *
+   * The store module is imported here rather than at the top of the file, so
+   * `expo-sqlite` and the schema behind it are not evaluated until a field
+   * role has actually signed in. The native module is linked into the one
+   * binary either way — a single application cannot avoid that — but nothing
+   * opens a database, encrypted or otherwise, for anyone else.
+   */
+  useEffect(() => {
+    if (!enabled || opened !== null) return;
+
+    let active = true;
+    import('@/lib/sqlite-store')
+      .then((module) => module.openOfflineStore())
+      .then((handle) => {
+        if (!active) {
+          void handle.close();
+          return;
+        }
+        setOpened(handle);
+      })
+      .catch(() => {
+        // Neither the module nor the fallback could be had. The screens show
+        // the degraded state; a technician still sees the server's answer.
+        if (active) {
+          setOpened({ store: createMemoryStore(), degraded: true, close: () => Promise.resolve() });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [enabled, opened]);
+
+  const engine = useMemo(
+    () =>
+      store === null
+        ? null
+        : new SyncEngine({
+            store,
+            api,
+            now: () => new Date(),
+            newId: () => newClientChangeId(),
+            // Sync problems are the ones a technician reports as "it did not
+            // save", so they are worth having in the log.
+            log: (entry) => {
+              console.warn('[sync]', JSON.stringify(entry));
+            },
+          }),
+    [store, api],
+  );
+
+  const refresh = useCallback(async () => {
+    if (engine === null || store === null) return;
+    const [nextSummary, nextChanges, nextPhotos] = await Promise.all([
+      engine.pendingSummary(),
+      store.listChanges(),
+      store.listPhotos(),
+    ]);
+    setSummary(nextSummary);
+    setChanges(nextChanges);
+    setPhotos(nextPhotos);
+  }, [engine, store]);
+
+  /**
+   * Sends the queue, then the photos, then refreshes the cache.
+   *
+   * In that order for a reason: pulling before the queue drains would overwrite
+   * the local copy of a change that has not been sent, and the technician would
+   * watch their own work disappear.
+   */
+  const syncNow = useCallback(async (): Promise<SyncReport | null> => {
+    if (engine === null || syncing.current) return null;
+    syncing.current = true;
+
+    try {
+      const report = await engine.drain();
+
+      await engine.uploadPhotos(async (photo) => {
+        const { error } = await supabase.storage
+          .from(TICKET_ATTACHMENTS_BUCKET)
+          .uploadToSignedUrl(photo.uploadPath, photo.uploadToken, new File(photo.localUri), {
+            contentType: photo.mimeType,
+          });
+        if (error !== null) throw new Error(error.message);
+      });
+
+      if (!report.sessionRevoked && actor !== null) {
+        try {
+          await engine.pullWindow(actor.id);
+          await engine.purgeExpiredDays();
+        } catch {
+          // A failed pull is not a failed sync. The queue drained, which is the
+          // part that was at risk; the cache refreshes on the next attempt.
+        }
+      }
+
+      await refresh();
+      return report;
+    } finally {
+      syncing.current = false;
+    }
+  }, [engine, supabase, actor, refresh]);
+
+  // Connectivity. A technician between two sites passes in and out of coverage
+  // repeatedly, so regaining it is the natural moment to try again. Nobody
+  // else has a queue to drain, so nobody else listens.
+  useEffect(() => {
+    if (!enabled) return;
+
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      const reachable = state.isConnected === true && state.isInternetReachable !== false;
+      setOnline((wasOnline) => {
+        if (reachable && !wasOnline) void syncNow();
+        return reachable;
+      });
+    });
+    return unsubscribe;
+  }, [enabled, syncNow]);
+
+  // A first pass once there is both a store and an identity, so a technician
+  // opening the app after a night offline does not have to ask.
+  useEffect(() => {
+    if (engine === null || status !== 'signed_in' || actor === null) return;
+    void syncNow();
+  }, [engine, status, actor, syncNow]);
+
+  /*
+   * Leaving leaves nothing behind (§2, §7).
+   *
+   * The session ending — sign-out, or a remote disable discovered on the next
+   * request — clears the identity, and an identity that is no longer a field
+   * role has no business holding a cache. The store is wiped, closed and
+   * dropped; the next field-role session opens a fresh one.
+   */
+  useEffect(() => {
+    if (enabled || opened === null) return;
+
+    const handle = opened;
+    void (engine === null ? Promise.resolve() : engine.wipe())
+      .catch(() => {
+        // The wipe is retried by the next session's open, which clears the
+        // tables again before use; there is nothing better to do here.
+      })
+      .then(() => handle.close())
+      .catch(() => {
+        // A handle that will not close is abandoned; the data is already gone.
+      })
+      .finally(() => {
+        setOpened(null);
+        setSummary(EMPTY_SUMMARY);
+        setChanges([]);
+        setPhotos([]);
+      });
+  }, [enabled, opened, engine]);
+
+  const value = useMemo<OfflineValue>(
+    () => ({
+      enabled,
+      ready: store !== null,
+      degraded,
+      online,
+      summary,
+      changes,
+      photos,
+      engine,
+      syncNow,
+      refresh,
+      store,
+    }),
+    [enabled, store, degraded, online, summary, changes, photos, engine, syncNow, refresh],
+  );
+
+  return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
+}
+
+export function useOffline(): OfflineValue {
+  const value = useContext(OfflineContext);
+  if (value === null) throw new Error('useOffline must be used inside an OfflineProvider');
+  return value;
+}

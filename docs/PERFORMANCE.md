@@ -68,7 +68,7 @@ Two structural facts sit behind these:
 
 The photograph budget is the one that matters most in the field. A modern phone
 camera produces files too large to send from a basement kitchen, so the
-technician app shrinks before it uploads and never sends the original.
+field surface shrinks before it uploads and never sends the original.
 
 ### Three lists that return everything, deliberately
 
@@ -162,7 +162,7 @@ matter at the ceiling, and the ceiling is years away.
 | Screen transition | under 200 ms | Every screen is a read; none computes |
 | Offline start | under 2 s | The encrypted cache, no network at all |
 
-**Not measured, and not measurable here.** Neither app has run on a handset or a
+**Not measured, and not measurable here.** The mobile app has not run on a handset or a
 simulator: Expo needs one and none was available. These are the first numbers to
 take on a real device, and the honest position until then is that they are
 untested.
