@@ -1,7 +1,7 @@
 # ARGAMAN — Testing status
 
 A complete testing record, so a new session does not have to reconstruct one
-from logs. Last full run: **2026-09-11**, `pnpm run verify` exit 0.
+from logs. Last full run: **2026-09-14**, `pnpm run verify` exit 0.
 
 ---
 
@@ -25,9 +25,9 @@ is committed without it.
 
 | | |
 |---|---|
-| Test files | **64** |
-| Tests | **1,845** |
-| Last green run | 2026-09-11 |
+| Test files | **65** |
+| Tests | **1,848** |
+| Last green run | 2026-09-14 |
 | Suites failing | none |
 | Suites skipped | none |
 
@@ -35,7 +35,7 @@ Files by suite:
 
 | Suite | Files | Location |
 |---|---|---|
-| unit | 12 + 13 co-located in `packages/*/src` | `tests/unit`, `packages/*/src/**/*.test.ts` |
+| unit | 13 + 14 co-located in `packages/*/src` | `tests/unit`, `packages/*/src/**/*.test.ts` |
 | statemachine | 2 | `tests/state-machines` |
 | integration | 33 | `tests/integration` |
 | permissions | 2 | `tests/permissions` |
@@ -223,7 +223,7 @@ meaningless page cap.
 
 ## What must be green before Staging
 
-All of it is green today, except the alignment line added on 2026-09-13.
+All of it is green today.
 
 - [x] `pnpm run format:check`, `pnpm run lint`, `pnpm run typecheck`
 - [x] unit and statemachine
@@ -234,8 +234,8 @@ All of it is green today, except the alignment line added on 2026-09-13.
 - [x] secret scan: no tracked environment file with values, no key-shaped string
 - [x] migrations apply from zero, with unique version prefixes
 - [x] working tree clean, commit pushed
-- [ ] the client-shell alignment (`DECISIONS.md` §18–19): one mobile app, the
-      customer web portal, and `pnpm run verify` green after both
+- [x] the client-shell alignment (`DECISIONS.md` §18–19): one mobile app, the
+      customer web portal, and `pnpm run verify` green after both — 2026-09-14
 
 ## What must be green before Production
 

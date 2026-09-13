@@ -29,14 +29,14 @@ POSTGRES.
 
 | | |
 |---|---|
-| Test files | **64** |
-| Tests | **1,845** |
-| `pnpm run verify` | **exit 0**, 2026-09-11 |
-| Latest clean commit | **`1dffb18`** — the last code commit, and the last one the numbers above were measured at. The documentation commit after it is the current head; run `git log -1` |
+| Test files | **65** |
+| Tests | **1,848** |
+| `pnpm run verify` | **exit 0**, 2026-09-14 |
+| Latest clean commit | **`2fe0aaf`** — the customer portal, and the last commit the numbers above were measured at. The documentation commit after it is the current head; run `git log -1` |
 | Current branch | `main` |
 | GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private, `main` pushed |
 | Migrations | 18, applied from zero on every test run |
-| Working tree | clean, apart from three untracked review copies (`docs/ERD (2).md`, `docs/PRE_IMPLEMENTATION_CHECKLIST (2).md`, `docs/STATE_MACHINES (2).md`) kept until the owner has reviewed the reconciliation diff |
+| Working tree | clean, apart from three untracked review copies (`docs/ERD (2).md`, `docs/PRE_IMPLEMENTATION_CHECKLIST (2).md`, `docs/STATE_MACHINES (2).md`) kept until the owner has reviewed the reconciliation diff, and the owner's own untracked `docs/argaman-site-refined-v4.html`, left as found |
 
 `pnpm run verify` is format check, lint, typecheck, the full test suite and a
 build of every application. It is the only gate that counts.
@@ -156,8 +156,8 @@ In order. Each is blocked by the one above it. Full instructions in
 1. ~~Create the GitHub repository and push~~ — **done 2026-09-11**
 2. ~~Create the Supabase Staging project~~ — **done 2026-09-11**, ref `rxupwboaoqxcndmhusiy`, Frankfurt, Healthy
 3. **Configure the project: auth settings, both private buckets, an access token** ← the current next action
-   - In parallel, Claude: the client-shell alignment — one mobile app, the customer web portal, `pnpm run verify` green. Blocks Staging **validation**, not Staging configuration
-   - Then, after that is reviewed, Claude: the temporary-CRM import contract and importer (`MASTER_PLAN.md` phase 1); then the owner builds the Airtable base to that contract
+   - ~~In parallel, Claude: the client-shell alignment~~ — **done 2026-09-14**, commits `9ac7b25` and `2fe0aaf`, verify green
+   - Next, Claude: the temporary-CRM import contract and importer (`MASTER_PLAN.md` phase 1); then the owner builds the Airtable base to that contract
 4. Put the seventeen named secrets into GitHub, and two into Supabase
 5. Create the Vercel project
 6. Approve the first Staging deploy
@@ -173,6 +173,8 @@ In order. Each is blocked by the one above it. Full instructions in
 
 | Date | Change |
 |---|---|
+| 2026-09-14 | The customer portal on the web: `/portal` in the one web application, the shell choosing by actor; the pure portal logic shared with the mobile app through `@argaman/client-core`. Commit `2fe0aaf` |
+| 2026-09-14 | One role-aware mobile app, `apps/mobile-app`, three surfaces, the offline layer opened only for a field role; every old identifier moved with it. Commit `9ac7b25` |
 | 2026-09-13 | `MASTER_PLAN.md` adopted as the roadmap and reconciled with the tracked documents; decisions 14–21 recorded: four business rules from the owner's document review, one role-aware mobile app, one role-aware web surface with a customer portal, the temporary CRM with its corrected rationale, and data retention |
 | 2026-09-11 | Two migrations shared a version prefix; renamed, and a unit test now holds the property. It would have failed the first hosted `supabase db push` |
 | 2026-09-11 | Supabase Staging project created: `argaman-staging`, Frankfurt, ref `rxupwboaoqxcndmhusiy` |

@@ -11,6 +11,70 @@ and are not the same event.
 
 ---
 
+## 2026-09-14
+
+### One role-aware mobile app
+
+| | |
+|---|---|
+| **Commit** | `9ac7b25` |
+| **Type** | Architecture change, decided by the owner (`DECISIONS.md` §18) |
+| **Tests added** | `packages/mobile-core/src/roles.test.ts`, 4 cases — every role lands on its surface, and only the two field roles may open the offline layer |
+| **Migration change** | None |
+| **Business rules changed** | **No** |
+
+The technician and customer Expo applications became one, `apps/mobile-app`,
+id `co.il.argaman.app`, with three surfaces behind one sign-in: field, portal
+and staff. The offline provider stays at the root so a session ending still
+reaches the wipe, but it is inert for anyone who is not a field role — the
+SQLCipher store module is loaded only once `GET /me` has said technician or
+senior technician, and is wiped, closed and dropped when the session ends.
+Every old identifier moved with the code: Maestro app ids, the deep-link
+scheme, the secret-hygiene paths, the test imports, the documents. The
+Maestro technician flows also received the strings the screens actually
+render; they had asserted wording no screen ever showed. Recorded, not fixed:
+a cold start with no network still stops at the identity error, which
+predates the merge.
+
+### The customer portal on the web
+
+| | |
+|---|---|
+| **Commit** | `2fe0aaf` |
+| **Type** | Architecture change, decided by the owner (`DECISIONS.md` §19) |
+| **Tests added** | `tests/e2e/admin/customer-portal.spec.ts` — a customer lands in the portal and opens a ticket. Written, never run, like the rest of the Playwright suite |
+| **Migration change** | None |
+| **Business rules changed** | **No** |
+
+The web application became the one role-aware web surface. A customer signing
+in lands under `/portal`, an employee reaching it is sent back to the staff
+screens, and the notice that told customers to use the customer app is gone.
+The portal mirrors the mobile portal surface screen for screen, every page a
+server component and every write a server action, with a rendered change id
+making a resubmission the same request. The pure portal logic moved into
+`packages/client-core`, imported by both clients so they cannot answer
+differently; nothing React Native moved with it.
+
+### The roadmap, reconciled, and the four rules from the owner's review
+
+| | |
+|---|---|
+| **Commit** | `846d345` (2026-09-13) |
+| **Type** | Documentation |
+| **Tests added** | None |
+| **Migration change** | None |
+| **Business rules changed** | **Yes — four confirmed**, none built: one plan per site (already enforced), parts passed on by default, owner-managed expense categories (already enforced), parts-only quotes with no numeric threshold. `DECISIONS.md` §14–17 |
+
+`MASTER_PLAN.md` became the roadmap and the tracked documents were brought
+into agreement with it, correcting the roadmap where the documents were right.
+Decisions 14 to 21 were recorded, including the two client-shell decisions the
+commits above implement, the temporary CRM with its corrected rationale, and
+data retention. The owner's reviewed copies of three specification documents
+were ported rule by rule rather than swapped in, so nothing decided after the
+freeze was lost.
+
+---
+
 ## 2026-09-11
 
 ### Two migrations shared a version prefix

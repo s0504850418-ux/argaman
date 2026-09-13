@@ -57,9 +57,9 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
   which are built and waiting on credentials.
 - **2026-09-13: the client-shell decisions are recorded** (`DECISIONS.md`
   §18–19) and the four business rules from the owner's document review are
-  ported (§14–17). The one-mobile-app merge and the customer web portal are
-  the work standing in front of Staging validation.
-- **64 test files, 1,845 tests, `pnpm run verify` green** as of 2026-09-11.
+  ported (§14–17). The one-mobile-app merge (`9ac7b25`) and the customer web
+  portal (`2fe0aaf`) both landed on 2026-09-14, verify green.
+- **65 test files, 1,848 tests, `pnpm run verify` green** as of 2026-09-14.
 - **Latest clean commit:** see `git log -1`. Working tree should be clean.
 - **READY FOR STAGING: yes. READY FOR PRODUCTION: no.**
 - **Nothing has ever run outside this machine.** No hosted project, no browser,
@@ -81,10 +81,9 @@ All of them are external. None is a business decision; none is a code defect.
 
 Two tracks, independent of each other:
 
-- **Claude:** the client-shell alignment, in order — the one-mobile-app merge,
-  then the customer web portal, then a full `pnpm run verify` — one clean
-  commit each. After it is green and reviewed: `MASTER_PLAN.md` phase 1, the
-  temporary-CRM import contract and importer. Not before.
+- **Claude:** `MASTER_PLAN.md` phase 1 — the temporary-CRM import contract
+  (`docs/TEMP_CRM_IMPORT_CONTRACT.md`) and the importer behind it. The
+  client-shell alignment that had to come first landed on 2026-09-14.
 - **The owner:** configures the Supabase Staging project: both private storage
   buckets, the three auth settings, and a personal access token for CI. See
   `STAGING_RUNBOOK.md` step 3.
