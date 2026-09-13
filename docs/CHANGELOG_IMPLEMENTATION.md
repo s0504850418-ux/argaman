@@ -13,6 +13,27 @@ and are not the same event.
 
 ## 2026-09-14
 
+### The one-time import path from the temporary CRM
+
+| | |
+|---|---|
+| **Commit** | `9a7050d` |
+| **Type** | New capability, decided by the owner (`DECISIONS.md` §20); one interpretation recorded (`IMPLEMENTATION_PLAN.md` 16) |
+| **Tests added** | `packages/server-core/src/lead-import/rows.test.ts`, 16 cases — the row reader refuses rather than guesses; `tests/integration/lead-import.test.ts`, 12 cases — management only, a dry run that writes nothing, an all-or-nothing confirmation, owners by sign-in e-mail, and a repeated export that creates nothing |
+| **Migration change** | `20260914100000_lead_import.sql`: external identity on `leads` and `lead_activities`, unique where present; `lead_import_runs` |
+| **Business rules changed** | **No.** The pipeline order, the lost-reason rule and the matrix all apply unchanged; the import is confined to `owner_admin` by owner instruction |
+
+`docs/TEMP_CRM_IMPORT_CONTRACT.md` fixes the two CSV files the temporary tool
+must export and what the importer does with them. A preview records the run
+with its files and writes no lead; a confirmation plans the stored files again
+inside one transaction and writes everything or nothing. Owners are matched by
+the address they sign in with and never guessed; an address that maps to nobody
+is reported by name and blocks the row. Every imported record carries where it
+came from and what it was called there, so a second import of the same export
+finds it and creates nothing. The admin screen is `/crm/import`, management
+only. What remains of roadmap phase 1 is the owner's: the Airtable base, built
+to §7 of the contract.
+
 ### One role-aware mobile app
 
 | | |

@@ -29,10 +29,10 @@ POSTGRES.
 
 | | |
 |---|---|
-| Test files | **65** |
-| Tests | **1,848** |
+| Test files | **67** |
+| Tests | **1,877** |
 | `pnpm run verify` | **exit 0**, 2026-09-14 |
-| Latest clean commit | **`2fe0aaf`** — the customer portal, and the last commit the numbers above were measured at. The documentation commit after it is the current head; run `git log -1` |
+| Latest clean commit | **`9a7050d`** — the temporary-CRM import path, and the last commit the numbers above were measured at. The documentation commit after it is the current head; run `git log -1` |
 | Current branch | `main` |
 | GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private, `main` pushed |
 | Migrations | 19, applied from zero on every test run |
@@ -158,7 +158,7 @@ In order. Each is blocked by the one above it. Full instructions in
 2. ~~Create the Supabase Staging project~~ — **done 2026-09-11**, ref `rxupwboaoqxcndmhusiy`, Frankfurt, Healthy
 3. **Configure the project: auth settings, both private buckets, an access token** ← the current next action
    - ~~In parallel, Claude: the client-shell alignment~~ — **done 2026-09-14**, commits `9ac7b25` and `2fe0aaf`, verify green
-   - Next, Claude: the temporary-CRM import contract and importer (`MASTER_PLAN.md` phase 1); then the owner builds the Airtable base to that contract
+   - ~~Next, Claude: the temporary-CRM import contract and importer~~ — **done 2026-09-14**, commit `9a7050d`. The owner builds the Airtable base to `TEMP_CRM_IMPORT_CONTRACT.md` §7; the import itself runs against Staging
 4. Put the seventeen named secrets into GitHub, and two into Supabase
 5. Create the Vercel project
 6. Approve the first Staging deploy
@@ -174,6 +174,7 @@ In order. Each is blocked by the one above it. Full instructions in
 
 | Date | Change |
 |---|---|
+| 2026-09-14 | The one-time import path from the temporary CRM: the contract, the CSV importer with a recorded dry run and an all-or-nothing confirmation, external identity on leads and activities, `/crm/import` for management. Commit `9a7050d` |
 | 2026-09-14 | The customer portal on the web: `/portal` in the one web application, the shell choosing by actor; the pure portal logic shared with the mobile app through `@argaman/client-core`. Commit `2fe0aaf` |
 | 2026-09-14 | One role-aware mobile app, `apps/mobile-app`, three surfaces, the offline layer opened only for a field role; every old identifier moved with it. Commit `9ac7b25` |
 | 2026-09-13 | `MASTER_PLAN.md` adopted as the roadmap and reconciled with the tracked documents; decisions 14–21 recorded: four business rules from the owner's document review, one role-aware mobile app, one role-aware web surface with a customer portal, the temporary CRM with its corrected rationale, and data retention |

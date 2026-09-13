@@ -25,8 +25,8 @@ is committed without it.
 
 | | |
 |---|---|
-| Test files | **65** |
-| Tests | **1,848** |
+| Test files | **67** |
+| Tests | **1,877** |
 | Last green run | 2026-09-14 |
 | Suites failing | none |
 | Suites skipped | none |
@@ -35,9 +35,9 @@ Files by suite:
 
 | Suite | Files | Location |
 |---|---|---|
-| unit | 13 + 14 co-located in `packages/*/src` | `tests/unit`, `packages/*/src/**/*.test.ts` |
+| unit | 13 + 15 co-located in `packages/*/src` | `tests/unit`, `packages/*/src/**/*.test.ts` |
 | statemachine | 2 | `tests/state-machines` |
-| integration | 33 | `tests/integration` |
+| integration | 34 | `tests/integration` |
 | permissions | 2 | `tests/permissions` |
 | offline | 1 | `tests/offline` |
 
@@ -65,7 +65,8 @@ Money arithmetic, business dates and the Asia/Jerusalem conversions, SOS
 pricing, overage tolerance, scheduling and visit generation, plan versioning,
 the notification rules, the API compatibility fixture, secret hygiene, the
 Admin screen helpers, the mobile role surfaces and the offline gate, the
-workbook parser, and the migration filename rules.
+workbook parser, the temporary-CRM row reader, and the migration filename
+rules.
 
 ### statemachine
 
@@ -75,13 +76,13 @@ proves the happy path proves nothing.
 
 ### integration
 
-Thirty-three files covering every resource: schema shape against the ERD, the
+Thirty-four files covering every resource: schema shape against the ERD, the
 seed, constraints, sites, plans, scheduling, tickets and checklists, SOS,
 overages, quotes, billing, finance, expenses, both dashboards, search,
 notifications and dispatch, device tokens, employees and staff records,
 customer users, identity operations, leads, the CRM dashboard, lead conversion,
 attachment URLs, rate limiting, observability, performance budgets, the offline
-contract, and one full vertical slice.
+contract, the temporary-CRM import, and one full vertical slice.
 
 Each resource carries, at minimum: authorization, tenant isolation, validation,
 audit, idempotency where it applies, a positive and a negative permission case,

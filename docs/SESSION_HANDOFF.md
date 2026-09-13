@@ -60,7 +60,7 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
   §18–19) and the four business rules from the owner's document review are
   ported (§14–17). The one-mobile-app merge (`9ac7b25`) and the customer web
   portal (`2fe0aaf`) both landed on 2026-09-14, verify green.
-- **65 test files, 1,848 tests, `pnpm run verify` green** as of 2026-09-14.
+- **67 test files, 1,877 tests, `pnpm run verify` green** as of 2026-09-14.
 - **Latest clean commit:** see `git log -1`. Working tree should be clean.
 - **READY FOR STAGING: yes. READY FOR PRODUCTION: no.**
 - **Nothing has ever run outside this machine.** No hosted project, no browser,
@@ -82,12 +82,16 @@ All of them are external. None is a business decision; none is a code defect.
 
 Two tracks, independent of each other:
 
-- **Claude:** `MASTER_PLAN.md` phase 1 — the temporary-CRM import contract
-  (`docs/TEMP_CRM_IMPORT_CONTRACT.md`) and the importer behind it. The
-  client-shell alignment that had to come first landed on 2026-09-14.
+- **Claude:** nothing is queued in the repository. Phase 1's repository half —
+  the import contract and the importer — landed on 2026-09-14 after the
+  client-shell alignment. The next repository work is whatever Staging
+  validation surfaces (`MASTER_PLAN.md` phase 2), once the owner's steps
+  below are done.
 - **The owner:** configures the Supabase Staging project: both private storage
   buckets, the three auth settings, and a personal access token for CI. See
-  `STAGING_RUNBOOK.md` step 3.
+  `STAGING_RUNBOOK.md` step 3. Then builds the Airtable base to
+  `TEMP_CRM_IMPORT_CONTRACT.md` §7, so the team can work leads until Staging
+  is validated.
 
 ## Instructions for a new session
 
