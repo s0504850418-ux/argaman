@@ -5,46 +5,9 @@ import type { EmployeeRole } from '@argaman/shared-types';
 
 import { asEmployee, currentActor } from '@/lib/actor';
 import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { signOut, signOutEverywhere } from '@/lib/session-actions';
 
 export const dynamic = 'force-dynamic';
-
-/**
- * Leaving, on this computer.
- *
- * A server action, like signing in: the session is an httpOnly cookie set by
- * the server, so ending it is a server operation and the browser never holds
- * the token to discard. `redirect` throws, so it sits outside anything that
- * could catch it.
- */
-async function signOut() {
-  'use server';
-
-  const supabase = await createSupabaseServerClient();
-  await supabase.auth.signOut();
-  redirect('/login');
-}
-
-/**
- * Leaving, everywhere.
- *
- * `PRE_IMPLEMENTATION_CHECKLIST.md` section 8 asks for "logout all devices via
- * Supabase's session invalidation API", and this is it: `scope: 'global'`
- * revokes every refresh token the account holds, so a session on a phone that
- * has been lost stops working on its next refresh rather than at its own
- * expiry.
- *
- * Offered beside the ordinary sign-out rather than instead of it, because they
- * answer different questions. One is "I am done at this desk"; the other is "I
- * do not know where my phone is".
- */
-async function signOutEverywhere() {
-  'use server';
-
-  const supabase = await createSupabaseServerClient();
-  await supabase.auth.signOut({ scope: 'global' });
-  redirect('/login?signed_out=all');
-}
 
 const ALL_STAFF: readonly EmployeeRole[] = [
   'owner_admin',
@@ -121,6 +84,12 @@ const NAV_GROUPS: readonly NavGroup[] = [
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await currentActor();
   const employee = asEmployee(actor);
+
+  // A customer identity has its own portal (DECISIONS.md section 19).
+  // Sending them there beats a wall of refusals from the API, which would be
+  // correct but unreadable.
+  if (actor !== null && employee === null) redirect('/portal');
+
   const role = employee?.role;
 
   return (
@@ -192,27 +161,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         )}
       </nav>
 
-      <main className="flex-1 p-8">
-        {actor !== null && employee === null ? <CustomerNotice /> : children}
-      </main>
+      <main className="flex-1 p-8">{children}</main>
     </div>
-  );
-}
-
-/**
- * A customer identity that reached the Admin interface.
- *
- * Their own portal is a different application. Rendering the staff screens for
- * them would produce a wall of refusals from the API, which is correct but
- * unreadable; saying so plainly is better.
- */
-function CustomerNotice() {
-  return (
-    <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-900 dark:bg-amber-950">
-      <p className="font-medium text-amber-900 dark:text-amber-200">ממשק זה מיועד לצוות ארגמן.</p>
-      <p className="mt-1 text-amber-800 dark:text-amber-300">
-        החשבון שלכם הוא חשבון לקוח. השירותים ללקוחות זמינים באפליקציית הלקוח.
-      </p>
-    </section>
   );
 }

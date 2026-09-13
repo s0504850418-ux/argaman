@@ -1,0 +1,19 @@
+{
+  "name": "@argaman/client-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure customer-portal helpers shared by the web portal and the mobile portal surface: who may see what, what a screen has to work out for itself, where a notification leads. No I/O, no React.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@argaman/api-client": "workspace:*",
+    "@argaman/business-rules": "workspace:*",
+    "@argaman/shared-types": "workspace:*"
+  }
+}

@@ -50,6 +50,9 @@ importers:
       '@argaman/business-rules':
         specifier: workspace:*
         version: link:../../packages/business-rules
+      '@argaman/client-core':
+        specifier: workspace:*
+        version: link:../../packages/client-core
       '@argaman/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -99,6 +102,9 @@ importers:
       '@argaman/business-rules':
         specifier: workspace:*
         version: link:../../packages/business-rules
+      '@argaman/client-core':
+        specifier: workspace:*
+        version: link:../../packages/client-core
       '@argaman/mobile-core':
         specifier: workspace:*
         version: link:../../packages/mobile-core
@@ -191,6 +197,18 @@ importers:
         specifier: workspace:*
         version: link:../shared-types
 
+  packages/client-core:
+    dependencies:
+      '@argaman/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@argaman/business-rules':
+        specifier: workspace:*
+        version: link:../business-rules
+      '@argaman/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+
   packages/mobile-core:
     dependencies:
       '@argaman/api-client':
@@ -264,6 +282,9 @@ importers:
       '@argaman/business-rules':
         specifier: workspace:*
         version: link:../packages/business-rules
+      '@argaman/client-core':
+        specifier: workspace:*
+        version: link:../packages/client-core
       '@argaman/offline-core':
         specifier: workspace:*
         version: link:../packages/offline-core

@@ -10,6 +10,7 @@
   "dependencies": {
     "@argaman/api-client": "workspace:*",
     "@argaman/business-rules": "workspace:*",
+    "@argaman/client-core": "workspace:*",
     "@argaman/offline-core": "workspace:*",
     "@argaman/server-core": "workspace:*",
     "@argaman/shared-types": "workspace:*",

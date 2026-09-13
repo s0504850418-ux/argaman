@@ -7,9 +7,10 @@ import type { OverageStatus } from '@argaman/shared-types';
 import {
   ACCOUNT_OWNER_ONLY,
   asCustomer,
+  awaitingDecision,
+  customerDecisionGate,
   isAccountOwner,
-} from '../../apps/mobile-app/src/lib/actor.ts';
-import { awaitingDecision, customerDecisionGate } from '../../apps/mobile-app/src/lib/approvals.ts';
+} from '@argaman/client-core';
 
 /**
  * The one decision the customer app makes that costs money.

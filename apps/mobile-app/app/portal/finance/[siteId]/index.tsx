@@ -25,8 +25,13 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@/lib/actor';
-import { chargePeriod, isInCredit, unpaidCount } from '@/lib/charges';
+import {
+  ACCOUNT_OWNER_ONLY,
+  chargePeriod,
+  isAccountOwner,
+  isInCredit,
+  unpaidCount,
+} from '@argaman/client-core';
 
 /**
  * One site's charges, newest first.

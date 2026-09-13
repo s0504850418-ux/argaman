@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { listSites } from '@argaman/api-client';
 import { Card, Empty, ErrorPanel, Loading, Note, useAsync, useSession } from '@argaman/mobile-core';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@/lib/actor';
+import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@argaman/client-core';
 
 /**
  * Which branch's plan to look at.

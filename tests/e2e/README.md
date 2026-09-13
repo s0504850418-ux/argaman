@@ -23,7 +23,11 @@ So the suite is written against Playwright's API and installed on the machine
 that runs it. The cost is that these files are not typechecked by
 `pnpm run verify`; the benefit is that everything else still is.
 
-## Admin web (Playwright)
+## Web application (Playwright)
+
+Two specs: the office's vertical slice, and the customer portal — a customer
+account lands under `/portal` and opens a ticket. Both run against the one
+deployed web application.
 
 Prerequisite: a machine that can reach npm and download Chromium.
 

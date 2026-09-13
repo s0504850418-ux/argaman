@@ -20,7 +20,7 @@ import {
 } from '@argaman/mobile-core';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
-import { asCustomer, isAccountOwner } from '@/lib/actor';
+import { asCustomer, isAccountOwner } from '@argaman/client-core';
 
 /**
  * The customer's home screen: what is coming, what is open, what is waiting.

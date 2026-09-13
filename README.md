@@ -39,12 +39,13 @@ are kept current:
 
 ```
 apps/
-  admin-web/         Next.js — management and office staff
+  admin-web/         Next.js — staff screens, and the customer portal under /portal
   mobile-app/        Expo — one app, three surfaces: field (works offline), portal, staff
 packages/
   shared-types/      Domain types, enums, error codes, the permission matrix as data
   shared-validation/ Zod schemas shared by server validation and client forms
   business-rules/    State machines, money, plan versioning, scheduling. Pure, no I/O
+  client-core/       Customer-portal logic shared by the web portal and the mobile portal surface
   api-client/        Typed client for /api/v1, used by both apps
   server-core/       Routing, auth middleware, services. Runs on Deno and under Vitest
 supabase/

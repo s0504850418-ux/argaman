@@ -15,8 +15,7 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@/lib/actor';
-import { isInCredit } from '@/lib/charges';
+import { ACCOUNT_OWNER_ONLY, isAccountOwner, isInCredit } from '@argaman/client-core';
 
 /**
  * What each branch owes, and the way in to why.

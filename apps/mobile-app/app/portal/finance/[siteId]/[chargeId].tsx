@@ -19,8 +19,7 @@ import {
 } from '@argaman/mobile-core';
 import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS, labelFor } from '@argaman/shared-types';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@/lib/actor';
-import { chargePeriod } from '@/lib/charges';
+import { ACCOUNT_OWNER_ONLY, chargePeriod, isAccountOwner } from '@argaman/client-core';
 
 /**
  * One charge, broken down.

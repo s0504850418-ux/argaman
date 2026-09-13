@@ -17,8 +17,7 @@ import {
 } from '@argaman/mobile-core';
 import { CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@/lib/actor';
-import { reachesEverySite } from '@/lib/site-access';
+import { ACCOUNT_OWNER_ONLY, isAccountOwner, reachesEverySite } from '@argaman/client-core';
 
 /**
  * The people in this organisation, and which branches each of them sees.

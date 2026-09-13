@@ -127,8 +127,9 @@ pnpm run db:stop
 
 **BUILT. NEVER RUN.**
 
-- Suite: `tests/e2e/admin/vertical-slice.spec.ts`, config
-  `tests/e2e/playwright.config.ts`.
+- Suites: `tests/e2e/admin/vertical-slice.spec.ts` (the office's slice) and
+  `tests/e2e/admin/customer-portal.spec.ts` (a customer lands in the portal
+  and opens a ticket), config `tests/e2e/playwright.config.ts`.
 - It is **outside** the TypeScript project on purpose: `@playwright/test` is not
   a dependency, because installing it downloads browser binaries that could not
   be fetched on the development machine, and an uninstallable dependency breaks

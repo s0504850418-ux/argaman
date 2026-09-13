@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { CustomerUserSummary, SosSummary } from '@argaman/api-client';
 
-import { destinationFor } from '../../apps/mobile-app/src/lib/inbox.ts';
 import {
   accessChanged,
+  destinationFor,
+  missedArrivalTarget,
   reachesEverySite,
+  sosTimeline,
   toggleSite,
-} from '../../apps/mobile-app/src/lib/site-access.ts';
-import { missedArrivalTarget, sosTimeline } from '../../apps/mobile-app/src/lib/sos-timeline.ts';
+} from '@argaman/client-core';
 
 function sos(overrides: Partial<SosSummary> = {}): SosSummary {
   return {

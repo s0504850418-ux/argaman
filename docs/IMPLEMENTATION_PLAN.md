@@ -35,13 +35,13 @@ separately; the two axes share numbers and not meanings.
 | 17. CRM and the frozen decisions     | done        | leads, conversion, lead quotes, SOS routing, push and identity |
 | 18. SOS pricing                      | done        | the package sets the hourly rate; billing is proportional to the actual duration |
 | 19. One mobile app                   | done        | `apps/mobile-app`: the field, portal and staff surfaces; offline only for field roles (`DECISIONS.md` §18) |
-| 20. Customer web portal              | in progress | the web application serves customers under `/portal`; one role-aware desktop surface (`DECISIONS.md` §19) |
+| 20. Customer web portal              | done        | the web application serves customers under `/portal`; the portal helpers move to `@argaman/client-core`, shared with the mobile app (`DECISIONS.md` §19) |
 
 ---
 
 ## What exists today
 
-**One repository, seven shared packages, two application shells.** Workspace
+**One repository, eight shared packages, two application shells.** Workspace
 packages are consumed as TypeScript source rather than build output, so one
 definition of every type reaches the Edge Functions, the web application and
 the mobile app with no intermediate build to keep in sync.

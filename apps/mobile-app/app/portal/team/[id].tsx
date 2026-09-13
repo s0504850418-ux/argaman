@@ -19,8 +19,13 @@ import {
 } from '@argaman/mobile-core';
 import { CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@/lib/actor';
-import { accessChanged, reachesEverySite, toggleSite } from '@/lib/site-access';
+import {
+  ACCOUNT_OWNER_ONLY,
+  accessChanged,
+  isAccountOwner,
+  reachesEverySite,
+  toggleSite,
+} from '@argaman/client-core';
 
 /**
  * One colleague, and the branches they may see.

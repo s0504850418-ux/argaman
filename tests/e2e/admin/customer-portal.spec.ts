@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test';
+
+import { signIn } from './support/sign-in';
+
+/**
+ * The customer portal, through the browser.
+ *
+ * DECISIONS.md section 19: the web application serves customers under
+ * `/portal`, and the shell chooses by the resolved actor rather than by
+ * hostname. This file proves the two things only a browser can: that a
+ * customer account lands in the portal and not in the staff screens, and that
+ * the one vertical slice a customer performs most — opening a ticket — reaches
+ * the API through a server action and comes back as a page.
+ *
+ * Whether a customer *may* open a ticket, and on which sites, is proven far
+ * more cheaply in the permission and integration suites against a real
+ * database. Repeating it here would be slow and the first thing to rot.
+ */
+
+test.describe('a customer uses the portal', () => {
+  test('signs in and lands in the portal, not in the staff screens', async ({ page }) => {
+    await signIn(page, 'customer');
+
+    await expect(page).toHaveURL(/\/portal$/);
+    await expect(page.getByRole('heading', { name: /שלום/ })).toBeVisible();
+
+    // The staff shell refuses to be the customer's home: a direct visit is
+    // sent straight back to the portal.
+    await page.goto('/dashboard');
+    await expect(page).toHaveURL(/\/portal/);
+  });
+
+  test('opens a ticket and finds it on the list', async ({ page }) => {
+    await signIn(page, 'customer');
+
+    await page.goto('/portal/tickets/new');
+    await expect(page.getByRole('heading', { name: 'פתיחת קריאה' })).toBeVisible();
+
+    const title = `בדיקה אוטומטית ${String(Date.now())}`;
+
+    // A customer with one site sees it named rather than offered; with several,
+    // a select. The suite runs against whichever the Staging account has.
+    const site = page.getByLabel('אתר');
+    if ((await site.count()) > 0) await site.selectOption({ index: 0 });
+
+    await page.getByLabel('נושא הקריאה').fill(title);
+    await page.getByRole('button', { name: 'פתיחת הקריאה' }).click();
+
+    // The server action redirects to the new ticket; the title is the heading.
+    await expect(page).toHaveURL(/\/portal\/tickets\/[0-9a-f-]+$/);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+
+    await page.goto('/portal/tickets');
+    await expect(page.getByRole('link', { name: title })).toBeVisible();
+  });
+});

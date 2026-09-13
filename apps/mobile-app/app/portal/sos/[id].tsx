@@ -18,7 +18,7 @@ import {
 } from '@argaman/mobile-core';
 import { SOS_ARRIVAL_SLA_HOURS, SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
-import { missedArrivalTarget, sosTimeline } from '@/lib/sos-timeline';
+import { missedArrivalTarget, sosTimeline } from '@argaman/client-core';
 
 /**
  * One emergency, and where it has got to.

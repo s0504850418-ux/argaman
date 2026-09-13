@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   transpilePackages: [
     '@argaman/api-client',
     '@argaman/business-rules',
+    '@argaman/client-core',
     '@argaman/shared-types',
     '@argaman/shared-validation',
   ],

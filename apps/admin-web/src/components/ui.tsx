@@ -297,6 +297,69 @@ export function RowLink({ href, label }: { href: string; label: string }) {
 }
 
 // ---------------------------------------------------------------------------
+// Prose beside the content
+// ---------------------------------------------------------------------------
+
+/** A sentence beside the content: what this screen will not do, and who does it instead. */
+export function Note({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-md bg-neutral-100 p-3 text-sm text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+      {children}
+    </p>
+  );
+}
+
+/** Navigation that reads as an action: a link dressed as the primary or the danger button. */
+export function LinkButton({
+  href,
+  label,
+  tone = 'primary',
+}: {
+  href: string;
+  label: string;
+  tone?: 'primary' | 'danger';
+}) {
+  return (
+    <Link
+      href={href}
+      className={
+        tone === 'danger'
+          ? 'inline-block rounded-md bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800'
+          : 'inline-block rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900'
+      }
+    >
+      {label}
+    </Link>
+  );
+}
+
+/**
+ * The technician's photographs, from signed links that expire in minutes.
+ *
+ * A plain `img` rather than Next's image component on purpose: the source is
+ * a short-lived signed URL on the object store, and an optimiser that fetched
+ * and cached it would keep a copy past the permission that issued it.
+ */
+export function PhotoGrid({
+  photos,
+}: {
+  photos: readonly { id: string; url: string; label: string }[];
+}) {
+  return (
+    <div className="flex flex-wrap gap-3">
+      {photos.map((photo) => (
+        <figure key={photo.id} className="w-28">
+          <img src={photo.url} alt={photo.label} className="h-28 w-28 rounded-md object-cover" />
+          <figcaption className="mt-1 text-center text-xs text-neutral-500 dark:text-neutral-400">
+            {photo.label}
+          </figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Filters
 // ---------------------------------------------------------------------------
 

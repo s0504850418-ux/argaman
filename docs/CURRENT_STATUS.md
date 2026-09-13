@@ -55,7 +55,7 @@ Phases 1 to 18. The table in `IMPLEMENTATION_PLAN.md` carries one line each.
 | 17 CRM and the frozen decisions | done |
 | 18 SOS pricing | done |
 | 19 One mobile app | done — `apps/mobile-app`: the field, portal and staff surfaces; the offline layer opens only for a field-role session (`DECISIONS.md` §18) |
-| 20 Customer web portal | **in progress** — decided 2026-09-13 (`DECISIONS.md` §19); the web application gains `/portal` for the customer roles |
+| 20 Customer web portal | done — the web application serves the customer roles under `/portal`, with the pure portal helpers shared with the mobile app through `@argaman/client-core` (`DECISIONS.md` §19) |
 
 ## What is built
 
@@ -72,10 +72,12 @@ CRM leads, the pipeline, conversion to customer, and lead-owned quotes ·
 identity operations · the push device-token registry · rate limiting ·
 observability, health and readiness.
 
-Two client applications: the web application — staff screens today, the
-customer portal in the next commit — and one role-aware mobile app with three
-surfaces, field, portal and staff, whose offline layer opens only for a
-field-role session.
+Two client applications: the web application, which serves staff and, under
+`/portal`, customers, choosing by the signed-in actor; and one role-aware
+mobile app with three surfaces — field, portal and staff — whose offline layer
+opens only for a field-role session. The customer-portal logic both share
+lives in `@argaman/client-core`, so the two surfaces cannot answer
+differently.
 
 ## What is verified
 
@@ -136,7 +138,7 @@ before serious external demos. The interface today is deliberately plain.
 | Blocker | Blocks |
 |---|---|
 | Supabase Staging **exists** as of 2026-09-11 | Not a blocker any more. Its buckets, auth settings and access token are still to be configured |
-| No Vercel project | The Admin web deployment, and therefore Playwright |
+| No Vercel project | The web deployment — staff screens and the customer portal — and therefore Playwright |
 | No Sentry project | Error reporting. Failures are logged and not reported |
 | No Expo account | `eas.json` cannot be written; it needs the project id Expo assigns. The mobile build, and Maestro |
 | No Apple Developer or Google Play account | Distribution of the mobile app |

@@ -35,7 +35,9 @@ async function signIn(formData: FormData) {
     redirect('/login?error=invalid');
   }
 
-  redirect('/tickets');
+  // The root decides where a signed-in person belongs: the portal for a
+  // customer, the staff screens for an employee.
+  redirect('/');
 }
 
 export default async function LoginPage({

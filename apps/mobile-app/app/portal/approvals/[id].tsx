@@ -28,8 +28,7 @@ import {
 import { OVERAGE_STATUS_LABELS, asBranded, labelFor } from '@argaman/shared-types';
 import type { MoneyString } from '@argaman/shared-types';
 
-import { ACCOUNT_OWNER_ONLY, asCustomer } from '@/lib/actor';
-import { customerDecisionGate } from '@/lib/approvals';
+import { ACCOUNT_OWNER_ONLY, asCustomer, customerDecisionGate } from '@argaman/client-core';
 
 /**
  * One request for extra time, and the decision only the account owner can make.

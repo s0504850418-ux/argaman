@@ -21,8 +21,7 @@ import {
 } from '@argaman/mobile-core';
 import { OVERAGE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@/lib/actor';
-import { awaitingDecision } from '@/lib/approvals';
+import { ACCOUNT_OWNER_ONLY, awaitingDecision, isAccountOwner } from '@argaman/client-core';
 
 /**
  * Extra time that needs the account owner's agreement before it is billed.

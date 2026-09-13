@@ -12,6 +12,7 @@
   "dependencies": {
     "@argaman/api-client": "workspace:*",
     "@argaman/business-rules": "workspace:*",
+    "@argaman/client-core": "workspace:*",
     "@argaman/shared-types": "workspace:*",
     "@argaman/shared-validation": "workspace:*",
     "@supabase/ssr": "^0.7.0",

@@ -18,15 +18,15 @@ in the documents it points at.
 
 ## Architecture, in a paragraph
 
-A pnpm 9 workspace monorepo. Seven source-only TypeScript packages hold the
+A pnpm 9 workspace monorepo. Eight source-only TypeScript packages hold the
 business rules, the validation schemas, the API client, the offline engine and
 the server core; two applications consume them — a web application built on
 Next.js App Router with **no `use client` anywhere**, serving staff and, under
 `/portal`, customers; and one role-aware Expo React Native app for all six
 roles, whose offline layer is mounted only for a field-role session. That is
-the layout decided on 2026-09-13 (`DECISIONS.md` §18–19). The mobile app is
-merged (`apps/mobile-app`); the customer portal on the web is the commit
-after the merge. The API is one Supabase Edge Function on
+the layout decided on 2026-09-13 (`DECISIONS.md` §18–19), and both are in the
+tree: `apps/mobile-app`, and the portal under `apps/admin-web/src/app/portal`,
+with the portal logic they share in `packages/client-core`. The API is one Supabase Edge Function on
 Deno that mounts `@argaman/server-core`, so the same routes run under Node in
 the test suite. Data is PostgreSQL 17 through Supabase. Authorization is
 **two independent layers** — Postgres RLS and API middleware — both generated

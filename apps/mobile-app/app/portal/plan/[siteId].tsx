@@ -20,8 +20,12 @@ import {
 } from '@argaman/mobile-core';
 import { PLAN_TYPE_LABELS, labelFor } from '@argaman/shared-types';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@/lib/actor';
-import { hoursToMinutes, weekdayName } from '@/lib/plan';
+import {
+  ACCOUNT_OWNER_ONLY,
+  hoursToMinutes,
+  isAccountOwner,
+  weekdayName,
+} from '@argaman/client-core';
 
 /**
  * The plan in force, the weekly rhythm it produces, and what came before it.

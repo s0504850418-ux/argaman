@@ -1,0 +1,156 @@
+import { redirect } from 'next/navigation';
+
+import { createTicket, listSites } from '@argaman/api-client';
+import type { SiteSummary, TicketSummary } from '@argaman/api-client';
+import { TICKET_PRIORITIES } from '@argaman/shared-types';
+import { createTicketSchema } from '@argaman/shared-validation';
+
+import {
+  BlockedNotice,
+  ErrorPanel,
+  FormCard,
+  FormError,
+  HiddenField,
+  Note,
+  PageHeader,
+  SelectField,
+  SubmitButton,
+  TextAreaField,
+  TextField,
+} from '@/components/ui';
+import { serverApiClient } from '@/lib/api';
+import { optionalTextField, runAction, textField, withError } from '@/lib/forms';
+import { TICKET_PRIORITY_LABELS } from '@/lib/labels';
+import { newChangeId } from '@/lib/portal';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Opening a ticket.
+ *
+ * The form validates with `createTicketSchema` — the same schema the server
+ * validates with — so a field this form accepts is never rejected on submit,
+ * and tightening the rule tightens both halves at once.
+ *
+ * The visit is not chosen here. A ticket attaches to the site's next scheduled
+ * visit server-side, because asking a customer to pick one from a list is a
+ * worse experience than letting the office move it later.
+ */
+
+const NEW_TICKET = '/portal/tickets/new';
+
+async function openTicket(formData: FormData) {
+  'use server';
+
+  const parsed = createTicketSchema.safeParse({
+    site_id: textField(formData, 'site_id'),
+    title: textField(formData, 'title'),
+    description: optionalTextField(formData, 'description') ?? undefined,
+    priority: textField(formData, 'priority'),
+  });
+  if (!parsed.success) redirect(withError(NEW_TICKET, 'VALIDATION_FAILED'));
+
+  const changeId = textField(formData, 'client_change_id');
+  const created: { ticket: TicketSummary | null } = { ticket: null };
+
+  const failure = await runAction(async () => {
+    created.ticket = await createTicket(serverApiClient(), {
+      site_id: parsed.data.site_id,
+      title: parsed.data.title,
+      description: parsed.data.description,
+      priority: parsed.data.priority,
+      // The id rendered into the form. A resubmission carries the same one, so
+      // the server sees a retry rather than a second ticket.
+      client_change_id: changeId === '' ? null : changeId,
+    });
+  });
+
+  if (failure !== null) redirect(withError(NEW_TICKET, failure));
+  if (created.ticket === null) redirect(withError(NEW_TICKET, 'INTERNAL_ERROR'));
+  // A redirect rather than a "back": returning to a submitted form invites a
+  // second submission of a ticket that already exists.
+  redirect(`/portal/tickets/${created.ticket.id}`);
+}
+
+export default async function NewTicketPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const { error } = await searchParams;
+
+  let sites: SiteSummary[];
+  try {
+    sites = (await listSites(serverApiClient(), { limit: 100 })).items;
+  } catch (caught) {
+    return <ErrorPanel error={caught} />;
+  }
+
+  if (sites.length === 0) {
+    return (
+      <>
+        <PageHeader title="פתיחת קריאה" backHref="/portal/tickets" backLabel="חזרה לקריאות" />
+        <BlockedNotice
+          title="לא נמצאו אתרים המשויכים לחשבון שלכם."
+          detail="קריאה נפתחת על אתר, ולחשבון הזה לא משויך אתר. פנו למשרד ארגמן."
+        />
+      </>
+    );
+  }
+
+  const single = sites.length === 1 ? sites[0] : undefined;
+
+  return (
+    <>
+      <PageHeader title="פתיחת קריאה" backHref="/portal/tickets" backLabel="חזרה לקריאות" />
+
+      <FormError code={error} />
+
+      <FormCard
+        title="במה מדובר"
+        description="הקריאה תשויך לביקור הקרוב באתר. לתקלה שאינה יכולה להמתין פתחו קריאת חירום."
+        action={openTicket}
+      >
+        <HiddenField name="client_change_id" value={newChangeId()} />
+
+        {single === undefined ? (
+          <SelectField
+            name="site_id"
+            label="אתר"
+            required
+            options={sites.map((site) => ({ value: site.id, label: site.name }))}
+          />
+        ) : (
+          <>
+            <HiddenField name="site_id" value={single.id} />
+            <Note>
+              {single.name} — {single.address}
+            </Note>
+          </>
+        )}
+
+        <TextField
+          name="title"
+          label="נושא הקריאה"
+          required
+          placeholder="לדוגמה: תקלה במקרר"
+          hint="עד 200 תווים"
+        />
+        <TextAreaField name="description" label="תיאור (לא חובה)" rows={4} />
+        <SelectField
+          name="priority"
+          label="דחיפות"
+          defaultValue="normal"
+          options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
+            value,
+            label: TICKET_PRIORITY_LABELS[value],
+          }))}
+        />
+        {/* SOS is not a priority a customer sets on a ticket: it is a separate
+            request with its own arrival commitment, opened from its own flow. */}
+
+        <SubmitButton label="פתיחת הקריאה" />
+      </FormCard>
+    </>
+  );
+}
