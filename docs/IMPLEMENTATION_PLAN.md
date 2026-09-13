@@ -36,6 +36,7 @@ separately; the two axes share numbers and not meanings.
 | 18. SOS pricing                      | done        | the package sets the hourly rate; billing is proportional to the actual duration |
 | 19. One mobile app                   | done        | `apps/mobile-app`: the field, portal and staff surfaces; offline only for field roles (`DECISIONS.md` §18) |
 | 20. Customer web portal              | done        | the web application serves customers under `/portal`; the portal helpers move to `@argaman/client-core`, shared with the mobile app (`DECISIONS.md` §19) |
+| 21. Temporary-CRM import path        | done        | `TEMP_CRM_IMPORT_CONTRACT.md`, the CSV importer with preview and all-or-nothing confirmation, external identity on leads and activities, the run history (`DECISIONS.md` §20) |
 
 ---
 
@@ -168,7 +169,7 @@ technician with no signal close a job they have genuinely finished.
 
 ## Interpretations applied
 
-Fifteen places where the specification left something for implementation time.
+Sixteen places where the specification left something for implementation time.
 Each was resolved in the narrowest way consistent with every document, and each
 is marked in the code.
 
@@ -374,6 +375,18 @@ be billed by the next run at the terms it started on. The review of the
 product-completion delta recorded this as a question rather than a defect, and
 it is listed under the open questions below.
 
+### 16. The permission matrix has no import row for leads
+
+`PERMISSION_MATRIX.md` grants `leads (C)` to `owner_admin` and `office_staff`
+and names no import action, and `DECISIONS.md` §20 puts a one-time import from
+the temporary CRM in front of the Staging cutover. An import is a lead creation
+many times over, so it consults the create row. The owner then confined the
+import to `owner_admin` (instruction of 2026-09-14), and that is enforced as a
+second check after the matrix rather than as a new matrix row: the matrix is a
+frozen document, and the narrowing is the owner's, recorded here so it is not
+mistaken for the matrix's own reading. The run history is read under the same
+two checks.
+
 ---
 
 ## Endpoints added under the additive rule
@@ -473,6 +486,14 @@ authority as taking it. Arrival is not a state at all — section 3 has none —
 but `technician_arrived_at` is what the three-hour SLA is measured against and
 nothing else could set it, so it is a timestamp action rather than a
 transition.
+
+**`POST /lead-imports`, `GET /lead-imports`, `GET /lead-imports/:id` and
+`POST /lead-imports/:id/confirm`.** The one-time import from the temporary CRM
+(`docs/TEMP_CRM_IMPORT_CONTRACT.md`). Two steps with a person between them, the
+same shape as the expense import: a preview that records the run and writes
+nothing, and a confirmation that plans the stored files again inside one
+transaction and writes all or nothing. Authorized as `leads` / create and
+confined to `owner_admin` — interpretation 16.
 
 ---
 

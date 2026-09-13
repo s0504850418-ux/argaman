@@ -42,12 +42,13 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
 | `docs/CURRENT_STATUS.md` | Where the project stands today |
 | `docs/DECISIONS.md` | Every frozen business and technical decision. **Do not reopen these** |
 | `docs/MASTER_PLAN.md` | The execution roadmap after the architecture freeze, roadmap phases 1–26. Authoritative for **what comes next**; `DECISIONS.md` stays authoritative for **what was decided** |
+| `docs/TEMP_CRM_IMPORT_CONTRACT.md` | The CSV contract, the Airtable setup and the cutover procedure for the one-time import from the temporary CRM |
 | `docs/TESTING_STATUS.md` | What is tested, how, and against what |
 | `docs/ERD.md` | The schema |
 | `docs/PERMISSION_MATRIX.md` | Who may do what. Transcribed as data in `packages/shared-types/src/permissions.ts` |
 | `docs/STATE_MACHINES.md` | Every legal status transition |
 | `docs/API_CONTRACTS.md` | The endpoint surface |
-| `docs/IMPLEMENTATION_PLAN.md` | Phases, and the fifteen interpretations applied where the specs were silent |
+| `docs/IMPLEMENTATION_PLAN.md` | Phases, and the sixteen interpretations applied where the specs were silent |
 | `docs/STAGING_RUNBOOK.md` | The Staging procedure, step by step |
 | `docs/EXTERNAL_SETUP_CHECKLIST.md` | What the owner must create or connect |
 
@@ -95,7 +96,7 @@ Two tracks, independent of each other:
 2. **Never reset, revert, restore or discard work you did not write.**
    Unfinished work is not abandoned work.
 3. **Do not invent business rules.** If a document is silent, the code refuses
-   rather than guessing, and the question goes to the owner. Fifteen such
+   rather than guessing, and the question goes to the owner. Sixteen such
    places are already recorded in `IMPLEMENTATION_PLAN.md`; add to that list
    rather than resolving one quietly.
 4. **Do not touch Production** without explicit approval in the current

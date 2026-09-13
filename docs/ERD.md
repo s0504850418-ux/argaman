@@ -456,6 +456,27 @@ The table has RLS enabled and **no policy at all** — it is server-owned, and n
 client, not even the token's own owner, reads it directly. No provider
 credential is ever stored here or anywhere a client can reach.
 
+### 14.6 External identity — the one-time import from the temporary CRM
+Added 2026-09-14 for `DECISIONS.md` §20 and `docs/TEMP_CRM_IMPORT_CONTRACT.md`.
+
+- `leads.external_source` TEXT NULL, `leads.external_id` TEXT NULL — where an imported lead came from (`airtable`) and what it was called there. Both set or both null (`CHECK`); the pair is **unique where present** (`leads_external_identity_unique`), which is the database half of "a second import of the same export creates nothing". A lead opened in Argaman has neither.
+- `lead_activities.external_source`, `lead_activities.external_id` — the same pair on a timeline entry, unique where present, so an imported entry is imported once. The timeline stays append-only; an imported entry is never rewritten.
+
+### 14.7 `lead_import_runs`
+Every run of the import, dry or real.
+
+- `id` PK
+- `run_by_employee_id` FK → employees (`owner_admin` only — `IMPLEMENTATION_PLAN.md` interpretation 16)
+- `external_source` TEXT
+- `leads_file_name`, `activities_file_name` TEXT NULL
+- `leads_csv` TEXT, `activities_csv` TEXT NULL — the files as read, kept so a confirmation imports exactly what was previewed. Never returned by the API
+- `status` TEXT: previewed | failed | imported (`CHECK`)
+- `summary` JSONB — counts and the unmapped owner addresses; never a lead's contents
+- `row_results` JSONB — one entry per row: the action, or every error on it
+- `created_at`, `imported_at` — the latter set exactly when `status = 'imported'` (`CHECK`)
+
+RLS enabled; `owner_admin` reads; only the service role writes. No permission-matrix row, for the reason interpretation 16 gives.
+
 ---
 
 ## Open items still requiring final numeric decisions before migration (non-blocking for schema shape)

@@ -46,6 +46,7 @@ The most urgent item, first thing after the holiday. Goal: the team can start wo
 - **Then** Airtable is built to match that same contract exactly. Airtable includes: Leads, Activities, Pipeline, Follow-ups, Owners, Notes, Today, Overdue, Unassigned, Won/Lost views, Export to CSV/XLSX.
 - **No live sync** between Airtable and the real system — this is a one-time cutover, not an ongoing integration.
 - **Sequencing:** the importer work starts only after the client-shell alignment (`DECISIONS.md` §18–19) is green and reviewed.
+- **Status 2026-09-14:** the alignment landed; `TEMP_CRM_IMPORT_CONTRACT.md` and the importer are built and verified. What remains of this phase is the owner's — the Airtable base, built to §7 of the contract — and the cutover itself, which runs against Staging.
 - **Cutover day:** Airtable → Export → Dry Run → Import → Verification → Airtable retired.
 
 *(Note: this does **not** reverse the "Leads/CRM included in MVP" line in PRE_IMPLEMENTATION_CHECKLIST.md §2. The CRM is in the MVP and built; Airtable is a stopgap that is retired at cutover. Corrected 2026-09-13 — `DECISIONS.md` §20.)*

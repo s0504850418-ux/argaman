@@ -241,10 +241,10 @@ telephoning.
 
 | Item | Status |
 |---|---|
-| The import contract, `TEMP_CRM_IMPORT_CONTRACT.md` | **BLOCKED** by the client-shell alignment (`DECISIONS.md` §18–19), then **AUTOMATABLE** |
-| The importer, with dry run | **BLOCKED**, same |
-| Airtable base built to the contract | **REQUIRES OWNER ACTION**, after the contract exists |
-| Cutover: export, dry run, import, verify, retire | **BLOCKED** by the importer and by Staging |
+| The import contract, `TEMP_CRM_IMPORT_CONTRACT.md` | **DONE** (2026-09-14) |
+| The importer, with dry run — `/crm/import` in the web application | **DONE** (2026-09-14), VERIFIED ON REAL POSTGRES |
+| Airtable base built to the contract | **REQUIRES OWNER ACTION** — the field-by-field setup is `TEMP_CRM_IMPORT_CONTRACT.md` §7; templates in `docs/templates/temp-crm/` |
+| Cutover: export, dry run, import, verify, retire | **BLOCKED** by Staging: the import runs against the deployed system |
 
 **No live sync**, by decision (`DECISIONS.md` §20). Airtable is retired at
 cutover, and the website lead form never points at it in Production.
@@ -256,8 +256,8 @@ cutover, and the website lead form never points at it in Production.
 Everything else can wait.
 
 1. ~~GitHub~~ **done**
-2. **Supabase Staging project configuration** ← now, owner; in parallel, Claude's client-shell alignment
-3. The temporary-CRM contract and importer (Claude, after the alignment is reviewed), then the Airtable base (owner) — `MASTER_PLAN.md` phase 1
+2. **Supabase Staging project configuration** ← now, owner
+3. ~~The temporary-CRM contract and importer~~ **done 2026-09-14**; the Airtable base (owner) — `MASTER_PLAN.md` phase 1, `TEMP_CRM_IMPORT_CONTRACT.md` §7
 4. Secrets into GitHub, and Vercel
 5. First deploy, and validate it
 6. Test accounts

@@ -201,6 +201,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'lead.lost': 'ליד נסגר ללא עסקה',
   'lead.converted': 'המרת ליד ללקוח',
   'lead.deleted': 'מחיקת ליד',
+  'lead.imported': 'ייבוא לידים מה־CRM הזמני',
   'customer.created': 'נוצר לקוח',
   'device_token.registered': 'רישום מכשיר להתראות',
   'device_token.revoked': 'ביטול מכשיר להתראות',

@@ -488,6 +488,12 @@ Production-ready for staff use — not because the feature is missing. This does
 - The website lead form points at the real CRM in Production, never at
   Airtable.
 
+**Status 2026-09-14.** The contract (`docs/TEMP_CRM_IMPORT_CONTRACT.md`) and
+the importer behind it are built and verified on real PostgreSQL. The
+Airtable base is the owner's next action, field by field per the contract's
+§7; the import itself waits for Staging, because it runs against the deployed
+system.
+
 ---
 
 ## 21. Data retention
@@ -555,7 +561,7 @@ Source: `PRE_IMPLEMENTATION_CHECKLIST.md`, `STATE_MACHINES.md`, `ERD.md`, and
 
 ## Where the specifications were silent
 
-Fifteen places. Each was resolved in the narrowest way consistent with every
+Sixteen places. Each was resolved in the narrowest way consistent with every
 document, marked in the code, and listed under "Interpretations applied" in
 `IMPLEMENTATION_PLAN.md`. **A new session adds to that list rather than
 resolving a sixteenth quietly.**

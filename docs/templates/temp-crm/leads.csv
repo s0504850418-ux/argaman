@@ -1,0 +1,4 @@
+external_id,business_name,contact_name,phone,email,address,service_area,source,stage,owner_email,notes,next_follow_up_at,lost_reason,won_at,lost_at,created_at,updated_at
+recAAAAAAAAAAAAA1,מאפיית הדוגמה,דנה כהן,052-0000001,dana@example.invalid,"רחוב הדוגמה 1, תל אביב",מרכז,phone,contacted,office@argaman.example,"שיחה ראשונה, ביקשו הצעה בשבוע הבא",2026-09-21T09:00:00+03:00,,,,2026-09-10T08:15:00+03:00,2026-09-12T14:30:00+03:00
+recAAAAAAAAAAAAA2,מסעדת הדוגמה,,03-0000002,,"שדרות הדוגמה 22, חיפה",צפון,website,won,office@argaman.example,,,,2026-09-11T16:00:00+03:00,,2026-09-01T10:00:00+03:00,2026-09-11T16:00:00+03:00
+recAAAAAAAAAAAAA3,בית קפה לדוגמה,יוסי לוי,,yossi@example.invalid,,דרום,referral,lost,,,,"בחרו בספק אחר",,2026-09-08T12:00:00+03:00,2026-08-20T09:00:00+03:00,2026-09-08T12:00:00+03:00

@@ -12,6 +12,7 @@ import { expenseRoutes } from './expenses.ts';
 import { financeRoutes } from './finance.ts';
 import { financialDashboardRoutes } from './financial-dashboard.ts';
 import { identityRoutes } from './identity.ts';
+import { leadImportRoutes } from './lead-imports.ts';
 import { leadRoutes } from './leads.ts';
 import { meRoutes } from './me.ts';
 import { notificationRoutes } from './notifications.ts';
@@ -38,6 +39,7 @@ export * from './expenses.ts';
 export * from './finance.ts';
 export * from './financial-dashboard.ts';
 export * from './identity.ts';
+export * from './lead-imports.ts';
 export * from './leads.ts';
 export * from './me.ts';
 export * from './notifications.ts';
@@ -62,6 +64,7 @@ export const allRoutes = [
   ...overageRoutes,
   ...quoteRoutes,
   ...leadRoutes,
+  ...leadImportRoutes,
   ...crmDashboardRoutes,
   ...deviceTokenRoutes,
   ...identityRoutes,

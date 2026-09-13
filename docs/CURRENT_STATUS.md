@@ -35,7 +35,7 @@ POSTGRES.
 | Latest clean commit | **`2fe0aaf`** — the customer portal, and the last commit the numbers above were measured at. The documentation commit after it is the current head; run `git log -1` |
 | Current branch | `main` |
 | GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private, `main` pushed |
-| Migrations | 18, applied from zero on every test run |
+| Migrations | 19, applied from zero on every test run |
 | Working tree | clean, apart from three untracked review copies (`docs/ERD (2).md`, `docs/PRE_IMPLEMENTATION_CHECKLIST (2).md`, `docs/STATE_MACHINES (2).md`) kept until the owner has reviewed the reconciliation diff, and the owner's own untracked `docs/argaman-site-refined-v4.html`, left as found |
 
 `pnpm run verify` is format check, lint, typecheck, the full test suite and a
@@ -56,6 +56,7 @@ Phases 1 to 18. The table in `IMPLEMENTATION_PLAN.md` carries one line each.
 | 18 SOS pricing | done |
 | 19 One mobile app | done — `apps/mobile-app`: the field, portal and staff surfaces; the offline layer opens only for a field-role session (`DECISIONS.md` §18) |
 | 20 Customer web portal | done — the web application serves the customer roles under `/portal`, with the pure portal helpers shared with the mobile app through `@argaman/client-core` (`DECISIONS.md` §19) |
+| 21 Temporary-CRM import path | done — `TEMP_CRM_IMPORT_CONTRACT.md`, the CSV importer with a recorded dry run and an all-or-nothing confirmation, `/crm/import` for management (`DECISIONS.md` §20) |
 
 ## What is built
 

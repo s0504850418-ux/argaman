@@ -279,6 +279,124 @@ export async function getCrmDashboard(
 }
 
 // ---------------------------------------------------------------------------
+// The temporary-CRM import. docs/TEMP_CRM_IMPORT_CONTRACT.md
+// ---------------------------------------------------------------------------
+
+export interface LeadImportRowError {
+  /** 1-based, header included, as a spreadsheet shows it. */
+  row: number;
+  column: string;
+  code: string;
+  message: string;
+}
+
+export interface LeadImportRowResult {
+  file: 'leads' | 'activities';
+  row: number;
+  external_id: string | null;
+  action: 'create' | 'update' | 'skip' | 'error';
+  errors: LeadImportRowError[];
+}
+
+export interface LeadImportSummary {
+  leads: {
+    total: number;
+    valid: number;
+    invalid: number;
+    would_create: number;
+    would_update: number;
+    would_skip: number;
+  };
+  activities: {
+    total: number;
+    valid: number;
+    invalid: number;
+    would_create: number;
+    would_skip: number;
+  };
+  /** Every address that mapped to nobody or to two people. */
+  unmapped_owners: string[];
+  can_import: boolean;
+  /** Present once the run has been confirmed. */
+  applied?: { leads_created: number; leads_updated: number; activities_created: number };
+}
+
+export interface LeadImportRun {
+  id: string;
+  status: 'previewed' | 'failed' | 'imported';
+  external_source: string;
+  leads_file_name: string | null;
+  activities_file_name: string | null;
+  run_by_employee_id: string;
+  summary: LeadImportSummary;
+  created_at: string;
+  imported_at: string | null;
+}
+
+export interface LeadImportRunDetail extends LeadImportRun {
+  results: LeadImportRowResult[];
+}
+
+export interface PreviewLeadImportBody {
+  external_source: string;
+  leads_file_name?: string | null;
+  activities_file_name?: string | null;
+  leads_csv: string;
+  activities_csv?: string | null;
+  client_change_id?: string | null;
+}
+
+/** The dry run. Records the run with its files; writes no lead. */
+export async function previewLeadImport(
+  client: ApiClient,
+  body: PreviewLeadImportBody,
+  options: RequestOptions = {},
+): Promise<LeadImportRunDetail> {
+  const response = await client.post<LeadImportRunDetail>('/lead-imports', body, options);
+  return response.data;
+}
+
+/** Imports the files stored on a previewed run, all or nothing. */
+export async function confirmLeadImport(
+  client: ApiClient,
+  runId: string,
+  body: { expected_lead_rows: number; client_change_id?: string | null },
+  options: RequestOptions = {},
+): Promise<LeadImportRun> {
+  const response = await client.post<LeadImportRun>(
+    `/lead-imports/${runId}/confirm`,
+    body,
+    options,
+  );
+  return response.data;
+}
+
+export async function listLeadImports(
+  client: ApiClient,
+  params: {
+    status?: string | undefined;
+    cursor?: string | null | undefined;
+    limit?: number | undefined;
+  } = {},
+  options: RequestOptions = {},
+): Promise<ListResult<LeadImportRun>> {
+  const response = await client.get<{ items: LeadImportRun[] }>('/lead-imports', {
+    ...options,
+    query: { ...params },
+  });
+  return { items: response.data.items, meta: response.meta };
+}
+
+export async function getLeadImport(
+  client: ApiClient,
+  runId: string,
+  options: RequestOptions = {},
+): Promise<LeadImportRunDetail> {
+  const response = await client.get<LeadImportRunDetail>(`/lead-imports/${runId}`, options);
+  return response.data;
+}
+
+// ---------------------------------------------------------------------------
 // Push device registry
 // ---------------------------------------------------------------------------
 

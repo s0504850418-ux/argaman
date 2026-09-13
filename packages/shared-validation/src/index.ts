@@ -5,6 +5,7 @@ export * from './device-tokens.ts';
 export * from './finance.ts';
 export * from './identity.ts';
 export * from './notifications.ts';
+export * from './lead-import.ts';
 export * from './leads.ts';
 export * from './overages.ts';
 export * from './plans.ts';

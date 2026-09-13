@@ -48,6 +48,7 @@ export const AUDIT_ACTIONS = {
   LEAD_LOST: 'lead.lost',
   LEAD_CONVERTED: 'lead.converted',
   LEAD_DELETED: 'lead.deleted',
+  LEAD_IMPORTED: 'lead.imported',
   CUSTOMER_CREATED: 'customer.created',
   DEVICE_TOKEN_REGISTERED: 'device_token.registered',
   DEVICE_TOKEN_REVOKED: 'device_token.revoked',

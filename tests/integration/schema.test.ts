@@ -103,6 +103,7 @@ describe('schema — tables from ERD.md', () => {
     'expenses',
     'expense_categories',
     'excel_import_batches',
+    'lead_import_runs',
     'maintenance_checklist_templates',
     'visit_checklist_instances',
     'assets',
@@ -314,6 +315,9 @@ describe('schema — foreign keys are declared, not assumed', () => {
       'customer_users.auth_user_id',
       'audit_log.request_id',
       'notification_deliveries.provider_message_id',
+      // The record's id in the temporary CRM it was imported from.
+      'leads.external_id',
+      'lead_activities.external_id',
     ]);
 
     const { rows } = await pool.query<{ table_name: string; column_name: string }>(
