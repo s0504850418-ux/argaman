@@ -83,6 +83,12 @@ Two honest notes about these numbers:
 **Confirm per project, in the dashboard, and record the date:** backup retention
 days, whether PITR is enabled, and whether Storage is included.
 
+**Required before Production** (`MASTER_PLAN.md` phase 10): daily database and
+storage backups; several restore points kept, not only the latest; an extra
+backup taken before any significant change; the drill in §2.5 run
+periodically; and code rollback and data restore treated as two distinct
+operations.
+
 ### 2.4 The restore procedure
 
 Read this before you need it. The steps are ordered so that nothing is
@@ -342,7 +348,9 @@ workflow against an earlier tag. Mobile rollback is its own problem and lives in
 ## 7. What is not covered here
 
 - **Uptime commitments.** None is made, because no frozen document makes one.
-- **Log retention.** Supabase's own, per plan. Nothing here archives logs
-  elsewhere.
+- **Log retention.** The periods are decided (`DECISIONS.md` §21): technical
+  logs 90 days, audit and security logs at least 24 months, Sentry 90 days.
+  What Supabase keeps is per plan; nothing here archives logs elsewhere, and no
+  purge job enforces any period yet.
 - **Disaster recovery across regions.** Out of scope for a single-tenant
   business system; the mitigation for a regional Supabase outage is to wait.

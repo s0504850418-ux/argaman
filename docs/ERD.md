@@ -87,6 +87,7 @@ General conventions:
 - Notes: **never UPDATE a row in place for a price/terms change** — insert a new row with `valid_from`, close the previous row's `valid_to`. This is the Versioning mechanism referenced throughout Doc 2 §6, §19.19.
 - Business rule: downgrade not permitted (upgrade-only, per business decision). Enforce at application layer.
 - Freeze default: `plan_type = 'frozen'`, reduced price (default 50% of the standard plan being frozen), `min_visits_guaranteed = 2` — both editable per-site per business decision ("משתנה לפי לקוח").
+- **Confirmed business rule (2026-09-13, `DECISIONS.md` §14): a site has exactly one plan in effect at a time** — never two concurrent plans (e.g. a maintenance plan plus a separate SOS-only agreement running side by side). Enforced twice in `20260909100200_plans.sql`: the partial unique index `site_plans_one_current_per_site` (`UNIQUE (site_id) WHERE valid_to IS NULL`) and a GiST exclusion constraint on the `daterange(valid_from, valid_to)` of one site. See §13.
 
 ### `recurring_visit_patterns`
 - `id` PK
@@ -208,12 +209,13 @@ General conventions:
 - `lead_id` FK → leads, NULL — **added by the CRM pass.** Set when the quote was raised against a lead rather than an existing site.
 - `source` ENUM: technician_identified | customer_requested
 - `description`
-- `is_standard` BOOLEAN (true = standard plan/pricing, no management approval needed; false = custom, requires management approval before closing)
+- `is_standard` BOOLEAN (true = a common/inexpensive part or material — office staff can quote and close it without management sign-off; false = a non-standard or costly part, requiring management approval before closing). **No numeric threshold separates the two**; the flag is the office's judgement and the approval gate is the whole mechanism (`DECISIONS.md` §17). The earlier wording, "standard plan pricing", conflated plan pricing with a standard part and was corrected 2026-09-13.
 - `management_approved_by` FK NULL (employees, required if `is_standard = false`)
 - `closed_outside_system` BOOLEAN DEFAULT true (per business decision — deal is closed over phone/WhatsApp)
 - `closed_by_employee_id` FK NULL (who recorded the closed deal — anyone authorized)
 - `outcome` ENUM: pending | accepted | declined
 - `agreed_price` NUMERIC NULL
+- **Scope clarification (business rule, confirmed 2026-09-13 — `DECISIONS.md` §17):** a `quote` is exclusively for the cost of **parts/materials** needed to complete a repair — never for labor/work time, and never for selling a subscription plan. Labor time is always covered by one of two existing mechanisms: the site's plan hours (if the work fits within what's already allocated) or `time_overages` (if it needs more time than the plan allocates) — there is no third "quote the job itself" path. Offering a subscription plan to a prospective new customer (office staff's other pricing-facing activity) is not a `quotes` record at all — it is simply the sales conversation that, if accepted, results directly in a new `site_plans` row for that site; no separate object represents the offer itself. A lead-owned quote (§14.3) is still a parts/materials quote, and the CRM stage `quote_sent` is a sales-stage label that does not require a `quotes` row to exist.
 
 ---
 
@@ -250,7 +252,7 @@ General conventions:
 
 ### `expenses`
 - `id` PK
-- `category` (configurable list, per business decision — not fixed enum, editable by management)
+- `category_id` FK → `expense_categories` — **a closed list managed by the business owner, not free text; new categories can be added by the owner as needed** (confirmed business rule, 2026-09-13, `DECISIONS.md` §16). The migration models the list as its own table rather than an enum, which is what makes it editable without a schema change.
 - `date`, `amount`, `description`
 - `source` ENUM: manual | excel_import
 - `import_batch_id` NULL FK → `excel_import_batches`
@@ -344,6 +346,7 @@ General conventions:
 ### Unique assignments / duplicate prevention
 - `visit_assignments`: `UNIQUE (visit_id, employee_id)` — a technician cannot be double-assigned to the same visit.
 - `customer_user_site_access`: `UNIQUE (customer_user_id, site_id)`.
+- `site_plans`: **partial unique index** `UNIQUE (site_id) WHERE valid_to IS NULL` (`site_plans_one_current_per_site`), plus a GiST exclusion constraint on overlapping `daterange(valid_from, valid_to)` rows of one site — together they enforce the confirmed business rule that a site has exactly one plan in effect at a time (§3, `DECISIONS.md` §14).
 - `leads` (§14.1): `UNIQUE (converted_site_id) WHERE converted_site_id IS NOT NULL` — a retried conversion cannot produce a second site.
 - `device_tokens` (§14.5): `UNIQUE (token)` — one row per installation, moved rather than duplicated when the device changes hands.
 - `tickets`, `sos_requests`, `time_overages`, `charges`, `leads`: each carries a nullable `client_change_id UUID` column with a `UNIQUE` index where present — this is the database-level backstop for the API-layer `Idempotency-Key` mechanism (`API_CONTRACTS.md` §5) and the offline `client_change_id` mechanism (`OFFLINE_SYNC_SPEC.md` §3), so a retried/replayed request cannot create a duplicate row even if the application-layer idempotency check is somehow bypassed.
@@ -456,5 +459,5 @@ credential is ever stored here or anywhere a client can reach.
 ---
 
 ## Open items still requiring final numeric decisions before migration (non-blocking for schema shape)
-- Exact file retention policy for `ticket_attachments` (business owner recommended: keep indefinitely while site is active; revisit for cancelled sites).
+- ~~Exact file retention policy for `ticket_attachments`~~ — **resolved 2026-09-13** (`DECISIONS.md` §21): retained for as long as the related customer/site remains active; after the relationship ends, retained for **at least 24 months** unless a longer business or legal retention period applies. Not yet enforced by any job.
 - Exact `min_visits_guaranteed` / freeze discount percentage default (50% / 2 visits) is confirmed as the applied default; per-site override already supported by schema, no further decision blocks migration.

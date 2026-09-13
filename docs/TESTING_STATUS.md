@@ -213,7 +213,7 @@ meaningless page cap.
 
 ## What must be green before Staging
 
-All of it is green today.
+All of it is green today, except the alignment line added on 2026-09-13.
 
 - [x] `pnpm run format:check`, `pnpm run lint`, `pnpm run typecheck`
 - [x] unit and statemachine
@@ -224,6 +224,8 @@ All of it is green today.
 - [x] secret scan: no tracked environment file with values, no key-shaped string
 - [x] migrations apply from zero, with unique version prefixes
 - [x] working tree clean, commit pushed
+- [ ] the client-shell alignment (`DECISIONS.md` §18–19): one mobile app, the
+      customer web portal, and `pnpm run verify` green after both
 
 ## What must be green before Production
 

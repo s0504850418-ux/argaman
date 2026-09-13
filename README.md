@@ -30,6 +30,7 @@ are kept current:
 | [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md)                   | Orientation for a new session, and the rules it must work under       |
 | [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md)                     | Where the project stands today, and the two readiness verdicts        |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md)                               | Every frozen business and technical decision. Not to be reopened      |
+| [`docs/MASTER_PLAN.md`](docs/MASTER_PLAN.md)                           | The execution roadmap after the freeze: what comes next, in order     |
 | [`docs/TESTING_STATUS.md`](docs/TESTING_STATUS.md)                     | What is tested, against what, and what must be green before each gate |
 | [`docs/STAGING_RUNBOOK.md`](docs/STAGING_RUNBOOK.md)                   | The Staging procedure, step by step                                   |
 | [`docs/EXTERNAL_SETUP_CHECKLIST.md`](docs/EXTERNAL_SETUP_CHECKLIST.md) | What must be created or connected outside this repository             |

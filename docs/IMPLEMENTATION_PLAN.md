@@ -11,6 +11,9 @@ Status legend: **done** · **in progress** · **not started**
 
 ## Phase status
 
+These are **build phases**. `MASTER_PLAN.md` numbers its **roadmap phases**
+separately; the two axes share numbers and not meanings.
+
 | Phase                                | Status      | Notes                                                          |
 | ------------------------------------ | ----------- | -------------------------------------------------------------- |
 | 1. Repository and foundation         | done        | pnpm workspaces, strict TypeScript, ESLint, Prettier, CI        |
@@ -31,6 +34,8 @@ Status legend: **done** · **in progress** · **not started**
 | 16. Hardening                        | done        | throttling, observability, the docs, and an honest readiness verdict |
 | 17. CRM and the frozen decisions     | done        | leads, conversion, lead quotes, SOS routing, push and identity |
 | 18. SOS pricing                      | done        | the package sets the hourly rate; billing is proportional to the actual duration |
+| 19. One mobile app                   | in progress | the technician and customer apps merge into one role-aware app; offline only for field roles (`DECISIONS.md` §18) |
+| 20. Customer web portal              | in progress | the web application serves customers under `/portal`; one role-aware desktop surface (`DECISIONS.md` §19) |
 
 ---
 

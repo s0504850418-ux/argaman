@@ -20,9 +20,13 @@ in the documents it points at.
 
 A pnpm 9 workspace monorepo. Seven source-only TypeScript packages hold the
 business rules, the validation schemas, the API client, the offline engine and
-the server core; three applications consume them — an Admin web built on
-Next.js App Router with **no `use client` anywhere**, and two Expo React Native
-apps for technicians and customers. The API is one Supabase Edge Function on
+the server core; two applications consume them — a web application built on
+Next.js App Router with **no `use client` anywhere**, serving staff and, under
+`/portal`, customers; and one role-aware Expo React Native app for all six
+roles, whose offline layer is mounted only for a field-role session. That is
+the layout decided on 2026-09-13 (`DECISIONS.md` §18–19); the commits that
+follow the reconciliation implement it, and until they land the tree still
+holds the earlier Admin web plus two mobile apps. The API is one Supabase Edge Function on
 Deno that mounts `@argaman/server-core`, so the same routes run under Node in
 the test suite. Data is PostgreSQL 17 through Supabase. Authorization is
 **two independent layers** — Postgres RLS and API middleware — both generated
@@ -37,6 +41,7 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
 |---|---|
 | `docs/CURRENT_STATUS.md` | Where the project stands today |
 | `docs/DECISIONS.md` | Every frozen business and technical decision. **Do not reopen these** |
+| `docs/MASTER_PLAN.md` | The execution roadmap after the architecture freeze, roadmap phases 1–26. Authoritative for **what comes next**; `DECISIONS.md` stays authoritative for **what was decided** |
 | `docs/TESTING_STATUS.md` | What is tested, how, and against what |
 | `docs/ERD.md` | The schema |
 | `docs/PERMISSION_MATRIX.md` | Who may do what. Transcribed as data in `packages/shared-types/src/permissions.ts` |
@@ -50,6 +55,10 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
 
 - **Phases 1 to 18 done**, except phase 13's external notification channels,
   which are built and waiting on credentials.
+- **2026-09-13: the client-shell decisions are recorded** (`DECISIONS.md`
+  §18–19) and the four business rules from the owner's document review are
+  ported (§14–17). The one-mobile-app merge and the customer web portal are
+  the work standing in front of Staging validation.
 - **64 test files, 1,845 tests, `pnpm run verify` green** as of 2026-09-11.
 - **Latest clean commit:** see `git log -1`. Working tree should be clean.
 - **READY FOR STAGING: yes. READY FOR PRODUCTION: no.**
@@ -70,9 +79,15 @@ All of them are external. None is a business decision; none is a code defect.
 
 ## Current next task
 
-The owner configures the Supabase Staging project: both private storage
-buckets, the three auth settings, and a personal access token for CI. See
-`STAGING_RUNBOOK.md` step 3.
+Two tracks, independent of each other:
+
+- **Claude:** the client-shell alignment, in order — the one-mobile-app merge,
+  then the customer web portal, then a full `pnpm run verify` — one clean
+  commit each. After it is green and reviewed: `MASTER_PLAN.md` phase 1, the
+  temporary-CRM import contract and importer. Not before.
+- **The owner:** configures the Supabase Staging project: both private storage
+  buckets, the three auth settings, and a personal access token for CI. See
+  `STAGING_RUNBOOK.md` step 3.
 
 ## Instructions for a new session
 
@@ -98,6 +113,9 @@ buckets, the three auth settings, and a personal access token for CI. See
    failure.
 8. **Keep the working tree clean.** Small committed vertical units, never a
    pile of uncommitted work at the end of a session.
+9. **`MASTER_PLAN.md` is the roadmap.** Work its phases in order. Do not start
+   a later phase early, and do not start the temporary-CRM importer until the
+   client-shell alignment is green and reviewed.
 
 ---
 
@@ -120,6 +138,8 @@ Before writing a single line of code, read these files in this order:
                                replace one with something you think is better
 4. docs/TESTING_STATUS.md    — what is tested, how to run it, and what must be
                                green before Staging and before Production
+5. docs/MASTER_PLAN.md       — the execution roadmap. Authoritative for what
+                               comes next; do not reorder it
 
 Then inspect the repository state yourself:
 
@@ -135,9 +155,9 @@ Continue only from the current repository state. Specifically:
 - Every fix gets a regression test that reproduces the exact failure first.
 - Run `pnpm run verify` before you commit, and keep the working tree clean.
 
-When you have read those four documents and inspected git, tell me what the
-current next task is according to CURRENT_STATUS.md, and wait for me to confirm
-before you begin.
+When you have read those five documents and inspected git, tell me what the
+current next task is according to CURRENT_STATUS.md and MASTER_PLAN.md, and
+wait for me to confirm before you begin.
 ```
 
 ---

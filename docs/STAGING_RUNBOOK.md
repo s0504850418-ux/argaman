@@ -158,7 +158,8 @@ during a deploy is the surprise Staging exists to prevent.
 **[OWNER]**
 
 1. Create a Vercel account and link the GitHub repository.
-2. Create the project for `apps/admin-web`.
+2. Create the project for `apps/admin-web`. One deployment serves both the
+   staff screens and the customer portal (`DECISIONS.md` §19).
 3. Create a deploy token: Account → Settings → Tokens.
 4. Note the deployment URL.
 
@@ -281,7 +282,9 @@ Nothing in this system ever chooses one.** Use addresses you control;
 plus-addressing on one mailbox works and keeps them together.
 
 **[VERIFY]** Sign in as each of the six. Confirm each sees only what its role
-should: a technician sees no money, a site employee sees one site.
+should: a technician sees no money, a site employee sees one site. On the web,
+a customer account lands in the customer portal and an employee in the staff
+screens (`DECISIONS.md` §19).
 
 **[OWNER]** Add the eight `E2E_*` secrets from step 5a.
 

@@ -242,6 +242,11 @@ fails closed and is retried; nothing silently pretends to have sent.
 Push, e-mail and SMS stay behind their existing adapters until credentials are
 supplied; WhatsApp need not be connected even then.
 
+**Reaffirmed 2026-09-13.** SOS launches on push and in-app. WhatsApp joins the
+same fan-out only once the owner has completed the WhatsApp Business Platform
+setup, and this repository holds no evidence that that setup has begun, so no
+document may describe it as in progress. The adapter stays wired and inactive.
+
 ---
 
 ## 11. There is no direct fix to Production
@@ -291,6 +296,225 @@ system changes that file and not the fifteen areas that compose it. The related
 divergence — shadcn/ui was specified and is not used, because its components are
 client components and this interface has no `use client` anywhere — is recorded
 in `PRODUCTION_READINESS.md` §6.
+
+---
+
+## 14. A site has one plan in effect at a time
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-13 |
+| **Source** | Owner confirmation, ported from the owner's reviewed copy of `ERD.md` §3; migration `20260909100200_plans.sql` |
+
+**Decision.** A site has **exactly one plan in effect at any moment**. Never two
+concurrent plans — a maintenance plan and a separate SOS-only agreement running
+side by side is not a state the system holds.
+
+**Already enforced.** Two constraints in the plans migration: the partial unique
+index `site_plans_one_current_per_site` on `(site_id) where valid_to is null`,
+and the GiST exclusion constraint forbidding overlapping
+`daterange(valid_from, valid_to)` rows for one site. Plan versioning — a new
+row, the previous one closed — is unchanged. Nothing was built for this
+decision; it confirms what the schema already refused.
+
+---
+
+## 15. Parts and materials are passed on to the customer by default
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-13 |
+| **Source** | Owner confirmation, ported from the owner's reviewed copy of `PRE_IMPLEMENTATION_CHECKLIST.md` §2 |
+
+**Decision.** The cost of parts and materials needed to complete a repair is
+**normally charged to the customer**. Where the owner chooses to absorb it as a
+goodwill gesture, the existing `credit_notes` mechanism records the exception.
+
+**Consequence.** No new mechanism. A parts cost reaches the customer through a
+quote (decision 17) and the charge it produces; a waiver is a credit note, which
+never reduces the original charge.
+
+---
+
+## 16. Expense categories are an owner-managed closed list
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-13 |
+| **Source** | Owner confirmation, ported from the owner's reviewed copy of `ERD.md` §8; `expense_categories` in `20260909100700_finance.sql` |
+
+**Decision.** An expense's category comes from a **closed list managed by the
+business owner**, not from free text. The owner adds categories as needed.
+
+**Already enforced.** `expenses.category_id` is a foreign key to
+`expense_categories`, and the category endpoints sit under the same authority
+as expenses themselves. Nothing was built for this decision.
+
+---
+
+## 17. Quotes are for parts and materials only
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-13 |
+| **Source** | Owner confirmation, ported from the owner's reviewed copies of `ERD.md` §7, `STATE_MACHINES.md` §5 and `PRE_IMPLEMENTATION_CHECKLIST.md` §2; owner clarification of the same date |
+
+**Decision.** A `quotes` row is **exclusively for the cost of parts and
+materials** needed to complete a repair.
+
+- **Never for labour or work time.** Labour is always covered by one of two
+  existing mechanisms: the site's plan hours, or `time_overages` when the work
+  needs more. There is no third "quote the job itself" path.
+- **Never for selling a subscription plan.** Offering a plan to a prospective
+  customer is a sales conversation that, if accepted, creates a `site_plans`
+  row directly. No object represents the offer itself.
+- **`is_standard`** distinguishes a common, inexpensive part that office staff
+  may quote and close without management sign-off (`true`) from a non-standard
+  or costly one that requires management approval before closing (`false`).
+  The earlier description, which read the flag as "standard plan pricing", was
+  a modelling error and is corrected in `ERD.md`.
+- **No numeric threshold is defined** for standard versus non-standard, and
+  none may be invented. The existing boolean and the existing management
+  approval gate are the whole mechanism.
+- **A lead may still own a quote before conversion** (decision 6). Such a
+  quote is still a parts-and-materials quote. The CRM stage `quote_sent` is a
+  sales-stage label; it does **not** require that a lead at that stage has a
+  `quotes` row.
+
+**Rationale, as stated.** Quoting the job itself, or the subscription, would
+open a second pricing path beside the plan and the overage mechanism, and the
+owner ruled that out.
+
+**Consequences.** Documentation only. The state machine, the approval gate, the
+schema and the endpoints are unchanged.
+
+---
+
+## 18. One role-aware mobile application
+
+| | |
+|---|---|
+| **Type** | TECHNICAL and process |
+| **Recorded** | 2026-09-13 |
+| **Source** | Owner instruction; `MASTER_PLAN.md` "Client shells" |
+
+**Decision.** The separate technician and customer Expo applications are
+**merged into one** role-aware application, `apps/mobile-app`, bundle and
+package id `co.il.argaman.app`, **before Staging validation**. Navigation and
+screens adapt to the authenticated role: `owner_admin`, `office_staff`,
+`senior_technician`, `technician`, `primary_account_owner` and `site_employee`.
+
+- **`senior_technician` is a field role** and uses the technician surface,
+  including the offline capability.
+- **The offline layer is isolated and lazy.** The encrypted SQLite store and
+  the sync engine are mounted **only for a field-role session** and are never
+  initialised for any other role. The offline logic stays in its own package,
+  `@argaman/offline-core`, and the store module is loaded on demand from
+  inside the technician surface. The native SQLCipher module is still linked
+  into the one binary, which a single application cannot avoid; what is
+  guaranteed is that nothing opens it for a non-technician session.
+- **Owner and office roles get a minimal mobile surface** — identity, the
+  inbox, a pointer to the web — until the hands-on review (`MASTER_PLAN.md`
+  phase 3) says what they need on a phone. No management flow is invented on
+  mobile before that.
+- **Every mobile build is the custom EAS development build.** The plain Expo
+  Go path no longer applies, because the technician role's encrypted layer is
+  part of the one codebase.
+- Server-side enforcement — RLS and the permission matrix — is unaffected by
+  which shell a request came through. This is a client decision, not a
+  security one.
+
+**Supersedes** the two-application layout described in every document dated
+before 2026-09-13.
+
+---
+
+## 19. One role-aware desktop surface; web at Staging, Electron later
+
+| | |
+|---|---|
+| **Type** | TECHNICAL and process |
+| **Recorded** | 2026-09-13 |
+| **Source** | Owner instruction; `MASTER_PLAN.md` "Client shells" and phase 11 |
+
+**Decision.** There is **one desktop surface**, role-aware, for `owner_admin`,
+`office_staff` and the customer roles.
+
+- **At Staging it is the web application** (`apps/admin-web`, which keeps its
+  directory name for now), extended with a **customer portal** under
+  `/portal`. The shell chooses by the resolved actor type, never by hostname:
+  a customer signing in lands in the portal and an employee in the staff
+  screens. `app.argaman.co.il` and `admin.argaman.co.il`, when they exist,
+  front the same deployment.
+- The portal is server-rendered like the rest of the web application: no
+  `use client`, an httpOnly cookie session, the token never in the browser.
+- **Electron is deferred** to the pre-Production desktop phase
+  (`MASTER_PLAN.md` phase 11). No installer work happens at the Staging stage.
+
+---
+
+## 20. The temporary CRM is Airtable, with a one-time import
+
+| | |
+|---|---|
+| **Type** | BUSINESS and process |
+| **Recorded** | 2026-09-13 |
+| **Source** | Owner instruction; `MASTER_PLAN.md` phase 1 |
+
+**Decision.** Until Argaman is deployed for staff use, the team works leads in
+**Airtable**. Before Airtable is set up, an import contract and an importer are
+prepared inside Argaman so the cutover is a one-time, verified migration.
+
+**Rationale, as stated and corrected.** The real Argaman CRM **is already
+built** (decision 4, build phase 17) and verified on real PostgreSQL. Airtable
+is a temporary operational stopgap because Argaman is not yet deployed or
+Production-ready for staff use — not because the feature is missing. This does
+**not** reverse "Leads/CRM included in MVP".
+
+**Consequences.**
+
+- `TEMP_CRM_IMPORT_CONTRACT.md` and an importer covering leads, activities,
+  follow-ups, stage, source, owner, won/lost with the lost reason, and original
+  dates; with dry run, validation, duplicate prevention, idempotency, audit
+  logging, external ids and owner mapping by e-mail.
+- Airtable is then built to that contract. **No live sync.** Cutover is
+  export, dry run, import, verification, retire.
+- The importer work **starts only after** the client-shell alignment
+  (decisions 18 and 19) is green and reviewed.
+- The website lead form points at the real CRM in Production, never at
+  Airtable.
+
+---
+
+## 21. Data retention
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-13 |
+| **Source** | `MASTER_PLAN.md` phase 23 |
+
+**Decision.** The retention periods are:
+
+| Data | Retained |
+|---|---|
+| Core business data — customers, sites, tickets, charges and the like | Per business and legal need; no fixed expiry |
+| A user who has left | Disabled, sessions and devices revoked. **History is not deleted** |
+| Lost leads | 24 months |
+| Technical logs | 90 days |
+| Audit and security logs | At least 24 months |
+| Sentry and crash diagnostics | 90 days |
+| Support reports | 12 months after closure, unless a longer period is specifically needed |
+| Offline technician data | Per `OFFLINE_SYNC_SPEC.md` |
+| Ticket attachments and photographs | For as long as the related customer or site is active; **at least 24 months** after the relationship ends, unless a longer business or legal period applies |
+
+**Consequence.** This closes the open retention item in `ERD.md`. **Nothing
+enforces these periods yet**: no purge job exists, and building one is roadmap
+work under phase 23, not part of the current alignment.
 
 ---
 

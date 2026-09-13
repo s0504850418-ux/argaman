@@ -88,9 +88,9 @@ Allowed transitions:
 - `pending` → `accepted` (recorded by any authorized staff member after deal closed by phone/WhatsApp, per business rule — the system never negotiates or digitally approves quotes)
 - `pending` → `declined`
 
-Note: if `is_standard = false` (non-standard/custom pricing), a `management_approved_by` value is required **before** the quote can be sent/recorded as closed — enforced at API layer, not just documented.
+Note: if `is_standard = false` (a non-standard or costly part/material — see `ERD.md` §7 for the parts-only scope of Quotes, `DECISIONS.md` §17), a `management_approved_by` value is required **before** the quote can be sent/recorded as closed — enforced at API layer, not just documented. No numeric threshold separates standard from non-standard; the flag is the office's judgement and the approval gate is the whole mechanism.
 
-Note (CRM pass): a quote may now belong to a pre-customer `leads` row instead of a `site` (`ERD.md` §14.3). **None of the rules above changes.** The same states, the same management approval, the same "closed outside the system and recorded here". The one consequence is downstream rather than in this machine: an accepted quote becomes billable only once it has a site, which happens at conversion.
+Note (CRM pass): a quote may now belong to a pre-customer `leads` row instead of a `site` (`ERD.md` §14.3). **None of the rules above changes.** The same states, the same management approval, the same "closed outside the system and recorded here". The one consequence is downstream rather than in this machine: an accepted quote becomes billable only once it has a site, which happens at conversion. A lead-owned quote is still a parts/materials quote (`DECISIONS.md` §17).
 
 ---
 
@@ -123,6 +123,8 @@ The pipeline is an **order**, and the order is the rule. Allowed transitions:
 - Any stage → any **later** stage in the list above. Skipping forward is allowed and is not a separate kind of move: a referral can arrive with a meeting already booked, and forcing it to be clicked through four stages first would only produce a false history.
 - Any non-terminal stage → `lost`, at any point, with a `lost_reason`. A conversation can go cold anywhere.
 - `new` is the only initial state.
+
+**`quote_sent` is a sales-stage label.** It records where the conversation is; it does not require that a `quotes` row exists for the lead, and reaching it creates none (`DECISIONS.md` §17). When a lead does own a quote, that quote is for parts/materials like every other (§5).
 
 Explicitly forbidden:
 

@@ -29,9 +29,13 @@ Purpose: the single gate to check before running the first migration / writing t
 - [x] Payment recording restricted to owner_admin only — confirmed
 - [x] Preventive maintenance checklist included in MVP — confirmed
 - [x] Assets/Equipment tracking deferred to Phase 2 (schema present, feature not built) — confirmed
-- [x] Leads/CRM included in MVP — confirmed
+- [x] Leads/CRM included in MVP — confirmed. **Built** (`DECISIONS.md` §4, build phase 17). Airtable is a temporary operational stopgap only until Argaman is deployed for staff use, retired at a one-time cutover (`DECISIONS.md` §20); it does not reverse this line
 - [x] SOS late-arrival compensation (from the 4th hour onward) — **mechanism now resolved** via the new `credit_notes` table (§7). The exact compensation amount/percentage per incident remains a per-incident operational judgment made by `owner_admin` — this is expected business behavior, not a missing system parameter, and does not block implementation.
 - [x] No unresolved OPEN DECISION markers remain in any of the five core documents (verified by search — none found)
+- [x] A site has exactly one plan in effect at a time — no concurrent plans on the same site (enforced via a partial unique index and an exclusion constraint, `ERD.md` §3/§13; `DECISIONS.md` §14) — confirmed 2026-09-13
+- [x] Parts/materials cost is, by default, passed on to the customer; the existing `credit_notes` mechanism (added during the freeze) already covers the exception case where the owner chooses to absorb it as a goodwill gesture — no separate mechanism was needed (`DECISIONS.md` §15) — confirmed 2026-09-13
+- [x] Expense categories are a closed list managed by the business owner, extendable by the owner — not free text (`ERD.md` §8, `expense_categories`; `DECISIONS.md` §16) — confirmed 2026-09-13
+- [x] **Quotes are exclusively for parts/materials cost — never for labor/work time, and never for selling a subscription plan.** Labor is always covered either by the site's existing plan hours or by the `time_overages` mechanism; there is no third "quote the job" path. Offering a subscription plan to a new prospective customer is not a `quotes` record at all — it's the sales conversation that, if accepted, directly creates a new `site_plans` row. This was a genuine modeling correction made during this round of review — `ERD.md`'s `quotes.is_standard` field was previously described in a way that conflated "standard plan pricing" with "standard/inexpensive part" and has been corrected. No numeric threshold for `is_standard` is defined, and a lead-owned quote is still a parts quote (`DECISIONS.md` §17) — confirmed 2026-09-13
 
 ## 3. Environment Strategy — DECIDED
 

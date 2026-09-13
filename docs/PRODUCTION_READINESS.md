@@ -242,6 +242,12 @@ Four things stand in the way, in order:
    them. Going live without it means the first notice of an outage is a
    customer telephoning.
 
+The roadmap adds prerequisites of its own (`MASTER_PLAN.md`): the in-app
+support screen (phase 7), monitoring and the bug watcher (phase 8), the
+maintenance pack (phase 9), backups and the restore drill (phase 10), privacy
+and legal review (phase 22), and a three-way gate — Business Ready, Design
+Ready, Technical Ready — signed off by the owner alone (phase 24).
+
 No business decision is outstanding. Leads and CRM — the item that did block a
 verdict, because it was a confirmed MVP area with no implementation — is built,
 and so are the five technical and pricing decisions that were waiting behind

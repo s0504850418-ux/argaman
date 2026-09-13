@@ -1,6 +1,6 @@
 # ARGAMAN — Current status
 
-Last updated: **2026-09-11**. This file records what is true today, not what is
+Last updated: **2026-09-13**. This file records what is true today, not what is
 planned. If it disagrees with a chat log, this file wins.
 
 ---
@@ -36,7 +36,7 @@ POSTGRES.
 | Current branch | `main` |
 | GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private, `main` pushed |
 | Migrations | 18, applied from zero on every test run |
-| Working tree | clean |
+| Working tree | clean, apart from three untracked review copies (`docs/ERD (2).md`, `docs/PRE_IMPLEMENTATION_CHECKLIST (2).md`, `docs/STATE_MACHINES (2).md`) kept until the owner has reviewed the reconciliation diff |
 
 `pnpm run verify` is format check, lint, typecheck, the full test suite and a
 build of every application. It is the only gate that counts.
@@ -54,6 +54,8 @@ Phases 1 to 18. The table in `IMPLEMENTATION_PLAN.md` carries one line each.
 | 14–16 Admin interface, customer app, hardening | done |
 | 17 CRM and the frozen decisions | done |
 | 18 SOS pricing | done |
+| 19 One mobile app | **in progress** — decided 2026-09-13 (`DECISIONS.md` §18); the two Expo apps merge into `apps/mobile-app` |
+| 20 Customer web portal | **in progress** — decided 2026-09-13 (`DECISIONS.md` §19); the web application gains `/portal` for the customer roles |
 
 ## What is built
 
@@ -70,7 +72,10 @@ CRM leads, the pipeline, conversion to customer, and lead-owned quotes ·
 identity operations · the push device-token registry · rate limiting ·
 observability, health and readiness.
 
-Three clients: the Admin web, the technician app, the customer app.
+Two client applications, as decided on 2026-09-13: one web application for
+staff and customers, and one role-aware mobile app. Until the alignment
+commits land, the tree still holds the earlier three shells — the Admin web,
+the technician app and the customer app.
 
 ## What is verified
 
@@ -117,9 +122,10 @@ Long form in `PRODUCTION_READINESS.md`.
 
 ## Remaining business decisions
 
-**None.** Every decision that surfaced during implementation has been made and
-built. The six that were resolved after the specification freeze are recorded
-in `DECISIONS.md` with their dates.
+**None open.** Eight were recorded on 2026-09-13 (`DECISIONS.md` §14–21): four
+business rules from the owner's review of the specification documents, the two
+client-shell decisions, the temporary CRM, and data retention. Every earlier
+decision that surfaced during implementation has been made and built.
 
 One design question is deliberately deferred rather than open: the final
 Argaman design system is applied **after** internal Staging validation and
@@ -148,6 +154,8 @@ In order. Each is blocked by the one above it. Full instructions in
 1. ~~Create the GitHub repository and push~~ — **done 2026-09-11**
 2. ~~Create the Supabase Staging project~~ — **done 2026-09-11**, ref `rxupwboaoqxcndmhusiy`, Frankfurt, Healthy
 3. **Configure the project: auth settings, both private buckets, an access token** ← the current next action
+   - In parallel, Claude: the client-shell alignment — one mobile app, the customer web portal, `pnpm run verify` green. Blocks Staging **validation**, not Staging configuration
+   - Then, after that is reviewed, Claude: the temporary-CRM import contract and importer (`MASTER_PLAN.md` phase 1); then the owner builds the Airtable base to that contract
 4. Put the seventeen named secrets into GitHub, and two into Supabase
 5. Create the Vercel project
 6. Approve the first Staging deploy
@@ -163,6 +171,7 @@ In order. Each is blocked by the one above it. Full instructions in
 
 | Date | Change |
 |---|---|
+| 2026-09-13 | `MASTER_PLAN.md` adopted as the roadmap and reconciled with the tracked documents; decisions 14–21 recorded: four business rules from the owner's document review, one role-aware mobile app, one role-aware web surface with a customer portal, the temporary CRM with its corrected rationale, and data retention |
 | 2026-09-11 | Two migrations shared a version prefix; renamed, and a unit test now holds the property. It would have failed the first hosted `supabase db push` |
 | 2026-09-11 | Supabase Staging project created: `argaman-staging`, Frankfurt, ref `rxupwboaoqxcndmhusiy` |
 | 2026-09-11 | GitHub remote connected, `main` pushed |

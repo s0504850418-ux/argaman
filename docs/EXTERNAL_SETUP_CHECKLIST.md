@@ -72,7 +72,10 @@ per environment, so a Staging build cannot be re-pointed at Production.
 
 ---
 
-## 4. Vercel — Admin web hosting
+## 4. Vercel — web application hosting
+
+One deployment serves both the staff screens and the customer portal
+(`DECISIONS.md` §19).
 
 | Item | Status |
 |---|---|
@@ -191,8 +194,9 @@ provider.**
 | The adapter | **BLOCKED**, then **AUTOMATABLE** |
 
 **NOT STARTED, and deferred furthest by explicit decision.** See `DECISIONS.md`
-§10. It is the slowest to obtain of any provider here, because it needs business
-verification and per-template approval.
+§10, reaffirmed 2026-09-13: nothing here has begun, and no document may say
+otherwise. It is the slowest to obtain of any provider here, because it needs
+business verification and per-template approval.
 
 ---
 
@@ -207,6 +211,11 @@ verification and per-template approval.
 
 **NOT STARTED, and not required for Staging.** Vercel issues a working URL of
 its own. A custom domain is cosmetic until external demos.
+
+The names, when they exist (`MASTER_PLAN.md` phase 16): `argaman.co.il` for the
+website; `admin.argaman.co.il` and `app.argaman.co.il` both fronting the **one**
+web deployment, which chooses staff screens or the customer portal by the
+signed-in actor, never by hostname.
 
 ---
 
@@ -228,16 +237,31 @@ telephoning.
 
 ---
 
+## 15. Airtable — the temporary CRM
+
+| Item | Status |
+|---|---|
+| The import contract, `TEMP_CRM_IMPORT_CONTRACT.md` | **BLOCKED** by the client-shell alignment (`DECISIONS.md` §18–19), then **AUTOMATABLE** |
+| The importer, with dry run | **BLOCKED**, same |
+| Airtable base built to the contract | **REQUIRES OWNER ACTION**, after the contract exists |
+| Cutover: export, dry run, import, verify, retire | **BLOCKED** by the importer and by Staging |
+
+**No live sync**, by decision (`DECISIONS.md` §20). Airtable is retired at
+cutover, and the website lead form never points at it in Production.
+
+---
+
 ## The order that actually matters
 
 Everything else can wait.
 
 1. ~~GitHub~~ **done**
-2. **Supabase Staging project** ← now
-3. Secrets into GitHub, and Vercel
-4. First deploy, and validate it
-5. Test accounts
-6. Playwright against Staging
-7. Restore drill
-8. Sentry
-9. Expo, then a real device
+2. **Supabase Staging project configuration** ← now, owner; in parallel, Claude's client-shell alignment
+3. The temporary-CRM contract and importer (Claude, after the alignment is reviewed), then the Airtable base (owner) — `MASTER_PLAN.md` phase 1
+4. Secrets into GitHub, and Vercel
+5. First deploy, and validate it
+6. Test accounts
+7. Playwright against Staging
+8. Restore drill
+9. Sentry
+10. Expo, then a real device
