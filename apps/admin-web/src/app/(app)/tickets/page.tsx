@@ -1,22 +1,36 @@
-import { listSites, listTickets } from '@argaman/api-client';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import { createTicket, listSites, listTickets } from '@argaman/api-client';
 import type { SiteSummary, TicketSummary } from '@argaman/api-client';
-import { TICKET_STATUSES } from '@argaman/shared-types';
+import { TICKET_PRIORITIES, TICKET_STATUSES } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
+import { createTicketSchema } from '@argaman/shared-validation';
 
 import {
   DataTable,
   ErrorPanel,
   FilterTabs,
+  FormCard,
+  FormError,
+  FormSuccess,
+  HiddenField,
   PageHeader,
   RowLink,
+  Section,
   SelectField,
   StatusBadge,
   SubmitButton,
+  TextAreaField,
+  TextField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
+import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDate, formatInstant, formatTime, orDash } from '@/lib/format';
+import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
 import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from '@/lib/labels';
+import { newChangeId } from '@/lib/portal';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,15 +63,62 @@ function ticketsHref(params: {
   return text === '' ? '/tickets' : `/tickets?${text}`;
 }
 
+/**
+ * Opening a ticket on behalf of a customer.
+ *
+ * The matrix's own `tickets (C on behalf of customer)` row, held by the office
+ * and management: a customer who telephones gets their ticket written down
+ * here rather than being sent to the portal. The same schema the server
+ * validates with, the same endpoint the portal posts to, and the same rendered
+ * change id that makes a resubmission the same request rather than a second
+ * ticket. The visit is not chosen: the server attaches the ticket to the
+ * site's next scheduled visit, or leaves it open for the office to place.
+ */
+async function openTicket(formData: FormData) {
+  'use server';
+
+  const parsed = createTicketSchema.safeParse({
+    site_id: textField(formData, 'site_id'),
+    title: textField(formData, 'title'),
+    description: optionalTextField(formData, 'description') ?? undefined,
+    priority: textField(formData, 'priority'),
+  });
+  if (!parsed.success) redirect(withError('/tickets', 'VALIDATION_FAILED'));
+
+  const changeId = textField(formData, 'client_change_id');
+  const failure = await runAction(async () => {
+    await createTicket(serverApiClient(), {
+      site_id: parsed.data.site_id,
+      title: parsed.data.title,
+      description: parsed.data.description,
+      priority: parsed.data.priority,
+      client_change_id: changeId === '' ? null : changeId,
+    });
+  });
+
+  revalidatePath('/tickets');
+
+  if (failure !== null) redirect(withError('/tickets', failure));
+  // Back to the list, newest first, where the ticket now is.
+  redirect(withDone('/tickets'));
+}
+
 export default async function TicketsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; site_id?: string; cursor?: string }>;
+  searchParams: Promise<{
+    status?: string;
+    site_id?: string;
+    cursor?: string;
+    error?: string;
+    done?: string;
+  }>;
 }) {
   const params = await searchParams;
   const status = isTicketStatus(params.status) ? params.status : undefined;
   const siteId = params.site_id === '' ? undefined : params.site_id;
   const client = serverApiClient();
+  const mayOpen = hasRole(await currentActor(), ['owner_admin', 'office_staff']);
 
   let tickets: TicketSummary[];
   let nextCursor: string | null;
@@ -123,6 +184,45 @@ export default async function TicketsPage({
     <>
       <PageHeader title="קריאות" description="כל הקריאות במערכת, מהחדשה לישנה." />
 
+      <FormError code={params.error} />
+      <FormSuccess message={params.done === '1' ? 'הקריאה נפתחה.' : undefined} />
+
+      {mayOpen && (
+        <Section title="פתיחת קריאה על שם לקוח">
+          <FormCard
+            title="קריאה חדשה"
+            description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב באתר, או תישאר פתוחה עד שהמשרד ישבץ אותה."
+            action={openTicket}
+          >
+            <HiddenField name="client_change_id" value={newChangeId()} />
+            <SelectField
+              name="site_id"
+              label="אתר"
+              required
+              options={[
+                { value: '', label: 'בחרו אתר' },
+                ...sites.map((site) => ({
+                  value: site.id,
+                  label: `${site.customer_name} · ${site.name}`,
+                })),
+              ]}
+            />
+            <TextField name="title" label="נושא הקריאה" required placeholder="לדוגמה: תקלה במקרר" />
+            <TextAreaField name="description" label="תיאור (לא חובה)" rows={3} />
+            <SelectField
+              name="priority"
+              label="דחיפות"
+              defaultValue="normal"
+              options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
+                value,
+                label: TICKET_PRIORITY_LABELS[value],
+              }))}
+            />
+            <SubmitButton label="פתיחת קריאה" />
+          </FormCard>
+        </Section>
+      )}
+
       <FilterTabs options={tabs} />
 
       {/*
@@ -135,7 +235,7 @@ export default async function TicketsPage({
         <div className="min-w-64">
           <SelectField
             name="site_id"
-            label="אתר"
+            label="סינון לפי אתר"
             defaultValue={siteId ?? ''}
             options={[
               { value: '', label: 'כל האתרים' },

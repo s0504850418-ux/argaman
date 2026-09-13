@@ -38,7 +38,7 @@ export async function signIn(page: Page, persona: Persona): Promise<void> {
   const names = VARIABLES[persona];
 
   await page.goto('/login');
-  await page.getByLabel('דואר אלקטרוני').fill(required(names.email));
+  await page.getByLabel('דוא״ל').fill(required(names.email));
   await page.getByLabel('סיסמה').fill(required(names.password));
   await page.getByRole('button', { name: 'כניסה' }).click();
 

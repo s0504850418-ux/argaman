@@ -22,8 +22,7 @@ test.describe('the office works a ticket', () => {
     await signIn(page, 'office');
 
     await expect(page).toHaveURL(/\/dashboard/);
-    // The dashboard's whole job: what is waiting right now.
-    await expect(page.getByRole('heading', { name: /מה ממתין/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'לוח בקרה' })).toBeVisible();
   });
 
   test('opens a ticket on behalf of a customer, and finds it on the list', async ({ page }) => {
@@ -34,10 +33,13 @@ test.describe('the office works a ticket', () => {
 
     const title = `בדיקה אוטומטית ${String(Date.now())}`;
     await page.getByLabel('נושא הקריאה').fill(title);
-    await page.getByLabel('אתר').selectOption({ index: 1 });
+    // Exact, because the list's own filter is labelled "סינון לפי אתר". The
+    // first option is the placeholder.
+    await page.getByLabel('אתר', { exact: true }).selectOption({ index: 1 });
     await page.getByRole('button', { name: 'פתיחת קריאה' }).click();
 
-    // A server action redirects on success; the new ticket is on the list.
+    // A server action redirects back to the list on success, newest first.
+    await expect(page.getByText('הקריאה נפתחה.')).toBeVisible();
     await expect(page.getByText(title)).toBeVisible();
   });
 
@@ -45,13 +47,15 @@ test.describe('the office works a ticket', () => {
     await signIn(page, 'office');
 
     await page.goto('/scheduling');
-    await page.getByRole('link', { name: /ביקור/ }).first().click();
+    // The list links each visit by its site name.
+    await page.locator('main table a').first().click();
 
-    await expect(page.getByRole('heading', { name: /ביקור/ })).toBeVisible();
-    await page.getByLabel('טכנאי').selectOption({ index: 1 });
+    await expect(page.getByRole('heading', { name: /העבודה בביקור/ })).toBeVisible();
+    // The assignment form is a checkbox per technician; the list is sent whole.
+    await page.getByRole('checkbox').first().check();
     await page.getByRole('button', { name: 'שיבוץ' }).click();
 
-    await expect(page.getByText('השיבוץ נשמר.')).toBeVisible();
+    await expect(page.getByText('הפעולה בוצעה.')).toBeVisible();
   });
 
   test('shows a business refusal in words, not as a failure', async ({ page }) => {
@@ -66,12 +70,17 @@ test.describe('the office works a ticket', () => {
      */
     await signIn(page, 'office');
 
-    await page.goto('/finance');
-    await page.getByRole('link', { name: /חיובים/ }).first().click();
-    await page.getByRole('link', { name: /לא שולם/ }).first().click();
+    // The office may open and cancel a ticket but may not move its status:
+    // `tickets (U status)` belongs to management and the technicians. The
+    // form is still offered — role gating is courtesy, not enforcement — so
+    // the refusal comes from the API, through the redirect, as a sentence.
+    await page.goto('/tickets');
+    await page.locator('main table a').first().click();
 
-    // Office staff may not record a payment; finance is owner_admin's alone.
-    await expect(page.getByText(/רישום תשלום מתבצע על ידי ההנהלה/)).toBeVisible();
+    await page.getByLabel('סטטוס חדש').selectOption('in_progress');
+    await page.getByRole('button', { name: 'עדכון' }).click();
+
+    await expect(page.getByText('אין לך הרשאה לבצע פעולה זו.')).toBeVisible();
   });
 });
 
@@ -83,14 +92,16 @@ test.describe('what the interface refuses to show', () => {
 
     // Role gating in the interface is courtesy; the API refuses it too. What
     // matters here is that the courtesy is an explanation rather than a crash.
-    await expect(page.getByText(/אין לך הרשאה/)).toBeVisible();
+    await expect(page.getByText(/פתוחים להנהלה בלבד/)).toBeVisible();
   });
 
-  test('tells a customer identity it is in the wrong place', async ({ page }) => {
+  test('sends a customer identity to its own portal', async ({ page }) => {
     await signIn(page, 'customer');
 
     await page.goto('/dashboard');
 
-    await expect(page.getByText(/אזור הלקוחות/)).toBeVisible();
+    // The staff shell does not explain itself to a customer; it sends them
+    // to their own portal (DECISIONS.md section 19).
+    await expect(page).toHaveURL(/\/portal/);
   });
 });
