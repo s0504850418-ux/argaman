@@ -2,6 +2,8 @@
 
 import { redirect } from 'next/navigation';
 
+import { SIGN_OUT_SCOPE } from '@argaman/shared-types';
+
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 /**
@@ -12,12 +14,17 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
  * the token to discard. `redirect` throws, so it sits outside anything that
  * could catch it.
  *
+ * **This session only** (`scope: 'local'`). supabase-js defaults `signOut()` to
+ * `global`, so the call used to pass no scope and revoke every session the
+ * account held: a senior technician signing out of the office computer signed
+ * their own phone out in the field. The phone keeps its session now.
+ *
  * Shared by the staff shell and the customer portal, which is why it lives
  * here rather than in either layout.
  */
 export async function signOut() {
   const supabase = await createSupabaseServerClient();
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: SIGN_OUT_SCOPE.thisDevice });
   redirect('/login');
 }
 
@@ -36,6 +43,6 @@ export async function signOut() {
  */
 export async function signOutEverywhere() {
   const supabase = await createSupabaseServerClient();
-  await supabase.auth.signOut({ scope: 'global' });
+  await supabase.auth.signOut({ scope: SIGN_OUT_SCOPE.everywhere });
   redirect('/login?signed_out=all');
 }

@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
+import { authStorageKeyFor, mobileAuthOptions } from './auth-restore.ts';
+import type { KeyValueStore } from './chunked-storage.ts';
 import { createSecureSessionStore } from './secure-storage.ts';
 
 /**
@@ -19,6 +21,13 @@ import { createSecureSessionStore } from './secure-storage.ts';
 export interface MobileSupabaseConfig {
   url: string;
   anonKey: string;
+  /**
+   * Where the session is persisted. The provider passes the instance it also
+   * inspects, so that "is a session still stored?" is asked of the same store
+   * the client wrote — including its in-memory fallback on a device whose
+   * keystore is broken.
+   */
+  storage?: KeyValueStore | undefined;
 }
 
 /*
@@ -27,18 +36,11 @@ export interface MobileSupabaseConfig {
  * returns; annotating it widens the client to `any` at the boundary.
  */
 export function createMobileSupabaseClient(config: MobileSupabaseConfig) {
+  const storage = config.storage ?? createSecureSessionStore();
+  // The options live in `auth-restore.ts` so the tests build their client from
+  // exactly these, and the storage key is named rather than left to default.
   return createClient(config.url, config.anonKey, {
-    auth: {
-      storage: createSecureSessionStore(),
-      // The refresh token rotates in the background so a technician working a
-      // full day is never signed out mid-visit.
-      autoRefreshToken: true,
-      persistSession: true,
-      // There is no URL to detect a session in: an installed app signs in
-      // through the form, not through a redirect.
-      detectSessionInUrl: false,
-      flowType: 'pkce',
-    },
+    auth: mobileAuthOptions(storage, authStorageKeyFor(config.url)),
   });
 }
 

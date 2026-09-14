@@ -128,3 +128,27 @@ export const DEFAULT_CURRENCY = 'ILS';
  */
 export const SOS_HOURLY_RATE_OPTIONS = ['400.00', '300.00', '200.00'] as const;
 export type SosHourlyRateOption = (typeof SOS_HOURLY_RATE_OPTIONS)[number];
+
+/**
+ * The two ways to leave, and the Supabase scope each one means.
+ *
+ * `PRE_IMPLEMENTATION_CHECKLIST.md` section 8 asks for "logout all devices" as
+ * its own action, which only has a meaning if the ordinary one is *not* that.
+ * supabase-js defaults `signOut()` to `global`, so an ordinary sign-out that
+ * passes no scope revokes every session the account holds: a technician
+ * leaving the office computer would sign their own phone out in the field.
+ *
+ *   * `thisDevice` — `local`. Ends the session on this device only; every other
+ *     browser and handset the account is signed in on keeps working.
+ *   * `everywhere` — `global`. Revokes every refresh token the account holds,
+ *     for the lost phone.
+ *
+ * One definition for both clients, so the web and the app cannot disagree about
+ * what "sign out" means. Every `auth.signOut` call in the repository names one
+ * of these, and a unit test refuses a call that names neither.
+ */
+export const SIGN_OUT_SCOPE = {
+  thisDevice: 'local',
+  everywhere: 'global',
+} as const;
+export type SignOutScope = (typeof SIGN_OUT_SCOPE)[keyof typeof SIGN_OUT_SCOPE];
