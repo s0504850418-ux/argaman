@@ -41,6 +41,14 @@ describe('the policy table', () => {
     expect(policyFor('GET', '/me')).toBeNull();
   });
 
+  it('limits both steps of the lead import, like the other imports', () => {
+    const preview = policyFor('POST', '/lead-imports');
+    const confirm = policyFor('POST', '/lead-imports/:id/confirm');
+    expect(preview).not.toBeNull();
+    expect(confirm).not.toBeNull();
+    expect(confirm?.bucket).toBe(preview?.bucket);
+  });
+
   it('limits the one read that is expensive to serve', () => {
     expect(policyFor('GET', '/search')).not.toBeNull();
   });

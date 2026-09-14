@@ -10,6 +10,7 @@ import {
   createCustomer,
   createCustomerUser,
   createEmployee,
+  createLead,
   createSite,
   createSitePlan,
   createSosRequest,
@@ -805,5 +806,76 @@ describe('customer users', () => {
       ),
       /already belongs to a customer user/,
     );
+  });
+});
+
+describe('the external identity of an imported record', () => {
+  /*
+   * QA finding D7. The importer's idempotence — a second import of the same
+   * export creates nothing — stands on two partial unique indexes. The service
+   * checks first, but a check is not a guarantee under concurrency, so the
+   * indexes themselves are tested here by writing straight past the service.
+   */
+
+  async function leadWithIdentity(source: string | null, externalId: string | null) {
+    const id = await createLead(pool, ownerAdminId);
+    await pool.query(
+      `update public.leads set external_source = $2, external_id = $3 where id = $1`,
+      [id, source, externalId],
+    );
+    return id;
+  }
+
+  async function activityWithIdentity(
+    leadId: string,
+    source: string | null,
+    externalId: string | null,
+  ) {
+    await pool.query(
+      `insert into public.lead_activities
+         (lead_id, activity_type, actor_employee_id, body, external_source, external_id)
+       values ($1, 'note_added', $2, 'ייבוא', $3, $4)`,
+      [leadId, ownerAdminId, source, externalId],
+    );
+  }
+
+  it('refuses two leads with the same identity in the same source', async () => {
+    await leadWithIdentity('airtable', 'recLEAD1');
+    await expectRejected(
+      leadWithIdentity('airtable', 'recLEAD1'),
+      /leads_external_identity_unique/,
+    );
+  });
+
+  it('allows the same external id from a different source', async () => {
+    await leadWithIdentity('airtable', 'recLEAD1');
+    await expect(leadWithIdentity('sheets', 'recLEAD1')).resolves.toBeTypeOf('string');
+  });
+
+  it('places no limit on leads that were never imported', async () => {
+    await leadWithIdentity(null, null);
+    await leadWithIdentity(null, null);
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from public.leads where external_id is null`,
+    );
+    expect(rows[0]!.n).toBe(2);
+  });
+
+  it('refuses half an identity, a blank id, and a source that is not a slug', async () => {
+    await expectRejected(leadWithIdentity('airtable', null), /leads_external_identity_pair/);
+    await expectRejected(leadWithIdentity('airtable', '   '), /leads_external_id_not_blank/);
+    await expectRejected(leadWithIdentity('Air Table', 'rec1'), /leads_external_source_shape/);
+  });
+
+  it('refuses two timeline entries with the same identity in the same source', async () => {
+    const leadId = await leadWithIdentity('airtable', 'recLEAD1');
+    await activityWithIdentity(leadId, 'airtable', 'recACT1');
+    await expectRejected(
+      activityWithIdentity(leadId, 'airtable', 'recACT1'),
+      /lead_activities_external_identity_unique/,
+    );
+    await expect(activityWithIdentity(leadId, 'sheets', 'recACT1')).resolves.toBeUndefined();
+    await expect(activityWithIdentity(leadId, null, null)).resolves.toBeUndefined();
+    await expect(activityWithIdentity(leadId, null, null)).resolves.toBeUndefined();
   });
 });

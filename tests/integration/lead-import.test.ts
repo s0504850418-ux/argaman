@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
+import { RATE_LIMIT_POLICIES } from '@argaman/server-core';
+
 import { createPool } from '../helpers/database.ts';
 import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
 import type { TestApi } from '../helpers/api.ts';
@@ -181,6 +183,7 @@ async function preview(
   as: string,
   leads: readonly Record<string, string>[] = LEAD_ROWS,
   activities: readonly Record<string, string>[] | null = ACTIVITY_ROWS,
+  now?: Date,
 ) {
   return api.post(
     '/lead-imports',
@@ -191,12 +194,35 @@ async function preview(
       leads_csv: csv(LEAD_COLUMNS, leads),
       activities_csv: activities === null ? null : csv(ACTIVITY_COLUMNS, activities),
     },
-    { as },
+    { as, ...(now === undefined ? {} : { now }) },
   );
 }
 
-async function confirm(as: string, runId: string, expected: number) {
-  return api.post(`/lead-imports/${runId}/confirm`, { expected_lead_rows: expected }, { as });
+async function confirm(as: string, runId: string, expected: number, now?: Date) {
+  return api.post(
+    `/lead-imports/${runId}/confirm`,
+    { expected_lead_rows: expected },
+    { as, ...(now === undefined ? {} : { now }) },
+  );
+}
+
+/**
+ * Waits until this many backends are queued on a lock, or ten seconds pass.
+ *
+ * What makes the races below deterministic: the test holds a lock, fires the
+ * request, and releases the lock only once PostgreSQL itself reports the
+ * request waiting on it.
+ */
+async function lockWaiters(expected: number): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from pg_stat_activity
+        where wait_event_type = 'Lock' and datname = current_database()`,
+    );
+    if ((rows[0]?.n ?? 0) >= expected || Date.now() > deadline) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
 }
 
 async function count(table: string, where = 'true'): Promise<number> {
@@ -543,5 +569,106 @@ describe('the confirmation', () => {
       [second.id],
     );
     expect(rows[0]).toEqual({ notes: 'ביקשו הצעה', status: 'failed' });
+  });
+});
+
+describe('a confirmation that races another', () => {
+  it('refuses a run that was imported while it waited, and writes nothing', async () => {
+    // QA finding D6. The status used to be checked before the transaction and
+    // the final update was unconditional, so a confirmation that passed the
+    // check and then waited behind another one imported the run a second
+    // time: a second audit entry, and a second set of writes.
+    const run = expectData<RunShape>(await preview(ownerAdmin.authUserId));
+
+    const other = await pool.connect();
+    let pending: ReturnType<typeof confirm> | undefined;
+    try {
+      await other.query('begin');
+      await other.query('select id from public.lead_import_runs where id = $1 for update', [
+        run.id,
+      ]);
+
+      pending = confirm(ownerAdmin.authUserId, run.id, 3);
+      await lockWaiters(1);
+
+      // Another confirmation finished first.
+      await other.query(
+        `update public.lead_import_runs set status = 'imported', imported_at = now() where id = $1`,
+        [run.id],
+      );
+      await other.query('commit');
+    } finally {
+      other.release();
+    }
+
+    expect(errorCode(await pending)).toBe('INVALID_STATUS_TRANSITION');
+    expect(await count('leads')).toBe(0);
+    expect(await count('lead_activities')).toBe(0);
+    expect(await count('audit_log', `action = 'lead.imported'`)).toBe(0);
+  });
+
+  it('imports once and audits once when two confirmations arrive together', async () => {
+    const run = expectData<RunShape>(await preview(ownerAdmin.authUserId));
+
+    const other = await pool.connect();
+    let first: ReturnType<typeof confirm> | undefined;
+    let second: ReturnType<typeof confirm> | undefined;
+    try {
+      await other.query('begin');
+      await other.query('select id from public.lead_import_runs where id = $1 for update', [
+        run.id,
+      ]);
+      // Two separate requests, two idempotency keys: not a retry, a race.
+      first = confirm(ownerAdmin.authUserId, run.id, 3);
+      second = confirm(ownerAdmin.authUserId, run.id, 3);
+      await lockWaiters(2);
+      await other.query('rollback');
+    } finally {
+      other.release();
+    }
+
+    const outcomes = await Promise.all([first, second]);
+    const codes = outcomes.map((call) => (call.status < 300 ? 'OK' : errorCode(call))).sort();
+
+    expect(codes).toEqual(['INVALID_STATUS_TRANSITION', 'OK']);
+    expect(await count('leads')).toBe(3);
+    expect(await count('lead_activities', `external_id is not null`)).toBe(2);
+    expect(await count('audit_log', `action = 'lead.imported'`)).toBe(1);
+  });
+});
+
+describe('throttling', () => {
+  it('limits previews per person, in the same style as the other imports', async () => {
+    const policy = RATE_LIMIT_POLICIES['POST /lead-imports'];
+    expect(policy).toBeDefined();
+    const at = new Date('2026-09-14T08:05:00.000Z');
+    const oneLead = [LEAD_ROWS[1]!];
+
+    for (let attempt = 0; attempt < policy!.limit; attempt += 1) {
+      const response = await preview(ownerAdmin.authUserId, oneLead, null, at);
+      expect(response.status, `preview ${String(attempt + 1)} should have been served`).toBe(201);
+    }
+
+    const refused = await preview(ownerAdmin.authUserId, oneLead, null, at);
+    expect(refused.status).toBe(429);
+    expect(errorCode(refused)).toBe('RATE_LIMITED');
+  });
+
+  it('still lets a person confirm after using the preview allowance on a stubborn file', async () => {
+    const at = new Date('2026-09-14T09:05:00.000Z');
+    const previewLimit = RATE_LIMIT_POLICIES['POST /lead-imports']!.limit;
+    const confirmPolicy = RATE_LIMIT_POLICIES['POST /lead-imports/:id/confirm'];
+    expect(confirmPolicy).toBeDefined();
+    expect(confirmPolicy!.bucket).toBe(RATE_LIMIT_POLICIES['POST /lead-imports']!.bucket);
+    expect(confirmPolicy!.limit).toBeGreaterThan(previewLimit);
+
+    let last: RunShape | undefined;
+    for (let attempt = 0; attempt < previewLimit; attempt += 1) {
+      last = expectData<RunShape>(
+        await preview(ownerAdmin.authUserId, LEAD_ROWS, ACTIVITY_ROWS, at),
+      );
+    }
+    const confirmed = await confirm(ownerAdmin.authUserId, last!.id, 3, at);
+    expect(confirmed.status).toBe(200);
   });
 });

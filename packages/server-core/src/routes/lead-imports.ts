@@ -87,6 +87,23 @@ function serialiseRun(run: RunRow, includeResults: boolean) {
   };
 }
 
+/**
+ * A run may be confirmed only from `previewed`, and the refusal says why not.
+ *
+ * Asked twice: once before any work, so an ordinary second click is refused
+ * cheaply, and again inside the confirming transaction with the run locked,
+ * which is the check that counts.
+ */
+function assertConfirmable(status: LeadImportRunStatus): void {
+  if (status === 'previewed') return;
+  throw new ApiError(
+    API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+    status === 'imported'
+      ? 'הריצה הזו כבר יובאה. לייבוא נוסף יש להעלות את הקבצים מחדש.'
+      : 'ריצה שנכשלה אינה ניתנת לאישור. תקנו את הקובץ והעלו אותו מחדש.',
+  );
+}
+
 function assertImportAuthority(context: RequestContext, action: 'create' | 'read'): string {
   assertAuthorized({
     actor: context.actor,
@@ -148,18 +165,31 @@ export const confirmLeadImportRoute: RouteDefinition<ConfirmLeadImportInput, nev
     const employeeId = assertImportAuthority(context, 'create');
     const run = await loadRun(database, params['id']!);
 
-    if (run.status !== 'previewed') {
-      throw new ApiError(
-        API_ERROR_CODES.INVALID_STATUS_TRANSITION,
-        run.status === 'imported'
-          ? 'הריצה הזו כבר יובאה. לייבוא נוסף יש להעלות את הקבצים מחדש.'
-          : 'ריצה שנכשלה אינה ניתנת לאישור. תקנו את הקובץ והעלו אותו מחדש.',
-      );
-    }
+    assertConfirmable(run.status);
 
     let outcome: { plan: LeadImportPlan; applied: Awaited<ReturnType<typeof applyLeadImport>> };
     try {
       outcome = await database.transaction(async (tx) => {
+        /*
+         * The run, locked, and its status read again (QA finding D6).
+         *
+         * The check above ran outside this transaction. Two confirmations of
+         * one run could both pass it: the second then waited for the first
+         * to commit and imported the run again — a second audit entry and a
+         * second set of writes — or collided with the first's rows and
+         * failed with a 500. Locking the run here queues the second behind
+         * the first, and it sees `imported` when its turn comes.
+         */
+        const locked = await tx.query<{ status: LeadImportRunStatus }>(
+          `select status from public.lead_import_runs where id = $1 for update`,
+          [run.id],
+        );
+        const current = locked[0];
+        if (current === undefined) {
+          throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'ריצת הייבוא לא נמצאה.');
+        }
+        assertConfirmable(current.status);
+
         // Planned again, here, against what the database holds now. The
         // preview may be hours old; a lead edited by hand since then must
         // refuse the import rather than be overwritten by it.
@@ -173,7 +203,7 @@ export const confirmLeadImportRoute: RouteDefinition<ConfirmLeadImportInput, nev
           await tx.query(
             `update public.lead_import_runs
                 set status = 'failed', summary = $2::jsonb, row_results = $3::jsonb
-              where id = $1`,
+              where id = $1 and status = 'previewed'`,
             [run.id, JSON.stringify(plan.summary), JSON.stringify(plan.results)],
           );
           throw new ApiError(
@@ -197,13 +227,17 @@ export const confirmLeadImportRoute: RouteDefinition<ConfirmLeadImportInput, nev
           plan,
         });
 
-        await tx.query(
+        // Conditional as well as locked: a transition that finds the run in
+        // any other state writes nothing, and the whole import rolls back.
+        const transitioned = await tx.query<{ id: string }>(
           `update public.lead_import_runs
               set status = 'imported', imported_at = now(),
                   summary = $2::jsonb, row_results = $3::jsonb
-            where id = $1`,
+            where id = $1 and status = 'previewed'
+            returning id`,
           [run.id, JSON.stringify({ ...plan.summary, applied }), JSON.stringify(plan.results)],
         );
+        if (transitioned.length !== 1) assertConfirmable('imported');
 
         await writeAuditEntry(tx, context, {
           action: AUDIT_ACTIONS.LEAD_IMPORTED,
@@ -231,9 +265,10 @@ export const confirmLeadImportRoute: RouteDefinition<ConfirmLeadImportInput, nev
       // The failed-status update above rolled back with the transaction; the
       // status is written again here so the run says what happened.
       if (error instanceof ApiError && error.code === API_ERROR_CODES.VALIDATION_FAILED) {
-        await database.query(`update public.lead_import_runs set status = 'failed' where id = $1`, [
-          run.id,
-        ]);
+        await database.query(
+          `update public.lead_import_runs set status = 'failed' where id = $1 and status = 'previewed'`,
+          [run.id],
+        );
       }
       throw error;
     }

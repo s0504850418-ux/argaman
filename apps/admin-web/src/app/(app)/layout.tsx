@@ -1,86 +1,12 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
-import type { EmployeeRole } from '@argaman/shared-types';
-
 import { asEmployee, currentActor } from '@/lib/actor';
 import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
+import { navigationFor } from '@/lib/navigation';
 import { signOut, signOutEverywhere } from '@/lib/session-actions';
 
 export const dynamic = 'force-dynamic';
-
-const ALL_STAFF: readonly EmployeeRole[] = [
-  'owner_admin',
-  'senior_technician',
-  'office_staff',
-  'technician',
-];
-const OFFICE: readonly EmployeeRole[] = ['owner_admin', 'office_staff'];
-const OFFICE_AND_SENIOR: readonly EmployeeRole[] = [
-  'owner_admin',
-  'senior_technician',
-  'office_staff',
-];
-const MANAGEMENT: readonly EmployeeRole[] = ['owner_admin'];
-
-interface NavItem {
-  href: string;
-  label: string;
-  /** The roles the matrix lets through to the screen behind this link. */
-  roles: readonly EmployeeRole[];
-}
-
-interface NavGroup {
-  title: string;
-  items: readonly NavItem[];
-}
-
-/**
- * The shell's navigation, filtered by what the signed-in role may reach.
- *
- * The role lists mirror `PERMISSION_MATRIX.md` and exist to keep the interface
- * honest rather than to enforce anything: a link nobody may follow is a link
- * that produces a refusal, and a screen full of those teaches the office to
- * ignore refusals. The API and RLS still decide, twice, whatever is on screen.
- */
-const NAV_GROUPS: readonly NavGroup[] = [
-  {
-    title: 'עבודה',
-    items: [
-      { href: '/dashboard', label: 'לוח בקרה', roles: OFFICE_AND_SENIOR },
-      { href: '/scheduling', label: 'לוח ביקורים', roles: OFFICE_AND_SENIOR },
-      { href: '/tickets', label: 'קריאות', roles: ALL_STAFF },
-      { href: '/sos', label: 'קריאות חירום', roles: ALL_STAFF },
-      { href: '/approvals', label: 'אישורי חריגה', roles: OFFICE_AND_SENIOR },
-      { href: '/quotes', label: 'הצעות מחיר', roles: OFFICE },
-    ],
-  },
-  {
-    title: 'לקוחות',
-    items: [
-      { href: '/crm', label: 'לידים', roles: OFFICE },
-      { href: '/crm/import', label: 'ייבוא לידים', roles: MANAGEMENT },
-      { href: '/customers', label: 'לקוחות ואתרים', roles: OFFICE_AND_SENIOR },
-      { href: '/customer-users', label: 'משתמשי לקוח', roles: OFFICE },
-    ],
-  },
-  {
-    title: 'כספים',
-    items: [
-      { href: '/finance', label: 'חיובים ותשלומים', roles: MANAGEMENT },
-      { href: '/expenses', label: 'הוצאות', roles: MANAGEMENT },
-    ],
-  },
-  {
-    title: 'מערכת',
-    items: [
-      { href: '/notifications', label: 'התראות', roles: ALL_STAFF },
-      { href: '/checklists', label: 'רשימות בדיקה', roles: ALL_STAFF },
-      { href: '/employees', label: 'צוות', roles: OFFICE_AND_SENIOR },
-      { href: '/audit', label: 'יומן פעולות', roles: MANAGEMENT },
-    ],
-  },
-];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await currentActor();
@@ -113,19 +39,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           />
         </form>
 
-        {NAV_GROUPS.map((group) => {
-          const visible = group.items.filter(
-            (item) => role !== undefined && item.roles.includes(role),
-          );
-          if (visible.length === 0) return null;
-
+        {navigationFor(role).map((group) => {
           return (
             <div key={group.title} className="mb-4">
               <div className="mb-1 px-3 text-xs font-medium text-neutral-500 dark:text-neutral-400">
                 {group.title}
               </div>
               <ul className="space-y-0.5">
-                {visible.map((item) => (
+                {group.items.map((item) => (
                   <li key={item.href}>
                     <Link
                       href={item.href}

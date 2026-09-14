@@ -149,6 +149,17 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
   // office does in an hour.
   'POST /leads': { bucket: 'leads.create', limit: 120, windowSeconds: HOUR },
   'POST /leads/:id/convert': { bucket: 'leads.convert', limit: 60, windowSeconds: HOUR },
+
+  /*
+   * The one-time import, the same shape as the expense import: one allowance,
+   * two ceilings. A preview reads and plans two whole files and records them;
+   * a confirmation plans them again and writes every row. Twenty previews an
+   * hour is a person fixing a stubborn file many times over, and the
+   * confirmation's higher ceiling means that person can still confirm the
+   * file they finally got right.
+   */
+  'POST /lead-imports': { bucket: 'leads.import', limit: 20, windowSeconds: HOUR },
+  'POST /lead-imports/:id/confirm': { bucket: 'leads.import', limit: 30, windowSeconds: HOUR },
 };
 
 /** The policy for a route, or null where the route is not limited. */

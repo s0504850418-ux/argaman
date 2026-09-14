@@ -1,0 +1,100 @@
+import type { EmployeeRole, PermissionResource } from '@argaman/shared-types';
+
+/**
+ * The staff shell's navigation, filtered by what the signed-in role may reach.
+ *
+ * The role lists mirror `PERMISSION_MATRIX.md` and exist to keep the interface
+ * honest rather than to enforce anything: a link nobody may follow is a link
+ * that produces a refusal, and a screen full of those teaches the office to
+ * ignore refusals. The API and RLS still decide, twice, whatever is on screen.
+ *
+ * Kept out of the layout so it can be tested. An item whose screen is one
+ * matrix resource names it, and a unit test refuses any role that resource
+ * does not let read. That check would have caught the overage queue being
+ * offered to a senior technician, whom the matrix gives no access to at all
+ * (QA finding D5).
+ */
+
+const ALL_STAFF: readonly EmployeeRole[] = [
+  'owner_admin',
+  'senior_technician',
+  'office_staff',
+  'technician',
+];
+const OFFICE: readonly EmployeeRole[] = ['owner_admin', 'office_staff'];
+const OFFICE_AND_SENIOR: readonly EmployeeRole[] = [
+  'owner_admin',
+  'senior_technician',
+  'office_staff',
+];
+const MANAGEMENT: readonly EmployeeRole[] = ['owner_admin'];
+
+export interface NavItem {
+  href: string;
+  label: string;
+  /** The roles the matrix lets through to the screen behind this link. */
+  roles: readonly EmployeeRole[];
+  /**
+   * The matrix resource this screen lists, where it is exactly one. When set,
+   * every role in `roles` must have read access to it, and a test says so.
+   */
+  resource?: PermissionResource;
+}
+
+export interface NavGroup {
+  title: string;
+  items: readonly NavItem[];
+}
+
+export const NAV_GROUPS: readonly NavGroup[] = [
+  {
+    title: 'עבודה',
+    items: [
+      { href: '/dashboard', label: 'לוח בקרה', roles: OFFICE_AND_SENIOR },
+      { href: '/scheduling', label: 'לוח ביקורים', roles: OFFICE_AND_SENIOR },
+      { href: '/tickets', label: 'קריאות', roles: ALL_STAFF },
+      { href: '/sos', label: 'קריאות חירום', roles: ALL_STAFF },
+      /*
+       * The office and management only. `time_overages` is N for a senior
+       * technician on every action — read, create and both approvals — so the
+       * queue behind this link could only ever refuse them.
+       */
+      { href: '/approvals', label: 'אישורי חריגה', roles: OFFICE, resource: 'time_overages' },
+      { href: '/quotes', label: 'הצעות מחיר', roles: OFFICE },
+    ],
+  },
+  {
+    title: 'לקוחות',
+    items: [
+      { href: '/crm', label: 'לידים', roles: OFFICE },
+      { href: '/crm/import', label: 'ייבוא לידים', roles: MANAGEMENT },
+      { href: '/customers', label: 'לקוחות ואתרים', roles: OFFICE_AND_SENIOR },
+      { href: '/customer-users', label: 'משתמשי לקוח', roles: OFFICE },
+    ],
+  },
+  {
+    title: 'כספים',
+    items: [
+      { href: '/finance', label: 'חיובים ותשלומים', roles: MANAGEMENT },
+      { href: '/expenses', label: 'הוצאות', roles: MANAGEMENT },
+    ],
+  },
+  {
+    title: 'מערכת',
+    items: [
+      { href: '/notifications', label: 'התראות', roles: ALL_STAFF },
+      { href: '/checklists', label: 'רשימות בדיקה', roles: ALL_STAFF },
+      { href: '/employees', label: 'צוות', roles: OFFICE_AND_SENIOR },
+      { href: '/audit', label: 'יומן פעולות', roles: MANAGEMENT },
+    ],
+  },
+];
+
+/** The groups a role sees, with every item it may not reach removed and empty groups dropped. */
+export function navigationFor(role: EmployeeRole | undefined): NavGroup[] {
+  if (role === undefined) return [];
+  return NAV_GROUPS.map((group) => ({
+    title: group.title,
+    items: group.items.filter((item) => item.roles.includes(role)),
+  })).filter((group) => group.items.length > 0);
+}
