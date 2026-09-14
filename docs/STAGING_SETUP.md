@@ -126,6 +126,8 @@ The workflow fails on a missing one rather than guessing.
 | `STAGING_API_BASE_URL` | `<project url>/functions/v1` |
 | `STAGING_WEB_BASE_URL` | The Vercel deployment URL |
 | `VERCEL_TOKEN` | Vercel → Account → Tokens |
+| `VERCEL_ORG_ID` | Vercel → team or account → Settings → General. An identifier, not a credential |
+| `VERCEL_PROJECT_ID` | Vercel → `argaman-admin-web` → Settings → General. An identifier, not a credential |
 | `E2E_OWNER_EMAIL` / `E2E_OWNER_PASSWORD` | The test accounts from §5 |
 | `E2E_OFFICE_EMAIL` / `E2E_OFFICE_PASSWORD` | ditto |
 | `E2E_TECHNICIAN_EMAIL` / `E2E_TECHNICIAN_PASSWORD` | ditto |

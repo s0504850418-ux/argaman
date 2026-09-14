@@ -70,9 +70,10 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
 
 All of them are external. None is a business decision; none is a code defect.
 
-1. Supabase Staging exists (ref `rxupwboaoqxcndmhusiy`) but is not yet configured: no
-   buckets, no auth settings, no access token.
-2. No Vercel project, no Sentry project, no Expo account.
+1. The first Staging deploy waits on two GitHub secrets, `VERCEL_ORG_ID` and
+   `VERCEL_PROJECT_ID`. Supabase Staging, the Vercel project and nine deploy
+   secrets are in place (confirmed by the owner 2026-09-14).
+2. No Sentry project, no Expo account.
 3. No notification provider credentials, so push, e-mail, SMS and WhatsApp have
    adapters and no way to send.
 4. Playwright and Maestro have never run, because both need a deployed
@@ -87,9 +88,10 @@ Two tracks, independent of each other:
   client-shell alignment. The next repository work is whatever Staging
   validation surfaces (`MASTER_PLAN.md` phase 2), once the owner's steps
   below are done.
-- **The owner:** configures the Supabase Staging project: both private storage
-  buckets, the three auth settings, and a personal access token for CI. See
-  `STAGING_RUNBOOK.md` step 3. Then builds the Airtable base to
+- **The owner:** adds `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as GitHub
+  secrets (`STAGING_RUNBOOK.md` step 5a). After that, creating the `staging`
+  branch — which deploys — waits for the owner's explicit go-ahead. Separately,
+  builds the Airtable base to
   `TEMP_CRM_IMPORT_CONTRACT.md` §7, so the team can work leads until Staging
   is validated.
 

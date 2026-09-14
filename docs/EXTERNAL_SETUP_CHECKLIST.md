@@ -27,12 +27,14 @@ An item can carry two marks. Most owner actions unblock an automatable one.
 |---|---|
 | Repository created — `s0504850418-ux/argaman`, private | **DONE** (2026-09-11) |
 | `origin` remote set, `main` pushed | **DONE** (2026-09-11) |
-| First CI run on GitHub Actions | **REQUIRES OWNER ACTION** — read the result at the repository's Actions tab. It ran automatically on the first push and has never run anywhere before |
+| First CI run on GitHub Actions | **DONE** (2026-09-14) — the first run's two failures fixed in `a129463`; run #6 green |
 | `staging` branch created and pushed | **BLOCKED** by Supabase Staging and the secrets. Pushing it fires the deploy workflow immediately, and a deploy with no project fails at its first command. **AUTOMATABLE** once unblocked |
-| `staging` GitHub environment | **REQUIRES OWNER ACTION** — the deploy workflow declares `environment: staging` |
+| `staging` GitHub environment | **Not required** — GitHub creates it the first time the deploy job references it. By hand only to add protection rules |
 | `production` GitHub environment, with a required reviewer | **REQUIRES OWNER ACTION**, and not yet |
 | Branch protection on `main` | **REQUIRES OWNER ACTION**, recommended before other people commit |
-| The seventeen Actions secrets | **BLOCKED** by the Supabase and Vercel projects. Names in `STAGING_RUNBOOK.md`. **Never paste a value into a chat message** |
+| The nine deploy secrets | **DONE** (confirmed 2026-09-14). Names in `STAGING_RUNBOOK.md` step 5a |
+| `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` | **REQUIRES OWNER ACTION** ← **the current next action**. Identifiers, not credentials; the fixed web deploy step needs them |
+| The eight `E2E_*` secrets | **BLOCKED** by the test accounts. **Never paste a value into a chat message** |
 
 ---
 
@@ -43,12 +45,12 @@ An item can carry two marks. Most owner actions unblock an automatable one.
 | Supabase account | **DONE** (2026-09-11) |
 | Organization and free plan | **DONE** (2026-09-11) |
 | Project `argaman-staging`, Frankfurt, ref `rxupwboaoqxcndmhusiy` | **DONE** (2026-09-11), Healthy |
-| PostgreSQL major version confirmed as 17 | **REQUIRES OWNER ACTION** — read it off Settings → Database. Not yet reported |
+| PostgreSQL major version confirmed as 17 | **DONE** (confirmed 2026-09-14) — 17.6 |
 | Database password chosen and stored in a password manager | **DONE** (2026-09-11), never reported here |
-| Personal access token for the CLI | **REQUIRES OWNER ACTION** ← **part of the current next action** |
-| Auth settings: confirm e-mail on, access token expiry 3600 s, refresh rotation on | **REQUIRES OWNER ACTION** ← **part of the current next action**. Dashboard only, none is a credential. The site URL waits for Vercel |
-| Storage bucket `ticket-attachments`, **private**, 15 MiB, image and PDF MIME allow-list | **REQUIRES OWNER ACTION** — `supabase/config.toml` describes buckets for the local stack only and is never applied to a hosted project |
-| Storage bucket `expense-imports`, **private**, 15 MiB, spreadsheet and CSV allow-list | **REQUIRES OWNER ACTION** |
+| Personal access token for the CLI | **DONE** (confirmed 2026-09-14) |
+| Auth settings | **DONE** (confirmed 2026-09-14) — reviewed and configured by the owner |
+| Storage bucket `ticket-attachments`, **private** | **DONE** (confirmed 2026-09-14) |
+| Storage bucket `expense-imports`, **private** | **DONE** (confirmed 2026-09-14) |
 | Apply migrations | **AUTOMATABLE** by the pipeline, once the secrets exist |
 | Deploy the `api` Edge Function | **AUTOMATABLE** by the pipeline |
 | Two Supabase project secrets: the auth redirect URL, and the Sentry DSN | **BLOCKED** by the Vercel URL and the Sentry project |
@@ -79,10 +81,11 @@ One deployment serves both the staff screens and the customer portal
 
 | Item | Status |
 |---|---|
-| Vercel account | **REQUIRES OWNER ACTION** |
-| Project linked to the GitHub repository | **REQUIRES OWNER ACTION** |
-| Deploy token for GitHub Actions | **REQUIRES OWNER ACTION** |
-| Build configuration and environment variables | **AUTOMATABLE** — the pipeline passes them at build time |
+| Vercel account | **DONE** (confirmed 2026-09-14) |
+| Project `argaman-admin-web`, Root Directory `apps/admin-web`, stable URL `https://argaman-admin-web.vercel.app` | **DONE** (confirmed 2026-09-14) |
+| Deploy token for GitHub Actions | **DONE** — stored as `VERCEL_TOKEN` |
+| Staging variables in the project's Production environment | **DONE** (confirmed 2026-09-14). The deploy workflow checks the four `NEXT_PUBLIC_*` values agree with the GitHub secrets before touching Staging |
+| `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as GitHub secrets | **REQUIRES OWNER ACTION** — see §1 |
 
 The deployed URL is needed by three other things: the Supabase auth redirect,
 the Playwright base URL, and one GitHub secret.

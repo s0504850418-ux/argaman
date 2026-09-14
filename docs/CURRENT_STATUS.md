@@ -138,8 +138,8 @@ before serious external demos. The interface today is deliberately plain.
 
 | Blocker | Blocks |
 |---|---|
-| Supabase Staging **exists** as of 2026-09-11 | Not a blocker any more. Its buckets, auth settings and access token are still to be configured |
-| No Vercel project | The web deployment — staff screens and the customer portal — and therefore Playwright |
+| Supabase Staging configured, Vercel project created, nine deploy secrets set — confirmed by the owner 2026-09-14 | Not blockers any more |
+| `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` not yet GitHub secrets | The first Staging deploy: the fixed web step pins the Vercel project with them |
 | No Sentry project | Error reporting. Failures are logged and not reported |
 | No Expo account | `eas.json` cannot be written; it needs the project id Expo assigns. The mobile build, and Maestro |
 | No Apple Developer or Google Play account | Distribution of the mobile app |
@@ -156,11 +156,11 @@ In order. Each is blocked by the one above it. Full instructions in
 
 1. ~~Create the GitHub repository and push~~ — **done 2026-09-11**
 2. ~~Create the Supabase Staging project~~ — **done 2026-09-11**, ref `rxupwboaoqxcndmhusiy`, Frankfurt, Healthy
-3. **Configure the project: auth settings, both private buckets, an access token** ← the current next action
+3. ~~Configure the project: auth settings, both private buckets, an access token~~ — **done**, confirmed 2026-09-14, PostgreSQL 17.6
    - ~~In parallel, Claude: the client-shell alignment~~ — **done 2026-09-14**, commits `9ac7b25` and `2fe0aaf`, verify green
    - ~~Next, Claude: the temporary-CRM import contract and importer~~ — **done 2026-09-14**, commit `9a7050d`. The owner builds the Airtable base to `TEMP_CRM_IMPORT_CONTRACT.md` §7; the import itself runs against Staging
-4. Put the seventeen named secrets into GitHub, and two into Supabase
-5. Create the Vercel project
+4. ~~Create the Vercel project~~ — **done**, `argaman-admin-web`, confirmed 2026-09-14
+5. Put the deploy secrets into GitHub — nine **done**; **add `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`** ← the current next action. `ARGAMAN_AUTH_REDIRECT_URL` into Supabase before step 7
 6. Approve the first Staging deploy
 7. Create the six test accounts, one per role
 8. Run Playwright against Staging

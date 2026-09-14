@@ -24,6 +24,8 @@ concurrency:
 env:
   NODE_VERSION: '20'
   PNPM_VERSION: '9.15.4'
+  # Pinned: an unpinned `npx vercel` can change underneath a deploy.
+  VERCEL_CLI_VERSION: '59.16.0'
 
 jobs:
   deploy:
@@ -40,6 +42,75 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+
+      # The web application is deployed last, but everything it needs from
+      # Vercel is checked first, before anything touches the Staging database:
+      # a missing project id or a disagreeing variable should stop the run
+      # while Staging is still exactly as it was.
+      #
+      # The two ids pin the argaman-admin-web project. Without them the Vercel
+      # CLI links a project on its own, and with --yes it may create a new one.
+      - name: Check the Vercel project is pinned
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          for name in VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The ${name} secret is not set. Without it the Vercel CLI would pick or create a project by itself."
+              exit 1
+            fi
+          done
+
+      # "production" is this Staging project's own production environment: it
+      # holds the staging variables and it is what moves the stable URL that
+      # STAGING_WEB_BASE_URL and the E2E job point at. It has nothing to do with
+      # Argaman's Production, which has no Vercel project.
+      - name: Pull the Vercel project settings
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} pull --yes --environment=production --token "${VERCEL_TOKEN}"
+
+      # One source for the web build's configuration — the variables set in
+      # Vercel — and proof that it points at the same Staging backend this run
+      # migrates and deploys. A value that differs from the GitHub secret would
+      # ship a web app talking to some other project.
+      - name: Check Vercel's variables agree with this run
+        env:
+          EXPECTED_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          EXPECTED_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          EXPECTED_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          env_file=.vercel/.env.production.local
+          if [ ! -f "${env_file}" ]; then
+            echo "::error::vercel pull wrote no ${env_file}."
+            exit 1
+          fi
+          value_of() {
+            sed -n "s/^$1=//p" "${env_file}" | head -n 1 | sed -e 's/^"//' -e 's/"$//'
+          }
+          check() {
+            local name="$1" expected="$2" actual
+            actual="$(value_of "${name}")"
+            if [ -z "${actual}" ]; then
+              echo "::error::${name} is not set in the Production environment of argaman-admin-web, or is marked Sensitive, which the CLI cannot read."
+              exit 1
+            fi
+            if [ "${actual}" != "${expected}" ]; then
+              echo "::error::${name} in Vercel differs from what this run expects. Fix the value in Vercel (Production environment) before deploying."
+              exit 1
+            fi
+            echo "${name} agrees"
+          }
+          check NEXT_PUBLIC_ARGAMAN_ENV staging
+          check NEXT_PUBLIC_SUPABASE_URL "${EXPECTED_SUPABASE_URL}"
+          check NEXT_PUBLIC_SUPABASE_ANON_KEY "${EXPECTED_SUPABASE_ANON_KEY}"
+          check NEXT_PUBLIC_API_BASE_URL "${EXPECTED_API_BASE_URL}"
 
       - uses: supabase/setup-cli@v1
         with:
@@ -83,16 +154,20 @@ jobs:
           echo "readiness responded ${status}"
           test "${status}" = "200"
 
-      - name: Build and deploy the Admin web
+      # Vercel's documented CI sequence, finished: build with the Vercel CLI,
+      # which reads the settings and variables pulled above, then deploy exactly
+      # that output. `--prebuilt` accepts only what `vercel build` produced; a
+      # plain `next build` left it nothing to upload. Run from the repository
+      # root, because the project's Root Directory is apps/admin-web.
+      - name: Build and deploy the web application
         env:
-          NEXT_PUBLIC_ARGAMAN_ENV: staging
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
-          NEXT_PUBLIC_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          pnpm --filter @argaman/admin-web run build
-          npx vercel deploy --prebuilt --token "${VERCEL_TOKEN}" --yes
+          set -euo pipefail
+          npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} build --prod --token "${VERCEL_TOKEN}"
+          npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} deploy --prebuilt --prod --token "${VERCEL_TOKEN}"
 
   e2e:
     name: End-to-end against Staging

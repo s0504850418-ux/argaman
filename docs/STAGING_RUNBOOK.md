@@ -1,6 +1,7 @@
 # ARGAMAN — Staging runbook
 
-The exact procedure, in order. **Nothing here has been executed yet.**
+The exact procedure, in order. Steps 1 to 4 and most of step 5 are done;
+**nothing has been deployed yet.**
 
 Rationale for each choice is in `STAGING_SETUP.md`; this file is the sequence to
 follow with it open. Tracking of what is done lives in
@@ -64,6 +65,10 @@ suites against a real Supabase started in the runner, and a build.
 
 *Pass:* all jobs green except **Dependency audit**, which is deliberately
 non-blocking.
+
+**Passed.** The first run failed twice — every test database lacked Supabase's
+`auth` schema, and the audit found two HIGH advisories — and both were fixed in
+`a129463`, on which CI run #6 is green, the audit included.
 *Fail:* report the failing job's log. It is far cheaper to fix here than during
 a deploy.
 
@@ -117,7 +122,16 @@ version it actually got. **Do not report the password or any key.**
 
 ---
 
-# Step 3 — Supabase settings, buckets and a token ← **the current next action**
+# Step 3 — Supabase settings, buckets and a token — **DONE, confirmed by the owner 2026-09-14**
+
+| | |
+|---|---|
+| PostgreSQL | **17.6** |
+| Buckets | `ticket-attachments` and `expense-imports`, both private |
+| Auth settings | reviewed and configured |
+| CI access token | exists, stored as `SUPABASE_ACCESS_TOKEN` |
+
+The instructions are kept below for the Production project.
 
 All dashboard work, all of it in the project from step 2. **[OWNER]**
 throughout.
@@ -153,7 +167,16 @@ during a deploy is the surprise Staging exists to prevent.
 
 ---
 
-# Step 4 — Vercel
+# Step 4 — Vercel — **DONE, confirmed by the owner 2026-09-14**
+
+| | |
+|---|---|
+| Project | `argaman-admin-web` |
+| Root Directory | `apps/admin-web` |
+| Stable URL | `https://argaman-admin-web.vercel.app` |
+| Staging variables | set in the project's **Production** environment |
+
+The instructions are kept below for the Production project.
 
 **[OWNER]**
 
@@ -168,9 +191,16 @@ things need it.
 
 ---
 
-# Step 5 — Secrets
+# Step 5 — Secrets — **nine of eleven done**; the two Vercel ids are ← **the current next action**
 
 **[OWNER]** All of it. Nothing here passes through a chat message.
+
+The owner confirmed the nine secrets below as present on 2026-09-14. The deploy
+workflow now also needs `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`: its web step
+was written for `vercel deploy --prebuilt` after a plain `next build`, which
+leaves nothing for `--prebuilt` to upload and names no Vercel project, so the
+CLI would have picked or created one on its own. Fixed in the workflow after
+`a129463`; the two ids are the only input it needs.
 
 **5a. GitHub → Settings → Secrets and variables → Actions.** Exactly these
 names. The workflow fails on a missing one rather than guessing a default.
@@ -186,14 +216,19 @@ names. The workflow fails on a missing one rather than guessing a default.
 | `STAGING_API_BASE_URL` | `<project url>/functions/v1` |
 | `STAGING_WEB_BASE_URL` | The Vercel URL from step 4 |
 | `VERCEL_TOKEN` | Step 4 |
+| `VERCEL_ORG_ID` | Vercel → the team (or personal account) → Settings → General → ID. **Not yet added** |
+| `VERCEL_PROJECT_ID` | Vercel → `argaman-admin-web` → Settings → General → Project ID. **Not yet added** |
+
+Neither id is a credential; both are secrets only so the workflow reads every
+name from one place.
 
 Eight more are added later, in step 8, once the accounts exist:
 `E2E_OWNER_EMAIL` and `E2E_OWNER_PASSWORD`, and the same pair for
-`E2E_OFFICE_*`, `E2E_TECHNICIAN_*` and `E2E_CUSTOMER_*` — seventeen in total.
+`E2E_OFFICE_*`, `E2E_TECHNICIAN_*` and `E2E_CUSTOMER_*` — nineteen in total.
 
-**5b. GitHub → Settings → Environments.** Create an environment named
-**`staging`**. The workflow declares it, and a missing environment fails the
-run.
+**5b. GitHub → Settings → Environments.** Optional. The deploy job names an
+environment called **`staging`**, and GitHub creates an environment the first
+time a job references one. Create it by hand only to add protection rules to it.
 
 **5c. Supabase → Project → Settings → Edge Functions → Secrets.** Two:
 
@@ -203,10 +238,26 @@ run.
 | `SENTRY_DSN` | Step 10. **Leave unset for now** — failures are logged and not reported |
 
 `ARGAMAN_ENV` and `ARGAMAN_RELEASE` are set by the pipeline itself; do not set
-them by hand.
+them by hand. `ARGAMAN_AUTH_REDIRECT_URL` is optional to the deploy — the
+function starts without it — and needed before step 8, where invitations land.
 
-**[VERIFY]** Nine Actions secrets listed, the `staging` environment exists, and
-one Supabase function secret set.
+**5d. Vercel → `argaman-admin-web` → Settings → Environment Variables,
+Production.** The web build takes its configuration from here, and nowhere else:
+
+| Variable | Value |
+|---|---|
+| `NEXT_PUBLIC_ARGAMAN_ENV` | `staging` |
+| `NEXT_PUBLIC_SUPABASE_URL` | the same value as `STAGING_SUPABASE_URL` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | the same value as `STAGING_SUPABASE_ANON_KEY`, not marked Sensitive |
+| `NEXT_PUBLIC_API_BASE_URL` | the same value as `STAGING_API_BASE_URL` |
+
+The deploy workflow pulls these first and compares them with the GitHub
+secrets **before it touches the Staging database**, and stops naming the one
+that is missing or different. A variable marked Sensitive cannot be read by the
+CLI and fails the same check.
+
+**[VERIFY]** Eleven Actions secrets listed, and the four variables present in
+Vercel's Production environment.
 
 ---
 
@@ -220,11 +271,12 @@ The pipeline then does this, in this order, for these reasons:
 
 | # | What | Why here |
 |---|---|---|
+| 0 | Pin the Vercel project, pull its Production settings, and check its four variables agree with the GitHub secrets | Before anything touches Staging, so a Vercel mistake stops the run with the database untouched |
 | 1 | `supabase db push` — 19 migrations onto an empty hosted database | **The single most valuable thing Staging proves.** They have only ever been applied by the test harness |
 | 2 | Stamp `ARGAMAN_ENV=staging` and `ARGAMAN_RELEASE=<commit>` | So a report names the build it came from |
 | 3 | Deploy the `api` Edge Function | After the migrations, because the function is written against the schema |
 | 4 | `GET /ready` | A 200 means the function started and reached the database. Fails here rather than leaving a broken deploy for whoever opens the site next |
-| 5 | Build and deploy the Admin web to Vercel | Last, because it is the only part a person sees |
+| 5 | `vercel build --prod` then `vercel deploy --prebuilt --prod`, CLI pinned | Last, because it is the only part a person sees. "Production" here is the Staging Vercel project's own production environment, which moves the stable URL |
 
 **[VERIFY]** after the run, in this order:
 
