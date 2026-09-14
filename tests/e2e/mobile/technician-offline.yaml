@@ -3,9 +3,10 @@
 # OFFLINE_SYNC_SPEC.md section 9 lists the scenarios that must be covered, and
 # the offline suite under tests/offline already runs every one of them against
 # the real sync engine and a real database. What that suite cannot reach is the
-# device: whether the encrypted local database survives the app being killed,
-# whether the queue drains when the radio comes back, and whether a technician
-# standing in a basement can see what is still unsent.
+# device: whether a technician who signed in once is recognised again with no
+# network and no password, whether the encrypted local database survives the
+# app being killed, whether the queue drains when the radio comes back, and
+# whether a technician standing in a basement can see what is still unsent.
 #
 # That is what this flow is for, and it is why it belongs on a real handset
 # rather than a simulator: airplane mode on a simulator is a setting, and on a
@@ -19,9 +20,13 @@ env:
   EMAIL: ${MAESTRO_TECHNICIAN_EMAIL}
   PASSWORD: ${MAESTRO_TECHNICIAN_PASSWORD}
 ---
+# ---------------------------------------------------------------------------
+# Part one — signed in once, online. DECISIONS.md section 22.
+# ---------------------------------------------------------------------------
 - launchApp:
     clearState: true
 
+- assertVisible: 'כניסה למערכת'
 - tapOn:
     id: 'email'
 - inputText: ${EMAIL}
@@ -30,8 +35,9 @@ env:
 - inputText: ${PASSWORD}
 - tapOn: 'כניסה'
 
-# Let the rolling window download before the network is taken away: the spec
-# caches today plus two days, and what was never fetched cannot be worked on.
+# The server resolves the role and the field surface opens. Let the rolling
+# window download before the network is taken away: the spec caches today
+# plus two days, and what was never fetched cannot be worked on.
 - assertVisible:
     text: 'יום העבודה'
     timeout: 20000
@@ -42,11 +48,29 @@ env:
     timeout: 30000
 - back
 
+# ---------------------------------------------------------------------------
+# Part two — app fully closed, device offline, app relaunched: no credential
+# prompt, and the cached day is there to work from.
+# ---------------------------------------------------------------------------
+- stopApp
 - setAirplaneMode: enabled
+- launchApp
 
+- assertNotVisible: 'כניסה למערכת'
+- assertVisible:
+    text: 'יום העבודה'
+    timeout: 20000
+- assertVisible: 'אין חיבור לרשת. העבודה נשמרת במכשיר.'
+
+# The cached visit opens, with its tickets, from the encrypted store.
 - tapOn:
     index: 0
     text: 'מתוכנן'
+- assertVisible: 'קריאות בביקור'
+
+# ---------------------------------------------------------------------------
+# Part three — work offline, kill the app mid-work, come back online.
+# ---------------------------------------------------------------------------
 - tapOn:
     index: 0
     text: 'דחיפות'
@@ -57,9 +81,11 @@ env:
 - assertVisible: 'העדכון נשמר במכשיר ויישלח כשתהיה רשת.'
 
 # Force-quit mid-work: OFFLINE_SYNC_SPEC.md section 9 asks explicitly whether
-# the queue survives it. The banner on the day view is the answer.
+# the queue survives it. The banner on the day view is the answer — and again,
+# no password was asked for.
 - stopApp
 - launchApp
+- assertNotVisible: 'כניסה למערכת'
 - assertVisible:
     text: '.*ממתינים לסנכרון.*'
     timeout: 20000

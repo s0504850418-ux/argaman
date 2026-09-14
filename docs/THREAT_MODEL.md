@@ -196,6 +196,13 @@ another app on a rooted device.
 - A day's cache is purged automatically 48 hours after that day has passed and
   synced, and everything is wiped on logout or when a remote disable is
   detected.
+- Beside the session, the platform secure store holds one small record for a
+  field role: the auth user id, the employee id, a name and the role
+  (`DECISIONS.md` §22). It lets a technician who signed in once open the
+  field surface with no network and no password. It authorizes nothing —
+  every request still carries the session token — it is bound to the auth
+  user the session belongs to, it exists for no other role, and it is cleared
+  with the cache on sign-out or when the server refuses the identity.
 - Nothing financial is cached. The customer portal has no offline layer: the
   store is never opened for a customer session — nor for the office or the
   owner — and its content is approvals, balances and live emergency state,

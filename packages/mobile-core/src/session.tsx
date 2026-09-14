@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
@@ -6,8 +14,11 @@ import type { Session } from '@supabase/supabase-js';
 import { ApiClient, getMe } from '@argaman/api-client';
 import type { CurrentActor } from '@argaman/api-client';
 
-import { displayMessage, isSessionEnded } from './errors.ts';
+import { classifyMeFailure, createBootstrapStore, resolveIdentity } from './bootstrap.ts';
+import type { BootstrapStore, MeOutcome } from './bootstrap.ts';
+import { displayMessage } from './errors.ts';
 import { newClientChangeId } from './ids.ts';
+import { createSecureSessionStore } from './secure-storage.ts';
 import { createMobileSupabaseClient } from './supabase.ts';
 import type { MobileSupabaseClient } from './supabase.ts';
 
@@ -25,21 +36,48 @@ import type { MobileSupabaseClient } from './supabase.ts';
  * do. That call is also the revocation check: an account disabled since the
  * token was issued fails it, and the app signs out rather than showing a shell
  * of a screen whose every request will be refused.
+ *
+ * Signing in happens once. The session is persisted in the platform's secure
+ * store and restored on every later launch, so the form is not shown again
+ * while the session holds. What a launch with no network cannot do is ask the
+ * server who this is — so, for a field role only, the app keeps a small record
+ * of the last answer in the same secure store and opens the field surface on
+ * it (DECISIONS.md section 22, `bootstrap.ts`). The record routes the app; it
+ * authorizes nothing. When the network is back the server is asked again, and
+ * its answer — the person, a changed role, a disabled account — replaces it.
  */
 
 export type SessionStatus = 'loading' | 'signed_in' | 'signed_out';
+
+/** Where the current identity came from. `cache` means the server has not confirmed it this launch. */
+export type IdentitySource = 'server' | 'cache';
 
 export interface SignInResult {
   ok: boolean;
   message: string | null;
 }
 
+/**
+ * How the provider learns whether the network is there.
+ *
+ * Injected rather than imported, so the provider stays free of the native
+ * module and the app decides what "reachable" means. Without it the provider
+ * assumes the network is present and lets the request itself find out.
+ */
+export interface Connectivity {
+  isReachable: () => Promise<boolean>;
+  /** Calls the listener on every change; returns the unsubscribe. */
+  subscribe: (listener: (reachable: boolean) => void) => () => void;
+}
+
 export interface SessionValue {
   status: SessionStatus;
   session: Session | null;
-  /** The resolved identity. Null until `/me` has answered. */
+  /** The resolved identity. Null until `/me` has answered or the cached record stood in. */
   actor: CurrentActor | null;
-  /** Set when the identity could not be loaded — usually no connectivity. */
+  /** Null until an identity is held. */
+  identitySource: IdentitySource | null;
+  /** Set when the identity could not be resolved and nothing may stand in. */
   actorError: string | null;
   api: ApiClient;
   supabase: MobileSupabaseClient;
@@ -56,6 +94,7 @@ export interface SessionValue {
    * rather than at its own expiry.
    */
   signOutEverywhere: () => Promise<void>;
+  /** Asks the server again. Also what a regained connection triggers. */
   reloadActor: () => void;
 }
 
@@ -65,6 +104,9 @@ export interface SessionProviderProps {
   supabaseUrl: string;
   supabaseAnonKey: string;
   apiBaseUrl: string;
+  connectivity?: Connectivity | undefined;
+  /** Where the field record lives. Defaults to the platform secure store. */
+  bootstrapStore?: BootstrapStore | undefined;
   children: ReactNode;
 }
 
@@ -77,8 +119,14 @@ export interface SessionProviderProps {
  */
 const SIGN_IN_FAILED = 'הפרטים שהוזנו אינם נכונים.';
 
+const UNRESOLVED_MESSAGES = {
+  offline_without_bootstrap:
+    'אין חיבור לרשת, והמכשיר הזה עדיין לא זוהה לעבודת שטח. התחברו פעם אחת כשיש רשת.',
+  user_mismatch: 'המכשיר זוהה בעבר למשתמש אחר. התחברו מחדש כשיש רשת.',
+} as const;
+
 export function SessionProvider(props: SessionProviderProps) {
-  const { supabaseUrl, supabaseAnonKey, apiBaseUrl, children } = props;
+  const { supabaseUrl, supabaseAnonKey, apiBaseUrl, connectivity, children } = props;
 
   const supabase = useMemo(
     () => createMobileSupabaseClient({ url: supabaseUrl, anonKey: supabaseAnonKey }),
@@ -103,11 +151,24 @@ export function SessionProvider(props: SessionProviderProps) {
     [apiBaseUrl, supabase],
   );
 
+  // The same secure store the session lives in, under its own key.
+  const bootstrap = useMemo(
+    () => props.bootstrapStore ?? createBootstrapStore(createSecureSessionStore()),
+    [props.bootstrapStore],
+  );
+
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [session, setSession] = useState<Session | null>(null);
   const [actor, setActor] = useState<CurrentActor | null>(null);
+  const [identitySource, setIdentitySource] = useState<IdentitySource | null>(null);
   const [actorError, setActorError] = useState<string | null>(null);
   const [actorAttempt, setActorAttempt] = useState(0);
+
+  const clearIdentity = useCallback(() => {
+    setActor(null);
+    setIdentitySource(null);
+    setActorError(null);
+  }, []);
 
   // Restore whatever is in secure storage, then follow every later change.
   useEffect(() => {
@@ -130,8 +191,10 @@ export function SessionProvider(props: SessionProviderProps) {
       setSession(next);
       setStatus(next === null ? 'signed_out' : 'signed_in');
       if (next === null) {
-        setActor(null);
-        setActorError(null);
+        // Ended elsewhere — a revoked refresh token, a global sign-out from
+        // another device. The record goes with the session it belonged to.
+        clearIdentity();
+        void bootstrap.clear();
       }
     });
 
@@ -139,7 +202,7 @@ export function SessionProvider(props: SessionProviderProps) {
       active = false;
       subscription.subscription.unsubscribe();
     };
-  }, [supabase]);
+  }, [supabase, bootstrap, clearIdentity]);
 
   /*
    * Token refresh follows the foreground.
@@ -167,10 +230,12 @@ export function SessionProvider(props: SessionProviderProps) {
   }, [supabase]);
 
   const signOut = useCallback(async () => {
+    // The record first, so a crash between the two cannot leave a phone that
+    // still recognises a signed-out technician.
+    await bootstrap.clear();
     await supabase.auth.signOut();
-    setActor(null);
-    setActorError(null);
-  }, [supabase]);
+    clearIdentity();
+  }, [supabase, bootstrap, clearIdentity]);
 
   const signOutEverywhere = useCallback(async () => {
     /*
@@ -182,43 +247,113 @@ export function SessionProvider(props: SessionProviderProps) {
      * fails, the account is still signed out here and the other devices keep
      * their sessions until their tokens expire.
      */
+    await bootstrap.clear();
     try {
       await supabase.auth.signOut({ scope: 'global' });
     } finally {
-      setActor(null);
-      setActorError(null);
+      clearIdentity();
     }
-  }, [supabase]);
+  }, [supabase, bootstrap, clearIdentity]);
 
-  // Resolve the identity once there is a session to resolve it with.
+  const signOutRef = useRef(signOut);
+  signOutRef.current = signOut;
+
+  /*
+   * Resolve the identity once there is a session to resolve it with, and again
+   * whenever asked — a retry, or a regained connection.
+   *
+   * The server is asked when the network is there. When it is not, or the
+   * request fails on the network, the cached record may stand in for a field
+   * role bound to this same auth user. A refusal from the server is never
+   * offline: it ends the session and, through the offline provider, the cache.
+   */
   useEffect(() => {
     if (session === null) return;
 
     let active = true;
+    const authUserId = session.user.id;
 
-    getMe(api).then(
-      (value) => {
-        if (!active) return;
-        setActor(value);
-        setActorError(null);
-      },
-      (thrown: unknown) => {
-        if (!active) return;
-        if (isSessionEnded(thrown)) {
-          // The token is still valid to Supabase but the account behind it is
-          // not usable here any more. Ending the session locally is the only
-          // honest response.
-          void signOut();
-          return;
+    const resolve = async (): Promise<void> => {
+      const cached = await bootstrap.read();
+
+      let reachable = true;
+      if (connectivity !== undefined) {
+        reachable = await connectivity.isReachable().catch(() => true);
+      }
+
+      let me: MeOutcome;
+      if (!reachable) {
+        me = { ok: false, failure: 'offline' };
+      } else {
+        try {
+          me = { ok: true, actor: await getMe(api) };
+        } catch (thrown: unknown) {
+          const failure = classifyMeFailure(thrown);
+          me = failure === 'error' ? { ok: false, failure, error: thrown } : { ok: false, failure };
         }
-        setActorError(displayMessage(thrown));
-      },
-    );
+      }
+
+      if (!active) return;
+      const outcome = resolveIdentity({ authUserId, cached, me, now: new Date() });
+
+      switch (outcome.kind) {
+        case 'online':
+          if (outcome.bootstrap === null) await bootstrap.clear();
+          else await bootstrap.write(outcome.bootstrap);
+          if (!active) return;
+          setActor(outcome.actor);
+          setIdentitySource('server');
+          setActorError(null);
+          return;
+        case 'cached':
+          setActor(outcome.actor);
+          setIdentitySource('cache');
+          setActorError(null);
+          return;
+        case 'unresolved':
+          if (outcome.clearBootstrap) await bootstrap.clear();
+          if (!active) return;
+          setActor(null);
+          setIdentitySource(null);
+          setActorError(
+            outcome.reason === 'error'
+              ? displayMessage(outcome.error)
+              : UNRESOLVED_MESSAGES[outcome.reason],
+          );
+          return;
+        case 'sign_out':
+          // Revoked, disabled, or no longer a field role. The record is
+          // cleared inside signOut; the offline provider wipes the cache when
+          // the identity goes.
+          await signOutRef.current();
+          return;
+      }
+    };
+
+    resolve().catch((thrown: unknown) => {
+      if (!active) return;
+      setActor(null);
+      setIdentitySource(null);
+      setActorError(displayMessage(thrown));
+    });
 
     return () => {
       active = false;
     };
-  }, [session, api, actorAttempt, signOut]);
+  }, [session, api, bootstrap, connectivity, actorAttempt]);
+
+  // A regained connection asks the server again: the cached identity is
+  // provisional, and the server's word — the person, a changed role, a
+  // disabled account — replaces it as soon as it can be had.
+  useEffect(() => {
+    if (connectivity === undefined) return;
+
+    let wasReachable = true;
+    return connectivity.subscribe((reachable) => {
+      if (reachable && !wasReachable) setActorAttempt((value) => value + 1);
+      wasReachable = reachable;
+    });
+  }, [connectivity]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<SignInResult> => {
@@ -241,6 +376,7 @@ export function SessionProvider(props: SessionProviderProps) {
       status,
       session,
       actor,
+      identitySource,
       actorError,
       api,
       supabase,
@@ -253,6 +389,7 @@ export function SessionProvider(props: SessionProviderProps) {
       status,
       session,
       actor,
+      identitySource,
       actorError,
       api,
       supabase,

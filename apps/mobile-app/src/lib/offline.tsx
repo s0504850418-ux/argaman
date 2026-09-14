@@ -214,12 +214,14 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [enabled, syncNow]);
 
-  // A first pass once there is both a store and an identity, so a technician
-  // opening the app after a night offline does not have to ask.
+  // A first pass once there is a store, an identity and a network, so a
+  // technician opening the app after a night offline does not have to ask.
+  // With no network the queue waits for the radio rather than spending its
+  // retries on a basement.
   useEffect(() => {
-    if (engine === null || status !== 'signed_in' || actor === null) return;
+    if (engine === null || status !== 'signed_in' || actor === null || !online) return;
     void syncNow();
-  }, [engine, status, actor, syncNow]);
+  }, [engine, status, actor, online, syncNow]);
 
   /*
    * Leaving leaves nothing behind (§2, §7).

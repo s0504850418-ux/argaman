@@ -524,6 +524,50 @@ work under phase 23, not part of the current alignment.
 
 ---
 
+## 22. A technician signs in once; the phone recognises them offline afterwards
+
+| | |
+|---|---|
+| **Type** | TECHNICAL, with a security consequence |
+| **Recorded** | 2026-09-14 |
+| **Source** | Owner instruction; `packages/mobile-core/src/bootstrap.ts` |
+
+**Decision.** A technician or senior technician signs in online once. The
+Supabase session is persisted in the platform's secure store and restored on
+every later launch, so the sign-in form is not shown again while the session
+holds. At every successful online resolution of a field role the app keeps a
+**minimal bootstrap record** — the auth user id the session belongs to, the
+employee id, a name and the role — in the same secure store, never in
+AsyncStorage. On a launch with no network, a field role whose record matches
+the restored session's auth user opens the field surface and the encrypted
+offline store on that record.
+
+- **The record routes the app; it authorizes nothing.** Every request still
+  carries the session's token, and the API and RLS remain authoritative.
+- **Field roles only.** `owner_admin`, `office_staff`, `primary_account_owner`
+  and `site_employee` never get a record and never enter offline field mode.
+- **Bound to the auth user.** A record for user A with a restored session for
+  user B is discarded and opens nothing.
+- **Only a network failure is offline.** A dead session, a disabled account or
+  a refused identity on `GET /me` ends the session; a server fault leaves the
+  identity unresolved. Neither falls back to the record.
+- **Reconnect asks the server again.** A valid field role continues and syncs;
+  a revoked or disabled account, or a role that is no longer a field role,
+  wipes the offline cache and the record and signs out.
+- **Sign-out, global sign-out and a user change clear the record** and, as
+  before, wipe and close the offline store.
+- **No expiry of its own.** No specification defines one, so none was invented;
+  the session's refresh lifetime and the server's word on reconnect are the
+  bounds.
+
+**Consequences.** The cold-start gap recorded on 2026-09-13 is closed. What
+`OFFLINE_SYNC_SPEC.md` §9 says about unsynced work on a device whose session
+was revoked — surfacing it to an office queue rather than discarding it — is
+not implemented by this decision and was not before it; a revoked session
+still wipes the queue, as the sync screen warns before every sign-out.
+
+---
+
 ## Standing technical decisions
 
 These predate the post-freeze list and are load-bearing. Changing one is a

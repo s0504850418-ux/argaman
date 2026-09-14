@@ -64,7 +64,8 @@ that would fail.
 Money arithmetic, business dates and the Asia/Jerusalem conversions, SOS
 pricing, overage tolerance, scheduling and visit generation, plan versioning,
 the notification rules, the API compatibility fixture, secret hygiene, the
-Admin screen helpers, the mobile role surfaces and the offline gate, the
+Admin screen helpers, the mobile role surfaces, the offline gate and the
+offline field bootstrap, the
 workbook parser, the temporary-CRM row reader, and the migration filename
 rules.
 
@@ -163,10 +164,11 @@ no fallback base URL: a missing variable fails the run and names itself.
 - The flows assert the strings the screens render. They were rewritten on
   2026-09-13 to the actual labels and field ids; before that they asserted
   wording no screen had ever shown and tapped ids no field carried.
-- **Known gap the offline flow will hit:** a cold start with no network stops
-  at the identity error, because `GET /me` is what unlocks a surface and
-  nothing caches its answer. That predates the merge, and is recorded here
-  rather than fixed.
+- The offline flow proves the product decision of 2026-09-14 (`DECISIONS.md`
+  §22) end to end: one online sign-in, the app fully closed, the device
+  offline, a relaunch with no credential prompt and the cached day open, then
+  a queued change surviving a force-quit and draining on reconnect. The
+  cold-start gap recorded on 2026-09-13 is closed by that decision.
 - Blocked by the absence of an Expo account, which is what assigns the project
   ids `eas.json` needs.
 

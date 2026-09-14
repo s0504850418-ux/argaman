@@ -1,4 +1,5 @@
 export * from './async-state.ts';
+export * from './bootstrap.ts';
 export * from './chunked-storage.ts';
 export * from './errors.ts';
 export * from './format.ts';

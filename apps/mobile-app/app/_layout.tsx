@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Loading, SessionProvider, useSession } from '@argaman/mobile-core';
 
+import { connectivity } from '@/lib/connectivity';
 import { publicEnv } from '@/lib/env';
 import { OfflineProvider } from '@/lib/offline';
 
@@ -17,11 +18,13 @@ import { OfflineProvider } from '@/lib/offline';
  *
  * The offline provider sits inside the session and above every surface, but
  * it is inert for anyone who is not a field role. It opens the encrypted store
- * and starts the sync engine only once `GET /me` has answered "technician" or
- * "senior technician" (DECISIONS.md section 18); for a customer, the office or
- * the owner it holds nothing and does nothing. It lives here rather than
- * inside the field surface so that a session ending — sign-out, or a remote
- * disable — still reaches the wipe after the field screens are gone.
+ * and starts the sync engine only once the identity is a field role — the
+ * server's answer to `GET /me`, or, with no network, the record the phone kept
+ * from the last time the server answered (DECISIONS.md sections 18 and 22).
+ * For a customer, the office or the owner it holds nothing and does nothing.
+ * It lives here rather than inside the field surface so that a session
+ * ending — sign-out, or a remote disable — still reaches the wipe after the
+ * field screens are gone.
  */
 export default function RootLayout() {
   const env = publicEnv();
@@ -33,6 +36,7 @@ export default function RootLayout() {
         supabaseUrl={env.EXPO_PUBLIC_SUPABASE_URL}
         supabaseAnonKey={env.EXPO_PUBLIC_SUPABASE_ANON_KEY}
         apiBaseUrl={env.EXPO_PUBLIC_API_BASE_URL}
+        connectivity={connectivity}
       >
         <OfflineProvider>
           <AuthenticatedNavigator />
