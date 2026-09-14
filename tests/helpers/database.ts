@@ -34,17 +34,30 @@ export const SUPABASE_BOOTSTRAP_SQL = path.join(
 export const SEED_SQL = path.join(REPO_ROOT, 'supabase', 'seed.sql');
 
 /**
- * How the integration suite got its database.
+ * How the integration suite got its server.
  *
  * `provided`  — an existing Postgres named by TEST_DATABASE_URL or
- *               SUPABASE_DB_URL. This is the canonical path, and the one CI
- *               uses: `supabase start` gives a database identical to the one
- *               production runs on.
+ *               SUPABASE_DB_URL. The path CI uses, against `supabase start`.
  * `embedded`  — a throwaway PostgreSQL 17 server this process starts itself.
- *               Used on developer machines without Docker. Same real Postgres,
- *               same real RLS engine; only the surrounding Supabase services
- *               are absent, which is why `supabase-bootstrap.sql` recreates
- *               the `auth` schema those services would have provided.
+ *               Used on developer machines without Docker.
+ *
+ * **Either way, each Vitest project gets a brand-new database on that server**
+ * (`shared-database.ts`), and a brand-new database is cloned from `template1`.
+ * Supabase creates its `auth` schema inside the `postgres` database, not in
+ * the template, so a fresh database on a Supabase server has the cluster's
+ * roles and no `auth` schema at all — exactly like a fresh database on the
+ * embedded server. `supabase-bootstrap.sql` is therefore applied to every
+ * fresh database, whichever server it lives on.
+ *
+ * Until CI's first run this was applied to embedded databases only, on the
+ * belief that a Supabase server would already have `auth` everywhere. Locally
+ * every suite passed; on GitHub Actions the first migration that references
+ * `auth.users` failed with `schema "auth" does not exist`.
+ *
+ * What proves the migrations against Supabase's *real* `auth` schema is not
+ * this suite but `supabase start` itself, which applies every migration to
+ * the `postgres` database before the tests begin, and the hosted
+ * `supabase db push` after it.
  */
 export type DatabaseProvisioning = 'provided' | 'embedded';
 
@@ -191,9 +204,43 @@ export async function listMigrationFiles(): Promise<string[]> {
 }
 
 /**
- * Applies the schema from zero: bootstrap (embedded only), then every
- * migration in filename order, inside one transaction per migration so a
- * failure names the file that broke.
+ * What every migration and every RLS case assumes is present before the first
+ * migration runs. Checked, not assumed, so a database that lacks it fails here
+ * with a sentence naming the gap rather than halfway through a migration.
+ */
+export async function assertSupabaseSurface(
+  client: Client,
+  provisioning: DatabaseProvisioning,
+): Promise<void> {
+  const { rows } = await client.query<{
+    auth_schema: boolean;
+    auth_users: boolean;
+    auth_uid: boolean;
+    can_be_authenticated: boolean;
+  }>(
+    `select
+       exists (select 1 from pg_namespace where nspname = 'auth') as auth_schema,
+       to_regclass('auth.users') is not null as auth_users,
+       to_regprocedure('auth.uid()') is not null as auth_uid,
+       pg_has_role(current_user, 'authenticated', 'member') as can_be_authenticated`,
+  );
+  const surface = rows[0];
+  const missing = Object.entries(surface ?? {})
+    .filter(([, present]) => present !== true)
+    .map(([name]) => name);
+  if (surface === undefined || missing.length > 0) {
+    throw new Error(
+      `The test database (${provisioning}) is missing what the migrations and RLS cases need: ` +
+        `${missing.join(', ')}. supabase-bootstrap.sql should have provided it; see ` +
+        'tests/helpers/database.ts.',
+    );
+  }
+}
+
+/**
+ * Applies the schema from zero: the Supabase bootstrap, a check that it took,
+ * then every migration in filename order, inside one transaction per migration
+ * so a failure names the file that broke.
  */
 export async function applySchema(
   connectionString: string,
@@ -202,9 +249,9 @@ export async function applySchema(
   const client = new Client({ connectionString });
   await client.connect();
   try {
-    if (provisioning === 'embedded') {
-      await client.query(await readSqlFile(SUPABASE_BOOTSTRAP_SQL));
-    }
+    // Every provisioning: the database is new either way (see above).
+    await client.query(await readSqlFile(SUPABASE_BOOTSTRAP_SQL));
+    await assertSupabaseSurface(client, provisioning);
 
     for (const file of await listMigrationFiles()) {
       const sql = await readSqlFile(file);

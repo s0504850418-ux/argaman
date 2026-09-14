@@ -3,10 +3,21 @@
 -- depend on: the `auth` schema, `auth.users`, the `auth.*()` claim helpers and
 -- the four Postgres roles Supabase issues connections as.
 --
--- This file is TEST INFRASTRUCTURE ONLY. It is applied when the integration
--- suite boots its own ephemeral Postgres (a machine without Docker, so without
--- `supabase start`). When the suite runs against local Supabase or a Supabase
--- project, all of this already exists and every statement below is a no-op.
+-- This file is TEST INFRASTRUCTURE ONLY. It is applied to every database the
+-- integration suite creates for itself — on its own ephemeral Postgres, and on
+-- the server `supabase start` gives CI. A database the suite creates is new
+-- even on a Supabase server: it is cloned from `template1`, and Supabase keeps
+-- its real `auth` schema in the `postgres` database, so the new one has the
+-- cluster's roles and none of `auth`. (Until CI first ran, this file was
+-- applied to the ephemeral server only, and every migration touching
+-- `auth.users` failed there.)
+--
+-- So every statement must be safe on both servers. Roles are cluster-wide and
+-- already exist on Supabase; they are created only when absent, and a
+-- membership is granted only when missing, because the `postgres` role on
+-- Supabase's PostgreSQL 17 image is not a superuser and may not hold ADMIN
+-- OPTION on roles it is merely a member of. Everything else is created inside
+-- the new database, which the connecting role owns.
 --
 -- It deliberately contains no application tables. If a table belongs to
 -- ARGAMAN it belongs in supabase/migrations/, so that what the tests exercise
@@ -37,7 +48,20 @@ begin
 end
 $$;
 
-grant anon, authenticated, service_role to authenticator;
+-- Only what is missing. Re-granting an existing membership still requires
+-- ADMIN OPTION, which a non-superuser connection may not have.
+do $$
+declare
+  api_role text;
+begin
+  foreach api_role in array array['anon', 'authenticated', 'service_role'] loop
+    if not pg_has_role('authenticator', api_role, 'member') then
+      execute format('grant %I to authenticator', api_role);
+    end if;
+  end loop;
+end
+$$;
+
 grant usage on schema public to anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------

@@ -25,8 +25,8 @@ is committed without it.
 
 | | |
 |---|---|
-| Test files | **73** |
-| Tests | **1,971** |
+| Test files | **74** |
+| Tests | **1,974** |
 | Last green run | 2026-09-14 |
 | Suites failing | none |
 | Suites skipped | none |
@@ -109,11 +109,22 @@ Two paths, chosen automatically:
 
 | Mode | When | What it is |
 |---|---|---|
-| `provided` | `TEST_DATABASE_URL` or `SUPABASE_DB_URL` is set | An existing PostgreSQL. **This is what CI uses**, via `supabase start`, so CI runs against the same engine the hosted projects run |
-| `embedded` | Neither is set | A throwaway PostgreSQL 17 this process starts itself, for machines without Docker. Same real Postgres and same real RLS; `tests/fixtures/supabase-bootstrap.sql` recreates the `auth` schema the absent Supabase services would have provided |
+| `provided` | `TEST_DATABASE_URL` or `SUPABASE_DB_URL` is set | An existing PostgreSQL server. **This is what CI uses**, via `supabase start` |
+| `embedded` | Neither is set | A throwaway PostgreSQL 17 this process starts itself, for machines without Docker |
 
-Both apply **every migration from zero**, one transaction per file, so a failure
-names the file that broke.
+**Either way, each Vitest project gets a brand-new database on that server**, and
+`tests/fixtures/supabase-bootstrap.sql` is applied to it before any migration.
+A new database is cloned from `template1`, and Supabase keeps its real `auth`
+schema in the `postgres` database, so a fresh database on a Supabase server has
+the cluster's roles and no `auth` at all — the same as on the embedded server.
+The harness then checks that `auth`, `auth.users`, `auth.uid()` and the
+`authenticated` role are really there, and stops with a sentence naming what is
+missing if they are not.
+
+Both then apply **every migration from zero**, one transaction per file, so a
+failure names the file that broke. What proves the migrations against
+Supabase's *real* `auth` schema is `supabase start` in CI, which applies them to
+the `postgres` database first, and the hosted `supabase db push` after it.
 
 To run against a local Supabase instead of the embedded server:
 
@@ -207,6 +218,22 @@ failing a green suite.
 the schema's eight-character minimum, so the setup rows were silently rejected
 and every assertion afterwards asserted nothing. *Fix:* longer fixture tokens.
 The lesson generalises: a test whose setup can fail quietly is not a test.
+
+**CI's first run could not apply a single migration.** GitHub Actions stopped
+at `20260909100100_organizations.sql` with `schema "auth" does not exist`,
+while every suite passed locally. The harness gives each Vitest project a
+brand-new database and applied the Supabase bootstrap only to *embedded* ones,
+on the belief that a Supabase server already had `auth` everywhere. It has it
+only in the `postgres` database; a new one is cloned from `template1`. Locally
+provisioning is always embedded, so nothing could notice. *Fix:* the bootstrap
+is applied to every fresh database, its role grants run only where a membership
+is missing (Supabase's `postgres` role is not a superuser), and the surface is
+asserted before the first migration. `tests/integration/database-provisioning.test.ts`
+applies the schema to a fresh database as `provided` on every run, so the local
+gate now takes the path only CI used to take; on the old harness it fails with
+the CI error. Reproduced before the fix against a PostgreSQL shaped like
+Supabase's — API roles cluster-wide, `auth` only in `postgres`, a non-superuser
+connection — where both database suites then passed.
 
 **Two migrations shared a version prefix.** `20260910140000` belonged to both
 `sos_assigned_event` and `sos_hourly_rate`. The harness sorts by filename, so
