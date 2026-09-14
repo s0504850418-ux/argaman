@@ -25,8 +25,8 @@ is committed without it.
 
 | | |
 |---|---|
-| Test files | **67** |
-| Tests | **1,877** |
+| Test files | **73** |
+| Tests | **1,971** |
 | Last green run | 2026-09-14 |
 | Suites failing | none |
 | Suites skipped | none |

@@ -92,9 +92,13 @@ OFFLINE_SYNC_SPEC.md section 9 names run against the real router, the real
 matrix and a real database rather than through a simulator. Conflicts are
 decided by version and never by a clock; a refusal becomes a visible item
 carrying the server's own words; nothing is discarded without a person
-choosing it. On the device the cache is SQLite with SQLCipher, and a keystore
-that will not open degrades to memory and says so rather than writing a
-customer's addresses somewhere unencrypted.
+choosing it. On the device the cache is SQLite with SQLCipher, keyed with a
+random 256-bit key that is made once and kept only in the platform keystore,
+and bound to the auth user it was opened for. Linking SQLCipher encrypts
+nothing by itself — `PRAGMA key` does, and until QA finding D3 nothing issued
+it. A keystore that will not answer, or a build without SQLCipher, degrades to
+memory and says so rather than writing a customer's addresses somewhere
+unencrypted.
 
 **Money is issued, settled and reported.** A billing run turns plans,
 reviewed overages and accepted quotes into charges and cannot issue the same

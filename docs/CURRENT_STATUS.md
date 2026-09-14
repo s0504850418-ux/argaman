@@ -29,12 +29,12 @@ POSTGRES.
 
 | | |
 |---|---|
-| Test files | **67** |
-| Tests | **1,877** |
+| Test files | **73** |
+| Tests | **1,971** |
 | `pnpm run verify` | **exit 0**, 2026-09-14 |
-| Latest clean commit | **`9a7050d`** — the temporary-CRM import path, and the last commit the numbers above were measured at. The documentation commit after it is the current head; run `git log -1` |
+| Latest clean commit | **`cf4b583`** — the last of the three QA-fix commits, and the commit the numbers above were measured at. The documentation commit after it is the current head; run `git log -1` |
 | Current branch | `main` |
-| GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private, `main` pushed |
+| GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private. `origin/main` is at `98813ad`; every commit after it is **local only** and has not been pushed |
 | Migrations | 19, applied from zero on every test run |
 | Working tree | clean, apart from three untracked review copies (`docs/ERD (2).md`, `docs/PRE_IMPLEMENTATION_CHECKLIST (2).md`, `docs/STATE_MACHINES (2).md`) kept until the owner has reviewed the reconciliation diff, and the owner's own untracked `docs/argaman-site-refined-v4.html`, left as found |
 
@@ -174,6 +174,7 @@ In order. Each is blocked by the one above it. Full instructions in
 
 | Date | Change |
 |---|---|
+| 2026-09-14 | Eight QA findings fixed. An expired token offline no longer signs a technician out, and the ordinary sign-out is this device only (`3311b5f`); the offline database is keyed with a keystore-held key and bound to its owner (`134eca7`); the importer confirms once, the nav follows the matrix, the CRM-era tables are in the permissions suite (`cf4b583`); documentation and config drift corrected. Not pushed |
 | 2026-09-14 | The one-time import path from the temporary CRM: the contract, the CSV importer with a recorded dry run and an all-or-nothing confirmation, external identity on leads and activities, `/crm/import` for management. Commit `9a7050d` |
 | 2026-09-14 | The customer portal on the web: `/portal` in the one web application, the shell choosing by actor; the pure portal logic shared with the mobile app through `@argaman/client-core`. Commit `2fe0aaf` |
 | 2026-09-14 | One role-aware mobile app, `apps/mobile-app`, three surfaces, the offline layer opened only for a field role; every old identifier moved with it. Commit `9ac7b25` |

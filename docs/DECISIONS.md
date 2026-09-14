@@ -416,7 +416,9 @@ screens adapt to the authenticated role: `owner_admin`, `office_staff`,
   `@argaman/offline-core`, and the store module is loaded on demand from
   inside the technician surface. The native SQLCipher module is still linked
   into the one binary, which a single application cannot avoid; what is
-  guaranteed is that nothing opens it for a non-technician session.
+  guaranteed is that nothing opens it for a non-technician session. Linked is
+  not keyed: the database is encrypted by the key `offline-database.ts` makes,
+  keeps in the keystore and applies on every connection, not by the plugin.
 - **Owner and office roles get a minimal mobile surface** — identity, the
   inbox, a pointer to the web — until the hands-on review (`MASTER_PLAN.md`
   phase 3) says what they need on a phone. No management flow is invented on

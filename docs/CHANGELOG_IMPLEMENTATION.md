@@ -13,6 +13,53 @@ and are not the same event.
 
 ## 2026-09-14
 
+### Eight QA findings, D1 to D8
+
+| | |
+|---|---|
+| **Commits** | `3311b5f` (D1, D2), `134eca7` (D3, D4), `cf4b583` (D5–D7), and the documentation commit after it (D8) |
+| **Type** | Defect fixes from a QA review. Three HIGH, one MEDIUM, four LOW |
+| **Tests added** | `tests/unit/mobile-session-restore.test.ts` 16, `tests/unit/sign-out-scope.test.ts` 10, `packages/mobile-core/src/offline-database.test.ts` 23, `tests/unit/offline-key-hygiene.test.ts` 4, `tests/unit/admin-navigation.test.ts` 6, importer races and throttling 4, policy table 1, permissions 6, constraints 5 |
+| **Migration change** | None |
+| **API change** | None to the surface. Lead import preview and confirm can now answer 429 |
+| **Business rules changed** | **No.** Every fix restores a rule that was already stated: offline field work, what the ordinary sign-out means, encryption at rest, one person's cache, the permission matrix, a run confirmed once |
+
+- **D1 — HIGH.** With an expired access token and no network, supabase-js keeps
+  the session but reports `null`, and the provider treated that as a sign-out:
+  the field record was deleted and a technician who could not sign in was
+  asked to. "Signed in" is now read from storage as well; a retryable refresh
+  failure keeps the session, a refusal ends it. A token that cannot be
+  refreshed is reported as a network failure instead of producing a 401 that
+  reads as revocation.
+- **D2 — HIGH.** `signOut()` defaults to `global`, so the ordinary sign-out on
+  either client revoked every session. Both now name `local`, and only "every
+  device" names `global`, from one shared definition guarded by a test.
+- **D3 — HIGH.** `useSQLCipher` linked SQLCipher, and nothing ever issued
+  `PRAGMA key`: the offline cache was a plain file. A random 256-bit key is now
+  made once, kept only in the keystore, applied first on every connection, and
+  a build without SQLCipher is refused.
+- **D4 — MEDIUM.** The cache was bound to a role, not a person. The database
+  records its owner and wipes on a mismatch before the store is handed out;
+  the provider serialises open, wipe and close.
+- **D5 — LOW.** The overage queue was offered to a senior technician the matrix
+  gives no access to it.
+- **D6 — LOW.** A confirmation could import a run a second time, reproduced
+  before the fix; the run is now locked and its transition conditional, and
+  both import steps are rate limited.
+- **D7 — LOW.** Three CRM-era tables had no permissions-suite case, and the
+  external identity indexes had no direct test.
+- **D8 — LOW.** The Playwright config fell back to a local address that both
+  documents said did not exist; an unread `extra.argamanEnv` sat in app.json;
+  counts and the SQLCipher prose had drifted.
+
+**Not fixed, and recorded here so it is not forgotten.** Fourteen older tables
+with RLS enabled have no case in the permissions suite either — among them
+`employees`, `expenses`, `audit_log` and `customer_users`. Some are covered
+indirectly by integration tests. Outside D7's scope, and not widened without
+being asked. And `OFFLINE_SYNC_SPEC.md` §7's reconciliation of unsynced work on
+sign-out or disablement is still unbuilt: the owner-mismatch wipe discards the
+previous person's unsent queue, exactly as the sign-out wipe already did.
+
 ### The one-time import path from the temporary CRM
 
 | | |

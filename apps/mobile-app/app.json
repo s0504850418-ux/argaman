@@ -29,9 +29,6 @@
     ],
     "experiments": {
       "typedRoutes": true
-    },
-    "extra": {
-      "argamanEnv": "local"
     }
   }
 }

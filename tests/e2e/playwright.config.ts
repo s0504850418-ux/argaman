@@ -17,7 +17,21 @@ import { defineConfig, devices } from '@playwright/test';
  * this file for the two commands.
  */
 
-const BASE_URL = process.env['E2E_BASE_URL'] ?? 'http://127.0.0.1:3000';
+/*
+ * No fallback. The suite writes real rows — tickets, approvals, payments — and
+ * a default address is how it ends up run against whatever happens to be
+ * listening there. `tests/e2e/README.md` and `docs/TESTING_STATUS.md` both say
+ * a missing variable fails the run and names itself; until QA finding D8 this
+ * line quietly used a local address instead. The deploy workflow always sets
+ * the variable, so nothing that runs the suite on purpose is affected.
+ */
+const BASE_URL = process.env['E2E_BASE_URL'];
+if (BASE_URL === undefined || BASE_URL === '') {
+  throw new Error(
+    'E2E_BASE_URL is not set. The end-to-end suite runs against Staging; ' +
+      'see tests/e2e/README.md. It has no default and must never be pointed at Production.',
+  );
+}
 
 export default defineConfig({
   testDir: './admin',
