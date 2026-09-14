@@ -19,7 +19,12 @@ import type {
   QueuedPhoto,
   SyncReport,
 } from '@argaman/offline-core';
-import { newClientChangeId, offlineEnabledFor, useSession } from '@argaman/mobile-core';
+import {
+  newClientChangeId,
+  offlineEnabledFor,
+  storeVisibleTo,
+  useSession,
+} from '@argaman/mobile-core';
 import { TICKET_ATTACHMENTS_BUCKET } from '@argaman/shared-types';
 
 /**
@@ -38,6 +43,13 @@ import { TICKET_ATTACHMENTS_BUCKET } from '@argaman/shared-types';
  * device, so a customer's phone never carries an encrypted database it has no
  * use for, and a technician's opens one only once the server has said who
  * they are.
+ *
+ * The store is bound to a person, not only to a role (QA finding D4). It is
+ * opened for one auth user, the database itself records that user and wipes
+ * on a mismatch, and a screen is handed the store only while it is open for
+ * exactly the auth user now signed in. Opening, wiping and closing run one at
+ * a time, so a second technician signing in while the first one's wipe is
+ * still running waits for it rather than reading through it.
  *
  * The pending summary is republished after every run because
  * OFFLINE_SYNC_SPEC.md §8 requires the count to be visible wherever ticket or
@@ -72,6 +84,8 @@ const EMPTY_SUMMARY: PendingSummary = {
 
 interface OpenStore {
   store: LocalStore;
+  /** The auth user the store was opened for. */
+  ownerAuthUserId: string;
   degraded: boolean;
   close: () => Promise<void>;
 }
@@ -79,19 +93,37 @@ interface OpenStore {
 const OfflineContext = createContext<OfflineValue | null>(null);
 
 export function OfflineProvider({ children }: { children: ReactNode }) {
-  const { api, supabase, actor, status } = useSession();
+  const { api, supabase, actor, status, authUserId } = useSession();
 
   const enabled = offlineEnabledFor(actor);
 
   const [opened, setOpened] = useState<OpenStore | null>(null);
+  // The handle the lifecycle acts on. State is what renders; the ref is what a
+  // queued step reads, so it never acts on a handle a render has moved past.
+  const openedRef = useRef<OpenStore | null>(null);
+  // Open, wipe and close, one at a time and in the order they were asked for.
+  const lifecycle = useRef<Promise<void>>(Promise.resolve());
   const [online, setOnline] = useState(true);
   const [summary, setSummary] = useState<PendingSummary>(EMPTY_SUMMARY);
   const [changes, setChanges] = useState<QueuedChange[]>([]);
   const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
   const syncing = useRef(false);
 
-  const store = opened?.store ?? null;
-  const degraded = opened?.degraded ?? false;
+  const runInOrder = useCallback((step: () => Promise<void>) => {
+    const next = lifecycle.current.then(step, step);
+    lifecycle.current = next.catch(() => undefined);
+    return next;
+  }, []);
+
+  const adopt = useCallback((handle: OpenStore | null) => {
+    openedRef.current = handle;
+    setOpened(handle);
+  }, []);
+
+  // Null whenever the open handle is not this person's: between one user's
+  // sign-out and the next user's open, nothing is shown.
+  const store = storeVisibleTo({ enabled, authUserId, opened });
+  const degraded = store === null ? false : (opened?.degraded ?? false);
 
   /*
    * Opening the store, lazily.
@@ -103,30 +135,52 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
    * opens a database, encrypted or otherwise, for anyone else.
    */
   useEffect(() => {
-    if (!enabled || opened !== null) return;
+    if (!enabled || authUserId === null) return;
+    if (opened !== null && opened.ownerAuthUserId === authUserId) return;
 
     let active = true;
-    import('@/lib/sqlite-store')
-      .then((module) => module.openOfflineStore())
-      .then((handle) => {
-        if (!active) {
-          void handle.close();
-          return;
-        }
-        setOpened(handle);
-      })
-      .catch(() => {
-        // Neither the module nor the fallback could be had. The screens show
-        // the degraded state; a technician still sees the server's answer.
-        if (active) {
-          setOpened({ store: createMemoryStore(), degraded: true, close: () => Promise.resolve() });
-        }
-      });
+    const owner = authUserId;
+
+    void runInOrder(async () => {
+      if (!active) return;
+      const current = openedRef.current;
+      if (current !== null && current.ownerAuthUserId === owner) return;
+
+      if (current !== null) {
+        // Somebody else's handle. It is closed, not trusted; the open below
+        // compares the owner recorded in the database and wipes on a mismatch,
+        // so this person never reads the last one's rows even if the last
+        // one's wipe never ran.
+        await current.close().catch(() => undefined);
+        adopt(null);
+      }
+
+      let handle: OpenStore;
+      try {
+        const module = await import('@/lib/sqlite-store');
+        handle = await module.openOfflineStore(owner);
+      } catch {
+        // Neither the module nor its own fallback could be had. The screens
+        // show the degraded state; a technician still sees the server's answer.
+        handle = {
+          store: createMemoryStore(),
+          ownerAuthUserId: owner,
+          degraded: true,
+          close: () => Promise.resolve(),
+        };
+      }
+
+      if (!active) {
+        await handle.close().catch(() => undefined);
+        return;
+      }
+      adopt(handle);
+    });
 
     return () => {
       active = false;
     };
-  }, [enabled, opened]);
+  }, [enabled, authUserId, opened, runInOrder, adopt]);
 
   const engine = useMemo(
     () =>
@@ -234,23 +288,26 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (enabled || opened === null) return;
 
-    const handle = opened;
-    void (engine === null ? Promise.resolve() : engine.wipe())
-      .catch(() => {
-        // The wipe is retried by the next session's open, which clears the
-        // tables again before use; there is nothing better to do here.
-      })
-      .then(() => handle.close())
-      .catch(() => {
-        // A handle that will not close is abandoned; the data is already gone.
-      })
-      .finally(() => {
-        setOpened(null);
-        setSummary(EMPTY_SUMMARY);
-        setChanges([]);
-        setPhotos([]);
+    void runInOrder(async () => {
+      const handle = openedRef.current;
+      if (handle === null) return;
+      try {
+        await handle.store.clearAll();
+      } catch {
+        // If the wipe does not happen — it fails, or the app is killed first —
+        // the next open for anyone else still finds this person recorded as
+        // the owner and wipes before handing the store out. For this same
+        // person the rows are their own.
+      }
+      await handle.close().catch(() => {
+        // A handle that will not close is abandoned.
       });
-  }, [enabled, opened, engine]);
+      adopt(null);
+      setSummary(EMPTY_SUMMARY);
+      setChanges([]);
+      setPhotos([]);
+    });
+  }, [enabled, opened, runInOrder, adopt]);
 
   const value = useMemo<OfflineValue>(
     () => ({

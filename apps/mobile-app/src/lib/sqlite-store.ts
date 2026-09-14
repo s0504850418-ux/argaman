@@ -1,5 +1,19 @@
+import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 
+import {
+  DATABASE_KEY_VAULT_NAME,
+  OfflineDatabaseError,
+  openEncryptedDatabase,
+  wipeOfflineData,
+} from '@argaman/mobile-core';
+import type {
+  DatabaseDriver,
+  KeyVault,
+  OfflineDatabaseFailure,
+  SqlConnection,
+} from '@argaman/mobile-core';
 import { createMemoryStore } from '@argaman/offline-core';
 import type {
   CachedDay,
@@ -14,10 +28,21 @@ import type {
  *
  * SQLite with SQLCipher, per OFFLINE_SYNC_SPEC.md §2 — a technician's phone
  * holds customers' addresses, job notes and a day's work, and Doc 2 §19.3
- * rules out keeping any of that in plain AsyncStorage. Encryption is turned on
- * by the `useSQLCipher` plugin option in app.json; the key is managed by the
- * platform keystore rather than by this file, because a key stored beside the
- * database it protects is not a key.
+ * rules out keeping any of that in plain AsyncStorage.
+ *
+ * **Encryption is not automatic.** The `useSQLCipher` plugin option in app.json
+ * links SQLCipher into the binary and encrypts nothing on its own: a database
+ * is encrypted only once `PRAGMA key` is issued on its connection. That is done
+ * by `openEncryptedDatabase` (`@argaman/mobile-core`, `offline-database.ts`) —
+ * a random 256-bit key made once and kept only in the secure keystore, applied
+ * before the schema or any row is touched, with a build lacking SQLCipher
+ * refused rather than trusted. Until QA finding D3 this file claimed the
+ * keystore managed a key; nothing did, and the database was written in the
+ * clear. This file now supplies only the native pieces — the driver, the
+ * keystore, the random source — and the queries the store is made of.
+ *
+ * The database is also bound to the auth user it was opened for, and another
+ * user's open wipes it before the store is returned (QA finding D4).
  *
  * Every write is a single statement, which SQLite makes atomic. §7 asks for
  * exactly that: a device losing power mid-write recovers either the old row or
@@ -29,78 +54,98 @@ import type {
  * that never leaves the device.
  */
 
-const SCHEMA = `
-  pragma journal_mode = WAL;
-
-  create table if not exists outbound (
-    id text primary key,
-    sequence integer not null,
-    entity text not null,
-    entity_id text not null,
-    payload text not null
-  );
-  create index if not exists outbound_sequence_idx on outbound (sequence);
-
-  create table if not exists photos (
-    id text primary key,
-    ticket_id text not null,
-    payload text not null
-  );
-
-  create table if not exists days (
-    date text primary key,
-    payload text not null
-  );
-
-  create table if not exists conflicts (
-    id text primary key,
-    payload text not null
-  );
-
-  create table if not exists counters (
-    name text primary key,
-    value integer not null
-  );
-`;
-
 interface PayloadRow {
   payload: string;
 }
 
 export interface SqliteStoreHandle {
   store: LocalStore;
+  /** The auth user this store was opened for. Screens get it only while that user is signed in. */
+  ownerAuthUserId: string;
   /** True when the encrypted database could not be opened and memory is standing in. */
   degraded: boolean;
+  /** Why, when degraded. A reason code; never the key. */
+  degradedReason: OfflineDatabaseFailure | null;
   /** Releases the database handle. The memory fallback has nothing to release. */
   close: () => Promise<void>;
 }
 
-/**
- * Opens the encrypted database, or falls back to memory.
+/*
+ * The keystore entry for the database key.
  *
- * A device whose keystore is broken must still be usable: losing the cache
- * between launches is far better than either refusing to run or writing a
- * customer's site addresses somewhere unencrypted. The caller is told which it
- * got, so the interface can say so rather than quietly forgetting a day's work
- * every time the app restarts.
+ * SecureStore directly, not the session store's chunked wrapper: that wrapper
+ * falls back to memory when the keystore fails, and a key living only in
+ * memory would encrypt today's database with a key gone at the next launch.
+ * Here a keystore failure is a failure, and the store degrades to memory
+ * visibly instead. Kept off iCloud Keychain and unreadable while locked.
+ */
+const KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
+
+const keystore: KeyVault = {
+  read: () => SecureStore.getItemAsync(DATABASE_KEY_VAULT_NAME, KEYCHAIN_OPTIONS),
+  write: (key) => SecureStore.setItemAsync(DATABASE_KEY_VAULT_NAME, key, KEYCHAIN_OPTIONS),
+};
+
+const driver: DatabaseDriver = {
+  open: async (name) => {
+    const database = await SQLite.openDatabaseAsync(name);
+    return {
+      execAsync: (sql) => database.execAsync(sql),
+      getFirstAsync: <T>(sql: string, params: readonly (string | number | null)[] = []) =>
+        database.getFirstAsync<T>(sql, [...params]),
+      getAllAsync: <T>(sql: string, params: readonly (string | number | null)[] = []) =>
+        database.getAllAsync<T>(sql, [...params]),
+      runAsync: async (sql, params = []) => {
+        await database.runAsync(sql, [...params]);
+      },
+      closeAsync: () => database.closeAsync(),
+    };
+  },
+  remove: (name) => SQLite.deleteDatabaseAsync(name),
+};
+
+/**
+ * Opens the encrypted database for this auth user, or falls back to memory.
+ *
+ * A device whose keystore is broken, or a build without SQLCipher, must still
+ * be usable: losing the cache between launches is far better than either
+ * refusing to run or writing a customer's site addresses somewhere
+ * unencrypted. The caller is told which it got, so the interface can say so
+ * rather than quietly forgetting a day's work every time the app restarts.
  */
 export async function openOfflineStore(
+  ownerAuthUserId: string,
   databaseName = 'argaman-offline.db',
 ): Promise<SqliteStoreHandle> {
   try {
-    const database = await SQLite.openDatabaseAsync(databaseName);
-    await database.execAsync(SCHEMA);
+    const opened = await openEncryptedDatabase({
+      driver,
+      vault: keystore,
+      randomBytes: (count) => Crypto.getRandomBytesAsync(count),
+      name: databaseName,
+      ownerAuthUserId,
+    });
     return {
-      store: createSqliteStore(database),
+      store: createSqliteStore(opened.connection),
+      ownerAuthUserId,
       degraded: false,
-      close: () => database.closeAsync(),
+      degradedReason: null,
+      close: () => opened.connection.closeAsync(),
     };
-  } catch {
-    return { store: createMemoryStore(), degraded: true, close: () => Promise.resolve() };
+  } catch (error: unknown) {
+    return {
+      store: createMemoryStore(),
+      ownerAuthUserId,
+      degraded: true,
+      degradedReason: error instanceof OfflineDatabaseError ? error.reason : 'open_failed',
+      close: () => Promise.resolve(),
+    };
   }
 }
 
-function createSqliteStore(database: SQLite.SQLiteDatabase): LocalStore {
+function createSqliteStore(database: SqlConnection): LocalStore {
   const parse = <T>(row: PayloadRow): T => JSON.parse(row.payload) as T;
 
   const nextSequence = async (): Promise<number> => {
@@ -255,11 +300,9 @@ function createSqliteStore(database: SQLite.SQLiteDatabase): LocalStore {
 
     clearAll: async () => {
       // §2/§7. On logout, or on learning the account was disabled, the device
-      // keeps nothing.
-      await database.execAsync(
-        `delete from outbound; delete from photos; delete from days;
-         delete from conflicts; delete from counters;`,
-      );
+      // keeps nothing. The same table list the owner check wipes, in one
+      // transaction.
+      await wipeOfflineData(database);
     },
   };
 }

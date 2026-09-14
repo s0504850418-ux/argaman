@@ -5,6 +5,7 @@ export * from './chunked-storage.ts';
 export * from './errors.ts';
 export * from './format.ts';
 export * from './ids.ts';
+export * from './offline-database.ts';
 export * from './roles.ts';
 export * from './secure-storage.ts';
 export * from './session.tsx';
