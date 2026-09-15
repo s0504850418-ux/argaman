@@ -251,7 +251,7 @@ export default async function PlanPage({
                   name="sos_hourly_rate"
                   label="קריאת חירום לשעה"
                   defaultValue={current?.sos_hourly_rate ?? ''}
-                  hint={`התעריפים בשימוש: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. החיוב יחסי לזמן בפועל — חצי שעה היא חצי מהתעריף, ואין חיוב מינימום. ריק = קריאות חירום במסלול זה לא יחויבו.`}
+                  hint={`התעריפים בשימוש: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. החיוב יחסי לזמן בפועל — חצי שעה היא חצי מהתעריף, ללא עיגול וללא חיוב מינימום — לפי גרסת המסלול שבתוקף ביום פתיחת הקריאה. ריק = קריאת חירום במסלול זה לא תחויב, ותדווח בהרצת החיובים כחסרת תעריף.`}
                 />
                 <TextField
                   name="min_visits_guaranteed"

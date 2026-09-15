@@ -15,6 +15,7 @@ import type {
   TicketStatus,
   VisitStatus,
 } from '@argaman/shared-types';
+import { SOS_ARRIVAL_SLA_HOURS, SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 /**
  * Every enumerated value, in Hebrew, in one place.
@@ -290,6 +291,29 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   UNSUPPORTED_FILE_TYPE: 'סוג הקובץ אינו נתמך.',
   FILE_TOO_LARGE: 'הקובץ גדול מדי.',
 };
+
+/** "400, 300 או 200": the package rates in use, as a person says them. */
+function spokenRates(): string {
+  const rates = SOS_HOURLY_RATE_OPTIONS.map((rate) => String(Number(rate)));
+  const last = rates.at(-1) ?? '';
+  return rates.length < 2 ? last : `${rates.slice(0, -1).join(', ')} או ${last}`;
+}
+
+/**
+ * How an SOS call-out is billed, as the finance screen states it.
+ *
+ * Every clause is something the billing run does (DECISIONS.md section 1,
+ * business-rules/sos-pricing.ts, server-core/billing-service.ts), and a test
+ * holds it to that. It replaced a paragraph saying no document priced an SOS
+ * and the run did not bill one, written before the rule was confirmed and left
+ * standing after the code changed (QA finding M2).
+ */
+export const SOS_BILLING_EXPLANATION =
+  'קריאות חירום שנסגרו מחויבות בהרצה זו, לפי התעריף השעתי של המסלול שהיה בתוקף ביום פתיחת הקריאה ' +
+  `(${spokenRates()} ₪ לשעה, לפי החבילה). ` +
+  'החיוב יחסי לזמן בפועל, מהגעת הטכנאי לאתר ועד סגירת הקריאה: ללא עיגול לשעה או לדקה, וללא חיוב מינימום. ' +
+  'קריאה שלא נרשמו לה הגעה או סגירה, או שבמסלול שלה לא הוגדר תעריף, אינה מחויבת ומדווחת בסיכום ההרצה. ' +
+  `הגעה אחרי יעד ${String(SOS_ARRIVAL_SLA_HOURS)} השעות מסומנת על החיוב, והפיצוי נקבע על ידי ההנהלה כזיכוי.`;
 
 /** Looks a label up without letting a missing one blank the screen. */
 export function labelFor(labels: Readonly<Record<string, string>>, value: string): string {

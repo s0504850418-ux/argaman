@@ -26,7 +26,12 @@ import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDate, formatMoney } from '@/lib/format';
 import { optionalTextField, runAction, withDone, withError } from '@/lib/forms';
-import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS, labelFor } from '@/lib/labels';
+import {
+  CHARGE_STATUS_LABELS,
+  CHARGE_TYPE_LABELS,
+  SOS_BILLING_EXPLANATION,
+  labelFor,
+} from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
 
@@ -269,9 +274,10 @@ export default async function FinancePage({
         </FormCard>
 
         <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-          קריאות חירום אינן מחויבות בהרצה זו. אף מסמך אינו קובע את מחירה של קריאת חירום, ולכן המערכת
-          אינה ממציאה סכום שיופיע בחשבון של לקוח. מקור שלא ניתן היה לחייב מדווח בסיכום ההרצה ואינו
-          נעלם בשקט.
+          {SOS_BILLING_EXPLANATION}
+        </p>
+        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+          מקור שלא ניתן היה לחייב מדווח בסיכום ההרצה ואינו נעלם בשקט.
         </p>
       </Section>
     </>
