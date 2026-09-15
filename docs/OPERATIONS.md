@@ -163,6 +163,7 @@ first thing to do once Staging exists.
 | Supabase anon key | Project settings; committed to app config per environment | Every client, by design. Security comes from RLS, not from hiding it |
 | Database connection URL | Supabase project secrets; CI secret for migrations | Edge Functions, and the deploy pipeline |
 | Sentry DSN | Supabase project secrets | Edge Functions. Absent, failures are logged and not reported |
+| `ALLOWED_ORIGIN` | Supabase project secrets | Edge Functions. Not a secret — a comma-separated list of exact browser origins allowed to read API responses. **Leave unset on Staging and Production:** no browser calls the API (the web app calls it from its server, the mobile app is not a browser), and unset means no page may read a response. A `*` is ignored, never honoured |
 | `ARGAMAN_AUTH_REDIRECT_URL` | Supabase project secrets | Edge Functions. Not a secret — `<web URL>/auth/confirm`, where an invitation or a reset link lands. Absent, Supabase uses the project Site URL |
 | WhatsApp / SMS / e-mail / push credentials | Supabase project secrets, per project | The notification adapters. **None exists today** |
 | GitHub Actions deploy credentials | GitHub repository secrets | The pipeline only |

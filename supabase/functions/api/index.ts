@@ -6,8 +6,10 @@ import {
   JOB_NAMES,
   Router,
   allRoutes,
+  corsHeadersFor,
   dispatchNotifications,
   inAppAdapter,
+  parseAllowedOrigins,
   runMaintenance,
   withJobRun,
 } from '@argaman/server-core';
@@ -284,18 +286,26 @@ function isScheduler(request: Request): boolean {
   return token.length === SERVICE_ROLE_KEY.length && token === SERVICE_ROLE_KEY;
 }
 
-const CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type, idempotency-key',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-  // Without this a browser cannot read Retry-After off a 429 at all.
-  'Access-Control-Expose-Headers': 'Retry-After',
-  'Access-Control-Max-Age': '86400',
-};
+/*
+ * Browser origins allowed to read responses: none unless ALLOWED_ORIGIN names
+ * them, and never a wildcard (packages/server-core/src/cors.ts). No browser
+ * calls this API today; the web app calls it from its server.
+ */
+const ALLOWED_ORIGINS = parseAllowedOrigins(Deno.env.get('ALLOWED_ORIGIN'));
 
 Deno.serve(async (request: Request): Promise<Response> => {
+  const response = await handle(request);
+  for (const [name, value] of Object.entries(
+    corsHeadersFor(request.headers.get('Origin'), ALLOWED_ORIGINS),
+  )) {
+    response.headers.set(name, value);
+  }
+  return response;
+});
+
+async function handle(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
+    return new Response(null, { status: 204 });
   }
 
   const url = new URL(request.url);
@@ -436,13 +446,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
   // The router asks for a transport header only where HTTP carries meaning the
   // envelope cannot: Retry-After on a throttled request.
   return json(response.status, response.body, response.headers);
-});
+}
 
 function json(status: number, body: unknown, extra?: Readonly<Record<string, string>>): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...CORS_HEADERS,
       'Content-Type': 'application/json; charset=utf-8',
       ...(extra ?? {}),
     },

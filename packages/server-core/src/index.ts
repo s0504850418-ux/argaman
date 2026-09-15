@@ -2,6 +2,7 @@ export * from './audit.ts';
 export * from './billing-service.ts';
 export * from './authorization.ts';
 export * from './context.ts';
+export * from './cors.ts';
 export * from './database.ts';
 export * from './device-tokens.ts';
 export * from './errors.ts';
