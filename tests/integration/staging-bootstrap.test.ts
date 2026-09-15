@@ -54,6 +54,15 @@ function bootstrapWith(email: string, fullName: string): string {
     .replace("'REPLACE_WITH_OWNER_FULL_NAME'", `'${fullName}'`);
 }
 
+/** The schema pgcrypto is installed in: `extensions` on a Supabase project and in this fixture. */
+async function pgcryptoSchemaOf(db: Pool): Promise<string> {
+  const { rows } = await db.query<{ schema: string }>(
+    `select n.nspname as schema from pg_extension e
+       join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pgcrypto'`,
+  );
+  return rows[0]!.schema;
+}
+
 function runLocalLogins(env: Record<string, string>) {
   const result = spawnSync(process.execPath, [LOCAL_LOGINS], {
     cwd: REPO_ROOT,
@@ -113,8 +122,9 @@ describe('local sign-in for the seeded accounts', () => {
     expect(status, output).toBe(0);
     expect(output).toContain('owner@argaman.test');
 
+    const schema = await pgcryptoSchemaOf(pool);
     const { rows } = await pool.query<{ id: string; signs_in: boolean | null }>(
-      `select id, encrypted_password = extensions.crypt('local-only-password-1', encrypted_password) as signs_in
+      `select id, encrypted_password = ${schema}.crypt('local-only-password-1', encrypted_password) as signs_in
          from auth.users`,
     );
     const signsIn = new Map(rows.map((row) => [row.id, row.signs_in]));

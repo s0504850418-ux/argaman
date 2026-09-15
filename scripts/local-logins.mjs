@@ -61,14 +61,39 @@ export function choosePassword(fromEnvironment) {
   return randomBytes(18).toString('base64url');
 }
 
+/**
+ * The schema pgcrypto is installed in, read from the database rather than
+ * assumed. A Supabase project keeps it in `extensions`; a plain PostgreSQL that
+ * ran the foundation migration may have it in `public`. Naming the wrong one
+ * fails with "function extensions.gen_salt(unknown) does not exist", which is
+ * what CI reported when the two disagreed.
+ */
+export async function pgcryptoSchema(client) {
+  const { rows } = await client.query(
+    `select n.nspname as schema
+       from pg_extension e
+       join pg_namespace n on n.oid = e.extnamespace
+      where e.extname = 'pgcrypto'`,
+  );
+  const schema = rows[0]?.schema;
+  if (schema === undefined) {
+    throw new Error('pgcrypto is not installed on this database. Run `pnpm db:reset` first.');
+  }
+  if (!/^[a-z_][a-z0-9_]*$/.test(schema)) {
+    throw new Error(`Refusing to use the schema name "${schema}" for pgcrypto.`);
+  }
+  return schema;
+}
+
 export async function setLocalLogins(connectionString, password) {
   assertLocal(connectionString);
   const client = new Client({ connectionString });
   await client.connect();
   try {
+    const schema = await pgcryptoSchema(client);
     const { rows } = await client.query(
       `update auth.users
-          set encrypted_password = extensions.crypt($1, extensions.gen_salt('bf')),
+          set encrypted_password = ${schema}.crypt($1, ${schema}.gen_salt('bf')),
               updated_at = now()
         where id = any($2::uuid[])
           and email ~ '@(argaman|bakery|deli)\\.test$'

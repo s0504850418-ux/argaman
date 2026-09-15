@@ -23,7 +23,13 @@
 -- ARGAMAN it belongs in supabase/migrations/, so that what the tests exercise
 -- is the same schema production gets.
 
-create extension if not exists pgcrypto;
+-- A Supabase project ships pgcrypto pre-installed in its `extensions` schema,
+-- owned by the platform; a fresh database on any server gets the same here.
+-- Without the schema clause it would land in `public`, which no Supabase
+-- project has, and the suite would then prove things about a layout that
+-- exists nowhere else.
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
 
 -- ---------------------------------------------------------------------------
 -- Roles
@@ -63,6 +69,7 @@ end
 $$;
 
 grant usage on schema public to anon, authenticated, service_role;
+grant usage on schema extensions to anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- auth schema
