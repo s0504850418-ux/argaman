@@ -76,7 +76,7 @@ jobs:
       # Starting from an empty database proves the migrations apply cleanly
       # from zero, which is the same check the staging pipeline relies on.
       - name: Start local Supabase
-        run: supabase start --exclude studio,realtime,storage-api,imgproxy,inbucket,edge-runtime
+        run: supabase start --exclude studio,realtime,storage-api,imgproxy,mailpit,edge-runtime
 
       - name: Integration and permission tests
         env:

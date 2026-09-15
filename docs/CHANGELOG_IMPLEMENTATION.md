@@ -55,6 +55,11 @@ and are not the same event.
   lockfile alone. Taking a newer patch is a decision made by hand with
   `npx expo install --check` and a network; a unit test states the same
   contract without the CLI.
+- **Also, in CI.** The database job excluded the local mail container under
+  its old name, `inbucket`, which the CLI no longer recognises, so the
+  container started anyway and the first run after these fixes failed to bind
+  its host port on the runner — after every migration, the new one included,
+  had applied on the real Supabase image. The exclusion now names `mailpit`.
 
 ### QA fix round: B1, B2, H1–H3, M1–M7 and ten lows
 
