@@ -706,6 +706,24 @@ describe('the rolling window', () => {
     expect(await harness.store.listDays()).toHaveLength(3);
   });
 
+  it('measures the 48 hours from midnight in Jerusalem, not from UTC midnight (low finding 7)', async () => {
+    await harness.engine.pullWindow(technician.employeeId);
+
+    // 2026-09-10 ends at 2026-09-10T21:00Z in Jerusalem (summer time, UTC+3),
+    // so its 48 hours are up at 2026-09-12T21:00Z. Half an hour before: kept.
+    harness.setNow(new Date('2026-09-12T20:30:00.000Z'));
+    expect(await harness.engine.purgeExpiredDays()).toBe(0);
+
+    // Half an hour after — and still before UTC midnight plus 48 hours, where
+    // the old rule would have kept it until 2026-09-12T23:59:59Z.
+    harness.setNow(new Date('2026-09-12T21:30:00.000Z'));
+    expect(await harness.engine.purgeExpiredDays()).toBe(1);
+    expect((await harness.store.listDays()).map((day) => day.date)).toEqual([
+      '2026-09-11',
+      '2026-09-12',
+    ]);
+  });
+
   it('purges a day 48 hours after it has passed, once it is confirmed synced', async () => {
     await harness.engine.pullWindow(technician.employeeId);
 

@@ -5,7 +5,12 @@ import {
   getTechnicianDay,
 } from '@argaman/api-client';
 import type { ApiClient, TicketSummary } from '@argaman/api-client';
-import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
+import {
+  addDaysToIsoDate,
+  businessDate,
+  businessLocalToInstant,
+  isValidIsoDate,
+} from '@argaman/business-rules';
 import { OFFLINE_ROLLING_WINDOW_DAYS } from '@argaman/shared-types';
 
 import { isDue, nextAttemptAt } from './backoff.ts';
@@ -563,10 +568,13 @@ export class SyncEngine {
 
     for (const day of await this.store.listDays()) {
       if (day.fullySyncedAt === null) continue;
-      // The day ends at midnight after it, in UTC terms close enough for a
-      // 48-hour retention window.
-      const dayEnded = Date.parse(`${day.date}T23:59:59Z`);
-      if (Number.isNaN(dayEnded) || dayEnded > cutoff) continue;
+      // A cached day is a business day, so it ends at midnight in Jerusalem —
+      // three hours before UTC midnight in summer, two in winter. Measuring
+      // from UTC midnight kept every day up to three hours past its 48 hours
+      // (QA low finding 7).
+      if (!isValidIsoDate(day.date)) continue;
+      const dayEnded = businessLocalToInstant(addDaysToIsoDate(day.date, 1)).getTime();
+      if (dayEnded > cutoff) continue;
       await this.store.removeDay(day.date);
       purged += 1;
     }
