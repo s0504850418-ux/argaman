@@ -8,6 +8,7 @@ import {
   reviewOverage,
 } from '@argaman/api-client';
 import type { OverageApproval } from '@argaman/api-client';
+import { describeRaisedOverage, overageNextStep } from '@argaman/client-core';
 
 import {
   Badge,
@@ -119,10 +120,10 @@ export default async function OveragePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; raised?: string }>;
 }) {
   const { id } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, raised } = await searchParams;
   const actor = await currentActor();
   const mayDecide = hasRole(actor, ['owner_admin', 'office_staff']);
   const mayReview = hasRole(actor, ['owner_admin']);
@@ -173,6 +174,7 @@ export default async function OveragePage({
 
         <FormError code={error} />
         <FormSuccess message={done === '1' ? 'הפעולה נרשמה.' : undefined} />
+        <FormSuccess message={raised === '1' ? describeRaisedOverage(overage) : undefined} />
 
         <Card>
           <FieldGrid>
@@ -184,6 +186,7 @@ export default async function OveragePage({
             <Field label="דווחה" value={formatInstant(overage.created_at)} />
             <Field label="סקירת הנהלה" value={formatInstant(overage.management_reviewed_at)} />
             <Field label="גרסה" value={String(overage.version)} />
+            <Field label="השלב הבא" value={overageNextStep(overage)} />
             <Field
               label="האתר"
               value={<RowLink href={`/customers/${overage.site_id}`} label="כרטיס האתר" />}

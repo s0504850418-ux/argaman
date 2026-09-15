@@ -29,6 +29,7 @@ import {
 } from '@argaman/shared-types';
 import type { IsoDate } from '@argaman/shared-types';
 
+import { RaiseOverage } from '@/components/raise-overage';
 import { SyncBanner } from '@/components/sync-banner';
 import { useOffline } from '@/lib/offline';
 import { capturePhoto, preparePhoto } from '@/lib/photos';
@@ -329,6 +330,13 @@ export default function TicketScreen() {
           )}
         </>
       ) : null}
+
+      {/*
+       * A technician only ever reads their own tickets (tickets/read is
+       * own-scope for them), so this ticket is their work. A senior technician
+       * is not offered the form: the matrix gives them no overage row.
+       */}
+      <RaiseOverage source={{ kind: 'ticket', id: ticket.id }} isOwnWork />
     </ScrollView>
   );
 }

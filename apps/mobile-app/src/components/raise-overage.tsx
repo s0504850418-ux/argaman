@@ -1,0 +1,156 @@
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { createOverage } from '@argaman/api-client';
+import {
+  OVERAGE_FORM_EXPLANATION,
+  OVERAGE_NEEDS_CONNECTION,
+  canRaiseOverage,
+  describeRaisedOverage,
+  readOverageDraft,
+} from '@argaman/client-core';
+import type { OverageSourceRef } from '@argaman/client-core';
+import {
+  Button,
+  Chip,
+  ErrorPanel,
+  Field,
+  Note,
+  SectionTitle,
+  displayMessage,
+  errorReference,
+  newClientChangeId,
+  useSession,
+} from '@argaman/mobile-core';
+
+import { useOffline } from '@/lib/offline';
+
+/**
+ * "Report extra time", on the work it was spent on.
+ *
+ * Online only, and deliberately not through the offline queue:
+ * OFFLINE_SYNC_SPEC.md section 1 puts requesting a customer's approval out of
+ * offline scope, because the request has to reach the account owner while the
+ * work is still happening. Without a connection the form says so instead of
+ * accepting something it cannot deliver.
+ *
+ * Offered only to someone `canRaiseOverage` allows; the server checks again,
+ * including that the work is theirs. The change id lives until a success, so
+ * pressing the button again after a timeout is the same request, not a second
+ * overage.
+ */
+export function RaiseOverage({
+  source,
+  isOwnWork,
+}: {
+  source: OverageSourceRef;
+  isOwnWork: boolean;
+}) {
+  const { api, actor } = useSession();
+  const { online } = useOffline();
+
+  const [open, setOpen] = useState(false);
+  const [minutes, setMinutes] = useState('');
+  const [cost, setCost] = useState('');
+  const [reason, setReason] = useState('');
+  const [emergencyProceed, setEmergencyProceed] = useState(false);
+  const [changeId, setChangeId] = useState(() => newClientChangeId());
+  const [problem, setProblem] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reference, setReference] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!canRaiseOverage(actor, { isOwnWork })) return null;
+
+  const submit = () => {
+    if (busy) return;
+    setProblem(null);
+    setError(null);
+    setReference(null);
+    setResult(null);
+
+    const read = readOverageDraft(source, { minutes, cost, reason, emergencyProceed }, changeId);
+    if (!read.ok) {
+      setProblem(read.message);
+      return;
+    }
+
+    setBusy(true);
+    createOverage(api, read.body, { idempotencyKey: changeId })
+      .then((overage) => {
+        setResult(describeRaisedOverage(overage));
+        setMinutes('');
+        setCost('');
+        setReason('');
+        setEmergencyProceed(false);
+        setChangeId(newClientChangeId());
+        setOpen(false);
+      })
+      .catch((thrown: unknown) => {
+        setError(displayMessage(thrown));
+        setReference(errorReference(thrown));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
+  return (
+    <View style={styles.section}>
+      <SectionTitle>חריגת זמן</SectionTitle>
+      {result === null ? null : <Text style={styles.result}>{result}</Text>}
+
+      {!online ? (
+        <Note>{OVERAGE_NEEDS_CONNECTION}</Note>
+      ) : !open ? (
+        <Button label="דיווח חריגת זמן" tone="secondary" onPress={() => setOpen(true)} />
+      ) : (
+        <>
+          <Note>{OVERAGE_FORM_EXPLANATION}</Note>
+          <Field
+            label="זמן נוסף (דקות)"
+            value={minutes}
+            onChangeText={setMinutes}
+            keyboardType="number-pad"
+            editable={!busy}
+            maxLength={4}
+          />
+          <Field
+            label="עלות מוערכת (₪, לפני מע״מ)"
+            value={cost}
+            onChangeText={setCost}
+            keyboardType="decimal-pad"
+            editable={!busy}
+            placeholder="300.00"
+            maxLength={13}
+          />
+          <Field
+            label="סיבת החריגה"
+            value={reason}
+            onChangeText={setReason}
+            multiline
+            editable={!busy}
+            maxLength={2000}
+          />
+          <Chip
+            role="button"
+            label="העבודה נמשכה לפני אישור כי לא היה בטוח לעצור"
+            active={emergencyProceed}
+            onPress={() => setEmergencyProceed((current) => !current)}
+            disabled={busy}
+          />
+          {problem === null ? null : <ErrorPanel message={problem} />}
+          {error === null ? null : <ErrorPanel message={error} reference={reference} />}
+          <Button label={busy ? 'שולח…' : 'שליחה'} onPress={submit} disabled={busy} />
+          <Button label="ביטול" tone="secondary" onPress={() => setOpen(false)} disabled={busy} />
+        </>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { gap: 10 },
+  result: { fontSize: 14, textAlign: 'right', color: '#166534' },
+});

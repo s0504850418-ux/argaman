@@ -220,6 +220,9 @@ importers:
       '@argaman/shared-types':
         specifier: workspace:*
         version: link:../shared-types
+      '@argaman/shared-validation':
+        specifier: workspace:*
+        version: link:../shared-validation
 
   packages/mobile-core:
     dependencies:

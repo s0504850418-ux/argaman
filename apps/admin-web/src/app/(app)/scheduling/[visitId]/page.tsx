@@ -10,6 +10,7 @@ import {
   updateVisitStatus,
 } from '@argaman/api-client';
 import type { ChecklistInstance, DayVisit, EmployeeSummary } from '@argaman/api-client';
+import { canRaiseOverage } from '@argaman/client-core';
 import { VISIT_STATUSES } from '@argaman/shared-types';
 import type { VisitStatus } from '@argaman/shared-types';
 
@@ -32,6 +33,7 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
+import { RaiseOverageForm } from '@/components/raise-overage-form';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
@@ -138,6 +140,9 @@ export default async function VisitPage({
   const actor = await currentActor();
   const mayDispatch = hasRole(actor, ['owner_admin', 'office_staff', 'senior_technician']);
   const mayCancel = hasRole(actor, ['owner_admin', 'office_staff']);
+  // A technician's visit read is own-scope: reaching this page means they are
+  // assigned to the visit. A senior technician may not raise one at all.
+  const mayRaiseOverage = canRaiseOverage(actor, { isOwnWork: true });
 
   try {
     const visit = await getVisit(client, visitId);
@@ -266,6 +271,8 @@ export default async function VisitPage({
                 <SubmitButton label="ביטול הביקור" tone="danger" />
               </FormCard>
             )}
+
+            {mayRaiseOverage && <RaiseOverageForm kind="visit" sourceId={visit.id} />}
           </div>
         </Section>
       </>

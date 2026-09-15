@@ -176,7 +176,7 @@ export function Field({
   multiline?: boolean;
   maxLength?: number;
   placeholder?: string;
-  keyboardType?: 'default' | 'email-address';
+  keyboardType?: 'default' | 'email-address' | 'number-pad' | 'decimal-pad';
   onSubmitEditing?: () => void;
 }) {
   return (

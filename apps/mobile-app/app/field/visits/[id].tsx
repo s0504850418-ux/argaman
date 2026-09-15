@@ -23,6 +23,7 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
+import { RaiseOverage } from '@/components/raise-overage';
 import { SyncBanner } from '@/components/sync-banner';
 import { useOffline } from '@/lib/offline';
 
@@ -187,6 +188,9 @@ export default function VisitScreen() {
           </Card>
         ))
       )}
+
+      {/* A technician reads only visits they are assigned to, so this one is theirs. */}
+      <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />
     </ScrollView>
   );
 }

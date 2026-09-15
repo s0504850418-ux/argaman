@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import type { Pool, PoolClient } from 'pg';
 
+import { ApiClient } from '@argaman/api-client';
 import { Router, allRoutes } from '@argaman/server-core';
 import type { Database, IdentityPort, SqlExecutor, StoragePort } from '@argaman/server-core';
+import { routePathFromFunctionPath } from '@argaman/shared-types';
 
 /**
  * The real API, wired to the real database.
@@ -217,6 +219,16 @@ export interface TestApi {
   patch: (path: string, body: unknown, options: ApiClientOptions) => Promise<ApiCall>;
   /** A soft-delete. No body, like the client. */
   delete: (path: string, options: ApiClientOptions) => Promise<ApiCall>;
+  /**
+   * The typed client the apps use, signed in as this auth user.
+   *
+   * Requests travel the whole way an app's do — the client builds the URL,
+   * the headers, the idempotency key and the JSON body, and turns an error
+   * envelope into an ApiClientError — and arrive at this same router. So a
+   * flow tested through it is tested through the code a screen calls, not
+   * through a hand-written request that could disagree with it.
+   */
+  client: (as: string | null) => ApiClient;
   logs: Record<string, unknown>[];
   /**
    * What would have gone to Sentry.
@@ -292,11 +304,37 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
     return response;
   };
 
+  /** `fetch`, answered by the router instead of the network. */
+  const routerFetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+    );
+    const rawBody = init?.body;
+    const response = await router.handle({
+      method: init?.method ?? 'GET',
+      // The function sees /api/<route>; the router is registered without it.
+      path: routePathFromFunctionPath(url.pathname),
+      query: url.searchParams,
+      body: typeof rawBody === 'string' ? (JSON.parse(rawBody) as unknown) : undefined,
+      headers: new Headers(init?.headers),
+    });
+    return new Response(JSON.stringify(response.body), {
+      status: response.status,
+      headers: { 'Content-Type': 'application/json', ...(response.headers ?? {}) },
+    });
+  };
+
   return {
     logs,
     reports,
     storage,
     identity,
+    client: (as) =>
+      new ApiClient({
+        baseUrl: 'http://api.test/functions/v1/api',
+        getAccessToken: () => as,
+        fetch: routerFetch,
+      }),
     get: (path, options) => call('GET', path, undefined, options),
     post: (path, body, options) =>
       call('POST', path, body, {

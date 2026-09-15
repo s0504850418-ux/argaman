@@ -38,7 +38,13 @@ import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
-import { findNotifiableCustomerUsers, loadTicket, loadVisit } from '../repositories.ts';
+import {
+  findNotifiableCustomerUsers,
+  isAssignedToVisit,
+  isAttachedToTicket,
+  loadTicket,
+  loadVisit,
+} from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 
 /**
@@ -118,29 +124,66 @@ function transitionActor(context: RequestContext, overage: OverageRow): Transiti
     : { kind: 'customer_user', role: context.actor.role };
 }
 
-/** The site the work belongs to, resolved from whichever source was named. */
+/**
+ * The site the work belongs to, resolved from whichever source was named, and
+ * whether that work is the caller's own.
+ *
+ * "Own" is what the matrix's technician scope means here: attached to the
+ * ticket through its visit, assigned to the visit, or handling the SOS request
+ * — assigned, claimed or escalated to. The office and management hold the row
+ * outright, so for them the answer does not matter.
+ */
 async function resolveSource(
   sql: SqlExecutor,
+  context: RequestContext,
   body: CreateOverageInput,
-): Promise<{ siteId: string; sourceType: string; sourceId: string }> {
+): Promise<{ siteId: string; sourceType: string; sourceId: string; isOwnWork: boolean }> {
+  const employeeId = context.actor.kind === 'employee' ? context.actor.employeeId : null;
+
   if (body.ticket_id != null) {
     const ticket = await loadTicket(sql, body.ticket_id);
-    return { siteId: ticket.site_id, sourceType: 'ticket', sourceId: ticket.id };
+    return {
+      siteId: ticket.site_id,
+      sourceType: 'ticket',
+      sourceId: ticket.id,
+      isOwnWork: employeeId !== null && (await isAttachedToTicket(sql, context, ticket)),
+    };
   }
   if (body.visit_id != null) {
     const visit = await loadVisit(sql, body.visit_id);
-    return { siteId: visit.site_id, sourceType: 'visit', sourceId: visit.id };
+    return {
+      siteId: visit.site_id,
+      sourceType: 'visit',
+      sourceId: visit.id,
+      isOwnWork: employeeId !== null && (await isAssignedToVisit(sql, visit.id, employeeId)),
+    };
   }
 
-  const rows = await sql.query<{ id: string; site_id: string }>(
-    `select id, site_id from public.sos_requests where id = $1 and deleted_at is null`,
+  const rows = await sql.query<{
+    id: string;
+    site_id: string;
+    assigned_employee_id: string | null;
+    claimed_by_employee_id: string | null;
+    escalated_to_employee_id: string | null;
+  }>(
+    `select id, site_id, assigned_employee_id, claimed_by_employee_id, escalated_to_employee_id
+       from public.sos_requests where id = $1 and deleted_at is null`,
     [body.sos_request_id],
   );
   const sos = rows[0];
   if (sos === undefined) {
     throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'קריאת החירום לא נמצאה.');
   }
-  return { siteId: sos.site_id, sourceType: 'sos_request', sourceId: sos.id };
+  return {
+    siteId: sos.site_id,
+    sourceType: 'sos_request',
+    sourceId: sos.id,
+    isOwnWork:
+      employeeId !== null &&
+      [sos.assigned_employee_id, sos.claimed_by_employee_id, sos.escalated_to_employee_id].includes(
+        employeeId,
+      ),
+  };
 }
 
 export const createOverageRoute: RouteDefinition<CreateOverageInput, never> = {
@@ -149,7 +192,7 @@ export const createOverageRoute: RouteDefinition<CreateOverageInput, never> = {
   bodySchema: createOverageSchema,
   idempotent: true,
   handle: async ({ context, database, body, meta }) => {
-    const source = await resolveSource(database, body);
+    const source = await resolveSource(database, context, body);
     const siteId = asBranded<SiteId>(source.siteId);
 
     assertAuthorized({
@@ -158,9 +201,11 @@ export const createOverageRoute: RouteDefinition<CreateOverageInput, never> = {
       resource: 'time_overages',
       action: 'create',
       siteId,
-      // A technician raises one from their own work; the office and management
-      // hold the row outright.
-      ownership: { isOwnRecord: true },
+      // A technician raises one from their own work only — the matrix's note
+      // on this row. It used to pass unconditionally, which let a technician
+      // raise an overage on a colleague's job. The office and management hold
+      // the row outright.
+      ownership: { isOwnRecord: source.isOwnWork },
     });
 
     if (context.actor.kind !== 'employee') {

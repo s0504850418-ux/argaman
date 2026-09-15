@@ -12,6 +12,7 @@ import {
   updateTicketStatus,
 } from '@argaman/api-client';
 import type { EmployeeSummary, TicketAttachmentSummary, VisitDetail } from '@argaman/api-client';
+import { canRaiseOverage } from '@argaman/client-core';
 import { TICKET_STATUSES } from '@argaman/shared-types';
 
 import {
@@ -34,7 +35,9 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
+import { RaiseOverageForm } from '@/components/raise-overage-form';
 import type { Column } from '@/components/ui';
+import { currentActor } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDateLong, formatInstant, formatMinutes, formatTime, orDash } from '@/lib/format';
 import {
@@ -152,14 +155,19 @@ export default async function TicketPage({
   try {
     const ticket = await getTicket(client, id);
 
-    const [attachments, visit, technicians, site] = await Promise.all([
+    const [attachments, visit, technicians, site, actor] = await Promise.all([
       listTicketAttachments(client, id),
       ticket.visit_id === null
         ? Promise.resolve(null)
         : getVisit(client, ticket.visit_id).catch(() => null),
       listEmployees(client, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
       getSite(client, ticket.site_id).catch(() => null),
+      currentActor(),
     ]);
+
+    // A technician's ticket read is own-scope: the API returned this ticket
+    // only because they are on its visit, so for them this is their own work.
+    const mayRaiseOverage = canRaiseOverage(actor, { isOwnWork: true });
 
     return (
       <>
@@ -287,6 +295,8 @@ export default async function TicketPage({
               <TextAreaField name="reason" label="סיבת הביטול" rows={2} />
               <SubmitButton label="ביטול הקריאה" tone="danger" />
             </FormCard>
+
+            {mayRaiseOverage && <RaiseOverageForm kind="ticket" sourceId={ticket.id} />}
           </div>
         </Section>
       </>

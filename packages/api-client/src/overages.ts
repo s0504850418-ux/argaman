@@ -79,6 +79,43 @@ export async function getOverage(
   return response.data;
 }
 
+/** The one piece of work the extra time was spent on. Exactly one, always. */
+export type OverageSource =
+  | { ticket_id: string; visit_id?: null; sos_request_id?: null }
+  | { visit_id: string; ticket_id?: null; sos_request_id?: null }
+  | { sos_request_id: string; ticket_id?: null; visit_id?: null };
+
+export type CreateOverageBody = OverageSource & {
+  estimated_extra_minutes: number;
+  /** Money, as a decimal string: the estimate the customer will be shown. */
+  estimated_extra_cost: string;
+  reason: string;
+  /** The work carried on before approval because stopping was not safe. Skips nothing. */
+  emergency_proceed?: boolean;
+  client_change_id?: string | null;
+};
+
+/**
+ * Raises an overage on a ticket, a visit or an SOS request.
+ *
+ * Online only (OFFLINE_SYNC_SPEC.md section 1): outside the tolerance it asks
+ * the account owner at once, and a request for approval that waited in a queue
+ * would reach them after the work it describes. Inside the tolerance it is
+ * recorded without asking anyone. Either way nothing is billed until the
+ * decision and management review have both happened.
+ *
+ * Pass the same `idempotencyKey` on a retry, so a resubmitted form cannot raise
+ * the same overage twice.
+ */
+export async function createOverage(
+  client: ApiClient,
+  body: CreateOverageBody,
+  options: RequestOptions = {},
+): Promise<OverageSummary> {
+  const response = await client.post<OverageSummary>('/overages', body, options);
+  return response.data;
+}
+
 export interface CustomerDecisionBody {
   decision: 'approved' | 'rejected';
   /** Optional here, unlike the manual route, where the note is the evidence. */

@@ -267,6 +267,10 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   OVERAGE_MANAGEMENT_REVIEW_REQUIRED: 'סקירת הנהלה לחריגה מתבצעת על ידי ההנהלה בלבד.',
   MANUAL_APPROVAL_REQUIRES_OFFICE_STAFF: 'תיעוד אישור ידני מתבצע על ידי המשרד או ההנהלה.',
   OVERAGE_WITHIN_TOLERANCE: 'החריגה בתוך הסבילות ואינה דורשת אישור.',
+  // The overage form's own refusals, before anything is sent (lib/overage-form.ts).
+  OVERAGE_MINUTES_INVALID: 'יש להזין את הזמן הנוסף בדקות שלמות, בין 1 ל־1440.',
+  OVERAGE_COST_INVALID: 'העלות המוערכת חייבת להיות סכום בשקלים, עם עד שתי ספרות אחרי הנקודה.',
+  OVERAGE_REASON_REQUIRED: 'יש לכתוב את סיבת החריגה.',
   CANCELLATION_WINDOW_CLOSED: 'חלון הביטול נסגר.',
   PLAN_DOWNGRADE_NOT_PERMITTED: 'לא ניתן להוריד מסלול. שינוי מסלול הוא שדרוג בלבד.',
   PLAN_NOTICE_PERIOD_NOT_MET: 'שינוי מסלול דורש הודעה מראש. בחרו תאריך מאוחר יותר.',

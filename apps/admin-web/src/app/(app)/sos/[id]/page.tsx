@@ -11,6 +11,7 @@ import {
   updateSosStatus,
 } from '@argaman/api-client';
 import type { SosEvent } from '@argaman/api-client';
+import { canRaiseOverage } from '@argaman/client-core';
 import { SOS_STATUSES } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
@@ -33,7 +34,9 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
+import { RaiseOverageForm } from '@/components/raise-overage-form';
 import type { Column } from '@/components/ui';
+import { currentActor } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant, orDash } from '@/lib/format';
 import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
@@ -172,12 +175,25 @@ export default async function SosDetailPage({
 
   try {
     const client = serverApiClient();
-    const [call, technicians] = await Promise.all([
+    const [call, technicians, actor] = await Promise.all([
       getSos(client, id),
       // Any active technician, senior included: an emergency at a site nobody
       // has visited is routed by a person choosing, not by a rule.
       listEmployees(client).catch(() => []),
+      currentActor(),
     ]);
+
+    // Own work on an SOS is the call the person is handling: assigned to it,
+    // claimed it, or had it escalated to them — the same test the server runs.
+    const mayRaiseOverage = canRaiseOverage(actor, {
+      isOwnWork:
+        actor !== null &&
+        [
+          call.assigned_employee_id,
+          call.claimed_by_employee_id,
+          call.escalated_to_employee_id,
+        ].includes(actor.id),
+    });
 
     const late =
       call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < Date.now();
@@ -342,6 +358,8 @@ export default async function SosDetailPage({
               <TextAreaField name="note" label="הערה ליומן" rows={2} />
               <SubmitButton label="עדכון" />
             </FormCard>
+
+            {mayRaiseOverage && <RaiseOverageForm kind="sos_request" sourceId={call.id} />}
           </div>
         </Section>
       </>
