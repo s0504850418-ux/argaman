@@ -3,7 +3,8 @@ import {
   businessDate,
   chargeAmountsFor,
   isBillableAmount,
-  sosBillableMinutes,
+  describeSosDuration,
+  sosBillableDuration,
   sosCallOutPrice,
 } from '@argaman/business-rules';
 import type { BillingPeriod } from '@argaman/business-rules';
@@ -483,12 +484,12 @@ async function billSosCallOuts(
   );
 
   for (const request of requests) {
-    const minutes = sosBillableMinutes({
+    const duration = sosBillableDuration({
       arrivedAt: request.technician_arrived_at,
       resolvedAt: request.resolved_at,
     });
 
-    if (minutes === null) {
+    if (duration === null) {
       outcome.problems.push({
         chargeType: 'sos',
         sourceId: request.id,
@@ -509,7 +510,7 @@ async function billSosCallOuts(
     const plan = await planInForce(sql, request.site_id, businessDate(request.requested_at));
 
     const price = sosCallOutPrice({
-      billableMinutes: minutes,
+      durationMs: duration,
       hourlyRate: plan?.sos_hourly_rate ?? null,
     });
 
@@ -529,7 +530,7 @@ async function billSosCallOuts(
       chargeType: 'sos',
       sourceId: request.id,
       netAmount: price.amount,
-      description: `קריאת חירום — ${String(price.billableMinutes)} דקות לפי ${price.hourlyRate} לשעה`,
+      description: `קריאת חירום — ${describeSosDuration(price.durationMs)} לפי ${price.hourlyRate} לשעה`,
       plan,
       period: null,
       // The late-arrival flag travels with the charge it flags. A flag and

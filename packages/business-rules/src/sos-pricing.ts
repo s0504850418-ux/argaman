@@ -24,13 +24,20 @@ import { multiplyByRatio, toMoneyString } from './money.ts';
  *     terms that customer's package carried on the day rather than at today's.
  *
  * The arithmetic is exact. `multiplyByRatio` works in minor units with bigint
- * and a numerator over a denominator, so `rate × minutes / 60` never passes
+ * and a numerator over a denominator, so `rate × duration / hour` never passes
  * through a float — which is the whole reason money is a decimal string in
  * this system.
+ *
+ * **The duration is not rounded to the minute either** (QA low finding 6). It
+ * used to be: `Math.round` on the minutes meant a call-out of 90 minutes and
+ * 40 seconds was billed as 91 minutes. Proportional to the actual duration
+ * means the measured duration, so the price is taken from the milliseconds the
+ * server recorded, and the only rounding left is to the agora, which money
+ * cannot avoid.
  */
 
-/** Minutes in the hour the rate is quoted against. Not a policy knob. */
-const MINUTES_PER_HOUR = 60n;
+/** Milliseconds in the hour the rate is quoted against. Not a policy knob. */
+const MILLISECONDS_PER_HOUR = 3_600_000n;
 
 export type SosPriceRefusal = 'no_billable_time' | 'no_rate_on_plan';
 
@@ -38,8 +45,8 @@ export type SosPriceResult =
   | {
       ok: true;
       amount: MoneyString;
-      /** The exact minutes the price was computed from. Never rounded up. */
-      billableMinutes: number;
+      /** The exact time on site the price was computed from, in milliseconds. Never rounded. */
+      durationMs: number;
       /** The package rate that produced it, for the charge snapshot. */
       hourlyRate: MoneyString;
     }
@@ -58,19 +65,34 @@ export type SosPriceResult =
  * A call-out with no recorded arrival cannot be priced. That is a gap in what
  * was written down rather than a free call-out, so it is refused and reported.
  */
-export function sosBillableMinutes(input: {
+export function sosBillableDuration(input: {
   arrivedAt: Date | null;
   resolvedAt: Date | null;
 }): number | null {
   if (input.arrivedAt === null || input.resolvedAt === null) return null;
   const milliseconds = input.resolvedAt.getTime() - input.arrivedAt.getTime();
   if (milliseconds < 0) return null;
-  return Math.round(milliseconds / 60_000);
+  return milliseconds;
+}
+
+/**
+ * A duration as a person reads it on a charge: "90 דקות", or "90 דקות ו־40
+ * שניות". For the description only; the price is computed from the exact
+ * milliseconds, not from this.
+ */
+export function describeSosDuration(durationMs: number): string {
+  const totalSeconds = Math.floor(durationMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const minutePart = minutes === 1 ? 'דקה אחת' : `${String(minutes)} דקות`;
+  if (seconds === 0) return minutePart;
+  const secondPart = seconds === 1 ? 'שנייה אחת' : `${String(seconds)} שניות`;
+  return minutes === 0 ? secondPart : `${minutePart} ו־${secondPart}`;
 }
 
 export interface SosPriceInput {
-  /** Exact minutes on site, from `sosBillableMinutes`. */
-  billableMinutes: number;
+  /** Exact time on site in milliseconds, from `sosBillableDuration`. */
+  durationMs: number;
   /**
    * The hourly rate of the package in force when the call-out happened.
    *
@@ -82,9 +104,9 @@ export interface SosPriceInput {
 }
 
 export function sosCallOutPrice(input: SosPriceInput): SosPriceResult {
-  const { billableMinutes, hourlyRate } = input;
+  const { durationMs, hourlyRate } = input;
 
-  if (!Number.isFinite(billableMinutes) || billableMinutes <= 0) {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) {
     return {
       ok: false,
       reason: 'no_billable_time',
@@ -104,20 +126,22 @@ export function sosCallOutPrice(input: SosPriceInput): SosPriceResult {
   }
 
   /*
-   * rate × minutes ÷ 60, in minor units, with no float anywhere.
+   * rate × milliseconds ÷ milliseconds-per-hour, in minor units, with no float
+   * anywhere.
    *
    * `multiplyByRatio` rounds half away from zero at the last agora, which is
    * the convention Israeli invoicing uses and the same one VAT already goes
    * through — so a customer checking the arithmetic on paper reaches the same
-   * total. The three rates and 60 divide cleanly for every quarter hour, so
-   * the rounding only ever engages on an odd number of minutes.
+   * total. The three rates divide cleanly for every quarter hour, so the
+   * rounding only ever engages on an uneven duration, and never by more than
+   * half an agora.
    */
-  const amount = multiplyByRatio(hourlyRate, BigInt(Math.trunc(billableMinutes)), MINUTES_PER_HOUR);
+  const amount = multiplyByRatio(hourlyRate, BigInt(Math.trunc(durationMs)), MILLISECONDS_PER_HOUR);
 
   return {
     ok: true,
     amount: toMoneyString(amount),
-    billableMinutes,
+    durationMs,
     hourlyRate: toMoneyString(multiplyByRatio(hourlyRate, 1n, 1n)),
   };
 }

@@ -417,6 +417,23 @@ describe('SOS', () => {
     expect(result.issued.find((charge) => charge.charge_type === 'sos')?.amount).toBe('900.00');
   });
 
+  it('bills the seconds too, without rounding the duration to a minute', async () => {
+    // QA low finding 6: 90 minutes and 40 seconds used to be billed as 91.
+    await pool.query(`update public.site_plans set sos_hourly_rate = '400.00' where id = $1`, [
+      sitePlanId,
+    ]);
+    const id = await resolvedCallOut(90 + 40 / 60);
+
+    const result = await run(ownerAdmin.authUserId);
+    expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('604.44');
+
+    const { rows } = await pool.query<{ description: string }>(
+      `select description from public.charges where charge_type = 'sos' and source_id = $1`,
+      [id],
+    );
+    expect(rows[0]!.description).toBe('קריאת חירום — 90 דקות ו־40 שניות לפי 400.00 לשעה');
+  });
+
   it('bills at the package rate in force when the call-out was raised', async () => {
     /*
      * Historical correctness, which is the reason the rate lives on the
