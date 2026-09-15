@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -127,6 +128,55 @@ export function assertDisposableDatabase(connectionString: string): void {
   }
 }
 
+interface AsyncExitHook {
+  hookedEvents: () => string[];
+  unhookEvent: (event: string) => void;
+}
+
+/**
+ * Keeps a failed run's exit code.
+ *
+ * `embedded-postgres` registers `async-exit-hook` when it is loaded, so its
+ * servers are stopped whatever way the process ends. That library hooks
+ * `beforeExit` with a fixed code of **0**: when Node reaches `beforeExit` it
+ * runs the hooks and then calls `process.exit(0)` — explicitly, which overrides
+ * the `process.exitCode = 1` Vitest has already set for a failed test. Every
+ * process that took the embedded path therefore exited 0 with tests failing:
+ * every local run on a machine without Docker, and CI's offline suite too.
+ * The CI database job never noticed, because it uses a provided server and
+ * never loads the library.
+ *
+ * The two exit-path hooks are removed, and only those. `beforeExit` is the one
+ * that forces the 0. `exit` has to go with it: that event cannot run async
+ * work, so the library calls its async shutdown hook there with no callback,
+ * which throws `done is not a function` and turns a *passing* run into exit 1.
+ * It only ever stayed quiet because `beforeExit` used to fire first. This
+ * harness stops the server itself, in `shutdown` below, before the process gets
+ * anywhere near exiting; the signal hooks stay, so an interrupted run still
+ * stops its server and still exits non-zero. The library is resolved from
+ * `embedded-postgres` itself, so this is the instance that package registered —
+ * and if its shape ever changes, this fails loudly rather than letting failures
+ * pass silently again.
+ */
+function keepExitCodeThroughEmbeddedShutdown(): void {
+  const fromEmbeddedPostgres = createRequire(
+    createRequire(import.meta.url).resolve('embedded-postgres'),
+  );
+  const hook = fromEmbeddedPostgres('async-exit-hook') as Partial<AsyncExitHook>;
+  if (typeof hook.hookedEvents !== 'function' || typeof hook.unhookEvent !== 'function') {
+    throw new Error(
+      'async-exit-hook no longer exposes hookedEvents/unhookEvent. The embedded test server ' +
+        'would force exit code 0 on a failed run; see keepExitCodeThroughEmbeddedShutdown.',
+    );
+  }
+  for (const event of ['beforeExit', 'exit']) {
+    if (hook.hookedEvents().includes(event)) hook.unhookEvent(event);
+    if (hook.hookedEvents().includes(event)) {
+      throw new Error(`Could not remove the ${event} hook that overrides the exit code.`);
+    }
+  }
+}
+
 export async function provisionDatabase(): Promise<ProvisionedDatabase> {
   const configured = configuredConnectionString();
   if (configured) {
@@ -141,6 +191,7 @@ export async function provisionDatabase(): Promise<ProvisionedDatabase> {
   }
 
   const { default: EmbeddedPostgres } = await import('embedded-postgres');
+  keepExitCodeThroughEmbeddedShutdown();
   const databaseDir = mkdtempSync(path.join(tmpdir(), 'argaman-pg-'));
   const port = await freePort();
   const server = new EmbeddedPostgres({
