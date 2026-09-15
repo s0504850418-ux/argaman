@@ -11,8 +11,8 @@ import {
   Row,
   SectionTitle,
   formatInstant,
-  useSession,
 } from '@argaman/mobile-core';
+import { decideSignOut, discardConfirmation, unsentSignOutWarning } from '@argaman/offline-core';
 import type { ConflictRecord, QueuedOperation } from '@argaman/offline-core';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
@@ -30,8 +30,18 @@ import { useOffline } from '@/lib/offline';
  * on their own.
  */
 export default function SyncStatusScreen() {
-  const { changes, photos, summary, online, degraded, store, syncNow, refresh } = useOffline();
-  const { signOut, signOutEverywhere } = useSession();
+  const {
+    changes,
+    photos,
+    summary,
+    online,
+    degraded,
+    store,
+    syncNow,
+    refresh,
+    unsentCount,
+    endSession,
+  } = useOffline();
 
   const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
   const [busy, setBusy] = useState(false);
@@ -135,33 +145,60 @@ export default function SyncStatusScreen() {
   const unsent = changes.length + photos.length;
 
   /**
-   * Leaving the device.
+   * Leaving the device (`OFFLINE_SYNC_SPEC.md` §7, QA finding M5).
    *
-   * Signing out wipes the encrypted local database — `OFFLINE_SYNC_SPEC.md`
-   * section 7 requires exactly that, so a phone that changes hands carries
-   * nothing. Which means anything still in the queue goes with it, and a
-   * technician who has just closed three jobs in a basement must be told that
-   * before they tap, not afterwards.
-   *
-   * This screen is where it belongs: it is the one place that already shows
-   * what has not left the device.
+   * With a network the queue is sent first. Whatever is still unsent is then
+   * the technician's to decide about, before they tap rather than afterwards:
+   * keep it sealed on the phone — it resumes when they sign in again, and goes
+   * to the office if somebody else signs in here — or delete it, which asks a
+   * second time. Nothing unsent is ever removed by signing out alone. The
+   * cached days leave with the person either way (§2).
    */
   const confirmSignOut = (everywhere: boolean) => {
-    const warning =
-      unsent > 0
-        ? `יש ${String(unsent)} פריטים שטרם נשלחו. יציאה תמחק אותם מהמכשיר.`
-        : 'הנתונים המקומיים יימחקו מהמכשיר.';
+    const title = everywhere ? 'יציאה מכל המכשירים' : 'יציאה';
+    void (async () => {
+      if (online && unsent > 0) await syncNow().catch(() => null);
+      const decision = decideSignOut(await unsentCount());
 
-    Alert.alert(everywhere ? 'יציאה מכל המכשירים' : 'יציאה', warning, [
-      { text: 'חזרה', style: 'cancel' },
-      {
-        text: 'יציאה',
-        style: 'destructive',
-        onPress: () => {
-          void (everywhere ? signOutEverywhere() : signOut());
+      if (decision.kind === 'sign_out') {
+        Alert.alert(title, 'אין פריטים שממתינים לשליחה. הנתונים המקומיים יימחקו מהמכשיר.', [
+          { text: 'חזרה', style: 'cancel' },
+          {
+            text: 'יציאה',
+            onPress: () => {
+              void endSession({ everywhere, discardUnsent: false });
+            },
+          },
+        ]);
+        return;
+      }
+
+      Alert.alert(title, unsentSignOutWarning(decision.unsent), [
+        { text: 'חזרה', style: 'cancel' },
+        {
+          text: 'יציאה ושמירה במכשיר',
+          onPress: () => {
+            void endSession({ everywhere, discardUnsent: false });
+          },
         },
-      },
-    ]);
+        {
+          text: 'מחיקה ויציאה',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert('מחיקת עבודה שלא נשלחה', discardConfirmation(decision.unsent), [
+              { text: 'חזרה', style: 'cancel' },
+              {
+                text: 'מחיקה ויציאה',
+                style: 'destructive',
+                onPress: () => {
+                  void endSession({ everywhere, discardUnsent: true });
+                },
+              },
+            ]);
+          },
+        },
+      ]);
+    })();
   };
 
   return (

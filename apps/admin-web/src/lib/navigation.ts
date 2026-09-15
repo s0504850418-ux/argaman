@@ -86,6 +86,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { href: '/checklists', label: 'רשימות בדיקה', roles: ALL_STAFF },
       { href: '/employees', label: 'צוות', roles: OFFICE_AND_SENIOR },
       { href: '/audit', label: 'יומן פעולות', roles: MANAGEMENT },
+      {
+        href: '/reconciliation',
+        label: 'עבודה שלא סונכרנה',
+        roles: OFFICE,
+        resource: 'offline_reconciliation',
+      },
     ],
   },
 ];

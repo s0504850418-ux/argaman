@@ -36,7 +36,12 @@
  *   * first open — nothing recorded — binds the database to this user;
  *   * the same user — opens as it is;
  *   * a different user, or a database whose owner is unknown — **wiped before
- *     the store is handed out**, and bound to the new user, in one transaction.
+ *     the store is handed out**, and bound to the new user, in one transaction;
+ *   * a different user while the recorded owner still has unsent work —
+ *     **refused, and nothing is wiped** (QA finding M5). Each person's work
+ *     lives in their own file (`offlineDatabaseName`), so this is a guard
+ *     rather than a path the app takes; the other person's work is handed to
+ *     the office queue, never deleted to make room.
  *
  * A crash anywhere in that sequence leaves either the old owner with the old
  * data or the new owner with none, because the wipe and the new owner commit
@@ -143,6 +148,9 @@ export const SQL = {
   clearOwner: 'DELETE FROM local_owner',
   bindOwner: 'INSERT INTO local_owner (id, auth_user_id) VALUES (1, ?)',
   clearTable: (table: (typeof OFFLINE_DATA_TABLES)[number]) => `DELETE FROM ${table}`,
+  /** Work that has not left the device: the queue, the photos, the unresolved conflicts. */
+  countUnsent:
+    'SELECT (SELECT count(*) FROM outbound) + (SELECT count(*) FROM photos) + (SELECT count(*) FROM conflicts) AS count',
 } as const;
 
 const HEX_KEY = /^[0-9a-f]{64}$/;
@@ -164,7 +172,12 @@ export function keyPragma(hexKey: string): string {
 // The key
 // ---------------------------------------------------------------------------
 
-export type OfflineDatabaseFailure = 'key_unavailable' | 'cipher_missing' | 'open_failed';
+export type OfflineDatabaseFailure =
+  | 'key_unavailable'
+  | 'cipher_missing'
+  | 'open_failed'
+  /** The file belongs to somebody else who still has unsent work in it. */
+  | 'owner_mismatch';
 
 export class OfflineDatabaseError extends Error {
   constructor(readonly reason: OfflineDatabaseFailure) {
@@ -329,6 +342,12 @@ async function bindToOwner(
   const row = await connection.getFirstAsync<{ auth_user_id: string }>(SQL.readOwner);
   if (row !== null && row.auth_user_id === ownerAuthUserId) return 'none';
 
+  if (row !== null) {
+    // Another person's file. Their cache may go; their unsent work may not.
+    const unsent = await connection.getFirstAsync<{ count: number }>(SQL.countUnsent);
+    if ((unsent?.count ?? 0) > 0) throw new OfflineDatabaseError('owner_mismatch');
+  }
+
   await connection.execAsync(SQL.begin);
   try {
     for (const table of OFFLINE_DATA_TABLES) await connection.runAsync(SQL.clearTable(table));
@@ -340,6 +359,70 @@ async function bindToOwner(
     throw error;
   }
   return row === null ? 'bound' : 'owner_changed';
+}
+
+/**
+ * The database file for one person.
+ *
+ * One file each, so a second technician signing in on a phone opens their own
+ * and never needs the first one's emptied (QA finding M5). The auth user id is
+ * a uuid; anything else is refused rather than put into a file name.
+ */
+export function offlineDatabaseName(ownerAuthUserId: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerAuthUserId)) {
+    throw new OfflineDatabaseError('open_failed');
+  }
+  return `argaman-offline-${ownerAuthUserId.toLowerCase()}.db`;
+}
+
+/** The keystore entry listing whose databases are on this phone. Ids only, never contents. */
+export const OFFLINE_OWNERS_VAULT_NAME = 'argaman.offline.owners';
+
+export interface OwnerRegistryStorage {
+  read: () => Promise<string | null>;
+  write: (value: string) => Promise<void>;
+}
+
+export interface OwnerRegistry {
+  list: () => Promise<string[]>;
+  remember: (ownerAuthUserId: string) => Promise<void>;
+  forget: (ownerAuthUserId: string) => Promise<void>;
+}
+
+/**
+ * Whose sealed work is on this phone.
+ *
+ * Read defensively: an entry that cannot be parsed is treated as an empty list
+ * for reading, but is never overwritten by a failed read, so a keystore hiccup
+ * cannot make the app forget a person's file exists.
+ */
+export function createOwnerRegistry(storage: OwnerRegistryStorage): OwnerRegistry {
+  const read = async (): Promise<string[]> => {
+    const raw = await storage.read();
+    if (raw === null || raw === '') return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  };
+
+  return {
+    list: async () => {
+      try {
+        return await read();
+      } catch {
+        return [];
+      }
+    },
+    remember: async (owner) => {
+      const owners = await read();
+      if (!owners.includes(owner)) await storage.write(JSON.stringify([...owners, owner]));
+    },
+    forget: async (owner) => {
+      const owners = await read();
+      if (owners.includes(owner)) {
+        await storage.write(JSON.stringify(owners.filter((id) => id !== owner)));
+      }
+    },
+  };
 }
 
 /** Wipes a person's work, leaving the owner record as it is. One transaction. */

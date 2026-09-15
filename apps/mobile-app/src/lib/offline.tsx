@@ -11,12 +11,21 @@ import type { ReactNode } from 'react';
 import { File } from 'expo-file-system';
 import NetInfo from '@react-native-community/netinfo';
 
-import { SyncEngine, createMemoryStore } from '@argaman/offline-core';
+import { submitOfflineReconciliation } from '@argaman/api-client';
+import {
+  SyncEngine,
+  countUnsent,
+  createMemoryStore,
+  disposeOnSessionEnd,
+  handOffOtherOwnersWork,
+  readUnsentWork,
+} from '@argaman/offline-core';
 import type {
   LocalStore,
   PendingSummary,
   QueuedChange,
   QueuedPhoto,
+  SessionEndDisposal,
   SyncReport,
 } from '@argaman/offline-core';
 import {
@@ -73,6 +82,13 @@ export interface OfflineValue {
   /** Re-reads the counts after a change was queued. */
   refresh: () => Promise<void>;
   store: LocalStore | null;
+  /** Items that would stay behind if the session ended now. */
+  unsentCount: () => Promise<number>;
+  /**
+   * Ends the session. Unsent work is sealed on the phone for this person unless
+   * `discardUnsent` says, explicitly, to delete it (§7).
+   */
+  endSession: (options: { everywhere: boolean; discardUnsent: boolean }) => Promise<void>;
 }
 
 const EMPTY_SUMMARY: PendingSummary = {
@@ -93,7 +109,8 @@ interface OpenStore {
 const OfflineContext = createContext<OfflineValue | null>(null);
 
 export function OfflineProvider({ children }: { children: ReactNode }) {
-  const { api, supabase, actor, status, authUserId } = useSession();
+  const { api, supabase, actor, status, authUserId, identitySource, signOut, signOutEverywhere } =
+    useSession();
 
   const enabled = offlineEnabledFor(actor);
 
@@ -108,6 +125,10 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const [changes, setChanges] = useState<QueuedChange[]>([]);
   const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
   const syncing = useRef(false);
+  // Set only by an explicit discard, read once by the session-end step.
+  const discardOnEnd = useRef(false);
+  // The person whose sign-in has already handed other people's work over.
+  const handedOffFor = useRef<string | null>(null);
 
   const runInOrder = useCallback((step: () => Promise<void>) => {
     const next = lifecycle.current.then(step, step);
@@ -159,6 +180,10 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       try {
         const module = await import('@/lib/sqlite-store');
         handle = await module.openOfflineStore(owner);
+        if (!handle.degraded) {
+          // So the phone knows this person's file exists after they leave.
+          await module.ownerRegistry.remember(owner).catch(() => undefined);
+        }
       } catch {
         // Neither the module nor its own fallback could be had. The screens
         // show the degraded state; a technician still sees the server's answer.
@@ -278,12 +303,13 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   }, [engine, status, actor, online, syncNow]);
 
   /*
-   * Leaving leaves nothing behind (§2, §7).
+   * Leaving takes the cache and never, silently, the work (§2, §7; QA M5).
    *
-   * The session ending — sign-out, or a remote disable discovered on the next
-   * request — clears the identity, and an identity that is no longer a field
-   * role has no business holding a cache. The store is wiped, closed and
-   * dropped; the next field-role session opens a fresh one.
+   * The session ending — sign-out, a revoked token, a remote disable discovered
+   * on the next request, a role that is no longer a field role — clears the
+   * identity. The cached days go. Unsent changes, photos and unresolved
+   * conflicts stay sealed in this person's own database unless they explicitly
+   * chose to discard them; only an empty or discarded database is deleted.
    */
   useEffect(() => {
     if (enabled || opened === null) return;
@@ -291,23 +317,98 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     void runInOrder(async () => {
       const handle = openedRef.current;
       if (handle === null) return;
+      const discard = discardOnEnd.current;
+      discardOnEnd.current = false;
+
+      let disposal: SessionEndDisposal = 'sealed';
       try {
-        await handle.store.clearAll();
+        disposal = (await disposeOnSessionEnd(handle.store, { discardUnsent: discard })).disposal;
       } catch {
-        // If the wipe does not happen — it fails, or the app is killed first —
-        // the next open for anyone else still finds this person recorded as
-        // the owner and wipes before handing the store out. For this same
-        // person the rows are their own.
+        // Nothing was removed that is not accounted for: a failed seal leaves
+        // the rows as they were, and the next open is this person's or goes
+        // through the hand-over.
       }
       await handle.close().catch(() => {
         // A handle that will not close is abandoned.
       });
+      if (disposal === 'wiped' && !handle.degraded) {
+        try {
+          const module = await import('@/lib/sqlite-store');
+          await module.removeOfflineDatabase(handle.ownerAuthUserId);
+          await module.ownerRegistry.forget(handle.ownerAuthUserId);
+        } catch {
+          // An empty file left behind holds nothing.
+        }
+      }
       adopt(null);
       setSummary(EMPTY_SUMMARY);
       setChanges([]);
       setPhotos([]);
     });
   }, [enabled, opened, runInOrder, adopt]);
+
+  /*
+   * Somebody else's sealed work, handed to the office (§7).
+   *
+   * Once a person's identity is confirmed by the server and there is a
+   * network, every other person's database on this phone is opened, its unsent
+   * work sent to the office reconciliation queue, and only then removed. The
+   * person signed in sees none of it. A failure keeps it for the next sign-in
+   * or reconnect. Any employee may hand work over; a customer's session never
+   * touches it.
+   */
+  useEffect(() => {
+    if (status !== 'signed_in' || identitySource !== 'server' || authUserId === null) return;
+    if (actor?.actor_type !== 'employee' || !online) return;
+    if (handedOffFor.current === authUserId) return;
+    handedOffFor.current = authUserId;
+    const current = authUserId;
+
+    void runInOrder(async () => {
+      try {
+        const module = await import('@/lib/sqlite-store');
+        const report = await handOffOtherOwnersWork({
+          currentAuthUserId: current,
+          owners: () => module.ownerRegistry.list(),
+          open: (owner) => module.openSealedStore(owner),
+          submit: async (owner, items) => {
+            await submitOfflineReconciliation(api, { original_auth_user_id: owner, items });
+          },
+          forget: async (owner) => {
+            await module.removeOfflineDatabase(owner);
+            await module.ownerRegistry.forget(owner);
+          },
+        });
+        if (report.kept.length > 0) handedOffFor.current = null;
+        if (report.handedOver.length > 0 || report.kept.length > 0) {
+          console.warn(
+            '[custody]',
+            JSON.stringify({ handed_over: report.handedOver.length, kept: report.kept.length }),
+          );
+        }
+      } catch {
+        handedOffFor.current = null;
+      }
+    });
+  }, [status, identitySource, authUserId, actor, online, api, runInOrder]);
+
+  const unsentCount = useCallback(async (): Promise<number> => {
+    if (store === null) return 0;
+    return countUnsent(await readUnsentWork(store));
+  }, [store]);
+
+  const endSession = useCallback(
+    async (options: { everywhere: boolean; discardUnsent: boolean }) => {
+      discardOnEnd.current = options.discardUnsent;
+      try {
+        await (options.everywhere ? signOutEverywhere() : signOut());
+      } catch (error: unknown) {
+        discardOnEnd.current = false;
+        throw error;
+      }
+    },
+    [signOut, signOutEverywhere],
+  );
 
   const value = useMemo<OfflineValue>(
     () => ({
@@ -322,8 +423,23 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       syncNow,
       refresh,
       store,
+      unsentCount,
+      endSession,
     }),
-    [enabled, store, degraded, online, summary, changes, photos, engine, syncNow, refresh],
+    [
+      enabled,
+      store,
+      degraded,
+      online,
+      summary,
+      changes,
+      photos,
+      engine,
+      syncNow,
+      refresh,
+      unsentCount,
+      endSession,
+    ],
   );
 
   return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;

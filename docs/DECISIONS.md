@@ -555,18 +555,66 @@ offline store on that record.
   identity unresolved. Neither falls back to the record.
 - **Reconnect asks the server again.** A valid field role continues and syncs;
   a revoked or disabled account, or a role that is no longer a field role,
-  wipes the offline cache and the record and signs out.
-- **Sign-out, global sign-out and a user change clear the record** and, as
-  before, wipe and close the offline store.
+  clears the offline cache and the record and signs out — unsent work is
+  sealed, not wiped (§23).
+- **Sign-out, global sign-out and a user change clear the record** and close
+  the offline store; what happens to unsent work is §23.
 - **No expiry of its own.** No specification defines one, so none was invented;
   the session's refresh lifetime and the server's word on reconnect are the
   bounds.
 
-**Consequences.** The cold-start gap recorded on 2026-09-13 is closed. What
-`OFFLINE_SYNC_SPEC.md` §9 says about unsynced work on a device whose session
-was revoked — surfacing it to an office queue rather than discarding it — is
-not implemented by this decision and was not before it; a revoked session
-still wipes the queue, as the sync screen warns before every sign-out.
+**Consequences.** The cold-start gap recorded on 2026-09-13 is closed. The
+unsynced-work path `OFFLINE_SYNC_SPEC.md` §7 describes was not part of this
+decision; it is §23.
+
+---
+
+## 23. Unsent offline work is never silently discarded
+
+| | |
+|---|---|
+| **Type** | TECHNICAL, implementing a stated requirement |
+| **Recorded** | 2026-09-15 |
+| **Source** | `OFFLINE_SYNC_SPEC.md` §2 and §7, QA finding M5, `packages/offline-core/src/custody.ts`, migration `20260915100000_offline_reconciliation.sql` |
+
+**What the specification requires.** When a technician logs out or is disabled
+with work still queued: sync it with the previous session if that is still
+valid; if it is revoked, surface the unsynced items to an admin/office-staff
+queue for manual reconciliation rather than silently discarding them. §2 also
+says a logged-out employee's data leaves the device.
+
+**What was built.**
+
+- **A session ending** (sign-out, revoked token, disabled account, a role no
+  longer a field role) removes the cached days and acknowledged conflicts — the
+  customers' data §2 is about — and keeps the unsent changes, photos and
+  unresolved conflicts sealed in that person's encrypted database.
+- **Signing out from the sync screen** first sends the queue when there is a
+  network. Anything still unsent is then the technician's choice: keep it on
+  the phone, or discard it after a second confirmation. Only that explicit
+  choice deletes unsent work.
+- **One encrypted database per person** on the phone, named by auth user, with a
+  keystore list of whose files exist. A second person signing in opens their
+  own file and is never shown the first person's rows; the database also
+  refuses another owner while unsent rows remain, rather than wiping them.
+- **The same person signing in again** finds their queue as they left it, and
+  it syncs with their new session.
+- **Somebody else signing in** with a session the server has confirmed — any
+  employee — hands every other person's sealed work to the office queue
+  (`POST /offline-reconciliation`), and only once the server has it is it
+  removed from the phone. A failure keeps it for the next attempt; a retry is
+  one hand-over, not two. The submitter receives counts only.
+- **The office queue** (`/reconciliation` in the web app, owner_admin and
+  office_staff) shows what each item was, whose it was and who handed it over.
+  Nothing is applied automatically: the office applies what still applies
+  through the normal screens and records "applied manually" or "dismissed",
+  always with a note. Both acts are audited.
+
+**Limits, stated.** A photo's bytes are not uploaded by the hand-over; the
+office is told a photo was taken and never arrived. A customer's session on a
+phone never hands work over (a customer may not). A device whose keystore key
+is lost cannot decrypt any database, sealed work included — that was already
+so and is unchanged.
 
 ---
 

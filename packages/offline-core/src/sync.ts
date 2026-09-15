@@ -574,7 +574,10 @@ export class SyncEngine {
     return purged;
   }
 
-  /** §2/§7. Everything local, gone. Called on logout and on remote disable. */
+  /**
+   * §2/§7. Everything local, gone — unsent work included. For an explicit
+   * discard; a session ending goes through `disposeOnSessionEnd` instead.
+   */
   async wipe(): Promise<void> {
     await this.store.clearAll();
   }

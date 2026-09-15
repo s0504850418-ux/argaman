@@ -4,7 +4,10 @@ import * as SQLite from 'expo-sqlite';
 
 import {
   DATABASE_KEY_VAULT_NAME,
+  OFFLINE_OWNERS_VAULT_NAME,
   OfflineDatabaseError,
+  createOwnerRegistry,
+  offlineDatabaseName,
   openEncryptedDatabase,
   wipeOfflineData,
 } from '@argaman/mobile-core';
@@ -41,8 +44,10 @@ import type {
  * clear. This file now supplies only the native pieces — the driver, the
  * keystore, the random source — and the queries the store is made of.
  *
- * The database is also bound to the auth user it was opened for, and another
- * user's open wipes it before the store is returned (QA finding D4).
+ * Each person has their own database file, bound to their auth user, and the
+ * registry below lists whose files are on the phone (QA findings D4 and M5):
+ * one person's unsent work is never wiped to open another's store, and never
+ * shown to them.
  *
  * Every write is a single statement, which SQLite makes atomic. §7 asks for
  * exactly that: a device losing power mid-write recovers either the old row or
@@ -115,9 +120,42 @@ const driver: DatabaseDriver = {
  * unencrypted. The caller is told which it got, so the interface can say so
  * rather than quietly forgetting a day's work every time the app restarts.
  */
+/** Whose sealed databases are on this phone. Ids only. */
+export const ownerRegistry = createOwnerRegistry({
+  read: () => SecureStore.getItemAsync(OFFLINE_OWNERS_VAULT_NAME, KEYCHAIN_OPTIONS),
+  write: (value) => SecureStore.setItemAsync(OFFLINE_OWNERS_VAULT_NAME, value, KEYCHAIN_OPTIONS),
+});
+
+/** Deletes a person's database file. Only once it holds nothing they have not sent or chosen to discard. */
+export async function removeOfflineDatabase(ownerAuthUserId: string): Promise<void> {
+  await SQLite.deleteDatabaseAsync(offlineDatabaseName(ownerAuthUserId));
+}
+
+/**
+ * Opens another person's sealed database to hand it over, or refuses.
+ *
+ * Unlike `openOfflineStore` there is no memory fallback: handing over an empty
+ * stand-in would report success and then forget the real file.
+ */
+export async function openSealedStore(
+  ownerAuthUserId: string,
+): Promise<{ store: LocalStore; close: () => Promise<void> }> {
+  const opened = await openEncryptedDatabase({
+    driver,
+    vault: keystore,
+    randomBytes: (count) => Crypto.getRandomBytesAsync(count),
+    name: offlineDatabaseName(ownerAuthUserId),
+    ownerAuthUserId,
+  });
+  return {
+    store: createSqliteStore(opened.connection),
+    close: () => opened.connection.closeAsync(),
+  };
+}
+
 export async function openOfflineStore(
   ownerAuthUserId: string,
-  databaseName = 'argaman-offline.db',
+  databaseName = offlineDatabaseName(ownerAuthUserId),
 ): Promise<SqliteStoreHandle> {
   try {
     const opened = await openEncryptedDatabase({
@@ -298,10 +336,23 @@ function createSqliteStore(database: SqlConnection): LocalStore {
       ]);
     },
 
+    clearCachedData: async () => {
+      // §2: the cache leaves with the person; §7: their unsent work does not.
+      await database.runAsync(`delete from days`);
+      const rows = await database.getAllAsync<PayloadRow & { id: string }>(
+        `select id, payload from conflicts`,
+      );
+      for (const row of rows) {
+        if (parse<ConflictRecord>(row).acknowledged) {
+          await database.runAsync(`delete from conflicts where id = ?`, [row.id]);
+        }
+      }
+    },
+
     clearAll: async () => {
-      // §2/§7. On logout, or on learning the account was disabled, the device
-      // keeps nothing. The same table list the owner check wipes, in one
-      // transaction.
+      // Everything, unsent work included: an explicit discard, or work the
+      // office queue already holds. The same table list the owner check
+      // wipes, in one transaction.
       await wipeOfflineData(database);
     },
   };

@@ -51,6 +51,7 @@ interface Rows {
   deliveries: { technician: string; office: string; ownerA: string; ownerB: string };
   events: { a: string; b: string };
   idempotency: { a: string; b: string };
+  reconciliation: { a: string; b: string };
 }
 
 let rows: Rows;
@@ -202,6 +203,16 @@ async function buildRows(): Promise<Rows> {
          values (gen_random_uuid(), 'employee', $1, $2, 'fingerprint', now() + interval '1 day')
          returning id`,
         [owner, `POST /probe/${label}`],
+      ),
+    ),
+    reconciliation: await perTenant((_site, label) =>
+      one(
+        `insert into public.offline_reconciliation_items
+           (original_auth_user_id, submitted_by_employee_id, client_change_id, item_kind,
+            entity, entity_id, payload)
+         values ($1, $2, gen_random_uuid(), 'change', 'ticket', $3, '{}'::jsonb)
+         returning id`,
+        [employees.technician.authUserId, employees.technician.employeeId, `probe-${label}`],
       ),
     ),
   };
@@ -474,6 +485,12 @@ const CASES: readonly TableCase[] = [
       anon: 'denied',
     }),
     why: 'stored responses of other people’s requests: no grant to any client role',
+  },
+  {
+    table: 'offline_reconciliation_items',
+    probe: () => [rows.reconciliation.a, rows.reconciliation.b],
+    expected: staffOnly(() => rows.reconciliation, ['owner_admin', 'office_staff']),
+    why: 'the office queue for unsent offline work (§7): owner and office; not even the technician whose work it was',
   },
 ];
 

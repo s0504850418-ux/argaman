@@ -6,7 +6,9 @@ import {
   OFFLINE_SCHEMA,
   OfflineDatabaseError,
   SQL,
+  createOwnerRegistry,
   keyPragma,
+  offlineDatabaseName,
   obtainDatabaseKey,
   openEncryptedDatabase,
   storeVisibleTo,
@@ -145,6 +147,14 @@ class ModelSqlCipher implements DatabaseDriver {
             readable();
             return Promise.resolve({ count: file.tables?.size ?? 0 } as T);
           }
+          if (sql === SQL.countUnsent) {
+            readable();
+            const count = ['outbound', 'photos', 'conflicts'].reduce(
+              (sum, table) => sum + (file.tables?.get(table)?.length ?? 0),
+              0,
+            );
+            return Promise.resolve({ count } as T);
+          }
           if (sql === SQL.readOwner) {
             readable();
             return Promise.resolve(
@@ -206,6 +216,14 @@ class ModelSqlCipher implements DatabaseDriver {
         Array.from({ length: rows }, (_, index) => [`${table}-${String(index)}`]),
       );
     }
+  }
+
+  /** Puts rows in one table only: a cache with nothing unsent, say. */
+  seedTable(name: string, table: (typeof OFFLINE_DATA_TABLES)[number], rows: number): void {
+    this.files.get(name)!.tables!.set(
+      table,
+      Array.from({ length: rows }, (_, index) => [`${table}-${String(index)}`]),
+    );
   }
 
   rowCount(name: string): number {
@@ -436,10 +454,10 @@ describe('the owner of the cache', () => {
     expect(env.driver.rowCount(NAME)).toBe(4 * OFFLINE_DATA_TABLES.length);
   });
 
-  it('never shows user A’s work to user B on the same phone', async () => {
+  it('never shows user A’s cache to user B on the same phone', async () => {
     const env = world();
     await open(env, USER_A);
-    env.driver.seed(NAME, 5);
+    env.driver.seedTable(NAME, 'days', 5);
 
     // A signs out, and the wipe never runs: the app was killed first.
     const asB = await open(env, USER_B);
@@ -450,10 +468,27 @@ describe('the owner of the cache', () => {
     expect(env.driver.files.get(NAME)!.owner).toBe(USER_B);
   });
 
+  it('refuses B a file that still holds A’s unsent work, and deletes none of it (M5)', async () => {
+    for (const table of ['outbound', 'photos', 'conflicts'] as const) {
+      const env = world();
+      await open(env, USER_A);
+      env.driver.seedTable(NAME, 'days', 2);
+      env.driver.seedTable(NAME, table, 1);
+
+      await expect(open(env, USER_B), table).rejects.toMatchObject({ reason: 'owner_mismatch' });
+      expect(env.driver.files.get(NAME)!.owner, table).toBe(USER_A);
+      expect(env.driver.rowCount(NAME), table).toBe(3);
+
+      // A still opens it as they left it.
+      const asA = await open(env, USER_A);
+      expect(asA.reset, table).toBe('none');
+    }
+  });
+
   it('wipes before binding, inside one transaction', async () => {
     const env = world();
     await open(env, USER_A);
-    env.driver.seed(NAME, 1);
+    env.driver.seedTable(NAME, 'days', 1);
     await open(env, USER_B);
 
     const statements = env.driver.connections.at(-1)!;
@@ -472,7 +507,7 @@ describe('the owner of the cache', () => {
   it('survives a crash in the middle of the hand-over without exposing anything', async () => {
     const env = world();
     await open(env, USER_A);
-    env.driver.seed(NAME, 2);
+    env.driver.seedTable(NAME, 'days', 2);
 
     env.driver.crashOnBindOwner = true;
     await expect(open(env, USER_B)).rejects.toBeInstanceOf(OfflineDatabaseError);
@@ -540,5 +575,43 @@ describe('which store a screen may be given', () => {
     expect(storeVisibleTo({ enabled: false, authUserId: USER_A, opened })).toBeNull();
     expect(storeVisibleTo({ enabled: true, authUserId: null, opened })).toBeNull();
     expect(storeVisibleTo({ enabled: true, authUserId: USER_A, opened: null })).toBeNull();
+  });
+});
+
+describe('one database per person, and a list of whose are on the phone (M5)', () => {
+  it('names each person’s file after their auth user, and nothing else', () => {
+    expect(offlineDatabaseName('0B3F0E1C-1111-4222-8333-444455556666')).toBe(
+      'argaman-offline-0b3f0e1c-1111-4222-8333-444455556666.db',
+    );
+    for (const bad of ['', '../escape', 'auth-user-a', "x'; drop table outbound; --"]) {
+      expect(() => offlineDatabaseName(bad), bad).toThrow(OfflineDatabaseError);
+    }
+  });
+
+  it('remembers and forgets owners without losing one to a failed read', async () => {
+    let stored: string | null = null;
+    let failRead = false;
+    const registry = createOwnerRegistry({
+      read: () => (failRead ? Promise.reject(new Error('keystore busy')) : Promise.resolve(stored)),
+      write: (value) => {
+        stored = value;
+        return Promise.resolve();
+      },
+    });
+
+    await registry.remember(USER_A);
+    await registry.remember(USER_B);
+    await registry.remember(USER_A);
+    expect(await registry.list()).toEqual([USER_A, USER_B]);
+
+    // A keystore that will not answer lists nothing, and writes nothing over the entry.
+    failRead = true;
+    expect(await registry.list()).toEqual([]);
+    await expect(registry.remember('someone-else')).rejects.toThrow('keystore busy');
+    failRead = false;
+    expect(await registry.list()).toEqual([USER_A, USER_B]);
+
+    await registry.forget(USER_A);
+    expect(await registry.list()).toEqual([USER_B]);
   });
 });

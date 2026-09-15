@@ -16,6 +16,7 @@ import { leadImportRoutes } from './lead-imports.ts';
 import { leadRoutes } from './leads.ts';
 import { meRoutes } from './me.ts';
 import { notificationRoutes } from './notifications.ts';
+import { offlineReconciliationRoutes } from './offline-reconciliation.ts';
 import { overageRoutes } from './overages.ts';
 import { planRoutes } from './plans.ts';
 import { quoteRoutes } from './quotes.ts';
@@ -43,6 +44,7 @@ export * from './lead-imports.ts';
 export * from './leads.ts';
 export * from './me.ts';
 export * from './notifications.ts';
+export * from './offline-reconciliation.ts';
 export * from './overages.ts';
 export * from './plans.ts';
 export * from './quotes.ts';
@@ -82,4 +84,5 @@ export const allRoutes = [
   ...visitRoutes,
   ...attachmentRoutes,
   ...employeeRoutes,
+  ...offlineReconciliationRoutes,
 ] as RouteDefinition<never, never>[];

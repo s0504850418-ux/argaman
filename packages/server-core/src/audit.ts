@@ -55,6 +55,9 @@ export const AUDIT_ACTIONS = {
   EMPLOYEE_INVITED: 'employee.invited',
   /** The first owner_admin of an environment, attached by supabase/bootstrap/owner-admin.sql. */
   EMPLOYEE_BOOTSTRAPPED: 'employee.bootstrapped',
+  /** Unsent offline work handed from a phone to the office queue (OFFLINE_SYNC_SPEC.md §7). */
+  OFFLINE_WORK_SUBMITTED: 'offline_work.submitted',
+  OFFLINE_WORK_RESOLVED: 'offline_work.resolved',
   CUSTOMER_USER_INVITED: 'customer_user.invited',
   PASSWORD_RESET_SENT: 'identity.password_reset_sent',
   SOS_ASSIGNED: 'sos.assigned',

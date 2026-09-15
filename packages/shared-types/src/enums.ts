@@ -128,6 +128,17 @@ export const IMPORT_BATCH_STATUSES = [
 ] as const;
 export type ImportBatchStatus = (typeof IMPORT_BATCH_STATUSES)[number];
 
+/**
+ * OFFLINE_SYNC_SPEC.md section 7: unsynced work handed from a phone to the
+ * office queue. Pending until a person records what they did with it.
+ */
+export const OFFLINE_RECONCILIATION_STATUSES = [
+  'pending',
+  'applied_manually',
+  'dismissed',
+] as const;
+export type OfflineReconciliationStatus = (typeof OFFLINE_RECONCILIATION_STATUSES)[number];
+
 export const NOTIFICATION_RECIPIENT_TYPES = ['employee', 'customer_user'] as const;
 export type NotificationRecipientType = (typeof NOTIFICATION_RECIPIENT_TYPES)[number];
 

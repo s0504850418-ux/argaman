@@ -39,6 +39,7 @@ export const PERMISSION_RESOURCES = [
   'global_search',
   'maintenance_checklist_templates',
   'tenant_boundary',
+  'offline_reconciliation',
 ] as const;
 export type PermissionResource = (typeof PERMISSION_RESOURCES)[number];
 
@@ -342,6 +343,27 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     note: 'their own devices only, on both sides of the matrix',
   },
   {
+    resource: 'offline_reconciliation',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: A },
+    note:
+      'Derived, not transcribed: OFFLINE_SYNC_SPEC.md section 7. Whoever is signed in on a phone ' +
+      'that holds another person’s sealed, unsent work hands it to the office queue. The phone ' +
+      'shows the submitter nothing of it; submitting is the only act.',
+  },
+  {
+    resource: 'offline_reconciliation',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'the admin/office-staff queue section 7 names',
+  },
+  {
+    resource: 'offline_reconciliation',
+    action: 'update',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'recording what was done with an item: applied by hand, or dismissed, always with a note',
+  },
+  {
     resource: 'charges',
     action: 'read',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
@@ -642,6 +664,12 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
     action: 'read',
     scopes: { primary_account_owner: N, site_employee: N },
     note: 'unchanged by the CRM pass — the customer half of the matrix has never had a quote row',
+  },
+  {
+    resource: 'offline_reconciliation',
+    action: 'create',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'a customer never holds a technician’s offline queue',
   },
 ];
 

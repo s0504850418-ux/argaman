@@ -3,6 +3,7 @@ export * from './client.ts';
 export * from './expenses.ts';
 export * from './finance.ts';
 export * from './leads.ts';
+export * from './offline-reconciliation.ts';
 export * from './overages.ts';
 export * from './quotes.ts';
 export * from './sos.ts';

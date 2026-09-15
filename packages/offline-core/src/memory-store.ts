@@ -109,6 +109,14 @@ export function createMemoryStore(): LocalStore {
       return Promise.resolve();
     },
 
+    clearCachedData: () => {
+      days.clear();
+      for (const [id, conflict] of conflicts) {
+        if (conflict.acknowledged) conflicts.delete(id);
+      }
+      return Promise.resolve();
+    },
+
     clearAll: () => {
       changes.clear();
       photos.clear();

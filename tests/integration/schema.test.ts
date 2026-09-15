@@ -6,6 +6,7 @@ import {
   CHARGE_STATUSES,
   CHARGE_TYPES,
   EMPLOYEE_ROLES,
+  OFFLINE_RECONCILIATION_STATUSES,
   OVERAGE_STATUSES,
   SOS_STATUSES,
   TICKET_STATUSES,
@@ -112,6 +113,7 @@ describe('schema — tables from ERD.md', () => {
     'internal_notes',
     'audit_log',
     'idempotency_keys',
+    'offline_reconciliation_items',
   ];
 
   it.each(EXPECTED_TABLES)('creates %s', async (table) => {
@@ -128,6 +130,7 @@ describe('schema — enums match their TypeScript twins', () => {
     ['charge_status', CHARGE_STATUSES],
     ['charge_type', CHARGE_TYPES],
     ['employee_role', EMPLOYEE_ROLES],
+    ['offline_reconciliation_status', OFFLINE_RECONCILIATION_STATUSES],
   ];
 
   it.each(PAIRS)('%s', async (typeName, expected) => {
@@ -318,6 +321,11 @@ describe('schema — foreign keys are declared, not assumed', () => {
       // The record's id in the temporary CRM it was imported from.
       'leads.external_id',
       'lead_activities.external_id',
+      // Unsent offline work handed to the office (§7): the auth identity the
+      // sealed database belonged to — outside this schema, and possibly gone —
+      // and the polymorphic id of the record the device changed.
+      'offline_reconciliation_items.original_auth_user_id',
+      'offline_reconciliation_items.entity_id',
     ]);
 
     const { rows } = await pool.query<{ table_name: string; column_name: string }>(

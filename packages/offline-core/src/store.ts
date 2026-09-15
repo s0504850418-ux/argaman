@@ -54,11 +54,19 @@ export interface LocalStore {
   acknowledgeConflict: (id: string) => Promise<void>;
 
   /**
-   * §2/§7. Wipes everything.
+   * §2/§7. Wipes everything, unsent work included.
    *
-   * Called on logout and on detecting that the account was disabled. A device
-   * that is no longer a technician's must not still hold a customer's site
-   * addresses and job notes.
+   * Only when nothing is unsent, when the person explicitly chose to discard
+   * it, or once the office queue has it (`custody.ts`). Never merely because
+   * a session ended.
    */
   clearAll: () => Promise<void>;
+
+  /**
+   * §2. Removes what the device keeps for convenience — the cached days and
+   * acknowledged conflicts — and leaves the unsent changes, photos and
+   * unresolved conflicts exactly as they are. What a session ending does when
+   * work is still waiting (§7).
+   */
+  clearCachedData: () => Promise<void>;
 }
