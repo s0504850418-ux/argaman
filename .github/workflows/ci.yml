@@ -107,7 +107,7 @@ jobs:
           NEXT_PUBLIC_ARGAMAN_ENV: staging
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
-          NEXT_PUBLIC_API_BASE_URL: https://placeholder.supabase.co/functions/v1
+          NEXT_PUBLIC_API_BASE_URL: https://placeholder.supabase.co/functions/v1/api
         run: pnpm run build
 
   dependencies:

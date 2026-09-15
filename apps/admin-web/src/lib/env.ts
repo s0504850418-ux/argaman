@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { API_BASE_PATH, isApiBaseUrl } from '@argaman/shared-types';
+
 /**
  * Public client configuration, validated at module load so a misconfigured
  * deployment fails immediately and loudly rather than at the first request.
@@ -12,7 +14,11 @@ const publicEnvSchema = z.object({
   NEXT_PUBLIC_ARGAMAN_ENV: z.enum(['local', 'dev', 'staging', 'production']),
   NEXT_PUBLIC_SUPABASE_URL: z.url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
-  NEXT_PUBLIC_API_BASE_URL: z.url(),
+  // The API function itself, not one segment short of it: `<project>/functions/v1`
+  // sends every request to a function named after its route (QA finding B1).
+  NEXT_PUBLIC_API_BASE_URL: z
+    .url()
+    .refine(isApiBaseUrl, { message: `must be the API function URL, ending in ${API_BASE_PATH}` }),
 });
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;

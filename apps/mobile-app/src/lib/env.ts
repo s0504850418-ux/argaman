@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { API_BASE_PATH, isApiBaseUrl } from '@argaman/shared-types';
+
 /**
  * Public client configuration for the installed app.
  *
@@ -12,7 +14,11 @@ const publicEnvSchema = z.object({
   EXPO_PUBLIC_ARGAMAN_ENV: z.enum(['local', 'dev', 'staging', 'production']),
   EXPO_PUBLIC_SUPABASE_URL: z.url(),
   EXPO_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
-  EXPO_PUBLIC_API_BASE_URL: z.url(),
+  // The API function itself, not one segment short of it: `<project>/functions/v1`
+  // sends every request to a function named after its route (QA finding B1).
+  EXPO_PUBLIC_API_BASE_URL: z
+    .url()
+    .refine(isApiBaseUrl, { message: `must be the API function URL, ending in ${API_BASE_PATH}` }),
 });
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;

@@ -1,4 +1,5 @@
 export * from './actor.ts';
+export * from './api-path.ts';
 export * from './branded.ts';
 export * from './constants.ts';
 export * from './enums.ts';

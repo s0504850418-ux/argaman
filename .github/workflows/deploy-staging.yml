@@ -107,6 +107,17 @@ jobs:
             fi
             echo "${name} agrees"
           }
+          # The API base URL is the `api` function itself: the project URL
+          # followed by /functions/v1/api. One segment short sends every request
+          # to a function named after its route, and readiness below would 404
+          # (QA finding B1). Checked on the secret, so it cannot be right in
+          # Vercel and wrong here, or the other way round.
+          expected_api="${EXPECTED_SUPABASE_URL%/}/functions/v1/api"
+          if [ "${EXPECTED_API_BASE_URL%/}" != "${expected_api}" ]; then
+            echo "::error::STAGING_API_BASE_URL must be STAGING_SUPABASE_URL followed by /functions/v1/api."
+            exit 1
+          fi
+          echo "STAGING_API_BASE_URL has the API function's shape"
           check NEXT_PUBLIC_ARGAMAN_ENV staging
           check NEXT_PUBLIC_SUPABASE_URL "${EXPECTED_SUPABASE_URL}"
           check NEXT_PUBLIC_SUPABASE_ANON_KEY "${EXPECTED_SUPABASE_ANON_KEY}"
@@ -146,11 +157,17 @@ jobs:
       # Readiness before the web app, so a broken deploy is caught by the
       # pipeline rather than by whoever opens the site next.
       - name: Check readiness
+        env:
+          API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+          SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_STAGING_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail
+          # `<project>/functions/v1/api/ready`, which the function receives as
+          # `/api/ready` and routes to `/ready`. A trailing slash on the secret
+          # is trimmed rather than turned into `//ready`.
           status=$(curl -sS -o /tmp/ready.json -w '%{http_code}' \
-            -X GET "${{ secrets.STAGING_API_BASE_URL }}/ready" \
-            -H "Authorization: Bearer ${{ secrets.SUPABASE_STAGING_SERVICE_ROLE_KEY }}")
+            -X GET "${API_BASE_URL%/}/ready" \
+            -H "Authorization: Bearer ${SERVICE_ROLE_KEY}")
           echo "readiness responded ${status}"
           test "${status}" = "200"
 

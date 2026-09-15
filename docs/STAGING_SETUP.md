@@ -123,7 +123,7 @@ The workflow fails on a missing one rather than guessing.
 | `SUPABASE_STAGING_SERVICE_ROLE_KEY` | Project → Settings → API |
 | `STAGING_SUPABASE_URL` | Project → Settings → API |
 | `STAGING_SUPABASE_ANON_KEY` | Project → Settings → API |
-| `STAGING_API_BASE_URL` | `<project url>/functions/v1` |
+| `STAGING_API_BASE_URL` | `<project url>/functions/v1/api` — the `api` function itself. The deploy checks the shape before touching the database |
 | `STAGING_WEB_BASE_URL` | The Vercel deployment URL |
 | `VERCEL_TOKEN` | Vercel → Account → Tokens |
 | `VERCEL_ORG_ID` | Vercel → team or account → Settings → General. An identifier, not a credential |

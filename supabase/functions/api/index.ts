@@ -18,6 +18,7 @@ import type {
   SqlExecutor,
   StoragePort,
 } from '@argaman/server-core';
+import { routePathFromFunctionPath } from '@argaman/shared-types';
 
 import { supabaseIdentity } from './identity.ts';
 import { sentryReporter } from './observability.ts';
@@ -292,20 +293,17 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Max-Age': '86400',
 };
 
-const API_PREFIX = '/api/v1';
-
 Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
   const url = new URL(request.url);
-  // Supabase routes to this function by name, so the invocation path may be
-  // prefixed with /functions/v1/api. Both shapes are normalised to the
-  // versioned API path the router knows about.
-  const path = url.pathname
-    .replace(/^\/functions\/v1\/api/, '')
-    .replace(new RegExp(`^${API_PREFIX}`), '');
+  // Supabase delivers a request for `<project>/functions/v1/api/me` with the
+  // pathname `/api/me`: the function name stays, `/functions/v1` does not. The
+  // shared rule strips the function name, the optional `/v1` and a forwarded
+  // `/functions/v1`, whole segments only (packages/shared-types api-path.ts).
+  const path = routePathFromFunctionPath(url.pathname);
 
   /*
    * Liveness, unauthenticated and deliberately trivial.

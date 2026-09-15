@@ -213,7 +213,7 @@ names. The workflow fails on a missing one rather than guessing a default.
 | `SUPABASE_STAGING_SERVICE_ROLE_KEY` | Project → Settings → API |
 | `STAGING_SUPABASE_URL` | Project → Settings → API |
 | `STAGING_SUPABASE_ANON_KEY` | Project → Settings → API |
-| `STAGING_API_BASE_URL` | `<project url>/functions/v1` |
+| `STAGING_API_BASE_URL` | `<project url>/functions/v1/api` — the `api` function itself. The deploy checks the shape before touching the database |
 | `STAGING_WEB_BASE_URL` | The Vercel URL from step 4 |
 | `VERCEL_TOKEN` | Step 4 |
 | `VERCEL_ORG_ID` | Vercel → the team (or personal account) → Settings → General → ID. **Not yet added** |
