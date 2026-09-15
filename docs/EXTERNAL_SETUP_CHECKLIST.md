@@ -67,6 +67,7 @@ Exact values and the reason behind each in `STAGING_SETUP.md` §2.
 | Everything in section 2, for a separate `argaman-production` project | **NOT STARTED**, deliberately |
 | Paid plan, for backups that meet the recovery objectives | **REQUIRES OWNER ACTION**, later |
 | Point-in-time recovery | **REQUIRES OWNER ACTION**, later |
+| A separate Vercel project for Production, and the Production-only secrets `deploy-production.yml` names (`docs/OPERATIONS.md` §6) | **NOT STARTED**, deliberately. Until they exist the workflow stops before the database |
 
 **Do not begin Production.** The next target is internal Staging testing. The
 three-project separation is structural: the anon key and API URL are compiled

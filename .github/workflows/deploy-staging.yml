@@ -130,7 +130,8 @@ jobs:
       - name: Link the Staging project
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase link --project-ref "${{ secrets.SUPABASE_STAGING_PROJECT_REF }}"
+          PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+        run: supabase link --project-ref "${PROJECT_REF}"
 
       # Migrations first. The functions deployed below are written against the
       # schema, so the reverse order would run new code on an old database.
@@ -143,16 +144,18 @@ jobs:
       - name: Stamp the release
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
         run: |
           supabase secrets set \
             ARGAMAN_ENV=staging \
             ARGAMAN_RELEASE="${GITHUB_SHA}" \
-            --project-ref "${{ secrets.SUPABASE_STAGING_PROJECT_REF }}"
+            --project-ref "${PROJECT_REF}"
 
       - name: Deploy the Edge Functions
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy api --project-ref "${{ secrets.SUPABASE_STAGING_PROJECT_REF }}"
+          PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+        run: supabase functions deploy api --project-ref "${PROJECT_REF}"
 
       # Readiness before the web app, so a broken deploy is caught by the
       # pipeline rather than by whoever opens the site next.

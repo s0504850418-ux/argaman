@@ -330,9 +330,20 @@ workflows in `.github/workflows/`:
   Supabase started in the runner, then the builds. Required before merge.
 - **`deploy-staging.yml`** — on merge to `staging`: apply migrations, deploy the
   Edge Functions, deploy the Admin web, then run the E2E suite against Staging.
-- **`deploy-production.yml`** — manual dispatch only, gated on a GitHub
-  environment approval and on typing the release version. Applies migrations,
-  deploys the functions and the web app, then checks `/ready`.
+- **`deploy-production.yml`** — manual dispatch only, gated on typing
+  `DEPLOY-PRODUCTION`, on a release that is an existing `vX.Y.Z` tag, and on a
+  GitHub environment approval. Re-runs the merge gates on the tag, then checks
+  the Production Vercel project is pinned by id, is not the Staging project,
+  and that its variables agree with the Production secrets — all before the
+  database is touched. Then migrations, the functions, `/ready`, and the web
+  app with the same pinned `vercel pull` / `vercel build` /
+  `vercel deploy --prebuilt` sequence Staging uses. Its secrets are separate
+  names — `VERCEL_PRODUCTION_ORG_ID`, `VERCEL_PRODUCTION_PROJECT_ID`,
+  `VERCEL_PRODUCTION_TOKEN`, `PRODUCTION_SUPABASE_URL`,
+  `PRODUCTION_SUPABASE_ANON_KEY`, `PRODUCTION_API_BASE_URL`,
+  `SUPABASE_PRODUCTION_PROJECT_REF`, `SUPABASE_PRODUCTION_DB_PASSWORD`,
+  `SUPABASE_PRODUCTION_SERVICE_ROLE_KEY` — so a Production environment that
+  lacks one can never fall back to a Staging value. None exists yet.
 
 There is no automatic path to Production. That friction is the point: it is the
 one environment where a mistake is expensive, and the maintainer is one person.

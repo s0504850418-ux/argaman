@@ -1,0 +1,129 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+/**
+ * QA finding M6: the Production workflow still deployed the web application the
+ * way Staging's once did — `next build` followed by an unpinned
+ * `npx vercel deploy --prebuilt` with no project ids, which uploads nothing
+ * usable and lets the CLI link or create a project by itself.
+ *
+ * Nothing here runs a workflow. It holds the files to the pattern that was
+ * verified on Staging, so the two cannot drift apart again, and to the rules
+ * that keep a dispatch input from becoming shell.
+ */
+
+function workflow(name: string): string {
+  return readFileSync(
+    fileURLToPath(new URL(`../../.github/workflows/${name}`, import.meta.url)),
+    'utf8',
+  );
+}
+
+/** The `run:` blocks of a workflow, as text. */
+function runBlocks(text: string): string[] {
+  const blocks: string[] = [];
+  const lines = text.split('\n');
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = /^(\s*)(?:- )?run: ?(.*)$/.exec(lines[index]!);
+    if (match === null) continue;
+    const indent = match[1]!.length;
+    const body = [match[2]!];
+    if (match[2] === '|' || match[2] === '>') {
+      while (index + 1 < lines.length) {
+        const next = lines[index + 1]!;
+        if (next.trim() !== '' && next.length - next.trimStart().length <= indent) break;
+        body.push(next);
+        index += 1;
+      }
+    }
+    blocks.push(body.join('\n'));
+  }
+  return blocks;
+}
+
+describe.each([
+  ['deploy-staging.yml', 'VERCEL_PROJECT_ID', 'STAGING'],
+  ['deploy-production.yml', 'VERCEL_PRODUCTION_PROJECT_ID', 'PRODUCTION'],
+])('%s', (file, projectSecret, prefix) => {
+  const text = workflow(file);
+  // The workflow without its comments, which quote the old commands on purpose.
+  const code = text
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+
+  it('pins the Vercel CLI and every call uses the pinned version', () => {
+    expect(text).toMatch(/VERCEL_CLI_VERSION: '\d+\.\d+\.\d+'/);
+    const calls = code.match(/npx [^\n]*vercel[^\n]*/g) ?? [];
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    for (const call of calls) {
+      expect(call).toContain('vercel@${{ env.VERCEL_CLI_VERSION }}');
+    }
+  });
+
+  it('pulls, builds with the Vercel CLI and deploys exactly that build', () => {
+    const pull = text.indexOf(' pull --yes --environment=production');
+    const build = text.indexOf(' build --prod');
+    const deploy = text.indexOf(' deploy --prebuilt --prod');
+    expect(pull).toBeGreaterThan(0);
+    expect(build).toBeGreaterThan(pull);
+    expect(deploy).toBeGreaterThan(build);
+    expect(text).not.toMatch(/--filter @argaman\/admin-web run build/);
+  });
+
+  it('pins the Vercel project by id on every Vercel step', () => {
+    const vercelSteps = code.split('- name: ').filter((step) => /npx [^\n]*vercel/.test(step));
+    expect(vercelSteps.length).toBeGreaterThanOrEqual(2);
+    for (const step of vercelSteps) {
+      expect(step).toContain(`VERCEL_PROJECT_ID: \${{ secrets.${projectSecret} }}`);
+      expect(step).toMatch(/VERCEL_ORG_ID: \$\{\{ secrets\.VERCEL_(PRODUCTION_)?ORG_ID \}\}/);
+    }
+  });
+
+  it('checks the project ids and Vercel’s variables before the database is touched', () => {
+    const pinned = text.indexOf('Check the Vercel project is pinned');
+    const agree = text.indexOf("Check Vercel's variables agree with this run");
+    const migrate = text.indexOf('supabase db push');
+    expect(pinned).toBeGreaterThan(0);
+    expect(agree).toBeGreaterThan(pinned);
+    expect(migrate).toBeGreaterThan(agree);
+    expect(text).toContain('/functions/v1/api"');
+    expect(text).toContain(`secrets.${prefix}_API_BASE_URL`);
+  });
+
+  it('never interpolates an expression into a shell script', () => {
+    for (const block of runBlocks(code)) {
+      // The one allowed form is the pinned CLI version, a constant of this file.
+      const expressions = (block.match(/\$\{\{[^}]*\}\}/g) ?? []).filter(
+        (expression) => expression !== '${{ env.VERCEL_CLI_VERSION }}',
+      );
+      expect(expressions, block.slice(0, 120)).toEqual([]);
+    }
+  });
+});
+
+describe('deploy-production.yml alone', () => {
+  const text = workflow('deploy-production.yml');
+
+  it('runs only by hand, after the phrase, on an existing version tag, behind the environment', () => {
+    expect(text).toMatch(/^on:\n {2}workflow_dispatch:/m);
+    expect(text).not.toMatch(/^\s+(push|pull_request|schedule):/m);
+    expect(text).toContain('if [ "${CONFIRM}" != "DEPLOY-PRODUCTION" ]; then');
+    expect(text).toContain("grep -Eq '^v[0-9]+\\.[0-9]+\\.[0-9]+$'");
+    expect(text).toContain('ref: refs/tags/${{ inputs.release }}');
+    expect(text).toContain('environment: production');
+  });
+
+  it('refuses the Staging Vercel project and the Staging Supabase project', () => {
+    expect(text).toContain('VERCEL_PRODUCTION_PROJECT_ID is the Staging project');
+    expect(text).toContain('PRODUCTION_SUPABASE_URL is the Staging project');
+    expect(text).toContain('SUPABASE_PRODUCTION_PROJECT_REF is the Staging project');
+  });
+
+  it('pins the Supabase CLI', () => {
+    expect(text).toMatch(/SUPABASE_CLI_VERSION: '\d+\.\d+\.\d+'/);
+    expect(text).toContain('version: ${{ env.SUPABASE_CLI_VERSION }}');
+  });
+});

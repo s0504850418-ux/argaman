@@ -5,18 +5,25 @@ name: Deploy to Production
 # The friction is deliberate — it is the one environment where a mistake is
 # expensive, and the maintainer is one person.
 #
-# Three gates stand in front of anything being applied:
+# Gates, in the order they are met, and nothing touches the Production database
+# until all of them hold:
 #
 #   1. `workflow_dispatch` only. Nothing on a branch, a tag or a schedule
 #      reaches Production.
-#   2. The `production` GitHub environment, which holds the Production secrets
-#      and a required reviewer. The job waits for an approval that a human
-#      gives.
-#   3. The release version has to be typed. A dispatch with the wrong version
-#      fails before it touches the database, which makes the deploy a
-#      deliberate act rather than a button.
+#   2. The confirmation phrase has to be typed, and the release has to be an
+#      existing tag of the form vX.Y.Z. Both are read from the environment, never
+#      interpolated into a script.
+#   3. The `production` GitHub environment, which holds the Production secrets
+#      and a required reviewer. The job waits for an approval a human gives.
+#   4. The checkout is exactly that tag, and the merge gates run again on it.
+#   5. The Production Vercel project is pinned by id — never picked or created
+#      by the CLI — is not the Staging project, and its variables agree with
+#      this run's secrets.
 #
 # Every credential is referenced by name. This repository holds none of them.
+# The Production Vercel project and the secrets below do not exist yet
+# (EXTERNAL_SETUP_CHECKLIST.md §3 and §4); until they do, this workflow stops at
+# gate 5 with the database untouched.
 
 on:
   workflow_dispatch:
@@ -34,20 +41,33 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 env:
   NODE_VERSION: '20'
   PNPM_VERSION: '9.15.4'
+  # Pinned, as on Staging: an unpinned CLI can change underneath a deploy.
+  VERCEL_CLI_VERSION: '59.16.0'
+  SUPABASE_CLI_VERSION: '2.117.0'
 
 jobs:
   guard:
     name: Confirm the intent
     runs-on: ubuntu-latest
     steps:
-      - name: Check the confirmation phrase
+      - name: Check the confirmation phrase and the release name
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          RELEASE: ${{ inputs.release }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.confirm }}" != "DEPLOY-PRODUCTION" ]; then
-            echo "Confirmation phrase not given. Nothing was deployed."
+          if [ "${CONFIRM}" != "DEPLOY-PRODUCTION" ]; then
+            echo "::error::Confirmation phrase not given. Nothing was deployed."
+            exit 1
+          fi
+          if ! printf '%s' "${RELEASE}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::The release must be a version tag such as v1.4.0. Nothing was deployed."
             exit 1
           fi
 
@@ -58,11 +78,25 @@ jobs:
     # Holds the Production secrets and the required reviewer. The job stops
     # here until a person approves it.
     environment: production
+    env:
+      RELEASE: ${{ inputs.release }}
     steps:
       - uses: actions/checkout@v4
         with:
           # The tag that was tested on Staging, not whatever main happens to be.
-          ref: ${{ inputs.release }}
+          ref: refs/tags/${{ inputs.release }}
+          fetch-depth: 0
+
+      - name: Check the checkout is the release tag
+        run: |
+          set -euo pipefail
+          tagged="$(git rev-parse "refs/tags/${RELEASE}^{commit}")"
+          head="$(git rev-parse HEAD)"
+          if [ "${tagged}" != "${head}" ]; then
+            echo "::error::HEAD is not the ${RELEASE} tag. Nothing was deployed."
+            exit 1
+          fi
+          echo "Deploying ${RELEASE} at ${head}"
 
       - uses: pnpm/action-setup@v4
         with:
@@ -82,14 +116,110 @@ jobs:
           pnpm run typecheck
           pnpm run test:unit
 
+      # Everything the web deploy needs from Vercel is checked before the
+      # database is touched. The ids pin the Production project: without them
+      # the CLI links a project on its own, and with --yes it may create one.
+      # Separate names from Staging's, so a Production environment missing its
+      # own ids can never fall back to the repository-level Staging project.
+      - name: Check the Vercel project is pinned, and is not Staging's
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_PRODUCTION_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PRODUCTION_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_PRODUCTION_TOKEN }}
+          STAGING_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          for name in VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The Production value for ${name} is not set. Without it the Vercel CLI would pick or create a project by itself."
+              exit 1
+            fi
+          done
+          if [ -n "${STAGING_PROJECT_ID}" ] && [ "${VERCEL_PROJECT_ID}" = "${STAGING_PROJECT_ID}" ]; then
+            echo "::error::VERCEL_PRODUCTION_PROJECT_ID is the Staging project. Production needs its own Vercel project."
+            exit 1
+          fi
+
+      - name: Pull the Vercel project settings
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_PRODUCTION_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PRODUCTION_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_PRODUCTION_TOKEN }}
+        run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} pull --yes --environment=production --token "${VERCEL_TOKEN}"
+
+      # One source for the web build's configuration — the variables set in
+      # Vercel — and proof that it points at the same Production backend this
+      # run migrates and deploys.
+      - name: Check Vercel's variables agree with this run
+        env:
+          EXPECTED_SUPABASE_URL: ${{ secrets.PRODUCTION_SUPABASE_URL }}
+          EXPECTED_SUPABASE_ANON_KEY: ${{ secrets.PRODUCTION_SUPABASE_ANON_KEY }}
+          EXPECTED_API_BASE_URL: ${{ secrets.PRODUCTION_API_BASE_URL }}
+          STAGING_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+        run: |
+          set -euo pipefail
+          for name in EXPECTED_SUPABASE_URL EXPECTED_SUPABASE_ANON_KEY EXPECTED_API_BASE_URL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The Production secret behind ${name} is not set."
+              exit 1
+            fi
+          done
+          if [ -n "${STAGING_SUPABASE_URL}" ] && [ "${EXPECTED_SUPABASE_URL%/}" = "${STAGING_SUPABASE_URL%/}" ]; then
+            echo "::error::PRODUCTION_SUPABASE_URL is the Staging project."
+            exit 1
+          fi
+          env_file=.vercel/.env.production.local
+          if [ ! -f "${env_file}" ]; then
+            echo "::error::vercel pull wrote no ${env_file}."
+            exit 1
+          fi
+          value_of() {
+            sed -n "s/^$1=//p" "${env_file}" | head -n 1 | sed -e 's/^"//' -e 's/"$//'
+          }
+          check() {
+            local name="$1" expected="$2" actual
+            actual="$(value_of "${name}")"
+            if [ -z "${actual}" ]; then
+              echo "::error::${name} is not set in the Production environment of the Production Vercel project, or is marked Sensitive, which the CLI cannot read."
+              exit 1
+            fi
+            if [ "${actual}" != "${expected}" ]; then
+              echo "::error::${name} in Vercel differs from what this run expects. Fix the value in Vercel before deploying."
+              exit 1
+            fi
+            echo "${name} agrees"
+          }
+          # The API base URL is the `api` function itself (QA finding B1).
+          expected_api="${EXPECTED_SUPABASE_URL%/}/functions/v1/api"
+          if [ "${EXPECTED_API_BASE_URL%/}" != "${expected_api}" ]; then
+            echo "::error::PRODUCTION_API_BASE_URL must be PRODUCTION_SUPABASE_URL followed by /functions/v1/api."
+            exit 1
+          fi
+          check NEXT_PUBLIC_ARGAMAN_ENV production
+          check NEXT_PUBLIC_SUPABASE_URL "${EXPECTED_SUPABASE_URL}"
+          check NEXT_PUBLIC_SUPABASE_ANON_KEY "${EXPECTED_SUPABASE_ANON_KEY}"
+          check NEXT_PUBLIC_API_BASE_URL "${EXPECTED_API_BASE_URL}"
+
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: ${{ env.SUPABASE_CLI_VERSION }}
 
       - name: Link the Production project
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase link --project-ref "${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}"
+          PROJECT_REF: ${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}
+          STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PROJECT_REF}" ]; then
+            echo "::error::SUPABASE_PRODUCTION_PROJECT_REF is not set."
+            exit 1
+          fi
+          if [ -n "${STAGING_PROJECT_REF}" ] && [ "${PROJECT_REF}" = "${STAGING_PROJECT_REF}" ]; then
+            echo "::error::SUPABASE_PRODUCTION_PROJECT_REF is the Staging project."
+            exit 1
+          fi
+          supabase link --project-ref "${PROJECT_REF}"
 
       # What is about to be applied, printed before it is applied. A migration
       # nobody expected is the moment to cancel.
@@ -99,6 +229,8 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_PRODUCTION_DB_PASSWORD }}
         run: supabase migration list
 
+      # Migrations only. `db push` never runs supabase/seed.sql, and Production
+      # is never reset (QA finding H3).
       - name: Apply pending migrations
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -108,38 +240,45 @@ jobs:
       - name: Stamp the release
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}
         run: |
           supabase secrets set \
             ARGAMAN_ENV=production \
-            ARGAMAN_RELEASE="${{ inputs.release }}" \
-            --project-ref "${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}"
+            ARGAMAN_RELEASE="${RELEASE}" \
+            --project-ref "${PROJECT_REF}"
 
       - name: Deploy the Edge Functions
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          supabase functions deploy api \
-            --project-ref "${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}"
+          PROJECT_REF: ${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}
+        run: supabase functions deploy api --project-ref "${PROJECT_REF}"
 
       - name: Check readiness
+        env:
+          API_BASE_URL: ${{ secrets.PRODUCTION_API_BASE_URL }}
+          SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_PRODUCTION_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail
           status=$(curl -sS -o /tmp/ready.json -w '%{http_code}' \
-            -X GET "${{ secrets.PRODUCTION_API_BASE_URL }}/ready" \
-            -H "Authorization: Bearer ${{ secrets.SUPABASE_PRODUCTION_SERVICE_ROLE_KEY }}")
+            -X GET "${API_BASE_URL%/}/ready" \
+            -H "Authorization: Bearer ${SERVICE_ROLE_KEY}")
           echo "readiness responded ${status}"
           test "${status}" = "200"
 
-      - name: Build and deploy the Admin web
+      # Vercel's CI sequence: build with the Vercel CLI from the settings and
+      # variables pulled above, then deploy exactly that output. `--prebuilt`
+      # accepts only what `vercel build` produced; the old step ran `next build`
+      # and left it nothing to upload, and an unpinned `npx vercel` with no
+      # project ids could have linked or created a project on its own.
+      - name: Build and deploy the web application
         env:
-          NEXT_PUBLIC_ARGAMAN_ENV: production
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.PRODUCTION_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PRODUCTION_SUPABASE_ANON_KEY }}
-          NEXT_PUBLIC_API_BASE_URL: ${{ secrets.PRODUCTION_API_BASE_URL }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_PRODUCTION_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PRODUCTION_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_PRODUCTION_TOKEN }}
         run: |
-          pnpm --filter @argaman/admin-web run build
-          npx vercel deploy --prebuilt --prod --token "${VERCEL_TOKEN}" --yes
+          set -euo pipefail
+          npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} build --prod --token "${VERCEL_TOKEN}"
+          npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} deploy --prebuilt --prod --token "${VERCEL_TOKEN}"
 
       # Not a rollback plan, a rollback reminder. Forward-fix is the default for
       # the database because a down-migration may destroy rows that arrived
@@ -147,6 +286,8 @@ jobs:
       # this workflow against the previous tag. See docs/OPERATIONS.md §6.
       - name: Record what was deployed
         run: |
-          echo "Deployed ${{ inputs.release }} to production." >> "$GITHUB_STEP_SUMMARY"
-          echo "To roll back the functions and the web app, re-run this workflow" >> "$GITHUB_STEP_SUMMARY"
-          echo "against the previous tag. The database is forward-fix only." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Deployed ${RELEASE} to production."
+            echo "To roll back the functions and the web app, re-run this workflow"
+            echo "against the previous tag. The database is forward-fix only."
+          } >> "$GITHUB_STEP_SUMMARY"
