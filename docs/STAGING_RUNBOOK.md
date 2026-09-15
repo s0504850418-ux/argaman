@@ -145,6 +145,34 @@ throughout.
 | Auth → Sessions → Refresh token rotation | on |
 | Auth → URL Configuration → Site URL | **deferred to step 4** — it is the Vercel URL, which does not exist yet |
 
+**3e. Account links — invitations and password recovery.** **[OWNER]**, dashboard
+only, none of it a credential. Without these, an invited person cannot choose a
+password (QA finding B2). The web application handles the links at
+`/auth/confirm`; the mobile app handles none, so an invited technician opens the
+link in the phone's browser, chooses a password there, and signs in to the app
+with it.
+
+| Setting | Value |
+|---|---|
+| Auth → URL Configuration → Site URL | `https://argaman-admin-web.vercel.app` |
+| Auth → URL Configuration → Redirect URLs | add `https://argaman-admin-web.vercel.app/auth/confirm` |
+| Auth → Email Templates → **Invite user** → subject | `הזמנה למערכת ארגמן` |
+| Auth → Email Templates → **Invite user** → body | the whole of `supabase/templates/invite.html` |
+| Auth → Email Templates → **Reset password** → subject | `איפוס סיסמה למערכת ארגמן` |
+| Auth → Email Templates → **Reset password** → body | the whole of `supabase/templates/recovery.html` |
+| Auth → Providers → Email → Minimum password length | `8`, the same minimum the web page enforces |
+
+Both templates link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=…`.
+The stock templates put the tokens in a URL `#hash`, which a server-rendered
+application can never read; a link in that shape lands on a page that says so
+and offers a new link, never on /login.
+
+**[VERIFY]** after step 6, with a plus-addressed mailbox you control: invite a
+test address from the staff screen; the e-mail's link opens "בחירת סיסמה",
+saving a password lands in the right place for the role, and the same link
+opened a second time says it has expired or been used. Then "שכחתי סיסמה" on the
+sign-in page sends a reset link that does the same.
+
 **3b. Storage buckets.** `supabase/config.toml` describes buckets for the local
 stack only and is never applied to a hosted project, so both are created by
 hand. **Both private.** A public bucket would undo the whole signed-URL design.
@@ -234,7 +262,7 @@ time a job references one. Create it by hand only to add protection rules to it.
 
 | Secret | Value |
 |---|---|
-| `ARGAMAN_AUTH_REDIRECT_URL` | The Vercel URL. Where invitations and resets land |
+| `ARGAMAN_AUTH_REDIRECT_URL` | `https://argaman-admin-web.vercel.app/auth/confirm`. Where invitations and resets land; must be in the Redirect URLs of 3e |
 | `SENTRY_DSN` | Step 10. **Leave unset for now** — failures are logged and not reported |
 
 `ARGAMAN_ENV` and `ARGAMAN_RELEASE` are set by the pipeline itself; do not set
@@ -329,9 +357,10 @@ run.
 | `primary_account_owner` | Admin web → customer users → invite |
 | `site_employee` | ditto, with one site ticked |
 
-Every invitation sends a real e-mail and **the person sets their own password.
-Nothing in this system ever chooses one.** Use addresses you control;
-plus-addressing on one mailbox works and keeps them together.
+Every invitation sends a real e-mail and **the person sets their own password**,
+on the web page the link opens (`/auth/set-password`, step 3e). **Nothing in this
+system ever chooses one.** Use addresses you control; plus-addressing on one
+mailbox works and keeps them together.
 
 **[VERIFY]** Sign in as each of the six. Confirm each sees only what its role
 should: a technician sees no money, a site employee sees one site. On the web,

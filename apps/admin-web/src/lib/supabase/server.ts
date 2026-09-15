@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 
 import { publicEnv } from '@/lib/env';
+import { NO_REALTIME } from '@/lib/supabase/no-realtime';
 
 /**
  * The Supabase client for server components and server actions.
@@ -15,6 +16,7 @@ export async function createSupabaseServerClient() {
   const env = publicEnv();
 
   return createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+    realtime: NO_REALTIME,
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll: (cookiesToSet) => {

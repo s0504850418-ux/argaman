@@ -71,9 +71,12 @@ allowed_mime_types = [
 [auth]
 enabled = true
 site_url = "http://127.0.0.1:3000"
+# Account links (invitation, password recovery) land on the web application's
+# /auth/confirm and nowhere else. The mobile app handles no auth links, so no
+# app scheme is allowed here: a link sent to one would arrive nowhere.
 additional_redirect_urls = [
   "http://127.0.0.1:3000",
-  "argaman://",
+  "http://127.0.0.1:3000/auth/confirm",
 ]
 # Short access-token lifetime plus refresh-token rotation, so a stolen token is
 # useful for minutes rather than days (PRE_IMPLEMENTATION_CHECKLIST.md
@@ -84,15 +87,26 @@ refresh_token_reuse_interval = 10
 # Accounts are created by Argaman, never self-registered.
 enable_signup = false
 enable_anonymous_sign_ins = false
+# The same minimum the web application's set-password page enforces
+# (apps/admin-web/src/lib/auth-flow.ts), so the two cannot disagree.
+minimum_password_length = 8
 
 [auth.email]
 enable_signup = false
 double_confirm_changes = true
 enable_confirmations = true
 secure_password_change = true
-# Supabase enforces its own minimum; this is the policy ARGAMAN applies.
+# Both links carry a token hash to /auth/confirm rather than tokens in a URL
+# #hash, which a server-rendered application can never read (QA finding B2).
+# The hosted project needs the same two templates set in its dashboard; see
+# docs/STAGING_RUNBOOK.md.
 [auth.email.template.invite]
 subject = "הזמנה למערכת ארגמן"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.recovery]
+subject = "איפוס סיסמה למערכת ארגמן"
+content_path = "./supabase/templates/recovery.html"
 
 [auth.sms]
 enable_signup = false

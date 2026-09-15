@@ -2,8 +2,8 @@
  * A small, honest model of the Supabase Auth (GoTrue) server, for the real
  * supabase-js client to talk to in Node.
  *
- * It implements only the two endpoints the session tests exercise, and each
- * one does what Supabase documents it to do:
+ * It implements only the endpoints the tests exercise, and each one does what
+ * Supabase documents it to do:
  *
  *   * `POST /auth/v1/token?grant_type=refresh_token` — rotates a live refresh
  *     token into a new session, and refuses a revoked or unknown one with a
@@ -11,6 +11,16 @@
  *   * `POST /auth/v1/logout?scope=…` — `local` revokes the calling session,
  *     `global` revokes every session of the calling user, `others` every one
  *     but the caller's.
+ *   * `POST /auth/v1/verify` — exchanges an e-mailed token hash for a session,
+ *     once; a used, expired or unknown hash is a 403 `otp_expired`, which is
+ *     what Supabase answers for all three.
+ *   * `POST /auth/v1/recover` — always 200, whether or not the address has an
+ *     account; for one that does, a PKCE flow is opened for the challenge sent.
+ *   * `POST /auth/v1/token?grant_type=pkce` — exchanges that flow's code for a
+ *     session, only with the verifier whose S256 digest is the challenge.
+ *   * `PUT /auth/v1/user` — changes the password of the session's user;
+ *     refuses the same password (`same_password`) and a short one
+ *     (`weak_password`).
  *
  * What it is not: the real server. Everything a test proves with it is what
  * *our code and supabase-js* do given those documented answers. Whether the
@@ -22,6 +32,8 @@
  * supabase-js turns into an `AuthRetryableFetchError`. `outage = true` answers
  * 503 instead, the auth server's own retryable failure.
  */
+
+import { createHash } from 'node:crypto';
 
 import { createClient } from '@supabase/supabase-js';
 
@@ -119,7 +131,9 @@ function sessionIdFromJwt(jwt: string): string | null {
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    // Supabase Auth stamps its API version; supabase-js reads an error's `code`
+    // from the body only when this header says 2024-01-01 or later.
+    headers: { 'Content-Type': 'application/json', 'X-Supabase-Api-Version': '2024-01-01' },
   });
 }
 
@@ -131,7 +145,42 @@ export class FakeGoTrue {
   private readonly users = new Map<string, FakeUser>();
   private readonly sessions = new Map<string, ServerSession>();
   private readonly bannedUsers = new Set<string>();
+  private readonly passwords = new Map<string, string>();
+  private readonly emailLinks = new Map<
+    string,
+    { userId: string; type: string; expired: boolean; used: boolean }
+  >();
+  private readonly pkceFlows = new Map<
+    string,
+    { userId: string; challenge: string; method: string; used: boolean }
+  >();
+  /** Every reset request, as the mail server would have seen it. */
+  readonly recoveries: { email: string; redirectTo: string | null; authCode: string | null }[] = [];
   private counter = 0;
+
+  /** An account that exists, with a password (or none yet, as after an invitation). */
+  registerUser(user: FakeUser, password: string | null = null): void {
+    this.users.set(user.id, user);
+    if (password !== null) this.passwords.set(user.id, password);
+  }
+
+  passwordOf(userId: string): string | null {
+    return this.passwords.get(userId) ?? null;
+  }
+
+  /** The token hash an Invite or Reset Password e-mail would carry. */
+  issueEmailLink(user: FakeUser, type: string, options: { expired?: boolean } = {}): string {
+    this.users.set(user.id, user);
+    this.counter += 1;
+    const tokenHash = `hash-${String(this.counter)}-${type}`;
+    this.emailLinks.set(tokenHash, {
+      userId: user.id,
+      type,
+      expired: options.expired ?? false,
+      used: false,
+    });
+    return tokenHash;
+  }
 
   /** Signs a user in on "a device", returning what supabase-js would persist. */
   signIn(user: FakeUser, options: { expiresInSeconds?: number } = {}): StoredSessionJson {
@@ -183,10 +232,36 @@ export class FakeGoTrue {
     if (!this.online) return Promise.reject(new TypeError('Network request failed'));
     if (this.outage) return Promise.resolve(json(503, { msg: 'Service Unavailable' }));
 
+    const raw = typeof init?.body === 'string' ? init.body : '{}';
+    const bearer = new Headers(init?.headers).get('Authorization') ?? '';
+    const jwt = bearer.replace(/^Bearer\s+/i, '');
+
     if (method === 'POST' && url.pathname === '/auth/v1/token') {
-      const raw = typeof init?.body === 'string' ? init.body : '{}';
+      if (url.searchParams.get('grant_type') === 'pkce') {
+        const body = JSON.parse(raw) as { auth_code?: string; code_verifier?: string };
+        return Promise.resolve(this.exchangePkce(body.auth_code ?? '', body.code_verifier ?? ''));
+      }
       const body = JSON.parse(raw) as { refresh_token?: string };
       return Promise.resolve(this.refresh(body.refresh_token ?? ''));
+    }
+
+    if (method === 'POST' && url.pathname === '/auth/v1/verify') {
+      const body = JSON.parse(raw) as { token_hash?: string; type?: string };
+      return Promise.resolve(this.verify(body.token_hash ?? '', body.type ?? ''));
+    }
+
+    if (method === 'POST' && url.pathname === '/auth/v1/recover') {
+      const body = JSON.parse(raw) as {
+        email?: string;
+        code_challenge?: string;
+        code_challenge_method?: string;
+      };
+      return Promise.resolve(this.recover(body, url.searchParams.get('redirect_to')));
+    }
+
+    if (method === 'PUT' && url.pathname === '/auth/v1/user') {
+      const body = JSON.parse(raw) as { password?: string };
+      return Promise.resolve(this.updatePassword(jwt, body.password ?? ''));
     }
 
     if (method === 'POST' && url.pathname === '/auth/v1/logout') {
@@ -197,6 +272,95 @@ export class FakeGoTrue {
 
     return Promise.resolve(json(404, { msg: `not modelled: ${method} ${url.pathname}` }));
   };
+
+  private openSession(userId: string): ServerSession {
+    this.counter += 1;
+    const session: ServerSession = {
+      id: `session-${String(this.counter)}`,
+      userId,
+      refreshToken: `refresh-${String(this.counter)}-${userId}`,
+      revoked: false,
+    };
+    this.sessions.set(session.id, session);
+    return session;
+  }
+
+  private verify(tokenHash: string, type: string): Response {
+    const link = this.emailLinks.get(tokenHash);
+    if (link === undefined || link.used || link.expired || link.type !== type) {
+      return json(403, {
+        code: 'otp_expired',
+        error_code: 'otp_expired',
+        msg: 'Email link is invalid or has expired',
+      });
+    }
+    link.used = true;
+    return json(200, this.sessionJson(this.openSession(link.userId), 3600));
+  }
+
+  private recover(
+    body: { email?: string; code_challenge?: string; code_challenge_method?: string },
+    redirectTo: string | null,
+  ): Response {
+    const user = [...this.users.values()].find((candidate) => candidate.email === body.email);
+    let authCode: string | null = null;
+    if (user !== undefined && body.code_challenge !== undefined) {
+      this.counter += 1;
+      authCode = `code-${String(this.counter)}`;
+      this.pkceFlows.set(authCode, {
+        userId: user.id,
+        challenge: body.code_challenge,
+        method: body.code_challenge_method ?? 'plain',
+        used: false,
+      });
+    }
+    this.recoveries.push({ email: body.email ?? '', redirectTo, authCode });
+    // The same answer for every address: this endpoint must not say which exist.
+    return json(200, {});
+  }
+
+  private exchangePkce(authCode: string, verifier: string): Response {
+    const flow = this.pkceFlows.get(authCode);
+    if (flow === undefined || flow.used) {
+      return json(404, {
+        code: 'flow_state_not_found',
+        msg: 'invalid flow state, no valid flow state found',
+      });
+    }
+    const digest =
+      flow.method === 's256' ? createHash('sha256').update(verifier).digest('base64url') : verifier;
+    if (digest !== flow.challenge) {
+      return json(400, {
+        code: 'bad_code_verifier',
+        msg: 'code challenge does not match previously saved code verifier',
+      });
+    }
+    flow.used = true;
+    return json(200, this.sessionJson(this.openSession(flow.userId), 3600));
+  }
+
+  private updatePassword(jwt: string, password: string): Response {
+    const sessionId = sessionIdFromJwt(jwt);
+    const session = sessionId === null ? undefined : this.sessions.get(sessionId);
+    if (session === undefined || session.revoked) {
+      return json(401, { code: 'session_not_found', msg: 'Session not found' });
+    }
+    if (this.passwords.get(session.userId) === password) {
+      return json(422, {
+        code: 'same_password',
+        msg: 'New password should be different from the old password.',
+      });
+    }
+    if (password.length < 8) {
+      return json(422, {
+        code: 'weak_password',
+        msg: 'Password should be at least 8 characters.',
+        weak_password: { reasons: ['length'] },
+      });
+    }
+    this.passwords.set(session.userId, password);
+    return json(200, this.sessionJson(session, 3600).user);
+  }
 
   private refresh(refreshToken: string): Response {
     const session = [...this.sessions.values()].find((s) => s.refreshToken === refreshToken);

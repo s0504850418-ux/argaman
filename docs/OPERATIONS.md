@@ -163,7 +163,7 @@ first thing to do once Staging exists.
 | Supabase anon key | Project settings; committed to app config per environment | Every client, by design. Security comes from RLS, not from hiding it |
 | Database connection URL | Supabase project secrets; CI secret for migrations | Edge Functions, and the deploy pipeline |
 | Sentry DSN | Supabase project secrets | Edge Functions. Absent, failures are logged and not reported |
-| `ARGAMAN_AUTH_REDIRECT_URL` | Supabase project secrets | Edge Functions. Not a secret — where an invitation or a reset link lands. Absent, Supabase uses the project Site URL |
+| `ARGAMAN_AUTH_REDIRECT_URL` | Supabase project secrets | Edge Functions. Not a secret — `<web URL>/auth/confirm`, where an invitation or a reset link lands. Absent, Supabase uses the project Site URL |
 | WhatsApp / SMS / e-mail / push credentials | Supabase project secrets, per project | The notification adapters. **None exists today** |
 | GitHub Actions deploy credentials | GitHub repository secrets | The pipeline only |
 | Local development values | `.env.local`, git-ignored | The developer's machine |

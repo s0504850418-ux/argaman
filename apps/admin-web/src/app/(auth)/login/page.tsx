@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { createSupabaseServerClient } from '@/lib/supabase/server';
@@ -89,6 +90,12 @@ export default async function LoginPage({
         >
           כניסה
         </button>
+
+        <p className="text-center text-sm">
+          <Link href="/auth/forgot-password" className="underline">
+            שכחתי סיסמה
+          </Link>
+        </p>
       </form>
     </main>
   );

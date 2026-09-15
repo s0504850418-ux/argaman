@@ -144,7 +144,7 @@ Edge Function reads them at runtime:
 
 | Secret | Value |
 |---|---|
-| `ARGAMAN_AUTH_REDIRECT_URL` | The Vercel Staging URL. Where invitations and resets land |
+| `ARGAMAN_AUTH_REDIRECT_URL` | `<web URL>/auth/confirm`. Where invitations and resets land; the Invite and Reset Password templates must be the ones in `supabase/templates/` (STAGING_RUNBOOK.md step 3e) |
 | `SENTRY_DSN` | §8. Absent, failures are logged and not reported |
 
 `ARGAMAN_ENV` and `ARGAMAN_RELEASE` are set by the pipeline itself.

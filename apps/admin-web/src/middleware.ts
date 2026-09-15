@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
+import { isPublicPath } from '@/lib/auth-flow';
+import { NO_REALTIME } from '@/lib/supabase/no-realtime';
+
 /**
  * Refreshes the Supabase session on every request and keeps unauthenticated
  * callers out of the application.
@@ -16,6 +19,7 @@ export async function middleware(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
     {
+      realtime: NO_REALTIME,
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll: (cookiesToSet) => {
@@ -31,7 +35,10 @@ export async function middleware(request: NextRequest) {
 
   const { data } = await supabase.auth.getUser();
 
-  if (data.user === null && !request.nextUrl.pathname.startsWith('/login')) {
+  // The sign-in page and the account-link pages must be reachable without a
+  // session: an invited person arrives with none, and used to be sent to
+  // /login with no password to type (QA finding B2). Exact paths, not prefixes.
+  if (data.user === null && !isPublicPath(request.nextUrl.pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     return NextResponse.redirect(url);
