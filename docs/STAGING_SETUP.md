@@ -174,7 +174,8 @@ applies migrations only. Staging data is loaded once, by hand, with
 `supabase db reset --linked` **only** on a project that holds nothing worth
 keeping — it drops everything. Safer for a project already in use: run
 `supabase/seed.sql` through the SQL editor, which is written to be idempotent
-(`on conflict do nothing` throughout).
+(`on conflict do nothing` throughout). The seed's identities have no password,
+so a seeded Staging holds no login anybody can read in this repository.
 
 ---
 
@@ -185,7 +186,7 @@ by inserting rows — that exercises the identity boundary at the same time.
 
 | Role | Created by |
 |---|---|
-| `owner_admin` | The first one is the exception: no account exists to invite it, so it is created in the Supabase Auth dashboard and given its `employees` row through the SQL editor |
+| `owner_admin` | The first one is the exception: no account exists to invite it, so it is invited from the Supabase Auth dashboard, chooses its own password through the e-mailed link, and is given its role with `supabase/bootstrap/owner-admin.sql` (STAGING_RUNBOOK.md step 8a) |
 | `office_staff` | `POST /employees/invite`, from the Admin web staff screen |
 | `senior_technician` | ditto |
 | `technician` | ditto |

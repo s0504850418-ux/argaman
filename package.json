@@ -26,6 +26,7 @@
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
+    "db:local-logins": "node scripts/local-logins.mjs",
     "db:migration": "supabase migration new",
     "db:lint": "supabase db lint",
     "verify": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build"

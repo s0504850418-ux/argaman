@@ -335,6 +335,17 @@ migrations only.
 - Safer on a project already in use: paste `supabase/seed.sql` into the SQL
   editor. It is written to be idempotent, `on conflict do nothing` throughout.
 
+**The seed creates nobody who can sign in.** Its nine fictional identities —
+`owner@argaman.test` among them — have no password, so neither command leaves a
+login anybody could read in this repository (QA finding H3). They exist to own
+the fake visits and tickets. Real sign-in on Staging is only ever the accounts
+of step 8, each with a password its person chose. (`pnpm db:local-logins` gives
+the seeded identities a password on a developer's own machine; it refuses any
+database that is not local.)
+
+**[VERIFY]** In Authentication → Users, none of the `.test` identities can sign
+in: "Sign in" with `owner@argaman.test` and any password is refused.
+
 **[VERIFY]** The four seeded plan templates are present and each carries an
 `sos_hourly_rate` of 400, 400, 300 or 200. That confirms the confirmed pricing
 rule reached the hosted database.
@@ -350,7 +361,7 @@ run.
 
 | Role | How |
 |---|---|
-| `owner_admin` | **The bootstrap exception.** No account exists to invite it, so create the user in the Supabase Auth dashboard and give it an `employees` row through the SQL editor |
+| `owner_admin` | **The bootstrap exception**, below. No account exists yet that could invite it |
 | `office_staff` | Admin web → staff screen → invite |
 | `senior_technician` | ditto |
 | `technician` | ditto |
@@ -361,6 +372,27 @@ Every invitation sends a real e-mail and **the person sets their own password**,
 on the web page the link opens (`/auth/set-password`, step 3e). **Nothing in this
 system ever chooses one.** Use addresses you control; plus-addressing on one
 mailbox works and keeps them together.
+
+**8a. The first owner_admin.** **[OWNER]**, dashboard only, no credential in
+any file:
+
+1. Authentication → Users → **Invite user**, with the owner's own address.
+2. Open the e-mail on that mailbox and choose a password on the page it opens
+   (`/auth/set-password`, step 3e). Until the next step the screens show
+   "לא מזוהה" and every request is refused — expected, the identity has no role
+   yet.
+3. Copy `supabase/bootstrap/owner-admin.sql` into the SQL editor. Replace
+   `REPLACE_WITH_OWNER_EMAIL` and `REPLACE_WITH_OWNER_FULL_NAME`, and nothing
+   else. Run it once.
+
+The script attaches an active `owner_admin` row to that invited identity and
+writes an `employee.bootstrapped` audit entry. It refuses, changing nothing, if
+the placeholders are still there, if no Auth user has the address, or if the
+address already belongs to an employee or a customer user. Do not save the
+edited copy anywhere.
+
+**[VERIFY]** Sign in as that owner: the staff screens open. Then invite the
+other five from inside the application, as the table says.
 
 **[VERIFY]** Sign in as each of the six. Confirm each sees only what its role
 should: a technician sees no money, a site employee sees one site. On the web,

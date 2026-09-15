@@ -206,6 +206,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'device_token.registered': 'רישום מכשיר להתראות',
   'device_token.revoked': 'ביטול מכשיר להתראות',
   'employee.invited': 'הזמנת עובד',
+  'employee.bootstrapped': 'הקמת מנהל ראשון לסביבה',
   'customer_user.invited': 'הזמנת משתמש לקוח',
   'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
   'sos.assigned': 'שיוך טכנאי לקריאת חירום',

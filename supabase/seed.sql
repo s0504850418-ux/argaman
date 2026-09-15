@@ -4,9 +4,21 @@
 -- the real application, by owner_admin onboarding real customers
 -- (PRE_IMPLEMENTATION_CHECKLIST.md section 5).
 --
--- Everything below is fictional. The shared password is deliberately obvious
--- so nobody mistakes a seeded account for a real one; it only ever exists in a
--- local or staging database.
+-- Everything below is fictional, and **no seeded identity has a password**.
+--
+-- This file is the one `[db.seed]` names in config.toml, so it runs on a local
+-- `supabase db reset` and on `supabase db reset --linked` alike — against
+-- Staging too. It used to give all nine identities one shared password written
+-- here, owner_admin included: a Staging reset would have produced an
+-- administrator anyone could sign in as by reading the repository (QA finding
+-- H3). The identities now exist so the fictional staff and customers have
+-- someone to belong to, and none of them can be signed into. Their addresses
+-- are under the reserved .test domain, so no reset link can reach them either.
+--
+-- Signing in locally: `pnpm db:local-logins` gives these identities a password
+-- on a local database only, and prints it once. Staging accounts are real ones,
+-- created through the invitation flow; the first owner_admin is attached with
+-- supabase/bootstrap/owner-admin.sql. See docs/STAGING_RUNBOOK.md step 8.
 --
 -- The script is idempotent: fixed UUIDs plus ON CONFLICT DO NOTHING, so
 -- re-running it after a partial reset does not duplicate anything.
@@ -16,7 +28,6 @@
 -- ---------------------------------------------------------------------------
 do $$
 declare
-  seed_password text := 'argaman-dev-password';
   people jsonb := jsonb_build_array(
     jsonb_build_object('id', '00000000-0000-4000-8000-000000000001', 'email', 'owner@argaman.test'),
     jsonb_build_object('id', '00000000-0000-4000-8000-000000000002', 'email', 'office@argaman.test'),
@@ -42,7 +53,8 @@ begin
       'authenticated',
       'authenticated',
       person ->> 'email',
-      crypt(seed_password, gen_salt('bf')),
+      -- No password. Nothing in this file may make an identity sign-in-able.
+      null,
       now(),
       '{"provider":"email","providers":["email"]}'::jsonb,
       '{}'::jsonb

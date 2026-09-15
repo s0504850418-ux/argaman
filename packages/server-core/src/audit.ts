@@ -53,6 +53,8 @@ export const AUDIT_ACTIONS = {
   DEVICE_TOKEN_REGISTERED: 'device_token.registered',
   DEVICE_TOKEN_REVOKED: 'device_token.revoked',
   EMPLOYEE_INVITED: 'employee.invited',
+  /** The first owner_admin of an environment, attached by supabase/bootstrap/owner-admin.sql. */
+  EMPLOYEE_BOOTSTRAPPED: 'employee.bootstrapped',
   CUSTOMER_USER_INVITED: 'customer_user.invited',
   PASSWORD_RESET_SENT: 'identity.password_reset_sent',
   SOS_ASSIGNED: 'sos.assigned',

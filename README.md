@@ -51,7 +51,8 @@ packages/
 supabase/
   migrations/        The single source of schema truth
   functions/         Edge Functions — the business-logic-sensitive API surface
-  seed.sql           Development and staging fixtures. Never runs against production
+  seed.sql           Development and staging fixtures, with no password. Never runs against production
+  bootstrap/         The one-off SQL that gives a new environment its first owner_admin
 tests/               Integration, permission-matrix, state-machine and offline suites
 docs/                The frozen specification
 ```
@@ -75,7 +76,12 @@ Start the local backend, which applies every migration and the seed data:
 ```bash
 pnpm db:start
 pnpm db:reset
+pnpm db:local-logins   # local only: gives the seeded accounts a password, printed once
 ```
+
+The seed itself sets no password, because the same file seeds Staging.
+`db:local-logins` generates one (or takes `ARGAMAN_LOCAL_PASSWORD`, 12+
+characters) and refuses any database that is not on this machine.
 
 Then run whichever surface you are working on:
 
