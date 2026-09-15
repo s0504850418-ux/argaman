@@ -58,6 +58,22 @@ An item can carry two marks. Most owner actions unblock an automatable one.
 
 Exact values and the reason behind each in `STAGING_SETUP.md` §2.
 
+### 2a. Corrections from the 2026-09-15 QA round
+
+Every one is a dashboard value, and none is a secret to paste anywhere. They are
+listed because values configured before that round may not match.
+
+| Item | Status |
+|---|---|
+| GitHub secret `STAGING_API_BASE_URL` and Vercel `NEXT_PUBLIC_API_BASE_URL` are the project URL followed by **`/functions/v1/api`** — the `api` function, not `/functions/v1` | **REQUIRES OWNER ACTION** — check both; the deploy workflow refuses the wrong shape before touching the database (QA B1) |
+| Auth → URL Configuration: Site URL the Vercel URL; Redirect URLs include `<Vercel URL>/auth/confirm` | **REQUIRES OWNER ACTION** (runbook 3e, QA B2) |
+| Auth → Email Templates: **Invite user** and **Reset password** bodies replaced with `supabase/templates/invite.html` and `recovery.html` | **REQUIRES OWNER ACTION** (runbook 3e). The stock templates put the token in a URL fragment the web app cannot read |
+| Auth → minimum password length 8 | **REQUIRES OWNER ACTION** (runbook 3e) |
+| Auth → access token expiry **1800** seconds, not 3600 | **REQUIRES OWNER ACTION** if it was set to 3600 (runbook 3a, QA low 4) |
+| Supabase function secret `ARGAMAN_AUTH_REDIRECT_URL` = `<Vercel URL>/auth/confirm` | **REQUIRES OWNER ACTION**, before the first invitation |
+| Supabase function secret `ALLOWED_ORIGIN` | **Leave unset.** No browser calls the API (QA low 1) |
+| The first `owner_admin`: invite from the dashboard, the person chooses a password, then `supabase/bootstrap/owner-admin.sql` | **BLOCKED** by the first deploy (runbook 8a). The seed creates no login (QA H3) |
+
 ---
 
 ## 3. Supabase Production

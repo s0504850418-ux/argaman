@@ -1,7 +1,7 @@
 # ARGAMAN — Testing status
 
 A complete testing record, so a new session does not have to reconstruct one
-from logs. Last full run: **2026-09-14**, `pnpm run verify` exit 0.
+from logs. Last full run: **2026-09-15**, `pnpm run verify` exit 0.
 
 ---
 
@@ -25,9 +25,9 @@ is committed without it.
 
 | | |
 |---|---|
-| Test files | **74** |
-| Tests | **1,974** |
-| Last green run | 2026-09-14 |
+| Test files | **92** |
+| Tests | **2,187** |
+| Last green run | 2026-09-15 |
 | Suites failing | none |
 | Suites skipped | none |
 
@@ -35,11 +35,33 @@ Files by suite:
 
 | Suite | Files | Location |
 |---|---|---|
-| unit | 13 + 15 co-located in `packages/*/src` | `tests/unit`, `packages/*/src/**/*.test.ts` |
-| statemachine | 2 | `tests/state-machines` |
-| integration | 34 | `tests/integration` |
-| permissions | 2 | `tests/permissions` |
-| offline | 1 | `tests/offline` |
+| unit | 26 + 19 co-located in `packages/*/src` — 986 tests | `tests/unit`, `packages/*/src/**/*.test.ts` |
+| statemachine | 2 — 159 tests | `tests/state-machines` |
+| integration | 40 — 817 tests | `tests/integration` |
+| permissions | 3 — 197 tests | `tests/permissions` |
+| offline | 2 — 28 tests | `tests/offline` |
+
+---
+
+## Checks outside the suite, 2026-09-15
+
+Run by hand during the QA fix round. **PASS** means it ran and passed here;
+**NOT EXECUTED** means it did not run at all, and says why.
+
+| Check | Result |
+|---|---|
+| `pnpm install --frozen-lockfile` | PASS |
+| `npx expo install --check` (mobile) | PASS — "Dependencies are up to date" |
+| `npx expo export --platform android` (mobile) | PASS — one Hermes bundle; also part of the mobile `build` script |
+| `expo config --type introspect` | PASS — `expo.sqlite.useSQLCipher` still true |
+| `deno check` on `supabase/functions/api` (Deno 2.5.6, the function's import map) | PASS, after fixing the one type error it found |
+| `deno lint` on the function | PASS, after removing two needless `async` |
+| `actionlint` 1.7.7 on every workflow | PASS. shellcheck was not installed, so the shell inside `run:` blocks was not linted by it |
+| Supabase CLI 2.117.0 reading `supabase/config.toml` | PASS, with one warning: `[inbucket]` is deprecated for `[local_smtp]`. Left as is: renaming it could not be tried without Docker |
+| `supabase db lint`, `supabase start` | **NOT EXECUTED** — both need Docker, which this machine does not have. CI runs `supabase start` |
+| `pnpm audit --audit-level high` | PASS. One **moderate** remains: `decode-uri-component` 0.2.2 through expo-router's `query-string@7`, which requires it as CommonJS; every patched version is ESM-only, so forcing it would break URL parsing in the app at runtime. No ignore rule was added |
+| Playwright | **NOT EXECUTED** — the suite targets a deployed Staging with real accounts; nothing is deployed |
+| Maestro | **NOT EXECUTED** — no Maestro flows exist in the repository, and there is no device or emulator here |
 
 ---
 

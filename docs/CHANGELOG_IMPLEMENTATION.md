@@ -11,6 +11,55 @@ and are not the same event.
 
 ---
 
+## 2026-09-15
+
+### QA fix round: B1, B2, H1–H3, M1–M7 and ten lows
+
+| | |
+|---|---|
+| **Commits** | From `2a420b1` (M1) to the documentation commit that carries this entry; one or more per finding, run `git log --oneline db6782c..` |
+| **Type** | Defect fixes and missing flows from a QA review: two blockers, three high, seven medium, ten low |
+| **Tests** | 74 files / 1,974 tests before, **92 files / 2,187 tests** after, all passing. New suites include `auth-invite-recovery`, `staging-bootstrap`, `overage-client-flow`, `sos-field-flow`, `rls-remaining-tables`, `offline/custody`, `offline-reconciliation`, `deploy-workflows`, `harness-exit-code` |
+| **Migration change** | Two, both additive: `20260915100000_offline_reconciliation` (the office queue for unsent offline work) and `20260915110000_extensions_out_of_public` |
+| **API change** | Additive only: `POST /offline-reconciliation`, `GET /offline-reconciliation`, `POST /offline-reconciliation/:id/resolve`. Creating an overage now checks a technician's work is their own. CORS no longer answers `*` |
+| **Business rules changed** | **No new rule.** Four implementations brought in line with rules already written down: a technician may raise an overage only on their own work (the matrix note); an escalated SOS is picked up by a senior technician, not reclaimed by the technician who escalated it (STATE_MACHINES §3); an SOS is billed for its measured duration, not a duration rounded to the minute (DECISIONS §1); unsent offline work is sealed or handed to the office rather than wiped (OFFLINE_SYNC_SPEC §7, DECISIONS §23) |
+
+- **B1.** The API base URL is `<project>/functions/v1/api`; the function also
+  stripped the wrong prefix. Both env schemas refuse the old shape, and the
+  Staging workflow checks the secret before the database.
+- **B2.** Invitation and recovery links land on `/auth/confirm`, which verifies
+  the token or exchanges the code and opens `/auth/set-password`; a forgotten
+  password page; Hebrew errors with no user enumeration; Hebrew templates. The
+  mobile app handles no links: an invited technician chooses a password in the
+  browser.
+- **H1.** Every mobile dependency on Expo SDK 57; the mobile build script runs
+  typecheck, `expo install --check` and an Android export.
+- **H2.** `createOverage`, and a form on the web ticket, visit and SOS screens
+  and the field ticket, visit and SOS screens; live-only on the phone.
+- **H3.** The seed creates identities with no password; `pnpm db:local-logins`
+  sets one locally only; `supabase/bootstrap/owner-admin.sql` attaches the
+  first owner_admin.
+- **M1, M7.** A failing test fails the embedded run; no database is dropped
+  mid-run.
+- **M2.** The finance screen states how SOS is billed.
+- **M3.** Field SOS list and detail screens, every action live-only and offered
+  by the same rules the server runs.
+- **M4.** RLS tests for fourteen tables, reads and writes.
+- **M5.** Sealed unsent work per person, explicit discard, hand-over to
+  `/reconciliation`.
+- **M6.** `deploy-production.yml` uses the pinned `vercel pull` / `build` /
+  `deploy --prebuilt` sequence with Production-only project ids.
+- **Lows.** CORS without a wildcard; malformed API bodies as
+  `MALFORMED_RESPONSE`; extensions out of `public`; 1800 s token lifetime in
+  the documents; `proxy.ts`; exact SOS duration; Jerusalem-day purge;
+  vitest 4.1.11 and uuid 11.1.1 under xcode (one moderate advisory remains, with
+  its reason in `TESTING_STATUS.md`); Hebrew error pages; transient refresh
+  failures no longer sign a technician out.
+- Also found and fixed on the way: `deno check` failed on the function, and two
+  `deno lint` problems.
+
+---
+
 ## 2026-09-14
 
 ### Eight QA findings, D1 to D8

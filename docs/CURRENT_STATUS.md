@@ -1,6 +1,6 @@
 # ARGAMAN — Current status
 
-Last updated: **2026-09-13**. This file records what is true today, not what is
+Last updated: **2026-09-15**. This file records what is true today, not what is
 planned. If it disagrees with a chat log, this file wins.
 
 ---
@@ -29,13 +29,13 @@ POSTGRES.
 
 | | |
 |---|---|
-| Test files | **74** |
-| Tests | **1,974** |
-| `pnpm run verify` | **exit 0**, 2026-09-14 |
-| Latest clean commit | The CI fix after `98adda2`, which the numbers above were measured at; run `git log -1` |
+| Test files | **92** |
+| Tests | **2,187** |
+| `pnpm run verify` | **exit 0**, 2026-09-15 |
+| Latest clean commit | The end of the 2026-09-15 QA fix round, which the numbers above were measured at; run `git log -1` |
 | Current branch | `main` |
 | GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private. `git status -sb` says whether anything is local only |
-| Migrations | 19, applied from zero on every test run |
+| Migrations | 21, applied from zero on every test run |
 | Working tree | clean, apart from three untracked review copies (`docs/ERD (2).md`, `docs/PRE_IMPLEMENTATION_CHECKLIST (2).md`, `docs/STATE_MACHINES (2).md`) kept until the owner has reviewed the reconciliation diff, and the owner's own untracked `docs/argaman-site-refined-v4.html`, left as found |
 
 `pnpm run verify` is format check, lint, typecheck, the full test suite and a
@@ -140,6 +140,8 @@ before serious external demos. The interface today is deliberately plain.
 |---|---|
 | Supabase Staging configured, Vercel project created, nine deploy secrets set — confirmed by the owner 2026-09-14 | Not blockers any more |
 | `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` not yet GitHub secrets | The first Staging deploy: the fixed web step pins the Vercel project with them |
+| Staging values the 2026-09-15 QA round changed: `STAGING_API_BASE_URL` and Vercel's `NEXT_PUBLIC_API_BASE_URL` must end in `/functions/v1/api`; the account-link settings, templates and 1800 s token lifetime (`EXTERNAL_SETUP_CHECKLIST.md` §2a) | The first Staging deploy (the workflow refuses a base URL of the wrong shape) and the invitation flow |
+| A Production Vercel project and the Production-only secrets `deploy-production.yml` names | Production only. Not now |
 | No Sentry project | Error reporting. Failures are logged and not reported |
 | No Expo account | `eas.json` cannot be written; it needs the project id Expo assigns. The mobile build, and Maestro |
 | No Apple Developer or Google Play account | Distribution of the mobile app |
@@ -161,8 +163,9 @@ In order. Each is blocked by the one above it. Full instructions in
    - ~~Next, Claude: the temporary-CRM import contract and importer~~ — **done 2026-09-14**, commit `9a7050d`. The owner builds the Airtable base to `TEMP_CRM_IMPORT_CONTRACT.md` §7; the import itself runs against Staging
 4. ~~Create the Vercel project~~ — **done**, `argaman-admin-web`, confirmed 2026-09-14
 5. Put the deploy secrets into GitHub — nine **done**; **add `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`** ← the current next action. `ARGAMAN_AUTH_REDIRECT_URL` into Supabase before step 7
+   - **And the corrections from the 2026-09-15 QA round**, all dashboard values, none a secret to paste anywhere: the API base URL shape, the account-link settings and templates, the token lifetime (`EXTERNAL_SETUP_CHECKLIST.md` §2a)
 6. Approve the first Staging deploy
-7. Create the six test accounts, one per role
+7. Create the six test accounts, one per role — the first `owner_admin` by invitation plus `supabase/bootstrap/owner-admin.sql` (`STAGING_RUNBOOK.md` step 8a); the seed creates no login
 8. Run Playwright against Staging
 9. Perform the restore drill
 10. Create the Sentry project
@@ -174,6 +177,7 @@ In order. Each is blocked by the one above it. Full instructions in
 
 | Date | Change |
 |---|---|
+| 2026-09-15 | QA fix round, every finding: the API base URL is the `api` function and the function finds its route (B1); invitations and password recovery work on the web (B2); Expo SDK 57 alignment (H1); overages raised from web and phone (H2); no password in the seed that also seeds Staging, and a safe owner_admin bootstrap (H3); the embedded harness exit code and the provisioning flake (M1, M7); SOS billing copy (M2); SOS worked from the field app (M3); RLS tests for fourteen more tables (M4); unsent offline work never silently discarded, with an office reconciliation queue (M5); the Production Vercel sequence (M6); ten lows. Two migrations added. Nothing deployed; `git status -sb` says whether it is pushed |
 | 2026-09-14 | CI's first run on GitHub fixed. The harness now bootstraps Supabase's `auth` surface into every fresh test database, not only embedded ones, and asserts it; the dependency audit's two HIGH `image-size` advisories are gone with an in-range Metro 0.87.0 → 0.87.1 lockfile update, Metro having dropped the package |
 | 2026-09-14 | Eight QA findings fixed. An expired token offline no longer signs a technician out, and the ordinary sign-out is this device only (`3311b5f`); the offline database is keyed with a keystore-held key and bound to its owner (`134eca7`); the importer confirms once, the nav follows the matrix, the CRM-era tables are in the permissions suite (`cf4b583`); documentation and config drift corrected. Not pushed |
 | 2026-09-14 | The one-time import path from the temporary CRM: the contract, the CSV importer with a recorded dry run and an all-or-nothing confirmation, external identity on leads and activities, `/crm/import` for management. Commit `9a7050d` |

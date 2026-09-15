@@ -300,7 +300,7 @@ The pipeline then does this, in this order, for these reasons:
 | # | What | Why here |
 |---|---|---|
 | 0 | Pin the Vercel project, pull its Production settings, and check its four variables agree with the GitHub secrets | Before anything touches Staging, so a Vercel mistake stops the run with the database untouched |
-| 1 | `supabase db push` — 19 migrations onto an empty hosted database | **The single most valuable thing Staging proves.** They have only ever been applied by the test harness |
+| 1 | `supabase db push` — 21 migrations onto an empty hosted database | **The single most valuable thing Staging proves.** They have only ever been applied by the test harness |
 | 2 | Stamp `ARGAMAN_ENV=staging` and `ARGAMAN_RELEASE=<commit>` | So a report names the build it came from |
 | 3 | Deploy the `api` Edge Function | After the migrations, because the function is written against the schema |
 | 4 | `GET /ready` | A 200 means the function started and reached the database. Fails here rather than leaving a broken deploy for whoever opens the site next |
@@ -318,7 +318,7 @@ which cannot exist until step 8. Read the `deploy` job only. The pipeline is
 green for real after step 8.
 
 **[VERIFY]** Confirm in the Supabase dashboard that the tables exist and that
-`supabase_migrations.schema_migrations` lists **19 distinct versions**. This is
+`supabase_migrations.schema_migrations` lists **21 distinct versions**. This is
 the check that the version-collision fix worked in the one place it mattered.
 
 ---

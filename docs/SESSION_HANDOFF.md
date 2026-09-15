@@ -60,7 +60,7 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
   §18–19) and the four business rules from the owner's document review are
   ported (§14–17). The one-mobile-app merge (`9ac7b25`) and the customer web
   portal (`2fe0aaf`) both landed on 2026-09-14, verify green.
-- **74 test files, 1,974 tests, `pnpm run verify` green** as of 2026-09-14.
+- **92 test files, 2,187 tests, `pnpm run verify` green** as of 2026-09-15, after the QA fix round (`CHANGELOG_IMPLEMENTATION.md`, 2026-09-15).
 - **Latest clean commit:** see `git log -1`. Working tree should be clean.
 - **READY FOR STAGING: yes. READY FOR PRODUCTION: no.**
 - **Nothing has ever run outside this machine.** No hosted project, no browser,
