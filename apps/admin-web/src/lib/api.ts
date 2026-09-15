@@ -8,7 +8,7 @@ import { currentAccessToken } from '@/lib/supabase/server';
  *
  * Every page reads through this, so the browser never talks to the API
  * directly and the access token never leaves the server. The token is fetched
- * per request rather than captured, because the middleware may have refreshed
+ * per request rather than captured, because the proxy may have refreshed
  * it since the last one.
  */
 export function serverApiClient(): ApiClient {

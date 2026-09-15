@@ -3,7 +3,7 @@
  * password is lost.
  *
  * QA finding B2: an invited person followed the e-mailed link and was sent to
- * /login, with no password to type and no way to choose one. The middleware
+ * /login, with no password to type and no way to choose one. The proxy
  * redirected every request without a session to /login — including the link
  * itself — and nothing in the web application could turn an invitation or a
  * recovery link into a session.

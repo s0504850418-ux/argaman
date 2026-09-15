@@ -7,7 +7,7 @@ import type { RealtimeClientOptions, WebSocketLikeConstructor } from '@supabase/
  * Node.js older than 22 — which this repository supports (engines >=20.11) and
  * CI runs — that construction throws "Node.js detected but native WebSocket not
  * found" unless a transport is supplied. Every server-side client here (the
- * middleware, server components, server actions, the auth link route) would
+ * proxy, server components, server actions, the auth link route) would
  * fail before reading a cookie. Supplying a transport that is never
  * constructed lets the client be built on any supported Node; if anything ever
  * did try to open a realtime socket, it fails loudly instead of silently.

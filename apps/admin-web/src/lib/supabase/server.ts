@@ -25,7 +25,7 @@ export async function createSupabaseServerClient() {
             cookieStore.set(name, value, options);
           }
         } catch {
-          // A server component cannot set cookies. The middleware refreshes the
+          // A server component cannot set cookies. The proxy refreshes the
           // session on every request, so the write is redundant rather than
           // lost.
         }

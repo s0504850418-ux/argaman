@@ -18,7 +18,7 @@ export async function currentActor(): Promise<CurrentActor | null> {
   try {
     return await getMe(serverApiClient());
   } catch {
-    // No session, or an identity the API does not recognise. The middleware
+    // No session, or an identity the API does not recognise. The proxy (src/proxy.ts)
     // sends an unauthenticated caller to the sign-in page; a recognised token
     // with no matching record is a real problem, but not one this screen can
     // solve, so the shell renders without a name rather than crashing.

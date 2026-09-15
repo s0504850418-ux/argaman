@@ -106,7 +106,7 @@ export default async function PortalLayout({ children }: { children: React.React
 /**
  * A session the API did not recognise.
  *
- * The middleware has already established that somebody is signed in; what is
+ * The proxy has already established that somebody is signed in; what is
  * missing is the record behind the token — a customer user disabled since the
  * cookie was set, or an identity nobody attached to a customer. Saying so is
  * better than a portal of empty lists.

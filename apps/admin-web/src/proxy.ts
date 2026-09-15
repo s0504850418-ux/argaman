@@ -9,10 +9,16 @@ import { NO_REALTIME } from '@/lib/supabase/no-realtime';
  * callers out of the application.
  *
  * The redirect is a convenience, not the security boundary: the API checks the
- * token itself and RLS checks it again. Skipping this middleware would be
- * annoying, not dangerous.
+ * token itself and RLS checks it again. Skipping this step would be annoying,
+ * not dangerous.
+ *
+ * `proxy.ts`, not `middleware.ts` (QA low finding 5): Next 16 deprecates the
+ * middleware file convention in favour of this one, with the same matcher and
+ * the same request and response objects. A proxy always runs on the Node.js
+ * runtime, which is what `@supabase/ssr` expects anyway; nothing here used an
+ * Edge-only API.
  */
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
