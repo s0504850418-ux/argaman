@@ -124,9 +124,14 @@ async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
     },
   });
 
-  const inflated = await new Response(
-    source.pipeThrough(new DecompressionStream('deflate-raw')),
-  ).arrayBuffer();
+  // The two libs disagree on DecompressionStream's writable type (Deno's says
+  // BufferSource, which its pipeThrough then refuses to accept Uint8Array
+  // for). At runtime both take a Uint8Array; the cast states only that.
+  const decompression = new DecompressionStream('deflate-raw') as unknown as TransformStream<
+    Uint8Array,
+    Uint8Array
+  >;
+  const inflated = await new Response(source.pipeThrough(decompression)).arrayBuffer();
   return new Uint8Array(inflated);
 }
 

@@ -95,8 +95,10 @@ const sql = postgres(DATABASE_URL, {
 const database: Database = {
   query: async <TRow>(text: string, params: readonly unknown[] = []) =>
     (await sql.unsafe(text, params as any[])) as unknown as TRow[],
-  transaction: async <T>(work: (tx: SqlExecutor) => Promise<T>): Promise<T> =>
-    sql.begin(async (tx: any) => {
+  // No `async` on either function: each returns the promise it is given, and
+  // postgres commits when the one returned from the callback settles.
+  transaction: <T>(work: (tx: SqlExecutor) => Promise<T>): Promise<T> =>
+    sql.begin((tx: any) => {
       const executor: SqlExecutor = {
         query: async <TRow>(text: string, params: readonly unknown[] = []) =>
           (await tx.unsafe(text, params as any[])) as unknown as TRow[],
