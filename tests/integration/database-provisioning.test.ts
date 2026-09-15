@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, describe, expect, inject, it } from 'vitest';
+import { describe, expect, inject, it } from 'vitest';
 import { Client } from 'pg';
 
-import { applySchema, assertSupabaseSurface } from '../helpers/database.ts';
+import {
+  SCRATCH_DATABASE_PREFIX,
+  applySchema,
+  assertSupabaseSurface,
+  scratchDatabaseName,
+  scratchNamesAmong,
+} from '../helpers/database.ts';
 import type { DatabaseProvisioning } from '../helpers/database.ts';
 
 /**
@@ -20,9 +26,13 @@ import type { DatabaseProvisioning } from '../helpers/database.ts';
  * So the step that broke is exercised here on whichever server this run has —
  * a fresh database, the schema applied as `provided` — and the check that now
  * guards it is shown to refuse a database with no `auth`.
+ *
+ * The databases made here are not dropped here. A `DROP DATABASE` at the end of
+ * a long run forces a checkpoint of the whole server and waits on every backend,
+ * and under load it outran the hook timeout (QA finding M7). They go with the
+ * embedded server, or are swept by the next run on a provided one — see
+ * `SCRATCH_DATABASE_PREFIX` in the harness.
  */
-
-const created: string[] = [];
 
 function onSameServer(databaseName: string, base = inject('databaseUrl')): string {
   const url = new URL(base);
@@ -31,7 +41,7 @@ function onSameServer(databaseName: string, base = inject('databaseUrl')): strin
 }
 
 async function freshDatabase(): Promise<string> {
-  const name = `argaman_probe_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const name = scratchDatabaseName(randomUUID().replace(/-/g, '').slice(0, 12));
   const admin = new Client({ connectionString: onSameServer('postgres') });
   await admin.connect();
   try {
@@ -39,18 +49,34 @@ async function freshDatabase(): Promise<string> {
   } finally {
     await admin.end();
   }
-  created.push(name);
   return name;
 }
 
-afterAll(async () => {
-  const admin = new Client({ connectionString: onSameServer('postgres') });
-  await admin.connect();
-  try {
-    for (const name of created) await admin.query(`drop database if exists ${name} with (force)`);
-  } finally {
-    await admin.end();
-  }
+describe('a scratch database', () => {
+  it('is named so the sweep can find it, and nothing else', () => {
+    expect(scratchDatabaseName('0123456789ab')).toBe(`${SCRATCH_DATABASE_PREFIX}0123456789ab`);
+    expect(() => scratchDatabaseName('production')).toThrow(/Not a scratch database name/);
+    expect(() => scratchDatabaseName('0123456789ab; drop database postgres')).toThrow();
+  });
+
+  it('is the only kind of database the sweep would ever drop', async () => {
+    const admin = new Client({ connectionString: onSameServer('postgres') });
+    await admin.connect();
+    try {
+      const selected = await scratchNamesAmong(admin, [
+        'argaman_probe_0123456789ab',
+        'argaman_probe_production',
+        'argaman_probe_0123456789ab_backup',
+        'argaman_test_integration',
+        'postgres',
+        'template1',
+        'Argaman_Probe_0123456789ab',
+      ]);
+      expect(selected).toEqual(['argaman_probe_0123456789ab']);
+    } finally {
+      await admin.end();
+    }
+  });
 });
 
 describe('a brand-new database', () => {

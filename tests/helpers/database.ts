@@ -128,6 +128,87 @@ export function assertDisposableDatabase(connectionString: string): void {
   }
 }
 
+/**
+ * Databases a test creates for itself, beyond the one per project.
+ *
+ * They are never dropped during the run. `DROP DATABASE` forces an immediate
+ * checkpoint of the whole server and waits for every backend on it to
+ * acknowledge releasing the database's files. After a long integration run,
+ * with the machine busy, that wait has no useful bound: three such drops queued
+ * in one `afterAll` behind a 120-second hook timeout were the flaky teardown of
+ * `database-provisioning.test.ts` (QA finding M7). Measured alone the same drop
+ * takes a few hundred milliseconds; under load it did not finish.
+ *
+ * So a scratch database outlives its test. On the embedded server it goes with
+ * the server, whose data directory is deleted at shutdown. On a provided server
+ * the next run sweeps it, once, before any project database exists — when the
+ * server is idle and a drop is cheap. CI's provided server is discarded by
+ * `supabase stop --no-backup` regardless.
+ */
+export const SCRATCH_DATABASE_PREFIX = 'argaman_probe_';
+
+/** Exactly the names `scratchDatabaseName` produces, and nothing a person would create. */
+const SCRATCH_DATABASE_PATTERN = '^argaman_probe_[0-9a-f]{12}$';
+
+export function scratchDatabaseName(suffix: string): string {
+  const name = `${SCRATCH_DATABASE_PREFIX}${suffix}`;
+  if (!new RegExp(SCRATCH_DATABASE_PATTERN).test(name)) {
+    throw new Error(`Not a scratch database name: ${name}`);
+  }
+  return name;
+}
+
+/**
+ * Which of these names the sweep would drop, decided by PostgreSQL's own regex
+ * engine — the same predicate the sweep runs against `pg_database`.
+ */
+export async function scratchNamesAmong(
+  client: Client,
+  candidates: readonly string[],
+): Promise<string[]> {
+  const { rows } = await client.query<{ name: string }>(
+    `select name from unnest($1::text[]) as name where name ~ $2 order by name`,
+    [candidates, SCRATCH_DATABASE_PATTERN],
+  );
+  return rows.map((row) => row.name);
+}
+
+/**
+ * Drops scratch databases left by earlier runs on a provided server.
+ *
+ * Best effort and bounded: each drop may take at most a minute, and a failure is
+ * reported rather than allowed to stop a run that has not started yet. It only
+ * ever matches the strict scratch pattern.
+ */
+async function sweepScratchDatabases(connectionString: string): Promise<void> {
+  const url = new URL(connectionString);
+  url.pathname = '/postgres';
+  const admin = new Client({ connectionString: url.toString() });
+  try {
+    await admin.connect();
+    await admin.query(`set statement_timeout = '60s'`);
+    await admin.query(`set lock_timeout = '10s'`);
+    const { rows } = await admin.query<{ datname: string }>(`select datname from pg_database`);
+    const stale = await scratchNamesAmong(
+      admin,
+      rows.map((row) => row.datname),
+    );
+    for (const datname of stale) {
+      try {
+        await admin.query(
+          `drop database if exists ${admin.escapeIdentifier(datname)} with (force)`,
+        );
+      } catch (error) {
+        console.warn(`Could not sweep the scratch database ${datname}: ${String(error)}`);
+      }
+    }
+  } catch (error) {
+    console.warn(`Skipped sweeping scratch databases: ${String(error)}`);
+  } finally {
+    await admin.end().catch(() => undefined);
+  }
+}
+
 interface AsyncExitHook {
   hookedEvents: () => string[];
   unhookEvent: (event: string) => void;
@@ -181,6 +262,7 @@ export async function provisionDatabase(): Promise<ProvisionedDatabase> {
   const configured = configuredConnectionString();
   if (configured) {
     assertDisposableDatabase(configured);
+    await sweepScratchDatabases(configured);
     return {
       connectionString: configured,
       provisioning: 'provided',
