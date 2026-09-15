@@ -90,7 +90,7 @@ different engine, which is exactly the surprise Staging exists to avoid.
 | Setting | Value | Why |
 |---|---|---|
 | Auth → Email → Confirm email | on | The invitation flow depends on it |
-| Auth → Sessions → Access token expiry | 3600 s | `PRE_IMPLEMENTATION_CHECKLIST.md` §8 asks for a shortened lifetime |
+| Auth → Sessions → Access token expiry | 1800 s, as in `supabase/config.toml` | `PRE_IMPLEMENTATION_CHECKLIST.md` §8 asks for a shortened lifetime; Supabase's default of 3600 is not shortened |
 | Auth → Sessions → Refresh token rotation | on | Same line of the checklist |
 | Auth → URL Configuration → Site URL | the Vercel Staging URL | Where an invitation or reset link lands |
 | Database → Backups | note the schedule the tier provides | §7 below |

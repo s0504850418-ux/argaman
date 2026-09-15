@@ -141,7 +141,7 @@ throughout.
 | Setting | Value |
 |---|---|
 | Auth → Email → Confirm email | on |
-| Auth → Sessions → Access token expiry | 3600 seconds |
+| Auth → Sessions → Access token expiry | 1800 seconds — the same as `supabase/config.toml`. Supabase's default is 3600, which is not the shortened lifetime `PRE_IMPLEMENTATION_CHECKLIST.md` §8 asks for. **If it was already set to 3600, change it to 1800** |
 | Auth → Sessions → Refresh token rotation | on |
 | Auth → URL Configuration → Site URL | **deferred to step 4** — it is the Vercel URL, which does not exist yet |
 

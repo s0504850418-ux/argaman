@@ -12,7 +12,7 @@ import type { KeyValueStore } from './chunked-storage.ts';
 /**
  * Telling a session that cannot be refreshed *right now* from one that is over.
  *
- * A technician's access token lives an hour. A phone left overnight and opened
+ * A technician's access token lives half an hour. A phone left overnight and opened
  * in a basement therefore holds an expired access token and a perfectly good
  * refresh token it cannot use until the radio comes back. What supabase-js
  * does with that is precise, and it is the whole of the problem:
