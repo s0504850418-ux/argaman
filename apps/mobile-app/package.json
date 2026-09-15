@@ -9,7 +9,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "tsc -p tsconfig.json --noEmit && expo install --check && expo export --platform android --output-dir .expo/export-check"
+    "build": "tsc -p tsconfig.json --noEmit && node scripts/check-dependencies.mjs && expo export --platform android --output-dir .expo/export-check",
+    "check:deps": "node scripts/check-dependencies.mjs"
   },
   "dependencies": {
     "@argaman/api-client": "workspace:*",
@@ -21,13 +22,13 @@
     "@argaman/shared-validation": "workspace:*",
     "@react-native-community/netinfo": "12.0.1",
     "@supabase/supabase-js": "^2.116.0",
-    "expo": "~57.0.22",
+    "expo": "~57.0.23",
     "expo-camera": "~57.0.5",
     "expo-constants": "~57.0.18",
     "expo-crypto": "~57.0.3",
     "expo-file-system": "~57.0.7",
-    "expo-image-manipulator": "~57.0.17",
-    "expo-image-picker": "~57.0.17",
+    "expo-image-manipulator": "~57.0.18",
+    "expo-image-picker": "~57.0.18",
     "expo-linking": "~57.0.10",
     "expo-router": "~57.0.21",
     "expo-secure-store": "~57.0.4",
