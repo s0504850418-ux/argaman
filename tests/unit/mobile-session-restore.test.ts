@@ -14,6 +14,7 @@ import {
   resolveLaunchIdentity,
   restoreSession,
   signOutOfDevice,
+  transientRefreshFailureFetch,
 } from '../../packages/mobile-core/src/auth-restore.ts';
 import {
   classifyMeFailure,
@@ -341,6 +342,107 @@ describe('a cold start with an expired token and no network', () => {
       kind: 'identity',
       outcome: { kind: 'unresolved', reason: 'offline_without_bootstrap' },
     });
+  });
+});
+
+describe('a transient failure of the refresh is never a sign-out (low finding 10)', () => {
+  const TRANSIENT: { status: number; html?: boolean; note: string }[] = [
+    { status: 500, note: 'already retryable in supabase-js' },
+    { status: 500, html: true, note: 'a proxy’s error page, no JSON' },
+    { status: 502, note: 'already retryable in supabase-js' },
+    { status: 504, note: 'already retryable in supabase-js' },
+    { status: 507, note: 'a 5xx supabase-js does not list' },
+    { status: 511, html: true, note: 'a captive network, HTML' },
+    { status: 429, note: 'the auth rate limiter' },
+    { status: 408, note: 'a proxy timing the request out' },
+  ];
+
+  for (const { status, html, note } of TRANSIENT) {
+    it(`keeps the technician signed in through a ${String(status)}${html === true ? ' (HTML)' : ''} — ${note}`, async () => {
+      const server = new FakeGoTrue();
+      const device = await launchDevice(
+        server,
+        server.signInExpired(TECHNICIAN),
+        recordFor(TECHNICIAN, 'technician'),
+      );
+      server.outage = true;
+      server.outageStatus = status;
+      server.outageHtml = html === true;
+
+      const restored = await settle(
+        restoreSession(device.client.auth, device.storage, STORAGE_KEY),
+      );
+      expect(restored).toEqual({ kind: 'refresh_pending', authUserId: TECHNICIAN.id });
+      expect(await readPersistedSession(device.storage, STORAGE_KEY)).not.toBeNull();
+
+      const fetchMe = vi.fn(neverAsked);
+      const result = await settleLaunch({
+        auth: device.client.auth,
+        storage: device.storage,
+        storageKey: STORAGE_KEY,
+        bootstrap: device.bootstrap,
+        session: null,
+        authUserId: TECHNICIAN.id,
+        isReachable: () => Promise.resolve(true),
+        fetchMe,
+        now: new Date(),
+      });
+      expect(result.kind === 'identity' && result.outcome.kind).toBe('cached');
+      expect(fetchMe).not.toHaveBeenCalled();
+      expect(await device.bootstrap.read()).not.toBeNull();
+
+      // And when the auth server recovers — after supabase-js's own cooldown on a
+      // failed refresh — the same session refreshes.
+      server.outage = false;
+      await vi.advanceTimersByTimeAsync(60_000);
+      const recovered = await settle(
+        restoreSession(device.client.auth, device.storage, STORAGE_KEY),
+      );
+      expect(recovered.kind).toBe('active');
+    });
+  }
+
+  it('is needed: supabase-js on its own deletes the session on a 429', async () => {
+    const server = new FakeGoTrue();
+    const storage = createChunkedStore(createMemoryStore());
+    await storage.setItem(STORAGE_KEY, JSON.stringify(server.signInExpired(TECHNICIAN)));
+    const bare = appSupabaseClient(storage, server, { normalizeTransientRefresh: false });
+    server.outage = true;
+    server.outageStatus = 429;
+
+    expect(await settle(restoreSession(bare.auth, storage, STORAGE_KEY))).toEqual({
+      kind: 'signed_out',
+    });
+    expect(await readPersistedSession(storage, STORAGE_KEY)).toBeNull();
+  });
+
+  it('rewrites nothing but a refresh, and never a refusal', async () => {
+    const seen: Response[] = [];
+    const wrapped = transientRefreshFailureFetch((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const status = url.includes('status=') ? Number(url.split('status=')[1]) : 200;
+      const response = new Response('{}', { status });
+      seen.push(response);
+      return Promise.resolve(response);
+    });
+    const refresh = (status: number) =>
+      wrapped(
+        `${FAKE_SUPABASE_URL}/auth/v1/token?grant_type=refresh_token&status=${String(status)}`,
+      );
+
+    expect((await refresh(429)).status).toBe(503);
+    expect((await refresh(429)).headers.get('X-Argaman-Original-Status')).toBe('429');
+    expect((await refresh(400)).status).toBe(400);
+    expect((await refresh(401)).status).toBe(401);
+    expect((await refresh(403)).status).toBe(403);
+    expect((await refresh(503)).status).toBe(503);
+    expect((await refresh(200)).status).toBe(200);
+    // A password sign-in rate-limited is a refusal the form shows, not an outage.
+    expect(
+      (await wrapped(`${FAKE_SUPABASE_URL}/auth/v1/token?grant_type=password&status=429`)).status,
+    ).toBe(429);
+    expect((await wrapped(`${FAKE_SUPABASE_URL}/auth/v1/user?status=429`)).status).toBe(429);
+    expect(seen).toHaveLength(9);
   });
 });
 

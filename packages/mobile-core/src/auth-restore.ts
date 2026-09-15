@@ -72,6 +72,67 @@ export function mobileAuthOptions(storage: KeyValueStore, storageKey: string) {
   };
 }
 
+/**
+ * The auth server's statuses supabase-js already treats as "try again later"
+ * (`NETWORK_ERROR_CODES` in auth-js): the session is kept on a refresh that
+ * fails with one of these.
+ */
+const AUTH_JS_RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
+  500, 501, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530,
+]);
+
+/** Transient by definition, whatever auth-js makes of them. */
+function isTransientStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+/**
+ * The fetch the app's auth client uses: a transient failure of a token refresh
+ * is reported to supabase-js as one it keeps the session through (QA low
+ * finding 10).
+ *
+ * supabase-js keeps a stored session when a refresh fails with 500–504 or
+ * 520–530 — a 500 was already safe. Every other failure it treats as a
+ * refusal and, with the access token expired, **deletes the session**: a 429
+ * from the auth rate limiter, a 408 from a proxy, a 507 or 511 from something
+ * in between. None of those says the refresh token is bad. On a technician's
+ * phone the difference is being signed out, in a basement, with no way to sign
+ * in again until there is signal.
+ *
+ * So for a refresh-token request only, such a response reaches supabase-js as
+ * a 503 with the same body. A real refusal — 400 or 401, a revoked, reused or
+ * unknown refresh token, a banned account — passes through untouched and still
+ * ends the session. Nothing else the client sends is rewritten.
+ */
+export function transientRefreshFailureFetch(base: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const response = await base(input, init);
+    if (
+      response.ok ||
+      !isTransientStatus(response.status) ||
+      AUTH_JS_RETRYABLE_STATUSES.has(response.status)
+    ) {
+      return response;
+    }
+
+    const url = new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+    );
+    const isRefresh =
+      url.pathname.endsWith('/auth/v1/token') &&
+      url.searchParams.get('grant_type') === 'refresh_token';
+    if (!isRefresh) return response;
+
+    const headers = new Headers(response.headers);
+    headers.set('X-Argaman-Original-Status', String(response.status));
+    return new Response(await response.text(), {
+      status: 503,
+      statusText: 'Service Unavailable',
+      headers,
+    });
+  };
+}
+
 interface PersistedSession {
   refresh_token: string;
   /** Seconds since the epoch, as supabase-js stores it. */

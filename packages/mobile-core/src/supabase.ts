@@ -1,6 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 
-import { authStorageKeyFor, mobileAuthOptions } from './auth-restore.ts';
+import {
+  authStorageKeyFor,
+  mobileAuthOptions,
+  transientRefreshFailureFetch,
+} from './auth-restore.ts';
 import type { KeyValueStore } from './chunked-storage.ts';
 import { createSecureSessionStore } from './secure-storage.ts';
 
@@ -41,6 +45,8 @@ export function createMobileSupabaseClient(config: MobileSupabaseConfig) {
   // exactly these, and the storage key is named rather than left to default.
   return createClient(config.url, config.anonKey, {
     auth: mobileAuthOptions(storage, authStorageKeyFor(config.url)),
+    // A transient refresh failure must not delete the session (auth-restore.ts).
+    global: { fetch: transientRefreshFailureFetch((input, init) => fetch(input, init)) },
   });
 }
 

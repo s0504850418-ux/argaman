@@ -37,6 +37,8 @@ import { createHash } from 'node:crypto';
 
 import { createClient } from '@supabase/supabase-js';
 
+import { transientRefreshFailureFetch } from '../../packages/mobile-core/src/auth-restore.ts';
+
 import {
   authStorageKeyFor,
   mobileAuthOptions,
@@ -95,10 +97,21 @@ const UNUSED_REALTIME_TRANSPORT = class {
  * is off. The provider starts it with the foreground; in a test, the test
  * decides when a refresh is attempted rather than a 30-second timer.
  */
-export function appSupabaseClient(storage: KeyValueStore, server: FakeGoTrue) {
+export function appSupabaseClient(
+  storage: KeyValueStore,
+  server: FakeGoTrue,
+  options: { normalizeTransientRefresh?: boolean } = {},
+) {
   return createClient(FAKE_SUPABASE_URL, FAKE_ANON_KEY, {
     auth: { ...mobileAuthOptions(storage, FAKE_STORAGE_KEY), autoRefreshToken: false },
-    global: { fetch: server.fetch },
+    // The same fetch the installed app uses, unless a test asks for supabase-js
+    // on its own to show what the wrapper is for.
+    global: {
+      fetch:
+        options.normalizeTransientRefresh === false
+          ? server.fetch
+          : transientRefreshFailureFetch(server.fetch),
+    },
     realtime: { transport: UNUSED_REALTIME_TRANSPORT },
   });
 }
@@ -140,6 +153,9 @@ function json(status: number, body: unknown): Response {
 export class FakeGoTrue {
   online = true;
   outage = false;
+  /** What an outage answers. 503 by default; any status, and an HTML body, on request. */
+  outageStatus = 503;
+  outageHtml = false;
   readonly requests: RecordedRequest[] = [];
 
   private readonly users = new Map<string, FakeUser>();
@@ -230,7 +246,16 @@ export class FakeGoTrue {
     this.requests.push({ method, path: url.pathname, scope: url.searchParams.get('scope') });
 
     if (!this.online) return Promise.reject(new TypeError('Network request failed'));
-    if (this.outage) return Promise.resolve(json(503, { msg: 'Service Unavailable' }));
+    if (this.outage) {
+      return Promise.resolve(
+        this.outageHtml
+          ? new Response('<html><body>upstream error</body></html>', {
+              status: this.outageStatus,
+              headers: { 'Content-Type': 'text/html' },
+            })
+          : json(this.outageStatus, { msg: 'Service Unavailable' }),
+      );
+    }
 
     const raw = typeof init?.body === 'string' ? init.body : '{}';
     const bearer = new Headers(init?.headers).get('Authorization') ?? '';
