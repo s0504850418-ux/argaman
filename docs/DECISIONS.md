@@ -630,7 +630,7 @@ project, not an edit.
 | Business dates are `YYYY-MM-DD` strings, split rather than parsed as `Date`; instants convert through the Asia/Jerusalem helpers | TECHNICAL | `packages/business-rules/src/time.ts` |
 | Plan versioning is insert-new-row and close-previous, with a database exclusion constraint forbidding overlap | TECHNICAL | `site_plans`, `planInForce` |
 | Charge snapshots freeze plan terms; `charges` is append-only | TECHNICAL and BUSINESS | `ERD.md`, `billing-service.ts` |
-| The Admin web has no `use client` anywhere; the session is an httpOnly cookie and the access token never reaches the browser | TECHNICAL | `apps/admin-web` |
+| The Admin web has no `use client` anywhere except the two error boundaries Next requires as client components (`app/error.tsx`, `app/global-error.tsx`), which import nothing of the application; the session is an httpOnly cookie and the access token never reaches the browser | TECHNICAL | `apps/admin-web`, `tests/unit/admin-error-pages.test.ts` |
 | The API runs under both Deno and Node through ports: Database, Storage, Notification, Identity | TECHNICAL | `packages/server-core` |
 | Idempotency is keyed on actor, endpoint, key and a request fingerprint | TECHNICAL | `ERD.md`, `20260910090000_billing_idempotency.sql` |
 | Migration version prefixes must be unique, because the Supabase CLI keys its ledger on them | TECHNICAL | `tests/unit/migration-filenames.test.ts` |
