@@ -5,10 +5,14 @@
     "jsx": "react-jsx",
     "module": "Preserve",
     "moduleResolution": "Bundler",
-    /* React Native 0.87 publishes two type entrypoints. The Expo
-       react-native-web augmentations are written against the legacy one, and
+    /* React Native publishes two type entrypoints, and the Expo
+       react-native-web augmentations are written against the legacy one:
        resolving the other silently replaces the style types with augmentation
-       stubs, so every style prop stops typechecking. */
+       stubs, so every style prop stops typechecking. On 0.86 (Expo SDK 57) the
+       strict entry sits behind the `react-native-strict-api` condition, which
+       is deliberately not listed here, so `types` resolves to the legacy one;
+       the two conditions below keep that true on 0.87, which added
+       `react-native-legacy-deep-imports`. */
     "customConditions": ["react-native-legacy-deep-imports", "react-native"],
     "types": ["react"],
     /* Metro inlines EXPO_PUBLIC_* only when it is written as a dot-access
