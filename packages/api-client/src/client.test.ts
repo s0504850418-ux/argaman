@@ -188,6 +188,49 @@ describe('failures', () => {
     }
   });
 
+  it('reports JSON that is not the envelope as a malformed response, never a raw TypeError', async () => {
+    const bodies: [number, unknown][] = [
+      [502, { message: 'Bad gateway' }],
+      [500, null],
+      [503, ['upstream', 'down']],
+      [400, { success: false }],
+      [400, { success: false, error: 'VALIDATION_FAILED' }],
+      [400, { success: false, error: { code: 42, message: 'x' } }],
+      [404, { success: false, error: { message: 'no code' } }],
+      [200, { ok: true }],
+      [200, { success: true }],
+      [200, 'a string'],
+    ];
+
+    for (const [status, body] of bodies) {
+      const doFetch = vi.fn().mockResolvedValue(jsonResponse(status, body));
+      const thrown = await listTickets(clientWith(doFetch)).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      const label = `${String(status)} ${JSON.stringify(body)}`;
+      expect(thrown, label).toBeInstanceOf(ApiClientError);
+      expect((thrown as ApiClientError).code, label).toBe('MALFORMED_RESPONSE');
+      expect((thrown as ApiClientError).status, label).toBe(status);
+    }
+  });
+
+  it('still carries a real error envelope through unchanged', async () => {
+    const doFetch = vi.fn().mockResolvedValue(
+      jsonResponse(409, {
+        success: false,
+        error: { code: 'VERSION_CONFLICT', message: 'עודכן', current: { version: 3 } },
+        meta: { request_id: 'req-1' },
+      }),
+    );
+    const thrown = (await listTickets(clientWith(doFetch)).then(
+      () => null,
+      (error: unknown) => error,
+    )) as ApiClientError;
+    expect(thrown).toMatchObject({ code: 'VERSION_CONFLICT', status: 409, requestId: 'req-1' });
+    expect(thrown.current).toEqual({ version: 3 });
+  });
+
   it('reports a non-JSON response instead of crashing on the parse', async () => {
     const doFetch = vi.fn().mockResolvedValue(new Response('<html>502</html>', { status: 502 }));
 

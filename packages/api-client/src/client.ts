@@ -45,6 +45,28 @@ export class ApiClientError extends Error {
   }
 }
 
+/**
+ * Whether a parsed body is the envelope API_CONTRACTS.md section 2 defines.
+ *
+ * Checked rather than cast (QA low finding 2). A proxy's JSON error page, a
+ * gateway's `{"message": "..."}`, `null` or an array all parse, and reading
+ * `error.code` off one of them threw a raw TypeError where every caller
+ * expects an ApiClientError.
+ */
+function isEnvelope(value: unknown): value is ApiResponse<unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  if (record['success'] === true) return 'data' in record;
+  if (record['success'] !== false) return false;
+  const error = record['error'];
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    typeof (error as Record<string, unknown>)['code'] === 'string' &&
+    typeof (error as Record<string, unknown>)['message'] === 'string'
+  );
+}
+
 export interface ApiClientOptions {
   /** Base URL of the API, including the /api/v1 path if the deployment uses one. */
   baseUrl: string;
@@ -145,20 +167,29 @@ export class ApiClient {
       throw new ApiClientError('NETWORK_ERROR', 'לא ניתן להתחבר לשרת. בדקו את החיבור לרשת.');
     }
 
-    let payload: ApiResponse<T>;
+    let parsed: unknown;
     try {
-      payload = (await response.json()) as ApiResponse<T>;
+      parsed = await response.json();
     } catch {
       throw new ApiClientError('MALFORMED_RESPONSE', 'תשובת השרת אינה תקינה.', {
         status: response.status,
       });
     }
 
+    if (!isEnvelope(parsed)) {
+      throw new ApiClientError('MALFORMED_RESPONSE', 'תשובת השרת אינה תקינה.', {
+        status: response.status,
+      });
+    }
+    const payload = parsed as ApiResponse<T>;
+
     if (!payload.success) {
       throw new ApiClientError(payload.error.code, payload.error.message, {
         status: response.status,
         ...(payload.error.field ? { field: payload.error.field } : {}),
-        ...(payload.meta?.request_id ? { requestId: payload.meta.request_id } : {}),
+        ...(typeof payload.meta?.request_id === 'string'
+          ? { requestId: payload.meta.request_id }
+          : {}),
         ...(payload.error.current === undefined ? {} : { current: payload.error.current }),
       });
     }
