@@ -339,6 +339,14 @@ describe('SOS transitions', () => {
     ).toBe(true);
   });
 
+  it('lets only a senior technician pick up an escalated request, not the one who escalated it', () => {
+    expect(
+      sos({ from: 'escalated', to: 'claimed', actor: technician, isAssignedTechnician: true }).ok,
+    ).toBe(false);
+    // Closing it is still theirs, from any state before resolved.
+    expect(sos({ from: 'escalated', to: 'resolved', actor: technician }).ok).toBe(true);
+  });
+
   it('lets only a technician escalate', () => {
     const bySenior = sos({ to: 'escalated', actor: seniorTechnician });
     expect(bySenior.ok).toBe(false);

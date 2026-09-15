@@ -5,9 +5,10 @@ import { SurfaceGate } from '@/components/surface-gate';
 /**
  * The field surface: a technician's day.
  *
- * Every screen under here is scoped to "the visits assigned to me" and reads
- * through the offline layer, which the root has already opened for this role
- * by the time the gate lets anyone through.
+ * The day's screens are scoped to "the visits assigned to me" and read through
+ * the offline layer, which the root has already opened for this role by the
+ * time the gate lets anyone through. The emergency screens are the exception:
+ * they are live-only, and say so without a connection.
  */
 export default function FieldLayout() {
   return (
@@ -17,6 +18,8 @@ export default function FieldLayout() {
         <Stack.Screen name="sync" options={{ title: 'מצב סנכרון' }} />
         <Stack.Screen name="visits/[id]" options={{ title: 'ביקור' }} />
         <Stack.Screen name="tickets/[id]" options={{ title: 'קריאה' }} />
+        <Stack.Screen name="sos/index" options={{ title: 'קריאות חירום' }} />
+        <Stack.Screen name="sos/[id]" options={{ title: 'קריאת חירום' }} />
       </Stack>
     </SurfaceGate>
   );

@@ -261,6 +261,13 @@ export function evaluateSosTransition(input: SosTransitionInput): RuleResult {
       // one gets picked up. A regular technician may only take their own.
       if (role === 'senior_technician') return RULE_OK;
       if (role === 'technician') {
+        // STATE_MACHINES.md section 3: escalated -> claimed is the senior
+        // technician picking it up. The technician who escalated has said they
+        // cannot handle it; taking it back would put their name in the
+        // escalated-to column the senior's pickup is recorded in.
+        if (input.from === 'escalated') {
+          return notPermitted('קריאה שהוסלמה נלקחת על ידי טכנאי בכיר.');
+        }
         return input.isAssignedTechnician
           ? RULE_OK
           : notPermitted('ניתן לקחת רק קריאות חירום שהוקצו לך.');

@@ -142,6 +142,7 @@ export default function DayViewScreen() {
         </ScrollView>
       )}
 
+      <Button label="קריאות חירום" tone="danger" onPress={() => router.push('/field/sos')} />
       <Button label="מצב סנכרון" tone="secondary" onPress={() => router.push('/field/sync')} />
     </View>
   );
