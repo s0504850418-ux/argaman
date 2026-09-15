@@ -114,7 +114,7 @@ describe('local sign-in for the seeded accounts', () => {
     expect(output).toContain('owner@argaman.test');
 
     const { rows } = await pool.query<{ id: string; signs_in: boolean | null }>(
-      `select id, encrypted_password = crypt('local-only-password-1', encrypted_password) as signs_in
+      `select id, encrypted_password = extensions.crypt('local-only-password-1', encrypted_password) as signs_in
          from auth.users`,
     );
     const signsIn = new Map(rows.map((row) => [row.id, row.signs_in]));

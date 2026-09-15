@@ -68,7 +68,7 @@ export async function setLocalLogins(connectionString, password) {
   try {
     const { rows } = await client.query(
       `update auth.users
-          set encrypted_password = crypt($1, gen_salt('bf')),
+          set encrypted_password = extensions.crypt($1, extensions.gen_salt('bf')),
               updated_at = now()
         where id = any($2::uuid[])
           and email ~ '@(argaman|bakery|deli)\\.test$'

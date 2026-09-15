@@ -121,6 +121,29 @@ describe('schema — tables from ERD.md', () => {
   });
 });
 
+describe('schema — extensions', () => {
+  it('keeps the extensions the schema needs out of public (low finding 3)', async () => {
+    const { rows } = await pool.query<{ extname: string; schema: string }>(
+      `select e.extname, n.nspname as schema
+         from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+        where e.extname in ('btree_gist', 'pgcrypto')
+        order by e.extname`,
+    );
+    expect(rows).toEqual([
+      { extname: 'btree_gist', schema: 'extensions' },
+      { extname: 'pgcrypto', schema: 'extensions' },
+    ]);
+  });
+
+  it('still refuses overlapping plan versions after btree_gist moved', async () => {
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from pg_constraint
+        where conrelid = 'public.site_plans'::regclass and contype = 'x'`,
+    );
+    expect(rows[0]!.n).toBeGreaterThan(0);
+  });
+});
+
 describe('schema — enums match their TypeScript twins', () => {
   const PAIRS: readonly [string, readonly string[]][] = [
     ['ticket_status', TICKET_STATUSES],
