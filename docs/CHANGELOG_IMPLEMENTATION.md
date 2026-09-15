@@ -13,6 +13,49 @@ and are not the same event.
 
 ## 2026-09-15
 
+### Two blockers from the independent QA of c9e4a3e
+
+| | |
+|---|---|
+| **Commits** | The two after `c9e4a3e`: the extensions migration, then the mobile dependency gate |
+| **Type** | Defect fixes. The independent QA of `c9e4a3e` gave FAIL FOR STAGING on two blockers: CI's database job red on the real Supabase image, and `pnpm run build` / `verify` red on the mobile dependency check |
+| **Tests** | 92 files / 2,187 tests before, **94 files / 2,196 tests** after. New: `tests/integration/extensions-schema.test.ts` (4) and `tests/unit/mobile-dependency-gate.test.ts` (5) |
+| **Migration change** | One, additive: `20260915120000_btree_gist_recreated_in_extensions` |
+| **API change** | None |
+| **Business rules changed** | **No** |
+
+- **Blocker 1 — low finding 3 was never fixed on Supabase.** Migration
+  `20260915110000` moved an extension with `alter extension … set schema`, and
+  only when the migrating role owned it. On a Supabase project the `postgres`
+  role never does — the platform creates extensions as `supabase_admin` — so
+  the guard was false, `btree_gist` stayed in `public`, and CI's database job
+  (real Supabase image) failed two tests: the schema assertion, and the seeded
+  accounts' password helper, which named `extensions.gen_salt` on a database
+  where pgcrypto was still in `public`. The new migration does what a
+  non-superuser may do there: drop `btree_gist` and create it again
+  `with schema extensions`, with the one dependent constraint (overlapping plan
+  versions) dropped first and put back unchanged, no CASCADE anywhere. The same
+  statements run unconditionally on every server. `pgcrypto` is left alone: a
+  Supabase project ships it pre-installed in `extensions`, owned by the
+  platform. The test fixture now installs pgcrypto where Supabase does, and
+  `scripts/local-logins.mjs` reads pgcrypto's schema from the database instead
+  of assuming one. The integration suite proves the migration on a database
+  shaped like a Supabase project (extension in `public`, moved back by
+  drop-and-create) and proves the helper with pgcrypto in `public`; ownership
+  is the one thing only CI's database job can vary.
+- **Blocker 2 — the mobile dependency gate depended on the network.**
+  `expo install --check` asks api.expo.dev what each package's version should
+  be, so the same tree passed at 19:04 and failed at 19:31 when Expo published
+  `expo` 57.0.23 and two 57.0.18 modules. `expo`, `expo-image-manipulator` and
+  `expo-image-picker` are on those versions now, with the lockfile. The build
+  runs the check through `apps/mobile-app/scripts/check-dependencies.mjs`,
+  which forces the CLI offline: it then validates against
+  `expo/bundledNativeModules.json`, the map inside the installed `expo`
+  package that the lockfile pins. The verdict depends on package.json and the
+  lockfile alone. Taking a newer patch is a decision made by hand with
+  `npx expo install --check` and a network; a unit test states the same
+  contract without the CLI.
+
 ### QA fix round: B1, B2, H1–H3, M1–M7 and ten lows
 
 | | |

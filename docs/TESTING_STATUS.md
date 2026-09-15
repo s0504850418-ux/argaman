@@ -25,8 +25,8 @@ is committed without it.
 
 | | |
 |---|---|
-| Test files | **92** |
-| Tests | **2,187** |
+| Test files | **94** |
+| Tests | **2,196** |
 | Last green run | 2026-09-15 |
 | Suites failing | none |
 | Suites skipped | none |
@@ -35,9 +35,9 @@ Files by suite:
 
 | Suite | Files | Location |
 |---|---|---|
-| unit | 26 + 19 co-located in `packages/*/src` — 986 tests | `tests/unit`, `packages/*/src/**/*.test.ts` |
+| unit | 27 + 19 co-located in `packages/*/src` — 991 tests | `tests/unit`, `packages/*/src/**/*.test.ts` |
 | statemachine | 2 — 159 tests | `tests/state-machines` |
-| integration | 40 — 817 tests | `tests/integration` |
+| integration | 41 — 821 tests | `tests/integration` |
 | permissions | 3 — 197 tests | `tests/permissions` |
 | offline | 2 — 28 tests | `tests/offline` |
 
@@ -45,13 +45,15 @@ Files by suite:
 
 ## Checks outside the suite, 2026-09-15
 
-Run by hand during the QA fix round. **PASS** means it ran and passed here;
+Run by hand during the QA fix round, and again after the two blockers of the
+independent QA were fixed. **PASS** means it ran and passed here;
 **NOT EXECUTED** means it did not run at all, and says why.
 
 | Check | Result |
 |---|---|
 | `pnpm install --frozen-lockfile` | PASS |
-| `npx expo install --check` (mobile) | PASS — "Dependencies are up to date" |
+| `pnpm --filter @argaman/mobile-app check:deps` — the mobile dependency gate, `expo install --check` in offline mode against the installed `expo`'s `bundledNativeModules.json` | PASS — "Dependencies are up to date". This is the check the `build` script runs; it depends on package.json and the lockfile alone |
+| `npx expo install --check` (mobile, with a network) | PASS on 2026-09-15 after the bump to expo 57.0.23. Informational: its answer moves whenever Expo publishes a patch, which is why it is no longer the gate |
 | `npx expo export --platform android` (mobile) | PASS — one Hermes bundle; also part of the mobile `build` script |
 | `expo config --type introspect` | PASS — `expo.sqlite.useSQLCipher` still true |
 | `deno check` on `supabase/functions/api` (Deno 2.5.6, the function's import map) | PASS, after fixing the one type error it found |
@@ -59,6 +61,7 @@ Run by hand during the QA fix round. **PASS** means it ran and passed here;
 | `actionlint` 1.7.7 on every workflow | PASS. shellcheck was not installed, so the shell inside `run:` blocks was not linted by it |
 | Supabase CLI 2.117.0 reading `supabase/config.toml` | PASS, with one warning: `[inbucket]` is deprecated for `[local_smtp]`. Left as is: renaming it could not be tried without Docker |
 | `supabase db lint`, `supabase start` | **NOT EXECUTED** — both need Docker, which this machine does not have. CI runs `supabase start` |
+| The database suites on the real Supabase image | **NOT EXECUTED here** — no Docker. CI's database job is the only proof that the extensions migration works where the migrating role does not own the extension; see `CHANGELOG_IMPLEMENTATION.md` |
 | `pnpm audit --audit-level high` | PASS. One **moderate** remains: `decode-uri-component` 0.2.2 through expo-router's `query-string@7`, which requires it as CommonJS; every patched version is ESM-only, so forcing it would break URL parsing in the app at runtime. No ignore rule was added |
 | Playwright | **NOT EXECUTED** — the suite targets a deployed Staging with real accounts; nothing is deployed |
 | Maestro | **NOT EXECUTED** — no Maestro flows exist in the repository, and there is no device or emulator here |
