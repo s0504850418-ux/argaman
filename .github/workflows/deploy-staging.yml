@@ -240,7 +240,11 @@ jobs:
       # email` and `e2e_<persona>_password`), so no person and no chat ever
       # handled one. They are read with the access token this workflow already
       # uses, masked before anything could print them, and handed to the next
-      # step through the job environment.
+      # step through the job environment. That token's SQL runs as the
+      # read-only role, which may not decrypt Vault, so it calls
+      # `staging_e2e.accounts()`: a Staging-only security-definer function,
+      # created by hand rather than by a migration, executable by that role
+      # alone and not exposed through the Data API.
       - name: Load the Staging test accounts
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -251,7 +255,7 @@ jobs:
             "https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query" \
             -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
             -H 'Content-Type: application/json' \
-            --data '{"query":"select upper(name) as name, decrypted_secret as value from vault.decrypted_secrets where name like '\''e2e\\_%'\''"}')
+            --data '{"query":"select name, value from staging_e2e.accounts()"}')
           if [ "${status}" != "201" ] && [ "${status}" != "200" ]; then
             # An error body is a message about the query, never a row of it.
             echo "::error::Reading the test accounts answered ${status}: $(jq -r '.message // .error // .' /tmp/e2e-accounts.json | head -c 500)"
