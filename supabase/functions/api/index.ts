@@ -280,12 +280,51 @@ const notificationAdapters: NotificationAdapters = { in_app: inAppAdapter };
  */
 const JOB_PATH = '/jobs/notifications/dispatch';
 const MAINTENANCE_PATH = '/jobs/maintenance';
-const SERVICE_ROLE_KEY = requireEnv('SUPABASE_SERVICE_ROLE_KEY');
+/*
+ * The platform credentials a scheduler or the deploy pipeline may present.
+ *
+ * On a project with the new API keys the runtime's SUPABASE_SERVICE_ROLE_KEY
+ * is the `sb_secret_...` key, not the legacy JWT, and every secret key is also
+ * listed in SUPABASE_SECRET_KEYS. The legacy service_role JWT matches neither,
+ * which is why the readiness gate answered 403. Secret keys are not JWTs, so
+ * they travel on the `apikey` header (the gateway rejects a non-JWT bearer); a
+ * bearer is still read for callers that send one.
+ */
+const PLATFORM_KEYS: readonly string[] = (() => {
+  const keys = new Set<string>([requireEnv('SUPABASE_SERVICE_ROLE_KEY')]);
+  const listed = Deno.env.get('SUPABASE_SECRET_KEYS');
+  if (listed !== undefined && listed !== '') {
+    try {
+      for (const value of Object.values(JSON.parse(listed) as Record<string, unknown>)) {
+        if (typeof value === 'string' && value !== '') keys.add(value);
+      }
+    } catch {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          at: 'startup',
+          message: 'SUPABASE_SECRET_KEYS is not JSON.',
+        }),
+      );
+    }
+  }
+  return [...keys];
+})();
+
+function sameSecret(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let i = 0; i < a.length; i += 1) difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return difference === 0;
+}
 
 function isScheduler(request: Request): boolean {
   const header = request.headers.get('Authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
-  return token.length === SERVICE_ROLE_KEY.length && token === SERVICE_ROLE_KEY;
+  const bearer = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+  const apikey = (request.headers.get('apikey') ?? '').trim();
+  return [apikey, bearer].some(
+    (token) => token !== '' && PLATFORM_KEYS.some((key) => sameSecret(token, key)),
+  );
 }
 
 /*
