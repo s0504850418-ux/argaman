@@ -99,6 +99,13 @@ create table if not exists auth.users (
   email_change_token_new varchar(255) default '',
   email_change varchar(255) default '',
   email_change_sent_at timestamptz,
+  -- The remaining token columns GoTrue scans into Go strings. A NULL in any of
+  -- them makes its admin user listing fail, so the seed writes '' to all eight
+  -- and they exist here too.
+  email_change_token_current varchar(255) default '',
+  phone_change varchar(255) default '',
+  phone_change_token varchar(255) default '',
+  reauthentication_token varchar(255) default '',
   is_super_admin boolean,
   raw_app_meta_data jsonb not null default '{}'::jsonb,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
