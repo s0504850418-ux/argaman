@@ -159,19 +159,40 @@ jobs:
 
       # Readiness before the web app, so a broken deploy is caught by the
       # pipeline rather than by whoever opens the site next.
+      #
+      # The function compares the caller's key with the platform secret keys
+      # its runtime holds. On this project those are the `sb_secret_...` keys
+      # (the runtime's SUPABASE_SERVICE_ROLE_KEY is one of them), so the legacy
+      # service_role JWT is refused with a 403. The default secret key is read
+      # from the Management API with the access token this run already uses,
+      # masked before anything can print it, and sent on the `apikey` header:
+      # a secret key is not a JWT, and the gateway rejects it as a bearer.
       - name: Check readiness
         env:
           API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
-          SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_STAGING_SERVICE_ROLE_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
         run: |
           set -euo pipefail
+          secret_key=$(curl -sS --fail \
+            "https://api.supabase.com/v1/projects/${PROJECT_REF}/api-keys?reveal=true" \
+            -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            | jq -r '[.[] | select(.type == "secret" and .name == "default") | .api_key][0] // empty')
+          if [ -z "${secret_key}" ]; then
+            echo "::error::The Staging project has no default secret API key to check readiness with."
+            exit 1
+          fi
+          echo "::add-mask::${secret_key}"
           # `<project>/functions/v1/api/ready`, which the function receives as
           # `/api/ready` and routes to `/ready`. A trailing slash on the secret
           # is trimmed rather than turned into `//ready`.
           status=$(curl -sS -o /tmp/ready.json -w '%{http_code}' \
             -X GET "${API_BASE_URL%/}/ready" \
-            -H "Authorization: Bearer ${SERVICE_ROLE_KEY}")
+            -H "apikey: ${secret_key}")
           echo "readiness responded ${status}"
+          # The body names the database, storage and release and holds no
+          # credential; on a failure it is the first thing worth reading.
+          jq -c '{success, data, error}' /tmp/ready.json || true
           test "${status}" = "200"
 
       # Vercel's documented CI sequence, finished: build with the Vercel CLI,
@@ -214,17 +235,39 @@ jobs:
           pnpm add -D -w @playwright/test
           npx playwright install --with-deps chromium
 
+      # The four Staging test accounts. Their passwords were generated inside
+      # the Staging database and live only in its Vault (names `e2e_<persona>_
+      # email` and `e2e_<persona>_password`), so no person and no chat ever
+      # handled one. They are read with the access token this workflow already
+      # uses, masked before anything could print them, and handed to the next
+      # step through the job environment.
+      - name: Load the Staging test accounts
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          curl -sS --fail -o /tmp/e2e-accounts.json \
+            "https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query" \
+            -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            -H 'Content-Type: application/json' \
+            --data '{"query":"select upper(name) as name, decrypted_secret as value from vault.decrypted_secrets where name like '\''e2e\\_%'\''"}'
+          for persona in OWNER OFFICE TECHNICIAN CUSTOMER; do
+            for field in EMAIL PASSWORD; do
+              value=$(jq -r --arg n "E2E_${persona}_${field}" '.[] | select(.name == $n) | .value' /tmp/e2e-accounts.json)
+              if [ -z "${value}" ]; then
+                echo "::error::The Staging Vault has no e2e_${persona,,}_${field,,}."
+                exit 1
+              fi
+              echo "::add-mask::${value}"
+              echo "E2E_${persona}_${field}=${value}" >> "${GITHUB_ENV}"
+            done
+          done
+          rm -f /tmp/e2e-accounts.json
+
       - name: Run the Admin E2E suite
         env:
           E2E_BASE_URL: ${{ secrets.STAGING_WEB_BASE_URL }}
-          E2E_OFFICE_EMAIL: ${{ secrets.E2E_OFFICE_EMAIL }}
-          E2E_OFFICE_PASSWORD: ${{ secrets.E2E_OFFICE_PASSWORD }}
-          E2E_OWNER_EMAIL: ${{ secrets.E2E_OWNER_EMAIL }}
-          E2E_OWNER_PASSWORD: ${{ secrets.E2E_OWNER_PASSWORD }}
-          E2E_TECHNICIAN_EMAIL: ${{ secrets.E2E_TECHNICIAN_EMAIL }}
-          E2E_TECHNICIAN_PASSWORD: ${{ secrets.E2E_TECHNICIAN_PASSWORD }}
-          E2E_CUSTOMER_EMAIL: ${{ secrets.E2E_CUSTOMER_EMAIL }}
-          E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
         run: npx playwright test --config tests/e2e/playwright.config.ts
 
       - uses: actions/upload-artifact@v4
