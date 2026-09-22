@@ -247,11 +247,16 @@ jobs:
           PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
         run: |
           set -euo pipefail
-          curl -sS --fail -o /tmp/e2e-accounts.json \
+          status=$(curl -sS -o /tmp/e2e-accounts.json -w '%{http_code}' \
             "https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query" \
             -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
             -H 'Content-Type: application/json' \
-            --data '{"query":"select upper(name) as name, decrypted_secret as value from vault.decrypted_secrets where name like '\''e2e\\_%'\''"}'
+            --data '{"query":"select upper(name) as name, decrypted_secret as value from vault.decrypted_secrets where name like '\''e2e\\_%'\''"}')
+          if [ "${status}" != "201" ] && [ "${status}" != "200" ]; then
+            # An error body is a message about the query, never a row of it.
+            echo "::error::Reading the test accounts answered ${status}: $(jq -r '.message // .error // .' /tmp/e2e-accounts.json | head -c 500)"
+            exit 1
+          fi
           for persona in OWNER OFFICE TECHNICIAN CUSTOMER; do
             for field in EMAIL PASSWORD; do
               value=$(jq -r --arg n "E2E_${persona}_${field}" '.[] | select(.name == $n) | .value' /tmp/e2e-accounts.json)
