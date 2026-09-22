@@ -81,8 +81,25 @@ const ISO_DATE_TYPE = {
   parse: (value: string) => value,
 };
 
+/*
+ * JSON parameters arrive already encoded, and stay that way.
+ *
+ * Every repository passes a json or jsonb value as `JSON.stringify(...)`, which
+ * is what `pg` expects. postgres.js serialises a parameter of those types with
+ * JSON.stringify once more, so the object became a JSON string scalar: the
+ * first ticket opened on Staging failed `business_events_payload_is_object`
+ * with a 500. A string is sent as the JSON text it already is; anything else is
+ * still encoded, so a caller that hands over an object keeps working.
+ */
+const JSON_TYPE = {
+  to: 3802,
+  from: [114, 3802],
+  serialize: (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value)),
+  parse: (value: string) => JSON.parse(value) as unknown,
+};
+
 const sql = postgres(DATABASE_URL, {
-  types: { date: ISO_DATE_TYPE },
+  types: { date: ISO_DATE_TYPE, json: JSON_TYPE },
   // Edge Functions are short-lived and many can run at once, so each instance
   // holds a small pool rather than competing for the database's connection
   // budget.

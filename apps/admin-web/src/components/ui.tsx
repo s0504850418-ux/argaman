@@ -499,7 +499,18 @@ export function SelectField({
   return (
     <label className="block text-sm">
       <span className="mb-1 block">{label}</span>
-      <select name={name} defaultValue={defaultValue} required={required} className={CONTROL_CLASS}>
+      {/*
+       * Named by its label alone. Wrapped in the label and unnamed, a select
+       * takes its selected option into its name ("אתר בחרו אתר"), so neither a
+       * screen reader nor getByLabel('אתר', { exact: true }) finds it by label.
+       */}
+      <select
+        name={name}
+        aria-label={label}
+        defaultValue={defaultValue}
+        required={required}
+        className={CONTROL_CLASS}
+      >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
