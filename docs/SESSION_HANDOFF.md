@@ -60,40 +60,43 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
   §18–19) and the four business rules from the owner's document review are
   ported (§14–17). The one-mobile-app merge (`9ac7b25`) and the customer web
   portal (`2fe0aaf`) both landed on 2026-09-14, verify green.
-- **92 test files, 2,187 tests, `pnpm run verify` green** as of 2026-09-15, after the QA fix round (`CHANGELOG_IMPLEMENTATION.md`, 2026-09-15).
-- **Latest clean commit:** see `git log -1`. Working tree should be clean.
-- **READY FOR STAGING: yes. READY FOR PRODUCTION: no.**
-- **Nothing has ever run outside this machine.** No hosted project, no browser,
-  no handset. That is the entire remaining verification gap.
+- **Staging is live and exercised** since 2026-09-22: `argaman-staging`
+  (Frankfurt) and `argaman-admin-web.vercel.app` (Frankfurt since 2026-09-23).
+  Every push to `staging` migrates, deploys, runs Playwright and the role
+  smoke (`scripts/staging-smoke.mjs`) against it. **Work happens on the
+  `staging` branch**; `main` follows it.
+- **2026-09-23: the owner's one push** (`CURRENT_STATUS.md`, "What changed
+  most recently"): the region fix and the app-level performance work
+  (`PERFORMANCE.md` §1), six real invited accounts, the scheduler with SOS
+  reminders and the daily visit roll (`DECISIONS.md` §24–27), customers
+  without a lead and the customer card (§26), per-item checklists on the
+  visit page, receipts on the dashboard, push on both sides, and the owner's
+  full surface on the phone (§18, amended).
+- **READY FOR STAGING: yes — and on it. READY FOR PRODUCTION: no.**
+- **Nothing has run on a handset.** The mobile build is the remaining
+  verification gap, with the restore drill and alerting.
 
 ## Current blockers
 
-All of them are external. None is a business decision; none is a code defect.
-
-1. The first Staging deploy waits on two GitHub secrets, `VERCEL_ORG_ID` and
-   `VERCEL_PROJECT_ID`. Supabase Staging, the Vercel project and nine deploy
-   secrets are in place (confirmed by the owner 2026-09-14).
-2. No Sentry project, no Expo account.
-3. No notification provider credentials, so push, e-mail, SMS and WhatsApp have
-   adapters and no way to send.
-4. Playwright and Maestro have never run, because both need a deployed
-   environment and Maestro also needs a handset.
+1. **An installed Android build.** `eas.json` and `google-services.json` are
+   in the repository; `eas init` (which writes the Expo project id into
+   `app.json`) and the first `eas build --profile preview` need the owner's
+   Expo login on a machine, or the owner adding the assistant's Expo user to
+   the `argaman-il` organisation. `RELEASE.md`.
+2. **FCM credentials in expo.dev** (the owner is setting them) before push
+   reaches a handset; the server adapter and the app's registration are done.
+3. No Sentry project; no restore drill; no alerting — the Production gates.
+4. Maestro has never run: it needs the build above and a handset.
 
 ## Current next task
 
 Two tracks, independent of each other:
 
-- **Claude:** nothing is queued in the repository. Phase 1's repository half —
-  the import contract and the importer — landed on 2026-09-14 after the
-  client-shell alignment. The next repository work is whatever Staging
-  validation surfaces (`MASTER_PLAN.md` phase 2), once the owner's steps
-  below are done.
-- **The owner:** adds `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as GitHub
-  secrets (`STAGING_RUNBOOK.md` step 5a). After that, creating the `staging`
-  branch — which deploys — waits for the owner's explicit go-ahead. Separately,
-  builds the Airtable base to
-  `TEMP_CRM_IMPORT_CONTRACT.md` §7, so the team can work leads until Staging
-  is validated.
+- **Claude:** whatever the next Staging round surfaces. The owner's checklist
+  of 2026-09-23 (`Claude outputs/`) is the list of things to try by hand; a
+  finding becomes a regression test, then a fix, on `staging`.
+- **The owner:** installs the first Android build (blocker 1 above), sets the
+  FCM key in expo.dev, and walks the checklist as each role.
 
 ## Instructions for a new session
 

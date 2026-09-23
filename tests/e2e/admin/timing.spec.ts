@@ -68,12 +68,14 @@ async function fileReport(kind: string, body: string): Promise<void> {
   const release = process.env['GITHUB_SHA'] ?? null;
   const tag = `$r${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}$`;
   const quoted = (value: string) => `${tag}${value}${tag}`;
-  const sql = `insert into staging_e2e.reports (kind, release, body) values (${quoted(kind)}, ${release ? quoted(release) : 'null'}, ${quoted(body)})`;
+  // Through a security-definer function: the Management API's SQL runs as the
+  // read-only role, which may execute it and may not insert directly.
+  const sql = `select staging_e2e.file_report(${quoted(kind)}, ${release ? quoted(release) : 'null'}, ${quoted(body)})`;
   try {
     const response = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: sql }),
+      body: JSON.stringify({ query: sql, read_only: false }),
     });
     console.log(
       response.ok ? 'report filed in staging_e2e.reports' : `filing answered ${String(response.status)}`,

@@ -13,11 +13,58 @@ that is exceeded is a question to investigate, not a breach.
 
 ## 1. What is measured, and where
 
-Nothing in this repository measures latency. A number asserted on a laptop
-measures the laptop, and there is no Staging environment to measure instead. So
-the budgets below are **to be confirmed against Staging**, and what is enforced
-today is the structural work behind them — which is the part that quietly stops
-being true.
+**Measured on Staging since 2026-09-23.** `tests/e2e/admin/timing.spec.ts`
+loads the main screens twice, cold and warm, through a real browser on every
+Staging deploy and from a laptop in Israel, and records two moments per load:
+*appears* (first contentful paint) and *clickable* (the load event). It is a
+table, never a gate — a number asserted from a CI runner measures the runner.
+The deploy job files the table in `staging_e2e.reports`.
+
+### The one-day story: 2026-09-22 → 2026-09-23
+
+The 2026-09-22 QA round found every screen slow. The Supabase logs of that
+session showed why, and none of it was the database (every application query
+averaged under 5 ms):
+
+| Layer | 2026-09-22 (before) | 2026-09-23 (after) |
+|---|---|---|
+| Where the Next.js server ran | Washington (`iad1`, Vercel's default) — the database and Auth are in Frankfurt | Frankfurt (`fra1`), a Vercel project setting the owner changed |
+| Where the api function ran | `us-east-1`, beside the caller; every token check and every query crossed the Atlantic | `eu-central-1`, beside the database |
+| One API call, server-side, p50 / p95 | **2,046 ms / 4,788 ms** (1,503 calls) | **454 ms / 529 ms** (first 138 calls after the change) |
+| `/me` per page | 2 (3 on a ticket) | 1, memoised per request with React `cache()` |
+| Waterfalls | site card, visit, ticket: one read, then the rest | one round trip per screen |
+| First paint | after every read finished | a streamed shell (`loading.tsx`), then the data |
+
+Server time per screen, reconstructed from the owner's own session on
+2026-09-22 (the API log carries every call's duration), against the same
+screens measured from a laptop in Israel on 2026-09-23 after the region change,
+the `/me` memo, the waterfall removal and streaming (release `4986680`):
+
+| Screen | 22.09, server time | 23.09, appears (cold / warm) | 23.09, clickable (cold / warm) |
+|---|---|---|---|
+| Sign-in → first screen | ≈ 8 s | — | 2.0 s |
+| Dashboard | 6.2 s | 0.64 s / 0.64 s | 1.11 s / 1.17 s |
+| Tickets list | 4.2–6.0 s | 0.69 s / 1.63 s | 0.74 s / 1.67 s |
+| Ticket | 4.8 s | 0.95 s / 0.67 s | 1.38 s / 1.30 s |
+| Visits board | ≈ 4 s | 0.85 s / 0.74 s | 1.21 s / 1.14 s |
+| Visit | ≈ 6.5 s | 0.72 s / 0.61 s | 1.10 s / 0.93 s |
+| Customers and sites | — | 0.71 s / 0.63 s | 1.08 s / 1.10 s |
+| Site card | 6.8–9.9 s | 0.67 s / 0.61 s | 1.06 s / 1.44 s |
+| CRM | 4.5–10.8 s | — / 0.62 s | 0.94 s / 2.04 s |
+| Finance dashboard | ≈ 4.5 s | 0.67 s / 0.76 s | 1.21 s / 1.18 s |
+| Sign-in page, not signed in | 0.4–0.5 s | — | 0.20 s |
+
+The two columns are not the same quantity — server time on the left, the
+browser's clock on the right — and the right-hand one includes the network from
+Israel and the browser's own work; it is the larger of the two and still five
+to ten times smaller. `x-region` pinning of the function was considered and is
+not used: with the server in Frankfurt the function already runs in
+`eu-central-1` on its own, and a pinned region is not re-routed during a
+regional outage (Supabase's own caution). What remains is the deliberate cost
+of verifying every token with Supabase Auth (§2), now a local round trip.
+
+The budgets below stand, and what is enforced in the suite is the structural
+work behind them — which is the part that quietly stops being true.
 
 `tests/integration/performance-budgets.test.ts` holds that enforcement:
 

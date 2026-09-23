@@ -11,6 +11,59 @@ and are not the same event.
 
 ---
 
+## 2026-09-23
+
+### The owner's one push after the Staging QA of 2026-09-22
+
+| | |
+|---|---|
+| **Commits** | `d9c0b72` (PR #3 merged) through the tip of `staging` on 2026-09-23; work happens on `staging`, `main` follows it |
+| **Type** | A performance root cause and its fixes; blocked processes finished; owner decisions implemented; the owner's surface on the phone |
+| **Tests** | 94 files / 2,196 tests before. Integration **45 files / 851 tests** and permissions **3 / 197** green locally on 2026-09-23; unit **50 / 1,018**. New: `sites-write`, `customers`, `sos-reminders`, `visit-roll`, the Expo push adapter, the request memo, the shell, soft reads, landing rules. Two Playwright specs and a role smoke script run on every Staging deploy |
+| **Migration change** | One: `20260923100000_scheduled_jobs` — pg_cron, pg_net, a Vault-held jobs key and the two schedules, every step guarded |
+| **API change** | Added: `POST /sites`, `PATCH /sites/:id`, `GET /customers`, `GET /customers/:id`, `PATCH /customers/:id`; `GET /financial-dashboard` gains `receipts` and `expected_billing`; the job calls answer per step. Nothing removed |
+| **Business rules changed** | **Yes**, each recorded: `DECISIONS.md` §24 (daily visit roll), §25 (SOS reminder schedule), §26 (customers without a lead), §27 (the scheduler), and §18 amended (the owner's full mobile surface). The permission matrix, RLS, the money rules and the visit-closing rule are unchanged |
+
+- **Why Staging was slow.** The Supabase logs of the QA session showed every
+  API call from the web server at p50 2.0 s: Vercel ran the Next.js server in
+  Washington (its default region), the database and Auth are in Frankfurt, and
+  the api function ran beside the caller. The owner moved the Vercel function
+  region to Frankfurt; p50 fell to 0.45 s. The app then stopped resolving
+  `/me` twice per page (React `cache()`), lost its three waterfalls, streams a
+  shell before the data, and fits a phone with the menu closed by default
+  (`PERFORMANCE.md` §1 has the before/after table).
+- **Invitations, end to end.** Six accounts, one per role, created through the
+  real invitation screens to plus-addresses of the owner's mailbox by
+  `tests/e2e/admin/invitations.spec.ts`; the links landed on
+  `/auth/set-password` and passwords were set in a browser. A repeated
+  invitation used to answer 500, because Supabase Auth refuses an address it
+  already holds and its admin listing failed on Staging; the identity is now
+  found in `auth.users` first.
+- **The scheduler, and what it exposed.** Nothing had ever called the two job
+  endpoints. pg_cron now does, with a key generated in the database and kept
+  in Vault; within an hour `job_runs` held its first `succeeded` rows and 213
+  in-app deliveries went out. SOS reminders did not exist beyond two enum
+  values; they do now. The visit window rolls daily.
+- **Every role straight at the API.** `scripts/staging-smoke.mjs` signs in as
+  all six roles on every deploy, asks for what the matrix grants and withholds
+  (the eight rows where `site_employee` differs from the account owner, the
+  senior technician's field authority without money or CRM), uploads a real
+  photograph to the private bucket, confirms it, downloads it through a signed
+  URL and closes a ticket with it — and proves the refusal without one.
+- **What the owner asked for on the screens.** A customer and a site without a
+  lead, a customer card grouping a customer's sites, every checklist item its
+  own row with its own state and note on the visit page, receipts separated
+  from charges on the dashboard with expected monthly billing from the plans in
+  force, and a technician who no longer lands on the office dashboard.
+- **Push, both sides.** The Expo push adapter beside the in-app one; the app
+  asks permission at sign-in and registers its device through the server-owned
+  registry. FCM credentials in expo.dev are the owner's, in progress.
+- **Not done, and why.** No Android build was installed: `eas init` needs an
+  Expo login this machine does not have, and the Expo connector's user is not
+  a member of the `argaman-il` organisation. `RELEASE.md` says what is left.
+
+---
+
 ## 2026-09-15
 
 ### Two blockers from the independent QA of c9e4a3e
