@@ -14,7 +14,8 @@
     "android": {
       "package": "co.il.argaman.app",
       "edgeToEdgeEnabled": true,
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "permissions": ["android.permission.CAMERA"]
     },
     "plugins": [
       "expo-router",
@@ -25,7 +26,12 @@
           "useSQLCipher": true
         }
       ],
-      "expo-camera",
+      [
+        "expo-camera",
+        {
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-image-picker",
       "expo-notifications"
     ],
