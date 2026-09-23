@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation';
+
 import { listOverages, listQuotes, listSos, listTickets, listVisits } from '@argaman/api-client';
 import type { ListResult, SosSummary, VisitSummary } from '@argaman/api-client';
 import { businessDate } from '@argaman/business-rules';
@@ -18,6 +20,7 @@ import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDateLong, formatInstant, formatTime } from '@/lib/format';
 import { SOS_STATUS_LABELS, VISIT_STATUS_LABELS } from '@/lib/labels';
+import { landingPathFor } from '@/lib/navigation';
 import { softRead } from '@/lib/soft-read';
 
 /**
@@ -71,6 +74,14 @@ const VISIT_COLUMNS: readonly Column<VisitSummary>[] = [
 export default async function DashboardPage() {
   const client = serverApiClient();
   const actor = await currentActor();
+
+  // The landing screen for the roles it belongs to, and nobody else's. A
+  // technician's navigation does not offer the dashboard, so rather than
+  // spend six requests to be refused, they go where their work is. A senior
+  // technician stays: the matrix reads them onto most of it.
+  const landing = landingPathFor(actor);
+  if (landing !== '/dashboard') redirect(landing);
+
   const today = businessDate(new Date());
 
   // Quotes are readable by the office alone. Asking on behalf of a senior
