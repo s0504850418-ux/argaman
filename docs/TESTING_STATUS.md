@@ -173,9 +173,13 @@ Israel since 2026-09-23.
   per role, to plus-addresses of a mailbox the owner controls; re-runs answer
   `already_existed`), and `tests/e2e/admin/timing.spec.ts` (first paint and
   load, cold and warm, for the main screens — a table, never a gate), config
-  `tests/e2e/playwright.config.ts`. The timing spec and the role smoke file
-  their tables in `staging_e2e.reports`, a Staging-only table, so they can be
-  read from the database without the CI log.
+  `tests/e2e/playwright.config.ts`. The timing spec and the role smoke write
+  their tables under `test-reports/`, and the deploy workflow files them in
+  `staging_e2e.reports`, a Staging-only table, so they can be read from the
+  database without the CI log (`scripts/file-staging-reports.mjs`, through the
+  pooler with the database password — the Management API runs the pipeline's
+  scoped token read-only). A sign-in that fails is a row of the smoke's table,
+  not the end of the run.
 - The six Staging accounts the deploy job signs in with live in Vault
   (`e2e_<persona>_email` / `_password`, read through `staging_e2e.accounts()`),
   one per role since 2026-09-23. No person and no chat holds a password.

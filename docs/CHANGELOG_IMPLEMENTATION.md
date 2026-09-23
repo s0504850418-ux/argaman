@@ -11,9 +11,49 @@ and are not the same event.
 
 ---
 
-## 2026-09-23 (later)
+## 2026-09-24 (the night of 23–24)
 
-### The owner's home screen: how is the business, at a glance
+### The owner's night list: the phone mirrors the web, every list pages, the evidence chain files, the connection ceiling
+
+| | |
+|---|---|
+| **Commits** | After `c3f6eca` on `staging`, four commits, one per item |
+| **Type** | Nine web areas mirrored onto the owner's phone; every phone list paged; the deploy pipeline's reports actually filed; the API through the pooler; one data-repair migration |
+| **Tests** | `performance-budgets.test.ts` gains the phone-list case (derives the paginated client functions from the api-client source, refuses a phone file that reads one without `usePagedList` or a stated reason); `deploy-workflows.test.ts` holds the filing step and the pooler host; the smoke records a failed sign-in as a row |
+| **Migration change** | One: `20260923230000_repair_auth_rows_made_by_sql` — sets the timestamps and empty token columns Auth itself sets, on rows written by SQL (data, not schema; a no-op wherever Auth wrote every row) |
+| **API change** | None |
+| **Business rules changed** | None. The mirror rule (§18) applied; three standing technical decisions recorded |
+
+- **The phone, item 1.** `/staff/plans/<site>` (change and freeze, with the
+  notice and upgrade-only rules in the web's words), `/staff/customer-users`
+  and `/staff/employees` (list, invite, update, password reset),
+  `/staff/checklists`, `/staff/audit`, `/staff/reconciliation`,
+  `/staff/search`, `/staff/expenses/imports` (+ one run), and the CRM —
+  dashboard, leads with create, detail with every action, convert, import
+  runs. Expense categories are managed on the expenses screen as on the
+  web. Not mirrored, and why: the two upload steps (a lead CSV, an expense
+  workbook) need a file picker the app does not have; adding
+  `expo-document-picker` is a native module, which changes the APK the owner
+  is building from the committed state, so it is the owner's call
+  (`CURRENT_STATUS.md`). Everything after an upload is on the phone.
+- **Paging, item 2.** `usePagedList` in mobile-core; every owner, customer
+  and field list reads through it, the shared inbox included (which the new
+  test caught). `PERFORMANCE.md` §7.
+- **The evidence chain, item 3.** Two causes, both in the logs. The role
+  smoke crashed at sign-in on every deploy because two test accounts written
+  by SQL had null timestamps Auth cannot read (a 500 from `/token`); the
+  migration repairs them and the smoke no longer stops at a failed sign-in.
+  And nothing was ever filed because the pipeline's token is a scoped PAT
+  the Management API runs read-only; the reports now go through the pooler
+  with the database password (`scripts/file-staging-reports.mjs`), and a
+  filing that fails fails the job.
+- **The two E2E failures, item 4.** Not flakes: the API had hit the
+  database's 60-connection ceiling (some four hundred times that afternoon),
+  so `/me` answered 500 and a customer was shown the staff dashboard as
+  "unidentified" while a ticket list never rendered. The function now
+  connects through Supavisor when the deploy names the pooler host, and the
+  web's identity read retries once on a momentary failure.
+
 
 | | |
 |---|---|
@@ -42,10 +82,13 @@ and are not the same event.
   the business day. The counts — customers, sites, today's visits, open
   tickets, open emergencies — had no endpoint and were page sizes with a
   `+`; `GET /business-summary` gives exact counts.
-- **Open, recorded, not fixed (owner's call).** The owner's lists on the phone
-  are one page of 50–200 rows with no next page; the web has one. The budget
-  test bounds the API, not a client that never asks for page two.
-  `PERFORMANCE.md` §7 lists each screen.
+- **The phone's lists page** (fixed the same night, on the owner's later
+  instruction): `usePagedList` in mobile-core reads the next page on request
+  on every owner, customer and field list; the budget test derives the
+  paginated client functions from the api-client's source and refuses a phone
+  file that reads one without the hook, or names why one page is the answer.
+  The expense categories are managed on the phone as on the web, which the
+  mirror had missed.
 
 ### The owner's one push after the Staging QA of 2026-09-22
 

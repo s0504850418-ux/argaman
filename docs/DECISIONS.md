@@ -780,6 +780,9 @@ project, not an edit.
 | Charge snapshots freeze plan terms; `charges` is append-only | TECHNICAL and BUSINESS | `ERD.md`, `billing-service.ts` |
 | The Admin web has no `use client` anywhere except the two error boundaries Next requires as client components (`app/error.tsx`, `app/global-error.tsx`), which import nothing of the application; the session is an httpOnly cookie and the access token never reaches the browser | TECHNICAL | `apps/admin-web`, `tests/unit/admin-error-pages.test.ts` |
 | The API runs under both Deno and Node through ports: Database, Storage, Notification, Identity | TECHNICAL | `packages/server-core` |
+| The `api` function reaches Postgres through Supavisor in transaction mode when the deployment names the pooler host; a micro instance's 60 direct connections are not a budget many isolates can share (2026-09-23) | TECHNICAL | `supabase/functions/api/index.ts`, `OPERATIONS.md` §1, `PERFORMANCE.md` §2 |
+| Staging test reports are filed through the pooler with the database password, never through the Management API, which runs a scoped token read-only (2026-09-23) | TECHNICAL | `scripts/file-staging-reports.mjs`, `deploy-staging.yml` |
+| Every list on the phone pages through its endpoint (`usePagedList`), and the budget test refuses a screen that stops at page one (2026-09-23) | TECHNICAL | `packages/mobile-core/src/paging.ts`, `tests/integration/performance-budgets.test.ts` |
 | Idempotency is keyed on actor, endpoint, key and a request fingerprint | TECHNICAL | `ERD.md`, `20260910090000_billing_idempotency.sql` |
 | Migration version prefixes must be unique, because the Supabase CLI keys its ledger on them | TECHNICAL | `tests/unit/migration-filenames.test.ts` |
 

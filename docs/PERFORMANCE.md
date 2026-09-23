@@ -100,6 +100,19 @@ Two structural facts sit behind these:
 - **Edge Functions are cold sometimes.** A first request after idle pays
   start-up. Budgets are p95 on a warm function; a p99 that looks alarming is
   usually this.
+- **The database has 60 connections, and the function used to spend them
+  directly.** Each isolate held its own small pool against `db.<ref>`; enough
+  isolates at once — a deploy's E2E run, a local run beside it, the five-minute
+  jobs and a person on the screens — met the ceiling, and Postgres answered
+  "remaining connection slots are reserved for roles with the SUPERUSER
+  attribute". On 2026-09-23 that was some four hundred 500s between 14:45 and
+  19:00 Israel time, two of them the E2E failures of that afternoon (a
+  customer shown the staff dashboard as "unidentified", a ticket list that
+  never rendered). Since that night the function reaches Postgres through
+  Supavisor in transaction mode when the deployment names the pooler host
+  (`ARGAMAN_DB_POOLER_HOST`, `OPERATIONS.md` §1), so an isolate's connections
+  cost the database nothing; and the web's identity read tries once more
+  before it calls anyone unidentified (`apps/admin-web/src/lib/actor.ts`).
 
 ---
 
@@ -214,20 +227,31 @@ simulator: Expo needs one and none was available. These are the first numbers to
 take on a real device, and the honest position until then is that they are
 untested.
 
-### Open item: the owner's lists on the phone are one page, not paginated
+### The phone's lists page through their endpoints
 
-Recorded 2026-09-23 on the owner's instruction; **not fixed yet, by decision.**
-The owner's screens in `apps/mobile-app/app/staff/` read one page from every
-cursor-paginated endpoint and stop: tickets, expenses and a site's charges at
-50 rows; SOS, quotes and approvals at 100; sites, visits and the home screen's
-lists at 200 (`PAGE_LIMIT`). Each screen says so under the list when the page
-came back full ("מוצגים N הראשונים"), so nothing is silently missing — but
-nothing past the page can be reached on the phone either, where the web screens
-carry a "next page" link. The budget test in
-`tests/integration/performance-budgets.test.ts` proves the *API* bounds every
-list; it does not see a client that never asks for the second page. The web
-pages do ask; these do not. The fix is the web's cursor link on each screen,
-and it is a change to the phone alone.
+Until 2026-09-23 every list on the phone read one page from its
+cursor-paginated endpoint and stopped: tickets, expenses and a site's charges
+at 50 rows, SOS, quotes and approvals at 100, sites at 200, each with a note
+that there were more. A list cut short with a caption. The budget test proved
+the *API* bounded every list and never looked at a client that stopped at
+page one.
+
+Fixed the same night, on the owner's instruction. `usePagedList`
+(`packages/mobile-core/src/paging.ts`) reads a page and, on request, the
+next, accumulating under one scroll — the phone's form of the web's "next
+page" link — and every list on the owner's, the customer's and the field
+surface reads through it. `tests/integration/performance-budgets.test.ts` now
+derives the paginated client functions from the api-client's own source and
+refuses any phone file that calls one without the hook, unless the file is
+listed with the reason one page is the whole answer (a picker over a
+customer's own sites; the home screen's first rows under a tile that opens
+the full list; visits, which are bounded by a date window and answer no
+cursor). "The user will not have that many" is not an accepted reason.
+
+What is still one page, by stated design: the site pickers (`useSites`, the
+customer forms) read the server's ceiling of 200; a business past 200 sites
+needs a searching picker, and the sign will be the picker's own "showing N of
+M" line.
 
 ---
 

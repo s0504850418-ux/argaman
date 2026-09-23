@@ -31,6 +31,14 @@ mobile build that cannot reach `127.0.0.1`.
 
 `ARGAMAN_ENV` names the environment in logs and error reports.
 `ARGAMAN_RELEASE` names the deploy, so a failure can be traced to a commit.
+`ARGAMAN_DB_POOLER_HOST` names the Supavisor host; with it set, the `api`
+function reaches Postgres through the pooler in transaction mode instead of
+spending a direct connection per isolate (a micro instance has 60; on
+2026-09-23 an afternoon of deploys, tests and one person's browsing exhausted
+them some four hundred times, `PERFORMANCE.md` §2). The deploy workflow sets
+it from the repository variable `SUPABASE_STAGING_POOLER_HOST`, defaulting to
+Frankfurt's `aws-0-eu-central-1.pooler.supabase.com`. Unset — the local stack —
+the function connects directly, as before.
 
 ---
 
@@ -345,7 +353,14 @@ workflows in `.github/workflows/`:
   state machine, offline, integration and permission suites against a real
   Supabase started in the runner, then the builds. Required before merge.
 - **`deploy-staging.yml`** — on merge to `staging`: apply migrations, deploy the
-  Edge Functions, deploy the Admin web, then run the E2E suite against Staging.
+  Edge Functions, deploy the Admin web, then run the E2E suite and the role
+  smoke against Staging, and file both runs' tables in `staging_e2e.reports`
+  (`scripts/file-staging-reports.mjs`) — through the pooler with the database
+  password, the way the migrations go. Not through the Management API: the
+  pipeline's token is a *scoped* personal access token, and the Management API
+  runs a scoped token's SQL in a read-only transaction whatever the request
+  says; every filing of 2026-09-23 ended in Postgres's log as "cannot execute
+  INSERT in a read-only transaction". A filing that fails fails the job.
 - **`deploy-production.yml`** — manual dispatch only, gated on typing
   `DEPLOY-PRODUCTION`, on a release that is an existing `vX.Y.Z` tag, and on a
   GitHub environment approval. Re-runs the merge gates on the tag, then checks

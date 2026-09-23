@@ -301,7 +301,7 @@ The pipeline then does this, in this order, for these reasons:
 |---|---|---|
 | 0 | Pin the Vercel project, pull its Production settings, and check its four variables agree with the GitHub secrets | Before anything touches Staging, so a Vercel mistake stops the run with the database untouched |
 | 1 | `supabase db push` — 21 migrations onto an empty hosted database | **The single most valuable thing Staging proves.** They have only ever been applied by the test harness |
-| 2 | Stamp `ARGAMAN_ENV=staging` and `ARGAMAN_RELEASE=<commit>` | So a report names the build it came from |
+| 2 | Stamp `ARGAMAN_ENV=staging`, `ARGAMAN_RELEASE=<commit>` and `ARGAMAN_DB_POOLER_HOST` | So a report names the build it came from, and the function reaches the database through the pooler rather than one direct connection per isolate |
 | 3 | Deploy the `api` Edge Function | After the migrations, because the function is written against the schema |
 | 4 | `GET /ready` | A 200 means the function started and reached the database. Fails here rather than leaving a broken deploy for whoever opens the site next |
 | 5 | `vercel build --prod` then `vercel deploy --prebuilt --prod`, CLI pinned | Last, because it is the only part a person sees. "Production" here is the Staging Vercel project's own production environment, which moves the stable URL |
