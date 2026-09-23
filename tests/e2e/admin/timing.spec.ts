@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -16,8 +19,10 @@ import { signIn } from './support/sign-in';
  *
  * Each screen is loaded twice, cold then warm, because the first load of a
  * screen pays for what the second does not. The table is printed to the run
- * log and attached to the report, so a deploy's numbers can be read next to
- * the previous deploy's without either being a pass or a fail.
+ * log, attached to the report, and written to `test-reports/screen-timings.md`,
+ * which the deploy workflow files in `staging_e2e.reports`
+ * (scripts/file-staging-reports.mjs) — so a deploy's numbers can be read next
+ * to the previous deploy's without either being a pass or a fail.
  *
  * The same file runs from a laptop in Israel with `E2E_BASE_URL` and the
  * account variables set; that is the measurement the owner sees, and the CI
@@ -61,27 +66,13 @@ function ms(value: number | null): string {
  * effort: a failure to file is printed and never fails the run. The body is
  * dollar-quoted with a random tag, so it needs no escaping.
  */
-async function fileReport(kind: string, body: string): Promise<void> {
-  const token = process.env['SUPABASE_ACCESS_TOKEN'];
-  const ref = process.env['SUPABASE_STAGING_PROJECT_REF'];
-  if (!token || !ref) return;
-  const release = process.env['GITHUB_SHA'] ?? null;
-  const tag = `$r${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}$`;
-  const quoted = (value: string) => `${tag}${value}${tag}`;
-  // Through a security-definer function: the Management API's SQL runs as the
-  // read-only role, which may execute it and may not insert directly.
-  const sql = `select staging_e2e.file_report(${quoted(kind)}, ${release ? quoted(release) : 'null'}, ${quoted(body)})`;
+function writeReport(kind: string, body: string): void {
   try {
-    const response = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: sql, read_only: false }),
-    });
-    console.log(
-      response.ok ? 'report filed in staging_e2e.reports' : `filing answered ${String(response.status)}`,
-    );
+    const directory = join(process.cwd(), 'test-reports');
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, `${kind}.md`), body);
   } catch (error) {
-    console.log(`filing the report failed: ${String(error).slice(0, 120)}`);
+    console.log(`writing the report failed: ${String(error).slice(0, 120)}`);
   }
 }
 
@@ -158,6 +149,6 @@ test.describe('screen timings', () => {
     // report keeps it.
     console.log(`\nSCREEN TIMINGS (${process.env['E2E_BASE_URL'] ?? ''})\n${table}\n`);
     await test.info().attach('screen-timings.md', { body: table, contentType: 'text/markdown' });
-    await fileReport('screen-timings', table);
+    writeReport('screen-timings', table);
   });
 });

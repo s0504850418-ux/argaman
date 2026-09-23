@@ -12,19 +12,21 @@
  * bytes, and the ticket closing with the photograph the rule requires.
  *
  * It prints a table and exits non-zero on any mismatch. Nothing it prints is
- * a credential: roles, paths, status codes, and counts. With the Management
- * API token in the environment it also files the table in
- * `staging_e2e.reports`, so it can be read from the database without this log.
+ * a credential: roles, paths, status codes, and counts. The table is also
+ * written to `test-reports/role-smoke.md`, which the deploy workflow files in
+ * `staging_e2e.reports` (scripts/file-staging-reports.mjs), so it can be read
+ * from the database without this log.
  *
  * Environment (all required):
  *   STAGING_SUPABASE_URL, STAGING_SUPABASE_ANON_KEY, STAGING_API_BASE_URL
  *   E2E_<PERSONA>_EMAIL and E2E_<PERSONA>_PASSWORD for
  *   OWNER, OFFICE, TECHNICIAN, SENIOR_TECHNICIAN, CUSTOMER, SITE_EMPLOYEE
- * Optional: SUPABASE_ACCESS_TOKEN, SUPABASE_STAGING_PROJECT_REF (to file the report).
  *
  * Never point it at Production: it opens tickets.
  */
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** The table is the output of this script, not a debugging aid. */
 function print(line) {
@@ -65,7 +67,10 @@ async function signIn(persona) {
 }
 
 async function api(token, method, path, body) {
-  const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+  // A persona whose sign-in failed has no token; its calls go out unsigned,
+  // are refused, and the refusals are rows the table shows beside the cause.
+  const headers = { Accept: 'application/json' };
+  if (token !== null) headers['Authorization'] = `Bearer ${token}`;
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
     headers['Idempotency-Key'] = randomUUID();
@@ -85,33 +90,17 @@ async function api(token, method, path, body) {
 }
 
 /**
- * Files a report in staging_e2e.reports through the Management API. Best
- * effort: a failure to file is printed and never fails the run. Dollar-quoted
- * with a random tag, so the body needs no escaping.
+ * Writes the report where the deploy workflow files it (test-reports/), so a
+ * crash and a table alike reach staging_e2e.reports. Best effort: a run that
+ * cannot write a file still prints its table.
  */
-async function fileReport(kind, body) {
-  const token = process.env['SUPABASE_ACCESS_TOKEN'];
-  const ref = process.env['SUPABASE_STAGING_PROJECT_REF'];
-  if (!token || !ref) return;
-  const release = process.env['GITHUB_SHA'] ?? null;
-  const tag = `$r${randomUUID().replace(/-/g, '').slice(0, 12)}$`;
-  const quoted = (value) => `${tag}${value}${tag}`;
-  // Through a security-definer function: the Management API's SQL runs as the
-  // read-only role, which may execute it and may not insert directly.
-  const sql = `select staging_e2e.file_report(${quoted(kind)}, ${release ? quoted(release) : 'null'}, ${quoted(body)})`;
+function writeReport(kind, body) {
   try {
-    const response = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: sql, read_only: false }),
-    });
-    print(
-      response.ok
-        ? 'report filed in staging_e2e.reports'
-        : `filing the report answered ${String(response.status)}`,
-    );
+    const directory = join(process.cwd(), 'test-reports');
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, `${kind}.md`), body);
   } catch (error) {
-    print(`filing the report failed: ${String(error).slice(0, 120)}`);
+    print(`writing the report failed: ${String(error).slice(0, 120)}`);
   }
 }
 
@@ -142,18 +131,27 @@ async function expectStatus(token, who, method, path, expected, body) {
 // Whatever stops the run — a sign-in refused, a network error — is filed as
 // the report, so an empty table never has to be interpreted.
 process.on('uncaughtException', (error) => {
-  void fileReport('role-smoke', `crashed: ${String(error).slice(0, 500)}`).finally(() =>
-    process.exit(1),
-  );
+  writeReport('role-smoke', `crashed: ${String(error).slice(0, 500)}`);
+  process.exit(1);
 });
 process.on('unhandledRejection', (error) => {
-  void fileReport('role-smoke', `crashed: ${String(error).slice(0, 500)}`).finally(() =>
-    process.exit(1),
-  );
+  writeReport('role-smoke', `crashed: ${String(error).slice(0, 500)}`);
+  process.exit(1);
 });
 
+// A sign-in that fails is the first row of the table, not the end of the
+// run: on 2026-09-23 one account answered 500 at sign-in on every deploy and
+// took the other five personas' evidence with it.
 const tokens = {};
-for (const persona of Object.keys(PERSONAS)) tokens[persona] = await signIn(persona);
+for (const persona of Object.keys(PERSONAS)) {
+  try {
+    tokens[persona] = await signIn(persona);
+    record(persona, 'sign-in', 'ok', 'ok');
+  } catch (error) {
+    tokens[persona] = null;
+    record(persona, 'sign-in', 'ok', String(error instanceof Error ? error.message : error));
+  }
+}
 
 // The sites each customer-side role can see, for the refusals that must be
 // about the action rather than the tenant.
@@ -358,5 +356,5 @@ const table = ['| who | what | expected | actual | ok |', '|---|---|---|---|---|
 );
 const verdict = failures === 0 ? 'all checks passed' : `${String(failures)} check(s) failed`;
 print(`\nSTAGING ROLE SMOKE (${API})\n${table}\n\n${verdict}`);
-await fileReport('role-smoke', `${verdict}\n\n${table}`);
+writeReport('role-smoke', `${verdict}\n\n${table}`);
 process.exit(failures === 0 ? 0 : 1);

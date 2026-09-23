@@ -104,6 +104,41 @@ describe.each([
   });
 });
 
+describe('deploy-staging.yml alone', () => {
+  const text = workflow('deploy-staging.yml');
+  const code = text
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+
+  it("files the run's reports through the pooler with the database password, never the Management API", () => {
+    /*
+     * The Management API runs a scoped token's SQL read-only whatever the
+     * request says, and every filing of 2026-09-23 ended in Postgres's log
+     * as "cannot execute INSERT in a read-only transaction". The reports go
+     * the way the migrations go.
+     */
+    const filing = code.split('- name: ').find((step) => step.includes('file-staging-reports.mjs'));
+    expect(filing).toBeDefined();
+    expect(filing).toContain('if: always()');
+    expect(filing).toContain(
+      'SUPABASE_STAGING_DB_PASSWORD: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}',
+    );
+    expect(filing).toContain('SUPABASE_STAGING_POOLER_HOST:');
+    expect(filing).not.toContain('SUPABASE_ACCESS_TOKEN');
+    expect(code).not.toContain(
+      'api.supabase.com/v1/projects/${PROJECT_REF}/database/query" \\\n            -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \\\n            -H \'Content-Type: application/json\' \\\n            --data \'{"query":"select staging_e2e.file_report',
+    );
+  });
+
+  it('tells the function where the pooler is, so it does not spend direct connections', () => {
+    const stamp = code.split('- name: ').find((step) => step.startsWith('Stamp the release'));
+    expect(stamp).toBeDefined();
+    expect(stamp).toContain('ARGAMAN_DB_POOLER_HOST="${POOLER_HOST}"');
+    expect(stamp).toContain('POOLER_HOST: ${{ vars.SUPABASE_STAGING_POOLER_HOST ||');
+  });
+});
+
 describe('deploy-production.yml alone', () => {
   const text = workflow('deploy-production.yml');
 

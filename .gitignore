@@ -15,6 +15,7 @@ out/
 coverage/
 .vitest/
 test-results/
+test-reports/
 playwright-report/
 blob-report/
 .maestro-output/

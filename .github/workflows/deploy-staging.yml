@@ -141,14 +141,19 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}
         run: supabase db push
 
+      # The pooler host is the one per-project value the function cannot
+      # derive: Supavisor's host is fixed per region and cohort, not per
+      # project ref. A repository variable overrides the Frankfurt default.
       - name: Stamp the release
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+          POOLER_HOST: ${{ vars.SUPABASE_STAGING_POOLER_HOST || 'aws-0-eu-central-1.pooler.supabase.com' }}
         run: |
           supabase secrets set \
             ARGAMAN_ENV=staging \
             ARGAMAN_RELEASE="${GITHUB_SHA}" \
+            ARGAMAN_DB_POOLER_HOST="${POOLER_HOST}" \
             --project-ref "${PROJECT_REF}"
 
       - name: Deploy the Edge Functions
@@ -281,10 +286,6 @@ jobs:
           # Not a secret: the owner's own address, overridable by a repository
           # variable. With it empty the invitation spec skips itself.
           E2E_INVITE_MAILBOX: ${{ vars.E2E_INVITE_MAILBOX || 's0504850418@gmail.com' }}
-          # Lets the timing spec file its table in staging_e2e.reports, where a
-          # person can read it without opening this log.
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
         run: npx playwright test --config tests/e2e/playwright.config.ts
 
       # Every role, straight at the deployed API: the matrix rows a screen
@@ -296,9 +297,21 @@ jobs:
           STAGING_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
           STAGING_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
           STAGING_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
         run: node scripts/staging-smoke.mjs
+
+      # The two tables the run wrote under test-reports/, filed in
+      # staging_e2e.reports where a person reads a deploy's numbers without
+      # opening this log. Through the pooler with the database password, the
+      # way the migrations go: the Management API runs a scoped token's SQL
+      # read-only, whatever the request says, and filed nothing all day
+      # (scripts/file-staging-reports.mjs). A filing that fails fails the job.
+      - name: File the run's reports in staging_e2e.reports
+        if: always()
+        env:
+          SUPABASE_STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+          SUPABASE_STAGING_DB_PASSWORD: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}
+          SUPABASE_STAGING_POOLER_HOST: ${{ vars.SUPABASE_STAGING_POOLER_HOST || 'aws-0-eu-central-1.pooler.supabase.com' }}
+        run: node scripts/file-staging-reports.mjs test-reports
 
       - uses: actions/upload-artifact@v4
         if: failure()
