@@ -42,15 +42,15 @@ test.describe('the office works a ticket', () => {
     // The list is rendered twice — stacked rows for a phone and a table for
     // a desk — with one hidden by CSS, so the visible one is asked for.
     await expect(page.getByText('הקריאה נפתחה.')).toBeVisible();
-    await expect(page.getByText(title).first()).toBeVisible();
+    await expect(page.locator('main table').getByText(title)).toBeVisible();
   });
 
   test('assigns a technician to a visit', async ({ page }) => {
     await signIn(page, 'office');
 
     await page.goto('/scheduling');
-    // The list links each visit by its site name.
-    await page.locator('main table a').first().click();
+    // The list links each visit by its site name; other columns link elsewhere.
+    await page.locator('main table a[href^="/scheduling/"]').first().click();
 
     await expect(page.getByRole('heading', { name: /העבודה בביקור/ })).toBeVisible();
     // The assignment form is a checkbox per technician; the list is sent whole.
