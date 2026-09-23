@@ -1,6 +1,6 @@
 import { cache } from 'react';
 
-import { getMe } from '@argaman/api-client';
+import { ApiClientError, getMe } from '@argaman/api-client';
 import type { CurrentActor, CurrentEmployee } from '@argaman/api-client';
 import type { EmployeeRole } from '@argaman/shared-types';
 
@@ -23,16 +23,38 @@ import { serverApiClient } from '@/lib/api';
  * cache and cannot serve one caller another caller's identity.
  */
 export const currentActor = cache(async (): Promise<CurrentActor | null> => {
+  const client = serverApiClient();
   try {
-    return await getMe(serverApiClient());
-  } catch {
-    // No session, or an identity the API does not recognise. The proxy (src/proxy.ts)
-    // sends an unauthenticated caller to the sign-in page; a recognised token
-    // with no matching record is a real problem, but not one this screen can
-    // solve, so the shell renders without a name rather than crashing.
-    return null;
+    return await getMe(client);
+  } catch (error) {
+    /*
+     * A refusal is an answer: no session, or an identity the API does not
+     * recognise. The proxy (src/proxy.ts) sends an unauthenticated caller to
+     * the sign-in page; a recognised token with no matching record is a real
+     * problem, but not one this screen can solve, so the shell renders
+     * without a name rather than crashing.
+     *
+     * A failure is not an answer. On 2026-09-23 the API answered /me with a
+     * 500 for a moment (the database's connection ceiling, PERFORMANCE.md
+     * §2), and a customer who had just signed in was shown the staff
+     * dashboard as "unidentified" instead of their portal. One more try,
+     * a beat later, is the difference between a blip and a wrong screen.
+     */
+    if (!isMomentary(error)) return null;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    try {
+      return await getMe(client);
+    } catch {
+      return null;
+    }
   }
 });
+
+/** A network fault or a server-side failure: the kind of error that passes. */
+function isMomentary(error: unknown): boolean {
+  if (!(error instanceof ApiClientError)) return false;
+  return error.code === 'NETWORK_ERROR' || error.status >= 500;
+}
 
 /** The staff half of the identity, or null for anybody else. */
 export function asEmployee(actor: CurrentActor | null): CurrentEmployee | null {

@@ -62,7 +62,43 @@ const SUPABASE_ANON_KEY = requireEnv('SUPABASE_ANON_KEY');
  * handler performs its own authorization check first: RLS is the second layer,
  * and this path deliberately steps around it to do work no client could.
  */
-const DATABASE_URL = requireEnv('SUPABASE_DB_URL');
+const DIRECT_DATABASE_URL = requireEnv('SUPABASE_DB_URL');
+
+/**
+ * The same database through Supavisor in transaction mode, when the
+ * deployment names the pooler host.
+ *
+ * Edge Functions run as many short-lived isolates, and each holds its own
+ * small pool of direct connections. On 2026-09-23 that met the Staging
+ * database's ceiling of 60 connections some four hundred times in an
+ * afternoon of deploys, tests and a person using the screens — every one a
+ * 500 with "remaining connection slots are reserved" (PERFORMANCE.md §2).
+ * Through the pooler, an isolate's connections cost the database nothing:
+ * Supavisor multiplexes them onto a fixed handful of server connections,
+ * which is what a pooler is for.
+ *
+ * Only the host is configured (`ARGAMAN_DB_POOLER_HOST`, set by the deploy
+ * workflow). The credentials, the database and the query string are the
+ * direct URL's own, rewritten: Supavisor identifies the project by the user
+ * name, `<user>.<project ref>`, and the ref is the first label of
+ * `SUPABASE_URL`. Unset, the function connects directly, as it always did —
+ * the local stack has no pooler.
+ */
+function throughPooler(directUrl: string, poolerHost: string | undefined): string {
+  if (poolerHost === undefined || poolerHost === '') return directUrl;
+  const projectHost = new URL(SUPABASE_URL).hostname;
+  if (!projectHost.endsWith('.supabase.co')) return directUrl;
+  const ref = projectHost.split('.')[0] ?? '';
+  const url = new URL(directUrl);
+  url.hostname = poolerHost;
+  // 6543 is transaction mode; 5432 on the pooler is session mode, which
+  // pins a server connection per client and would defeat the point.
+  url.port = '6543';
+  url.username = `${url.username}.${ref}`;
+  return url.toString();
+}
+
+const DATABASE_URL = throughPooler(DIRECT_DATABASE_URL, Deno.env.get('ARGAMAN_DB_POOLER_HOST'));
 
 /*
  * A DATE is a business date, and it stays a string.
@@ -105,10 +141,12 @@ const sql = postgres(DATABASE_URL, {
   types: { date: ISO_DATE_TYPE, json: JSON_TYPE },
   // Edge Functions are short-lived and many can run at once, so each instance
   // holds a small pool rather than competing for the database's connection
-  // budget.
+  // budget — and, through the pooler, does not compete at all.
   max: 4,
   idle_timeout: 20,
   connect_timeout: 10,
+  // Transaction-mode pooling cannot carry named prepared statements between
+  // requests; the driver sends each query whole.
   prepare: false,
 });
 
