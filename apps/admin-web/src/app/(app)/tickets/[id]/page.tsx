@@ -153,16 +153,23 @@ export default async function TicketPage({
   const client = serverApiClient();
 
   try {
-    const ticket = await getTicket(client, id);
-
-    const [attachments, visit, technicians, site, actor] = await Promise.all([
+    /*
+     * Two round trips, not six. Everything keyed by the ticket id alone goes
+     * out with the ticket read; only the visit and the site, whose ids are on
+     * the ticket, have to wait for it.
+     */
+    const [ticket, attachments, technicians, actor] = await Promise.all([
+      getTicket(client, id),
       listTicketAttachments(client, id),
+      listEmployees(client, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
+      currentActor(),
+    ]);
+
+    const [visit, site] = await Promise.all([
       ticket.visit_id === null
         ? Promise.resolve(null)
         : getVisit(client, ticket.visit_id).catch(() => null),
-      listEmployees(client, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
       getSite(client, ticket.site_id).catch(() => null),
-      currentActor(),
     ]);
 
     // A technician's ticket read is own-scope: the API returned this ticket
