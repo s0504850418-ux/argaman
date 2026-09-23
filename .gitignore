@@ -31,7 +31,6 @@ blob-report/
 *.keystore
 *.jks
 service-account*.json
-google-services.json
 GoogleService-Info.plist
 secrets/
 

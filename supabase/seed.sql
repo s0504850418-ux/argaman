@@ -43,9 +43,18 @@ declare
 begin
   for person in select * from jsonb_array_elements(people)
   loop
+    /*
+     * The token columns are written as empty strings rather than left NULL.
+     * GoTrue scans them into Go strings, and a NULL makes every call to
+     * `GET /auth/v1/admin/users` fail with "converting NULL to string is
+     * unsupported" — which is the call the invitation flow makes first, so one
+     * seeded row breaks inviting anybody at all.
+     */
     insert into auth.users (
       instance_id, id, aud, role, email, encrypted_password,
-      email_confirmed_at, raw_app_meta_data, raw_user_meta_data
+      email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+      confirmation_token, recovery_token, email_change_token_new, email_change,
+      email_change_token_current, phone_change, phone_change_token, reauthentication_token
     )
     values (
       '00000000-0000-0000-0000-000000000000',
@@ -57,7 +66,8 @@ begin
       null,
       now(),
       '{"provider":"email","providers":["email"]}'::jsonb,
-      '{}'::jsonb
+      '{}'::jsonb,
+      '', '', '', '', '', '', '', ''
     )
     on conflict (id) do nothing;
 

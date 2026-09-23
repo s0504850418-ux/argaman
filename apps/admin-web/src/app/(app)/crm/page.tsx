@@ -1,5 +1,5 @@
 import { getCrmDashboard, listLeads } from '@argaman/api-client';
-import type { CrmDashboard, LeadSummary } from '@argaman/api-client';
+import type { CrmDashboard, LeadSummary, ListResult } from '@argaman/api-client';
 import { LEAD_PIPELINE_STAGES, LEAD_STAGE_LABELS } from '@argaman/shared-types';
 
 import {
@@ -17,6 +17,8 @@ import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
 import { FOLLOW_UP_BUCKET_LABELS, followUpTone, leadsHref } from '@/lib/crm';
 import { formatInstant } from '@/lib/format';
+import { softRead } from '@/lib/soft-read';
+import type { SoftRead } from '@/lib/soft-read';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,24 +65,19 @@ function leadColumns(): readonly Column<LeadSummary>[] {
 export default async function CrmHomePage() {
   const client = serverApiClient();
 
-  let dashboard: CrmDashboard;
-  let overdue: LeadSummary[];
-  let today: LeadSummary[];
-  let unassigned: LeadSummary[];
+  // Four reads in one round trip, each allowed to fail on its own: a refusal
+  // or a fault in one of them costs that section, and the other three stand.
+  const [summaryRead, overdueRead, todayRead, unassignedRead] = await Promise.all([
+    softRead(() => getCrmDashboard(client)),
+    softRead(() => listLeads(client, { follow_up: 'overdue', limit: 50 })),
+    softRead(() => listLeads(client, { follow_up: 'today', limit: 50 })),
+    softRead(() => listLeads(client, { unassigned: true, open_only: true, limit: 50 })),
+  ]);
 
-  try {
-    const [summary, overduePage, todayPage, unassignedPage] = await Promise.all([
-      getCrmDashboard(client),
-      listLeads(client, { follow_up: 'overdue', limit: 50 }),
-      listLeads(client, { follow_up: 'today', limit: 50 }),
-      listLeads(client, { unassigned: true, open_only: true, limit: 50 }),
-    ]);
-    dashboard = summary;
-    overdue = overduePage.items;
-    today = todayPage.items;
-    unassigned = unassignedPage.items;
-  } catch (error) {
-    return <ErrorPanel error={error} />;
+  // All four gone is the API being unreachable, and that deserves the reason
+  // rather than four copies of it.
+  if ([summaryRead, overdueRead, todayRead, unassignedRead].every((read) => read.value === null)) {
+    return <ErrorPanel error={summaryRead.error} />;
   }
 
   const columns = leadColumns();
@@ -93,6 +90,34 @@ export default async function CrmHomePage() {
         actions={<RowLink href="/crm/leads" label="כל הלידים" />}
       />
 
+      {summaryRead.value === null ? (
+        <ErrorPanel error={summaryRead.error} />
+      ) : (
+        <Summary dashboard={summaryRead.value} />
+      )}
+
+      <Section title="באיחור" description="הכי דחוף. מעקב שהמועד שלו כבר עבר.">
+        <LeadList read={overdueRead} columns={columns} empty="אין מעקבים באיחור." />
+      </Section>
+
+      <Section title="להיום">
+        <LeadList read={todayRead} columns={columns} empty="אין מעקבים שנקבעו להיום." />
+      </Section>
+
+      <Section
+        title="ללא אחראי"
+        description="לידים פתוחים שאיש עדיין לא לקח על עצמו. שיוך נעשה ידנית — המערכת אינה משייכת לבד."
+      >
+        <LeadList read={unassignedRead} columns={columns} empty="לכל הלידים הפתוחים יש אחראי." />
+      </Section>
+    </>
+  );
+}
+
+/** The counts along the top and the pipeline under them: one read, one section. */
+function Summary({ dashboard }: { dashboard: CrmDashboard }) {
+  return (
+    <>
       <CardGrid>
         <Stat
           label="באיחור"
@@ -152,36 +177,23 @@ export default async function CrmHomePage() {
           </div>
         </Card>
       </Section>
-
-      <Section title="באיחור" description="הכי דחוף. מעקב שהמועד שלו כבר עבר.">
-        <DataTable
-          columns={columns}
-          rows={overdue}
-          rowKey={(lead) => lead.id}
-          empty="אין מעקבים באיחור."
-        />
-      </Section>
-
-      <Section title="להיום">
-        <DataTable
-          columns={columns}
-          rows={today}
-          rowKey={(lead) => lead.id}
-          empty="אין מעקבים שנקבעו להיום."
-        />
-      </Section>
-
-      <Section
-        title="ללא אחראי"
-        description="לידים פתוחים שאיש עדיין לא לקח על עצמו. שיוך נעשה ידנית — המערכת אינה משייכת לבד."
-      >
-        <DataTable
-          columns={columns}
-          rows={unassigned}
-          rowKey={(lead) => lead.id}
-          empty="לכל הלידים הפתוחים יש אחראי."
-        />
-      </Section>
     </>
+  );
+}
+
+/** One list of leads, or the reason it did not come. */
+function LeadList({
+  read,
+  columns,
+  empty,
+}: {
+  read: SoftRead<ListResult<LeadSummary>>;
+  columns: readonly Column<LeadSummary>[];
+  empty: string;
+}) {
+  if (read.value === null) return <ErrorPanel error={read.error} />;
+
+  return (
+    <DataTable columns={columns} rows={read.value.items} rowKey={(lead) => lead.id} empty={empty} />
   );
 }

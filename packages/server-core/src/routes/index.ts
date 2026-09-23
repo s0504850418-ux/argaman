@@ -5,6 +5,7 @@ import { billingRoutes } from './billing.ts';
 import { checklistRoutes } from './checklists.ts';
 import { crmDashboardRoutes } from './crm-dashboard.ts';
 import { customerUserRoutes } from './customer-users.ts';
+import { customerRoutes } from './customers.ts';
 import { deviceTokenRoutes } from './device-tokens.ts';
 import { employeeRoutes } from './employees.ts';
 import { expenseImportRoutes } from './expense-imports.ts';
@@ -33,6 +34,7 @@ export * from './billing.ts';
 export * from './checklists.ts';
 export * from './crm-dashboard.ts';
 export * from './customer-users.ts';
+export * from './customers.ts';
 export * from './device-tokens.ts';
 export * from './employees.ts';
 export * from './expense-imports.ts';
@@ -60,6 +62,7 @@ export * from './visits.ts';
 export const allRoutes = [
   ...meRoutes,
   ...siteRoutes,
+  ...customerRoutes,
   ...planRoutes,
   ...schedulingRoutes,
   ...sosRoutes,

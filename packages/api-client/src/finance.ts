@@ -209,6 +209,36 @@ export interface FinancialDashboard {
     by_category: { category_name: string; total: string; expense_count: number }[];
   };
   credit_notes: { issued_total: string; issued_count: number };
+  /** Money received inside the window: the payments ledger, not the charges. */
+  receipts: {
+    total: string;
+    payment_count: number;
+    by_site: { site_id: string; site_name: string; total: string; payment_count: number }[];
+    items: {
+      id: string;
+      charge_id: string;
+      site_id: string;
+      site_name: string;
+      amount: string;
+      method: string;
+      paid_at: string;
+    }[];
+  };
+  /** What the plans in force today bill each month. Never leads or quotes. */
+  expected_billing: {
+    as_of: string;
+    monthly_total: string;
+    plan_count: number;
+    by_site: {
+      site_id: string;
+      site_name: string;
+      plan_id: string;
+      plan_type: string;
+      monthly_price: string;
+      valid_from: string;
+      billable: boolean;
+    }[];
+  };
 }
 
 /**

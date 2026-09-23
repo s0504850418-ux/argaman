@@ -15,6 +15,9 @@ export default tseslint.config(
       '**/coverage/**',
       'docs/**',
       'supabase/.temp/**',
+      // Local agent/editor session state, including git worktrees an assistant
+      // may open under it. Git-ignored already; never part of the codebase.
+      '.claude/**',
       // Deno-runtime entrypoints: linted by `deno lint`, not by the Node ESLint
       // toolchain, since they use Deno globals and URL/npm: import specifiers.
       'supabase/functions/**',

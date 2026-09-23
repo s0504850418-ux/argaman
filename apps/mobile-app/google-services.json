@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "199661841271",
+    "project_id": "argaman-app",
+    "storage_bucket": "argaman-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:199661841271:android:1bb4f8c475e6225261cf72",
+        "android_client_info": {
+          "package_name": "co.il.argaman.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDp9o25d7exeLUqBu5buvTK5CpSi_gDCaQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

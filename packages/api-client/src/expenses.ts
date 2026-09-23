@@ -167,7 +167,18 @@ export interface StartedImport {
 
 export async function startExpenseImport(
   client: ApiClient,
-  body: { file_name: string; declared_mime_type: string; client_change_id?: string | null },
+  /*
+   * `file_size_bytes` is required by the API's schema (shared-validation
+   * `startExpenseImportSchema`). Leaving it out made every upload answer 422,
+   * so the expense import could not be started from the web application at
+   * all; the type did not say so, which is why nothing caught it.
+   */
+  body: {
+    file_name: string;
+    declared_mime_type: string;
+    file_size_bytes: number;
+    client_change_id?: string | null;
+  },
   options: RequestOptions = {},
 ): Promise<StartedImport> {
   const response = await client.post<StartedImport>('/expenses/import', body, options);

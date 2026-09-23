@@ -39,6 +39,7 @@ import type {
 
 import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
+import { createSiteWithCustomer } from '../customer-service.ts';
 import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
@@ -902,47 +903,18 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
     }
 
     const outcome = await database.transaction<ConversionResult>(async (tx) => {
-      let customerId = body.customer_id ?? null;
-      let createdCustomer = false;
-
-      if (customerId === null) {
-        const rows = await tx.query<{ id: string }>(
-          `insert into public.customers (name, legal_name, status)
-           values ($1, $2, 'active')
-           returning id`,
-          [body.customer_name ?? lead.business_name, body.legal_name],
-        );
-        customerId = rows[0]!.id;
-        createdCustomer = true;
-
-        await writeAuditEntry(tx, context, {
-          action: AUDIT_ACTIONS.CUSTOMER_CREATED,
-          entityType: 'customers',
-          entityId: customerId,
-          newValue: { name: body.customer_name ?? lead.business_name, from_lead_id: lead.id },
-        });
-      }
-
-      const siteRows = await tx.query<{ id: string }>(
-        `insert into public.sites (customer_id, name, address, service_area, status)
-         values ($1, $2, $3, $4, 'active')
-         returning id`,
-        [
-          customerId,
-          body.site_name ?? body.customer_name ?? lead.business_name,
-          body.site_address,
-          body.service_area ?? lead.service_area,
-        ],
-      );
-      const siteId = siteRows[0]!.id;
-
-      await writeAuditEntry(tx, context, {
-        action: AUDIT_ACTIONS.SITE_CREATED,
-        entityType: 'sites',
-        entityId: siteId,
-        siteId: asBranded<SiteId>(siteId),
-        newValue: { name: body.site_name ?? lead.business_name, from_lead_id: lead.id },
+      // The same set-up `POST /sites` performs, so a customer who came through
+      // the CRM and one who did not are made the same way (customer-service.ts).
+      const created = await createSiteWithCustomer(tx, context, {
+        customerId: body.customer_id ?? null,
+        customerName: body.customer_name ?? lead.business_name,
+        legalName: body.legal_name,
+        siteName: body.site_name ?? body.customer_name ?? lead.business_name,
+        address: body.site_address,
+        serviceArea: body.service_area ?? lead.service_area,
+        origin: { fromLeadId: lead.id },
       });
+      const { customerId, siteId, createdCustomer } = created;
 
       /*
        * The lead's quotes follow it.

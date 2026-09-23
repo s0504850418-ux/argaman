@@ -8,9 +8,12 @@ import {
   allRoutes,
   corsHeadersFor,
   dispatchNotifications,
+  expoPushAdapter,
   inAppAdapter,
   parseAllowedOrigins,
+  rollVisitWindow,
   runMaintenance,
+  sweepSosReminders,
   withJobRun,
 } from '@argaman/server-core';
 import type {
@@ -81,8 +84,25 @@ const ISO_DATE_TYPE = {
   parse: (value: string) => value,
 };
 
+/*
+ * JSON parameters arrive already encoded, and stay that way.
+ *
+ * Every repository passes a json or jsonb value as `JSON.stringify(...)`, which
+ * is what `pg` expects. postgres.js serialises a parameter of those types with
+ * JSON.stringify once more, so the object became a JSON string scalar: the
+ * first ticket opened on Staging failed `business_events_payload_is_object`
+ * with a 500. A string is sent as the JSON text it already is; anything else is
+ * still encoded, so a caller that hands over an object keeps working.
+ */
+const JSON_TYPE = {
+  to: 3802,
+  from: [114, 3802],
+  serialize: (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value)),
+  parse: (value: string) => JSON.parse(value) as unknown,
+};
+
 const sql = postgres(DATABASE_URL, {
-  types: { date: ISO_DATE_TYPE },
+  types: { date: ISO_DATE_TYPE, json: JSON_TYPE },
   // Edge Functions are short-lived and many can run at once, so each instance
   // holds a small pool rather than competing for the database's connection
   // budget.
@@ -256,18 +276,24 @@ for (const route of allRoutes) router.register(route);
 /**
  * The channels this deployment can actually send on.
  *
- * Only in-app, which needs no provider: the row the inbox reads is the
- * delivery itself. WhatsApp, push, SMS and email have adapters' worth of
- * shape in @argaman/server-core and no adapter here, because nothing in this
- * repository holds a credential for any of them — see the notification
- * blockers in docs/IMPLEMENTATION_PLAN.md. Registering a stub that pretended
- * to send would be worse than sending nothing: a message recorded as sent
- * that nobody received is invisible, and one left waiting is not.
+ * In-app needs no provider: the row the inbox reads is the delivery itself.
+ * Push goes through Expo's push service, whose FCM credential lives in the
+ * Expo project and never here (DECISIONS.md section 9); the optional
+ * EXPO_PUSH_ACCESS_TOKEN is Expo's own enhanced-security token, not FCM's.
+ * A recipient with no registered handset fails and retries rather than being
+ * recorded as sent to nobody. WhatsApp, SMS and e-mail still have no adapter,
+ * because nothing in this repository holds a credential for any of them.
+ * Registering a stub that pretended to send would be worse than sending
+ * nothing: a message recorded as sent that nobody received is invisible, and
+ * one left waiting is not.
  *
  * Adding a channel is adding one entry here. Nothing in the worker, the
  * schema or the business operations changes.
  */
-const notificationAdapters: NotificationAdapters = { in_app: inAppAdapter };
+const notificationAdapters: NotificationAdapters = {
+  in_app: inAppAdapter,
+  push: expoPushAdapter({ accessToken: Deno.env.get('EXPO_PUSH_ACCESS_TOKEN') ?? null }),
+};
 
 /**
  * The delivery job (Doc 2 section 11: sending notifications and retries).
@@ -280,12 +306,92 @@ const notificationAdapters: NotificationAdapters = { in_app: inAppAdapter };
  */
 const JOB_PATH = '/jobs/notifications/dispatch';
 const MAINTENANCE_PATH = '/jobs/maintenance';
-const SERVICE_ROLE_KEY = requireEnv('SUPABASE_SERVICE_ROLE_KEY');
+/*
+ * The platform credentials a scheduler or the deploy pipeline may present.
+ *
+ * On a project with the new API keys the runtime's SUPABASE_SERVICE_ROLE_KEY
+ * is the `sb_secret_...` key, not the legacy JWT, and every secret key is also
+ * listed in SUPABASE_SECRET_KEYS. The legacy service_role JWT matches neither,
+ * which is why the readiness gate answered 403. Secret keys are not JWTs, so
+ * they travel on the `apikey` header (the gateway rejects a non-JWT bearer); a
+ * bearer is still read for callers that send one.
+ */
+const PLATFORM_KEYS: readonly string[] = (() => {
+  const keys = new Set<string>([requireEnv('SUPABASE_SERVICE_ROLE_KEY')]);
+  const listed = Deno.env.get('SUPABASE_SECRET_KEYS');
+  if (listed !== undefined && listed !== '') {
+    try {
+      for (const value of Object.values(JSON.parse(listed) as Record<string, unknown>)) {
+        if (typeof value === 'string' && value !== '') keys.add(value);
+      }
+    } catch {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          at: 'startup',
+          message: 'SUPABASE_SECRET_KEYS is not JSON.',
+        }),
+      );
+    }
+  }
+  return [...keys];
+})();
 
-function isScheduler(request: Request): boolean {
+function sameSecret(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let i = 0; i < a.length; i += 1) difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return difference === 0;
+}
+
+/*
+ * The jobs key: generated inside the database by migration 20260923100000,
+ * kept in Vault, presented by pg_cron and read back here to verify it. No
+ * person copies it anywhere. Cached briefly so a run every five minutes does
+ * not decrypt a secret on every request; a miss re-reads, so a rotated key is
+ * accepted on its first use.
+ */
+const JOBS_KEY_TTL_MS = 300_000;
+let jobsKeyCache: { value: string | null; readAt: number } = { value: null, readAt: 0 };
+
+async function jobsKeyFromVault(): Promise<string | null> {
+  if (Date.now() - jobsKeyCache.readAt < JOBS_KEY_TTL_MS) return jobsKeyCache.value;
+  try {
+    const rows = await database.query<{ decrypted_secret: string }>(
+      `select decrypted_secret from vault.decrypted_secrets where name = 'argaman_jobs_key'`,
+    );
+    jobsKeyCache = { value: rows[0]?.decrypted_secret ?? null, readAt: Date.now() };
+  } catch (error) {
+    // No Vault (a local stack), or no grant: the platform keys still work.
+    console.warn(
+      JSON.stringify({
+        level: 'warn',
+        at: 'jobs-key',
+        message: 'vault is not readable',
+        error: String(error),
+      }),
+    );
+    jobsKeyCache = { value: null, readAt: Date.now() };
+  }
+  return jobsKeyCache.value;
+}
+
+async function isScheduler(request: Request): Promise<boolean> {
   const header = request.headers.get('Authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
-  return token.length === SERVICE_ROLE_KEY.length && token === SERVICE_ROLE_KEY;
+  const bearer = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+  const apikey = (request.headers.get('apikey') ?? '').trim();
+  const presented = [apikey, bearer].filter((token) => token !== '');
+  if (presented.length === 0) return false;
+
+  if (presented.some((token) => PLATFORM_KEYS.some((key) => sameSecret(token, key)))) return true;
+
+  const jobsKey = await jobsKeyFromVault();
+  if (jobsKey !== null && presented.some((token) => sameSecret(token, jobsKey))) return true;
+
+  // A key that was rotated since the cache was filled: one re-read, then no.
+  jobsKeyCache = { value: null, readAt: 0 };
+  const fresh = await jobsKeyFromVault();
+  return fresh !== null && presented.some((token) => sameSecret(token, fresh));
 }
 
 /*
@@ -343,7 +449,7 @@ async function handle(request: Request): Promise<Response> {
    * gate and by the operator after a migration.
    */
   if (path === '/ready') {
-    if (!isScheduler(request)) return notPermitted();
+    if (!(await isScheduler(request))) return notPermitted();
 
     try {
       await database.query('select 1 as ok');
@@ -377,7 +483,7 @@ async function handle(request: Request): Promise<Response> {
         error: { code: 'NOT_FOUND', message: 'לא נמצא.' },
         meta: {},
       });
-    if (!isScheduler(request)) return notPermitted();
+    if (!(await isScheduler(request))) return notPermitted();
 
     /*
      * Every run is recorded, whichever way it ends.
@@ -387,38 +493,92 @@ async function handle(request: Request): Promise<Response> {
      * night — cannot be answered by an absence of log lines, because a quiet
      * working night looks the same. `job_runs` answers it, and a crash leaves
      * a row that never finished, which is the signal.
+     *
+     * Two steps per call, each its own run. The five-minute call sweeps the
+     * SOS reminders first, so the deliveries it queues go out in the same
+     * dispatch; the daily call rolls the visit window before pruning.
      */
-    const jobName = path === JOB_PATH ? JOB_NAMES.NOTIFICATION_DISPATCH : JOB_NAMES.MAINTENANCE;
+    const now = new Date();
+    const steps: { name: string; outcome: Awaited<ReturnType<typeof withJobRun>> }[] = [];
 
-    const outcome = await withJobRun(database, { jobName }, async () =>
-      path === JOB_PATH
-        ? { ...(await dispatchNotifications(database, { adapters: notificationAdapters })) }
-        : await runMaintenance(database),
-    );
+    if (path === JOB_PATH) {
+      steps.push({
+        name: JOB_NAMES.SOS_REMINDERS,
+        outcome: await withJobRun(database, { jobName: JOB_NAMES.SOS_REMINDERS, now }, () =>
+          sweepSosReminders(database, { now }),
+        ),
+      });
+      steps.push({
+        name: JOB_NAMES.NOTIFICATION_DISPATCH,
+        outcome: await withJobRun(
+          database,
+          { jobName: JOB_NAMES.NOTIFICATION_DISPATCH, now },
+          async () => ({
+            ...(await dispatchNotifications(database, { adapters: notificationAdapters })),
+          }),
+        ),
+      });
+    } else {
+      steps.push({
+        name: JOB_NAMES.VISIT_ROLL,
+        outcome: await withJobRun(database, { jobName: JOB_NAMES.VISIT_ROLL, now }, async () => {
+          const rolled = await rollVisitWindow(database, { now });
+          // Counts only: a per-site list is detail the row does not need.
+          return {
+            from: rolled.from,
+            to: rolled.to,
+            sites: rolled.sites,
+            visits_created: rolled.visits_created,
+          };
+        }),
+      });
+      steps.push({
+        name: JOB_NAMES.MAINTENANCE,
+        outcome: await withJobRun(database, { jobName: JOB_NAMES.MAINTENANCE, now }, () =>
+          runMaintenance(database, { now }),
+        ),
+      });
+    }
 
-    const entry = {
-      level: outcome.status === 'failed' ? 'error' : 'info',
-      job: jobName,
-      run_id: outcome.runId,
-      status: outcome.status,
-      ...(outcome.result ?? {}),
-      ...(outcome.failureReason === null ? {} : { failure_reason: outcome.failureReason }),
-    };
-    console.log(JSON.stringify(entry));
+    let failed = false;
+    const data: Record<string, unknown> = {};
+    for (const step of steps) {
+      const entry = {
+        level: step.outcome.status === 'failed' ? 'error' : 'info',
+        job: step.name,
+        run_id: step.outcome.runId,
+        status: step.outcome.status,
+        ...(step.outcome.result ?? {}),
+        ...(step.outcome.failureReason === null
+          ? {}
+          : { failure_reason: step.outcome.failureReason }),
+      };
+      console.log(JSON.stringify(entry));
 
-    // A job that failed, and a run that gave up on messages nobody will ever
-    // receive, both belong in front of a person rather than in a log nobody
-    // reads.
-    const exhausted = Number((outcome.result as { exhausted?: number } | null)?.exhausted ?? 0);
-    if (outcome.status === 'failed' || exhausted > 0) reportError?.(entry);
+      // A job that failed, and a run that gave up on messages nobody will ever
+      // receive, both belong in front of a person rather than in a log nobody
+      // reads.
+      const exhausted = Number(
+        (step.outcome.result as { exhausted?: number } | null)?.exhausted ?? 0,
+      );
+      if (step.outcome.status === 'failed' || exhausted > 0) reportError?.(entry);
 
-    return outcome.status === 'failed'
+      if (step.outcome.status === 'failed') failed = true;
+      data[step.name] = {
+        run_id: step.outcome.runId,
+        status: step.outcome.status,
+        ...(step.outcome.result ?? {}),
+      };
+    }
+
+    const requestId = steps[steps.length - 1]?.outcome.runId ?? crypto.randomUUID();
+    return failed
       ? json(500, {
           success: false,
           error: { code: 'INTERNAL_ERROR', message: 'אירעה שגיאה. נסו שוב מאוחר יותר.' },
-          meta: { request_id: outcome.runId },
+          meta: { request_id: requestId },
         })
-      : json(200, { success: true, data: outcome.result, meta: { request_id: outcome.runId } });
+      : json(200, { success: true, data, meta: { request_id: requestId } });
   }
 
   let body: unknown = undefined;

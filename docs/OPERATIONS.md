@@ -302,22 +302,37 @@ Two endpoints, deliberately different:
 
 ## 5. Scheduled jobs
 
-Two, both idempotent, both authenticating as the platform rather than as a
-person. Neither is in the permission matrix, because neither is a business
-action anybody takes.
+Two calls, four steps, all idempotent, all authenticating as the platform
+rather than as a person. None is in the permission matrix, because none is a
+business action anybody takes. Wired since 2026-09-23 (`DECISIONS.md` §27):
+`pg_cron` inside the project calls the api function through `pg_net`.
 
-| Job | Path | Suggested schedule | What it does |
+| Call | Schedule (UTC) | Steps, in order | `job_runs.job_name` |
 |---|---|---|---|
-| Notification dispatch | `POST /jobs/notifications/dispatch` | every 5 minutes | Claims due deliveries with a lease, sends, retries with backoff, gives up after five attempts |
-| Maintenance | `POST /jobs/maintenance` | daily, off-peak | Deletes expired idempotency keys and closed rate-limit windows |
+| `POST /jobs/notifications/dispatch` | every 5 minutes | SOS reminders (`DECISIONS.md` §25), then the delivery worker: claims due deliveries with a lease, sends, retries with backoff, gives up after five attempts | `sos.reminders`, `notifications.dispatch` |
+| `POST /jobs/maintenance` | daily at 01:00 | The six-month visit roll for every active site (`DECISIONS.md` §24), then pruning of expired idempotency keys and closed rate-limit windows | `visits.roll`, `maintenance.prune` |
 
-Both are invoked with the service role key as a bearer token. Schedule them with
-Supabase's own cron (`pg_cron` calling the function) or any external scheduler
-that can hold the key. A run that fails answers 500 and leaves a `failed` row.
+**The key.** Migration `20260923100000_scheduled_jobs.sql` generates a bearer
+token inside the database and keeps it in Vault as `argaman_jobs_key`; the
+cron command reads it through `public.argaman_call_job(path)` and the function
+reads the same Vault row to verify it. The platform secret keys are still
+accepted, so `POST /ready` and a manual call from the deploy pipeline work as
+before. Nobody copies the key anywhere.
 
-**Visit generation is not scheduled here.** `POST /scheduling/generate` is
-triggered by the office, because generating six months of visits is a decision
-about a site rather than a housekeeping task.
+**Per environment, once.** The function's URL must be in Vault under
+`argaman_api_url` (`https://<ref>.supabase.co/functions/v1/api`) before the
+migration runs, or the schedule is installed and every call logs "vault has
+no argaman_api_url" and does nothing. It is not a secret; it is set from the
+SQL editor: `select vault.create_secret('<url>', 'argaman_api_url')`.
+
+**Did it run?** Three places, from the outside in: `cron.job_run_details`
+(did cron fire), `net._http_response` (what the function answered),
+`public.job_runs` (each step's own row, with counts). A run that fails
+answers 500 and leaves a `failed` row.
+
+**The office button stays.** `POST /scheduling/generate` runs the same roll on
+demand, for one site or all, when somebody wants to see the effect of a change
+now rather than tomorrow.
 
 ---
 

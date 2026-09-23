@@ -24,7 +24,7 @@ import {
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDate, formatInstant, formatMoney } from '@/lib/format';
 import { optionalTextField, runAction, withDone, withError } from '@/lib/forms';
 import {
   CHARGE_STATUS_LABELS,
@@ -51,6 +51,8 @@ export const dynamic = 'force-dynamic';
 type SiteBalance = FinancialDashboard['receivables']['by_site'][number];
 type ChargeRow = FinancialDashboard['charges']['by_type'][number];
 type ExpenseRow = FinancialDashboard['expenses']['by_category'][number];
+type ReceiptRow = FinancialDashboard['receipts']['items'][number];
+type ExpectedRow = FinancialDashboard['expected_billing']['by_site'][number];
 
 function financeHref(from: string | undefined, to: string | undefined): string {
   const query = new URLSearchParams();
@@ -174,6 +176,33 @@ export default async function FinancePage({
     { header: 'סכום', cell: (row) => formatMoney(row.total), numeric: true },
   ];
 
+  const receiptColumns: readonly Column<ReceiptRow>[] = [
+    { header: 'התקבל', cell: (row) => formatInstant(row.paid_at) },
+    {
+      header: 'אתר',
+      cell: (row) => <RowLink href={`/finance/sites/${row.site_id}`} label={row.site_name} />,
+    },
+    { header: 'סכום', cell: (row) => formatMoney(row.amount), numeric: true },
+    { header: 'אמצעי', cell: (row) => row.method },
+    {
+      header: 'החיוב',
+      cell: (row) => (
+        <RowLink href={`/finance/sites/${row.site_id}/${row.charge_id}`} label="פתיחת החיוב" />
+      ),
+    },
+  ];
+
+  const expectedColumns: readonly Column<ExpectedRow>[] = [
+    {
+      header: 'אתר',
+      cell: (row) => <RowLink href={`/customers/${row.site_id}`} label={row.site_name} />,
+    },
+    { header: 'סוג המסלול', cell: (row) => (row.plan_type === 'frozen' ? 'מוקפא' : 'רגיל') },
+    { header: 'מחיר חודשי', cell: (row) => formatMoney(row.monthly_price), numeric: true },
+    { header: 'בתוקף מ־', cell: (row) => formatDate(row.valid_from) },
+    { header: 'נספר', cell: (row) => (row.billable ? 'כן' : 'לא — מחיר אפס') },
+  ];
+
   return (
     <>
       <PageHeader
@@ -202,33 +231,52 @@ export default async function FinancePage({
 
       <CardGrid>
         <Stat
-          label="יתרה פתוחה"
+          label="חובות פתוחים"
           value={formatMoney(dashboard.receivables.outstanding_balance)}
-          hint="חיובים שטרם שולמו, כולל מע״מ, בניכוי זיכויים"
+          hint="חיובים שטרם שולמו, כולל מע״מ, בניכוי זיכויים — נכון לעכשיו"
+          href={`${here}#balances`}
+        />
+        <Stat
+          label="תקבולים בתקופה"
+          value={formatMoney(dashboard.receipts.total)}
+          hint={`${String(dashboard.receipts.payment_count)} תשלומים שהתקבלו בפועל`}
+          href={`${here}#receipts`}
+        />
+        <Stat
+          label="צפי חיובים חודשי"
+          value={formatMoney(dashboard.expected_billing.monthly_total)}
+          hint={`${String(dashboard.expected_billing.plan_count)} מסלולים בתוקף · בלי לידים והצעות`}
+          href={`${here}#expected`}
         />
         <Stat
           label="זיכויים שהונפקו"
           value={formatMoney(dashboard.credit_notes.issued_total)}
-          hint={`${String(dashboard.credit_notes.issued_count)} זיכויים`}
+          hint={`${String(dashboard.credit_notes.issued_count)} זיכויים בתקופה`}
+          href={`${here}#balances`}
         />
         <Stat
-          label="הוצאות"
+          label="הוצאות שנרשמו"
           value={formatMoney(dashboard.expenses.total)}
-          hint="בתקופה שנבחרה"
+          hint="בתקופה שנבחרה — נרשם, לא בהכרח שולם"
           href="/expenses"
         />
       </CardGrid>
 
-      <Section title="יתרות לפי אתר" description="רק אתרים שהונפק להם חיוב מופיעים כאן.">
-        <DataTable
-          columns={balanceColumns}
-          rows={dashboard.receivables.by_site}
-          rowKey={(row) => row.site_id}
-          empty="אין יתרות פתוחות."
-        />
-      </Section>
+      <div id="balances">
+        <Section title="חובות פתוחים לפי אתר" description="רק אתרים שהונפק להם חיוב מופיעים כאן.">
+          <DataTable
+            columns={balanceColumns}
+            rows={dashboard.receivables.by_site}
+            rowKey={(row) => row.site_id}
+            empty="אין יתרות פתוחות."
+          />
+        </Section>
+      </div>
 
-      <Section title="חיובים לפי סוג">
+      <Section
+        title="חיובים שנוצרו, לפי סוג"
+        description="מה חויב בתקופה — לא מה שהתקבל. התקבולים בטבלה הבאה."
+      >
         <DataTable
           columns={chargeColumns}
           rows={dashboard.charges.by_type}
@@ -236,6 +284,34 @@ export default async function FinancePage({
           empty="לא הונפקו חיובים בתקופה הזו."
         />
       </Section>
+
+      <div id="receipts">
+        <Section
+          title="תקבולים"
+          description="כסף שהתקבל בפועל בתקופה, מתוך יומן התשלומים. כל שורה נפתחת לחיוב ששולם."
+        >
+          <DataTable
+            columns={receiptColumns}
+            rows={dashboard.receipts.items}
+            rowKey={(row) => row.id}
+            empty="לא התקבלו תשלומים בתקופה הזו."
+          />
+        </Section>
+      </div>
+
+      <div id="expected">
+        <Section
+          title="צפי חיובים חודשי"
+          description={`המחיר החודשי של כל מסלול בתוקף נכון ל־${formatDate(dashboard.expected_billing.as_of)}, על אתר פעיל — מה שהרצת החיובים תנפיק בראשון לחודש. לידים והצעות מחיר אינם נספרים.`}
+        >
+          <DataTable
+            columns={expectedColumns}
+            rows={dashboard.expected_billing.by_site}
+            rowKey={(row) => row.plan_id}
+            empty="אין מסלולים בתוקף."
+          />
+        </Section>
+      </div>
 
       <Section title="הוצאות לפי קטגוריה">
         <DataTable

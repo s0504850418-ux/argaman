@@ -233,3 +233,84 @@ describe('activity in the window', () => {
     expect(data.charges.by_type).toEqual([]);
   });
 });
+
+/*
+ * Receipts and expected billing, added 2026-09-23 on the owner's instruction:
+ * "charges" and "money received" are two numbers and stay two; the expected
+ * figure is what the plans in force bill, never a lead or a quote.
+ */
+describe('receipts', () => {
+  async function pay(chargeId: string, amount: string, paidAt: string): Promise<void> {
+    await pool.query(
+      `update public.charges set status = 'paid', paid_at = $2::timestamptz where id = $1`,
+      [chargeId, paidAt],
+    );
+    await pool.query(
+      `insert into public.payments (charge_id, amount, method, recorded_by_employee_id, paid_at)
+       values ($1, $2::numeric, 'transfer', $3, $4::timestamptz)`,
+      [chargeId, amount, ownerAdmin.employeeId, paidAt],
+    );
+  }
+
+  it('sums the payments inside the window, per site, separately from charges', async () => {
+    const chargeA = await addCharge(siteA, planA, { amount: '2400.00', vat: '432.00' });
+    const chargeB = await addCharge(siteB, planB, { amount: '1000.00', vat: '180.00' });
+    await addCharge(siteA, planA, { amount: '500.00', vat: '90.00', period: '2026-04-01' });
+    await pay(chargeA, '2832.00', '2026-03-10T09:00:00Z');
+    await pay(chargeB, '1180.00', '2026-05-02T09:00:00Z');
+
+    const data = (await dashboard(
+      ownerAdmin.authUserId,
+      '?from=2026-03-01&to=2026-03-31',
+    )) as Dashboard & {
+      receipts: {
+        total: string;
+        payment_count: number;
+        by_site: { site_name: string; total: string; payment_count: number }[];
+        items: { charge_id: string; amount: string }[];
+      };
+    };
+
+    expect(data.receipts.total).toBe('2832.00');
+    expect(data.receipts.payment_count).toBe(1);
+    expect(data.receipts.by_site).toEqual([
+      { site_id: siteA, site_name: 'Alpha', total: '2832.00', payment_count: 1 },
+    ]);
+    expect(data.receipts.items[0]).toMatchObject({ charge_id: chargeA, amount: '2832.00' });
+    // The unpaid charge of April is a charge, not a receipt.
+    expect(data.receivables.outstanding_balance).toBe('590.00');
+  });
+});
+
+describe('expected billing', () => {
+  it('is the monthly price of every plan in force on an active site, and nothing else', async () => {
+    // planA and planB carry the fixture's 2400.00 each. A frozen plan at zero
+    // is listed and not counted, exactly as billing skips it.
+    const customerId = await createCustomer(pool, 'Frozen Ltd');
+    const frozenSite = await createSite(pool, customerId, 'Cold');
+    await createSitePlan(pool, frozenSite, ownerAdmin.employeeId, {
+      planType: 'frozen',
+      monthlyPrice: '0.00',
+      minVisitsGuaranteed: 2,
+    });
+    // A plan that has not started yet is not in force.
+    const laterSite = await createSite(pool, customerId, 'Later');
+    await createSitePlan(pool, laterSite, ownerAdmin.employeeId, { validFrom: '2099-01-01' });
+
+    const data = (await dashboard(ownerAdmin.authUserId)) as Dashboard & {
+      expected_billing: {
+        monthly_total: string;
+        plan_count: number;
+        by_site: { site_name: string; monthly_price: string; billable: boolean }[];
+      };
+    };
+
+    expect(data.expected_billing.monthly_total).toBe('4800.00');
+    expect(data.expected_billing.plan_count).toBe(2);
+    expect(data.expected_billing.by_site.map((row) => [row.site_name, row.billable])).toEqual([
+      ['Alpha', true],
+      ['Beta', true],
+      ['Cold', false],
+    ]);
+  });
+});

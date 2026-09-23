@@ -5,14 +5,21 @@ import {
   assignVisit,
   cancelVisit,
   getVisit,
+  listChecklistTemplates,
   listEmployees,
   listVisitChecklists,
+  recordVisitChecklist,
   updateVisitStatus,
 } from '@argaman/api-client';
-import type { ChecklistInstance, DayVisit, EmployeeSummary } from '@argaman/api-client';
+import type {
+  ChecklistInstance,
+  ChecklistTemplate,
+  DayVisit,
+  EmployeeSummary,
+} from '@argaman/api-client';
 import { canRaiseOverage } from '@argaman/client-core';
-import { VISIT_STATUSES } from '@argaman/shared-types';
-import type { VisitStatus } from '@argaman/shared-types';
+import { CHECKLIST_ITEM_RESULTS, VISIT_STATUSES } from '@argaman/shared-types';
+import type { ChecklistItemResult, VisitStatus } from '@argaman/shared-types';
 
 import {
   Card,
@@ -32,12 +39,13 @@ import {
   StatusBadge,
   SubmitButton,
   TextAreaField,
+  TextField,
 } from '@/components/ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDateLong, formatInstant, formatMinutes, formatTime, orDash } from '@/lib/format';
+import { formatDateLong, formatInstant, formatMinutes, formatTime } from '@/lib/format';
 import {
   multiField,
   optionalTextField,
@@ -46,19 +54,70 @@ import {
   withDone,
   withError,
 } from '@/lib/forms';
-import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, VISIT_STATUS_LABELS } from '@/lib/labels';
+import {
+  CHECKLIST_RESULT_LABELS,
+  TICKET_PRIORITY_LABELS,
+  TICKET_STATUS_LABELS,
+  VISIT_STATUS_LABELS,
+} from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * One visit: the work on it, who is going, and the checklists filled in there.
  *
- * The checklists are shown and not editable. The API authorises filling one in
- * as `visits`/`update_status` for the technician assigned to the visit, which
- * is the right rule — the person who records what was checked is the person
- * who was standing in front of the equipment — so the office reads them here
- * and fills them in nowhere.
+ * Every checklist item is its own row with its own state — done and fine,
+ * done and faulty, not applicable, or not yet checked — and its own note
+ * (owner decision, 2026-09-23). The server keeps each item independently and
+ * merges a partial submission, so marking two items and saving is exactly
+ * that: two items saved, the rest untouched. The API authorises filling in as
+ * `visits`/`update_status`: the assigned technician from the phone, and
+ * management or the office from here. Nothing here makes the checklist a
+ * condition for closing the visit; no document does, and the rule stays.
  */
+
+const NO_RESULT = '';
+
+/**
+ * Records the items that were set on the form, and only those.
+ *
+ * Field names carry the item key (`result:<key>`, `note:<key>`), so the form
+ * is one per checklist rather than one per item, and an item left at "not yet
+ * checked" is simply absent from what is sent — the server never sees an
+ * instruction to un-check anything.
+ */
+async function recordChecklist(formData: FormData) {
+  'use server';
+
+  const visitId = textField(formData, 'visit_id');
+  const templateId = textField(formData, 'template_id');
+  const expected = textField(formData, 'expected_version');
+
+  const results: Record<string, { result: ChecklistItemResult; note?: string | null }> = {};
+  for (const [name, value] of formData.entries()) {
+    if (!name.startsWith('result:') || typeof value !== 'string') continue;
+    if (!(CHECKLIST_ITEM_RESULTS as readonly string[]).includes(value)) continue;
+    const key = name.slice('result:'.length);
+    results[key] = {
+      result: value as ChecklistItemResult,
+      note: optionalTextField(formData, `note:${key}`),
+    };
+  }
+
+  const failure = await runAction(async () => {
+    await recordVisitChecklist(serverApiClient(), visitId, {
+      template_id: templateId,
+      results,
+      completed: false,
+      expected_version: expected === '' ? null : Number(expected),
+    });
+  });
+
+  revalidatePath(visitHref(visitId));
+
+  if (failure !== null) redirect(withError(visitHref(visitId), failure));
+  redirect(withDone(visitHref(visitId)));
+}
 
 type VisitTicket = DayVisit['tickets'][number];
 
@@ -145,11 +204,13 @@ export default async function VisitPage({
   const mayRaiseOverage = canRaiseOverage(actor, { isOwnWork: true });
 
   try {
-    const visit = await getVisit(client, visitId);
-
-    const [checklists, technicians] = await Promise.all([
+    // One round trip. The visit is the screen and is not softened; the
+    // checklists and the technician list each fail on their own.
+    const [visit, checklists, technicians, templates] = await Promise.all([
+      getVisit(client, visitId),
       listVisitChecklists(client, visitId).catch(() => null),
       listEmployees(client, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
+      listChecklistTemplates(client).catch(() => [] as ChecklistTemplate[]),
     ]);
 
     const ticketColumns: readonly Column<VisitTicket>[] = [
@@ -214,9 +275,14 @@ export default async function VisitPage({
 
         <Section
           title="רשימות בדיקה"
-          description="הרשימות ממולאות באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור. המשרד קורא אותן כאן."
+          description="כל סעיף נשמר בנפרד, עם מצב משלו והערה. סעיף שלא סומן נשאר „טרם נבדק”. הרשימה אינה תנאי לסגירת הביקור."
         >
-          <ChecklistTable checklists={checklists} />
+          <ChecklistSection
+            visitId={visit.id}
+            checklists={checklists}
+            templates={templates}
+            mayFill={actor?.actor_type === 'employee'}
+          />
         </Section>
 
         <Section title="פעולות">
@@ -282,7 +348,44 @@ export default async function VisitPage({
   }
 }
 
-function ChecklistTable({ checklists }: { checklists: ChecklistInstance[] | null }) {
+interface ItemRow {
+  key: string;
+  label: string;
+  result: ChecklistItemResult | null;
+  note: string | null;
+}
+
+/** The template's items, each with what the visit recorded for it, in template order. */
+function itemRows(instance: ChecklistInstance, template: ChecklistTemplate | undefined): ItemRow[] {
+  const recorded = Object.keys(instance.results);
+  const keys = template
+    ? [
+        ...template.items.map((item) => item.key),
+        ...recorded.filter((key) => !template.items.some((item) => item.key === key)),
+      ]
+    : recorded;
+  return keys.map((key) => {
+    const entry = instance.results[key];
+    const label = template?.items.find((item) => item.key === key)?.label ?? key;
+    return { key, label, result: entry?.result ?? null, note: entry?.note ?? null };
+  });
+}
+
+function resultLabel(result: ChecklistItemResult | null): string {
+  return result === null ? 'טרם נבדק' : CHECKLIST_RESULT_LABELS[result];
+}
+
+function ChecklistSection({
+  visitId,
+  checklists,
+  templates,
+  mayFill,
+}: {
+  visitId: string;
+  checklists: ChecklistInstance[] | null;
+  templates: ChecklistTemplate[];
+  mayFill: boolean;
+}) {
   if (checklists === null) {
     return (
       <Card>
@@ -293,28 +396,116 @@ function ChecklistTable({ checklists }: { checklists: ChecklistInstance[] | null
     );
   }
 
-  const columns: readonly Column<ChecklistInstance>[] = [
-    { header: 'הרשימה', cell: (instance) => instance.template_name },
+  const opened = new Set(checklists.map((instance) => instance.template_id));
+  const openable = templates.filter((template) => template.is_active && !opened.has(template.id));
+
+  const itemColumns: readonly Column<ItemRow>[] = [
+    { header: 'סעיף', cell: (row) => row.label },
     {
-      header: 'פריטים שנרשמו',
-      cell: (instance) => String(Object.keys(instance.results).length),
-      numeric: true,
+      header: 'ביצוע',
+      cell: (row) => (
+        <StatusBadge status={row.result ?? 'not_checked'} label={resultLabel(row.result)} />
+      ),
     },
-    {
-      header: 'הושלמה',
-      cell: (instance) =>
-        instance.completed_at === null ? 'טרם' : formatInstant(instance.completed_at),
-    },
-    { header: 'גרסה', cell: (instance) => String(instance.version), numeric: true },
-    { header: 'נפתחה', cell: (instance) => orDash(formatInstant(instance.created_at)) },
+    { header: 'תוצאה / הערה', cell: (row) => row.note ?? '—' },
   ];
 
   return (
-    <DataTable
-      columns={columns}
-      rows={checklists}
-      rowKey={(instance) => instance.id}
-      empty="לא נפתחו רשימות בדיקה בביקור הזה."
-    />
+    <div className="space-y-4">
+      {checklists.length === 0 && (
+        <Card>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            לא נפתחו רשימות בדיקה בביקור הזה.
+          </p>
+        </Card>
+      )}
+
+      {checklists.map((instance) => {
+        const template = templates.find((candidate) => candidate.id === instance.template_id);
+        const rows = itemRows(instance, template);
+        const done = rows.filter((row) => row.result !== null).length;
+
+        return (
+          <div key={instance.id} className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-base font-semibold">{instance.template_name}</h3>
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                {String(done)} מתוך {String(rows.length)} סעיפים סומנו · גרסה{' '}
+                {String(instance.version)}
+                {instance.completed_at === null
+                  ? ''
+                  : ` · הושלמה ${formatInstant(instance.completed_at)}`}
+              </span>
+            </div>
+
+            <DataTable
+              columns={itemColumns}
+              rows={rows}
+              rowKey={(row) => row.key}
+              empty="לתבנית זו אין סעיפים."
+            />
+
+            {mayFill && rows.length > 0 && (
+              <FormCard
+                title="סימון סעיפים"
+                description="נשלחים רק הסעיפים שסומנו כאן; השאר נשארים כפי שהם. „לא רלוונטי” עם הערה הוא הדרך לרשום סעיף שלא בוצע ולמה."
+                action={recordChecklist}
+              >
+                <HiddenField name="visit_id" value={visitId} />
+                <HiddenField name="template_id" value={instance.template_id} />
+                <HiddenField name="expected_version" value={String(instance.version)} />
+                {rows.map((row) => (
+                  <div
+                    key={row.key}
+                    className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_minmax(0,1fr)] sm:items-end"
+                  >
+                    <div className="text-sm">{row.label}</div>
+                    <SelectField
+                      name={`result:${row.key}`}
+                      label="ביצוע"
+                      defaultValue={row.result ?? NO_RESULT}
+                      options={[
+                        { value: NO_RESULT, label: 'ללא שינוי' },
+                        ...CHECKLIST_ITEM_RESULTS.map((value) => ({
+                          value,
+                          label: CHECKLIST_RESULT_LABELS[value],
+                        })),
+                      ]}
+                    />
+                    <TextField
+                      name={`note:${row.key}`}
+                      label="תוצאה / הערה"
+                      defaultValue={row.note ?? ''}
+                    />
+                  </div>
+                ))}
+                <SubmitButton label="שמירת הסימונים" />
+              </FormCard>
+            )}
+          </div>
+        );
+      })}
+
+      {mayFill && openable.length > 0 && (
+        <FormCard
+          title="פתיחת רשימת בדיקה בביקור"
+          description="בוחרים תבנית; הסעיפים שלה יופיעו כאן למילוי, כל אחד בנפרד."
+          action={recordChecklist}
+        >
+          <HiddenField name="visit_id" value={visitId} />
+          <HiddenField name="expected_version" value="" />
+          <SelectField
+            name="template_id"
+            label="תבנית"
+            required
+            options={openable.map((template) => ({
+              value: template.id,
+              label: `${template.name} · ${String(template.items.length)} סעיפים`,
+            }))}
+          />
+          <SubmitButton label="פתיחה" />
+        </FormCard>
+      )}
+    </div>
   );
 }

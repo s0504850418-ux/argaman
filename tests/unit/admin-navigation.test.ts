@@ -1,9 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
+import type { CurrentActor } from '@argaman/api-client';
 import { EMPLOYEE_ROLES, employeePermissionScope } from '@argaman/shared-types';
 import type { EmployeeRole } from '@argaman/shared-types';
 
-import { NAV_GROUPS, navigationFor } from '../../apps/admin-web/src/lib/navigation.ts';
+import {
+  NAV_GROUPS,
+  landingPathFor,
+  navigationFor,
+} from '../../apps/admin-web/src/lib/navigation.ts';
 
 /**
  * The staff navigation against the permission matrix.
@@ -61,5 +69,59 @@ describe('the navigation a role is given', () => {
     for (const role of EMPLOYEE_ROLES) {
       for (const group of navigationFor(role)) expect(group.items.length).toBeGreaterThan(0);
     }
+  });
+});
+
+/**
+ * The first screen after signing in.
+ *
+ * The root page used to send every employee to `/dashboard`, and the
+ * dashboard is not in a technician's navigation: they landed on a screen made
+ * of six refusals. The rule now comes from the navigation itself, so a role
+ * lands on the first screen it is offered, and both the root page and the
+ * dashboard use the one helper.
+ */
+
+// The helper reads the actor type and, for staff, the role; the fixtures carry
+// exactly that.
+const employee = (role: EmployeeRole): CurrentActor =>
+  ({ actor_type: 'employee', role }) as CurrentActor;
+
+const customer = { actor_type: 'customer_user' } as CurrentActor;
+
+describe('the landing screen', () => {
+  it('sends a technician to the ticket list, not the office dashboard', () => {
+    expect(hrefsFor('technician')).not.toContain('/dashboard');
+    expect(landingPathFor(employee('technician'))).toBe('/tickets');
+  });
+
+  it('sends the office, management and a senior technician to the dashboard', () => {
+    for (const role of ['owner_admin', 'office_staff', 'senior_technician'] as const) {
+      expect(landingPathFor(employee(role)), role).toBe('/dashboard');
+    }
+  });
+
+  it('sends a customer to the portal, and an unresolved caller to the staff default', () => {
+    expect(landingPathFor(customer)).toBe('/portal');
+    expect(landingPathFor(null)).toBe('/dashboard');
+  });
+
+  it('never sends an employee to a screen their navigation does not offer', () => {
+    for (const role of EMPLOYEE_ROLES) {
+      expect(hrefsFor(role), role).toContain(landingPathFor(employee(role)));
+    }
+  });
+
+  it('is the one rule both the root page and the dashboard apply', () => {
+    const app = fileURLToPath(new URL('../../apps/admin-web/src/app/', import.meta.url));
+    const root = readFileSync(`${app}page.tsx`, 'utf8');
+    const dashboard = readFileSync(`${app}(app)/dashboard/page.tsx`, 'utf8');
+    expect(root).toContain('redirect(landingPathFor(actor))');
+    expect(root).not.toContain("'/dashboard'");
+    // Before any data read: the redirect comes ahead of the Promise.all.
+    expect(dashboard.indexOf('landingPathFor(actor)')).toBeGreaterThan(0);
+    expect(dashboard.indexOf('landingPathFor(actor)')).toBeLessThan(
+      dashboard.indexOf('Promise.all'),
+    );
   });
 });

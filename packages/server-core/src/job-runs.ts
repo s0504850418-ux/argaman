@@ -24,6 +24,10 @@ import { pruneRateLimits } from './rate-limit.ts';
 export const JOB_NAMES = {
   NOTIFICATION_DISPATCH: 'notifications.dispatch',
   MAINTENANCE: 'maintenance.prune',
+  /** Runs before every dispatch: STATE_MACHINES.md section 3, DECISIONS.md section 25. */
+  SOS_REMINDERS: 'sos.reminders',
+  /** Runs with the daily maintenance: the six-month window, DECISIONS.md section 24. */
+  VISIT_ROLL: 'visits.roll',
 } as const;
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES];

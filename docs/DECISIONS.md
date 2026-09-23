@@ -419,10 +419,18 @@ screens adapt to the authenticated role: `owner_admin`, `office_staff`,
   guaranteed is that nothing opens it for a non-technician session. Linked is
   not keyed: the database is encrypted by the key `offline-database.ts` makes,
   keeps in the keystore and applies on every connection, not by the plugin.
-- **Owner and office roles get a minimal mobile surface** — identity, the
-  inbox, a pointer to the web — until the hands-on review (`MASTER_PLAN.md`
-  phase 3) says what they need on a phone. No management flow is invented on
-  mobile before that.
+- **The owner gets the full surface on the phone; the office does not.**
+  Amended 2026-09-23 by the owner, closing the question this bullet left to
+  phase 3: `owner_admin`'s mobile surface is a mirror of what the owner sees
+  and does on the web — the dashboard, customers and sites, tickets, visits
+  and their scheduling, quotes, charges and receipts, expenses, SOS — through
+  the same endpoints, the same matrix and the same money rules. Nothing is
+  invented for the phone that the web does not have, and nothing the web has
+  is left out on purpose. `office_staff` keeps the minimal surface (identity,
+  the inbox, a pointer to the web): the owner split the "owner and office"
+  grouping, and only the owner gets the phone.
+  *(Superseded wording: "Owner and office roles get a minimal mobile surface
+  … until the hands-on review says what they need on a phone.")*
 - **Every mobile build is the custom EAS development build.** The plain Expo
   Go path no longer applies, because the technician role's encrypted layer is
   part of the one codebase.
@@ -615,6 +623,99 @@ office is told a photo was taken and never arrived. A customer's session on a
 phone never hands work over (a customer may not). A device whose keystore key
 is lost cannot decrypt any database, sealed work included — that was already
 so and is unchanged.
+
+---
+
+## 24. The visit window rolls forward every day
+
+| | |
+|---|---|
+| **Type** | BUSINESS, operational |
+| **Recorded** | 2026-09-23 |
+| **Source** | Owner instruction, 2026-09-23 |
+
+**The two sources that disagreed, both recorded.** `packages/shared-types/src/constants.ts`
+cites Doc 2 §11 for `VISIT_GENERATION_HORIZON_MONTHS = 6` with the word
+*rolling*, and the header of `routes/scheduling.ts` describes "the entry point
+a scheduled invocation calls". `docs/OPERATIONS.md` §5, an implementation-time
+document that declares itself free of business rules, said the opposite:
+generation is office-triggered because "generating six months of visits is a
+decision about a site". Neither document is frozen on this point.
+
+**Decision.** The window rolls **automatically, once a day**, six months
+forward, for every active site with a plan in force. The office button
+(`POST /scheduling/generate`) remains for seeing the effect of a change now.
+Both run the same idempotent `rollVisitWindow`, so a day's roll after a manual
+run creates nothing and reports zero. The roll is the first step of the daily
+maintenance job (§27) and writes its own `job_runs` row, `visits.roll`.
+
+---
+
+## 25. SOS reminders: minute 5, then every 5 minutes, until claimed
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-23 |
+| **Source** | `STATE_MACHINES.md` §3 ("reminders fire on a schedule until `claimed`"), which named no schedule; owner instruction, 2026-09-23 |
+
+**Decision.** Measured from the moment the call is waiting for somebody:
+
+- **minute 0** — the broadcast the request itself sends (`routes/sos.ts`),
+  unchanged and not repeated;
+- **minute 5** — the routed technician and every senior technician;
+- **minute 10, then every 5 minutes** — management as well.
+
+`claimed` stops it — not `en_route`, which comes after it, exactly as §3 says
+twice. An escalated request is waiting again, for a senior, so its clock
+restarts at the escalation and the same schedule runs until a senior claims
+it. Each reminder is one `reminder_sent` row in `sos_escalation_log` (with
+the state it was waiting in and the minute), one `sos_reminder_due` business
+event and one delivery per recipient on in-app and push. WhatsApp is not
+repeated every five minutes (§10). A late sweep sends the slot it is in, never
+the slots it missed. `packages/server-core/src/sos-reminders.ts`.
+
+---
+
+## 26. A customer and a site can be added without a lead
+
+| | |
+|---|---|
+| **Type** | BUSINESS, resolving decision 6 of the 2026-09-22 QA report |
+| **Recorded** | 2026-09-23 |
+| **Source** | Owner instruction, 2026-09-23; `PERMISSION_MATRIX.md` rows `sites` (C) and `sites` (U) |
+
+**Decision.** `POST /sites` adds a customer and its first site, or a site to
+an existing customer, and `PATCH /sites/:id` corrects a site's name, address
+and service area. Both ride on the matrix rows that already existed for
+management and the office; the matrix is untouched. Conversion of a lead and
+the direct door share one set-up function (`customer-service.ts`), so a
+customer who came through the CRM and one who did not are made the same way,
+with the same audit entries. `GET /customers` and `GET /customers/:id` give the
+customer card — the umbrella above the sites, never a holder of money or work —
+and `PATCH /customers/:id` corrects its name and notes under `sites` (U).
+
+---
+
+## 27. Scheduled jobs run inside the platform, with a key nobody copies
+
+| | |
+|---|---|
+| **Type** | TECHNICAL and operational |
+| **Recorded** | 2026-09-23 |
+| **Source** | `docs/OPERATIONS.md` §5, which described the jobs and left the scheduler to the operator; owner instruction, 2026-09-23 |
+
+**Decision.** `pg_cron` calls the api function through `pg_net`: every five
+minutes `POST /jobs/notifications/dispatch` (which first sweeps the SOS
+reminders of §25), and daily `POST /jobs/maintenance` (which first rolls the
+visit window of §24). The bearer token is generated inside the database by
+migration `20260923100000_scheduled_jobs.sql`, kept in Vault as
+`argaman_jobs_key`, and read back by the function from the same Vault row to
+verify it. No person copies a key anywhere, and the deploy pipeline holds
+nothing new. The one per-environment value an operator sets is the function's
+own URL, `argaman_api_url`, in Vault. Every step is guarded, so the test
+databases — no `pg_cron`, no `pg_net`, no Vault — apply the migration unchanged
+and the function still accepts the platform keys.
 
 ---
 
