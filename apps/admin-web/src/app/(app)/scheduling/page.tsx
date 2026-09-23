@@ -16,9 +16,11 @@ import {
   FormError,
   FormSuccess,
   PageHeader,
+  ResponsiveList,
   RowLink,
   Section,
   SelectField,
+  StackedList,
   StatusBadge,
   SubmitButton,
   TextField,
@@ -144,25 +146,42 @@ export default async function SchedulingPage({
       : left.scheduled_start_time.localeCompare(right.scheduled_start_time);
   });
 
+  // Named one by one, because the phone rendering shows a subset of them
+  // under the row's link and must say the same thing the table says.
+  const dayColumn: Column<VisitSummary> = {
+    header: 'יום',
+    cell: (visit) => formatDateLong(visit.scheduled_date),
+  };
+  const timeColumn: Column<VisitSummary> = {
+    header: 'שעה',
+    cell: (visit) => formatTime(visit.scheduled_start_time),
+    numeric: true,
+  };
+  const siteColumn: Column<VisitSummary> = {
+    header: 'אתר',
+    cell: (visit) => <RowLink href={`/scheduling/${visit.id}`} label={visit.site_name} />,
+  };
+  const addressColumn: Column<VisitSummary> = {
+    header: 'כתובת',
+    cell: (visit) => visit.site_address,
+  };
+  const durationColumn: Column<VisitSummary> = {
+    header: 'משך',
+    cell: (visit) => formatMinutes(visit.planned_duration_minutes),
+  };
+  const statusColumn: Column<VisitSummary> = {
+    header: 'סטטוס',
+    cell: (visit) => (
+      <StatusBadge status={visit.status} label={VISIT_STATUS_LABELS[visit.status]} />
+    ),
+  };
   const columns: readonly Column<VisitSummary>[] = [
-    { header: 'יום', cell: (visit) => formatDateLong(visit.scheduled_date) },
-    {
-      header: 'שעה',
-      cell: (visit) => formatTime(visit.scheduled_start_time),
-      numeric: true,
-    },
-    {
-      header: 'אתר',
-      cell: (visit) => <RowLink href={`/scheduling/${visit.id}`} label={visit.site_name} />,
-    },
-    { header: 'כתובת', cell: (visit) => visit.site_address },
-    { header: 'משך', cell: (visit) => formatMinutes(visit.planned_duration_minutes) },
-    {
-      header: 'סטטוס',
-      cell: (visit) => (
-        <StatusBadge status={visit.status} label={VISIT_STATUS_LABELS[visit.status]} />
-      ),
-    },
+    dayColumn,
+    timeColumn,
+    siteColumn,
+    addressColumn,
+    durationColumn,
+    statusColumn,
   ];
 
   const here = schedulingHref({ from, to, siteId, status });
@@ -219,11 +238,25 @@ export default async function SchedulingPage({
 
       <FilterTabs options={tabs} />
 
-      <DataTable
-        columns={columns}
-        rows={ordered}
-        rowKey={(visit) => visit.id}
-        empty="אין ביקורים בטווח התאריכים הזה."
+      <ResponsiveList
+        stacked={
+          <StackedList
+            rows={ordered}
+            rowKey={(visit) => visit.id}
+            title={siteColumn.cell}
+            lines={[dayColumn, timeColumn, addressColumn, durationColumn]}
+            badge={statusColumn.cell}
+            empty="אין ביקורים בטווח התאריכים הזה."
+          />
+        }
+        table={
+          <DataTable
+            columns={columns}
+            rows={ordered}
+            rowKey={(visit) => visit.id}
+            empty="אין ביקורים בטווח התאריכים הזה."
+          />
+        }
       />
 
       {siteId !== undefined && (

@@ -16,9 +16,11 @@ import {
   FormSuccess,
   HiddenField,
   PageHeader,
+  ResponsiveList,
   RowLink,
   Section,
   SelectField,
+  StackedList,
   StatusBadge,
   SubmitButton,
   TextAreaField,
@@ -281,11 +283,25 @@ export default async function TicketsPage({
       {ticketsRead.value === null ? (
         <ErrorPanel error={ticketsRead.error} />
       ) : (
-        <DataTable
-          columns={columns}
-          rows={tickets}
-          rowKey={(ticket) => ticket.id}
-          empty="אין קריאות שעונות על הסינון הזה."
+        <ResponsiveList
+          stacked={
+            <StackedList
+              rows={tickets}
+              rowKey={(ticket) => ticket.id}
+              title={titleColumn.cell}
+              lines={[siteColumn, priorityColumn, visitColumn, openedColumn]}
+              badge={statusColumn.cell}
+              empty="אין קריאות שעונות על הסינון הזה."
+            />
+          }
+          table={
+            <DataTable
+              columns={columns}
+              rows={tickets}
+              rowKey={(ticket) => ticket.id}
+              empty="אין קריאות שעונות על הסינון הזה."
+            />
+          }
         />
       )}
 

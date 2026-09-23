@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
 import { ApiClientError } from '@argaman/api-client';
@@ -130,6 +131,55 @@ export function Stat({
     >
       {body}
     </Link>
+  );
+}
+
+/** A grey bar where text will be. */
+function Placeholder({ width }: { width: 'short' | 'long' }) {
+  return (
+    <div
+      className={`h-4 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800 ${
+        width === 'short' ? 'w-24' : 'w-3/4'
+      }`}
+    />
+  );
+}
+
+/**
+ * What a screen looks like before its data has arrived.
+ *
+ * Rendered by each route group's `loading.tsx`, which Next shows inside the
+ * shell while the page's reads are in flight — so the menu paints and can be
+ * used before the API has answered, instead of a blank tab until it has. It
+ * claims nothing about the screen to come beyond its shape.
+ */
+export function LoadingState() {
+  return (
+    <div role="status" aria-busy="true" aria-live="polite">
+      <div className="mb-2 h-8 w-48 animate-pulse rounded-md bg-neutral-200 dark:bg-neutral-800" />
+      <p className="text-sm text-neutral-500 dark:text-neutral-400">טוען…</p>
+      <Section>
+        <CardGrid>
+          {['a', 'b', 'c'].map((key) => (
+            <Card key={key}>
+              <Placeholder width="short" />
+              <div className="mt-3">
+                <Placeholder width="long" />
+              </div>
+            </Card>
+          ))}
+        </CardGrid>
+      </Section>
+      <Section>
+        <Card>
+          <div className="space-y-3">
+            <Placeholder width="long" />
+            <Placeholder width="long" />
+            <Placeholder width="short" />
+          </div>
+        </Card>
+      </Section>
+    </div>
   );
 }
 
@@ -293,6 +343,79 @@ export function RowLink({ href, label }: { href: string; label: string }) {
     <Link href={href} className="text-violet-700 hover:underline dark:text-violet-400">
       {label}
     </Link>
+  );
+}
+
+/**
+ * The same rows as a table, one card each, for a phone.
+ *
+ * A six-column table on a phone is a horizontal scroll with the link off the
+ * edge of it. This shows each row as a short card: its heading (the link),
+ * its status, and the three or four fields worth a phone's width — the same
+ * `Column` definitions the table uses, so the two never say different things
+ * about a row.
+ */
+export function StackedList<T>({
+  rows,
+  rowKey,
+  title,
+  lines,
+  badge,
+  empty,
+}: {
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  /** The row's heading, usually its link. */
+  title: (row: T) => ReactNode;
+  /** The few fields shown under the heading. */
+  lines: readonly Column<T>[];
+  /** The status, shown beside the heading. */
+  badge?: (row: T) => ReactNode;
+  empty: string;
+}) {
+  if (rows.length === 0) return <EmptyState label={empty} />;
+
+  return (
+    <ul className="space-y-2">
+      {rows.map((row) => (
+        <li
+          key={rowKey(row)}
+          className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-sm font-medium">{title(row)}</span>
+            {badge?.(row)}
+          </div>
+          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+            {lines.map((line) => (
+              <Fragment key={line.header}>
+                <dt className="text-neutral-500 dark:text-neutral-400">{line.header}</dt>
+                <dd className={line.numeric === true ? 'tabular-nums' : undefined}>
+                  {line.cell(row)}
+                </dd>
+              </Fragment>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Cards on a phone, a table from `md` up.
+ *
+ * Both are rendered and CSS shows one of them, because this interface has no
+ * client bundle to measure a viewport with — and a server cannot know the
+ * width of the screen that asked. The rows are small enough that sending
+ * them twice costs less than a wrong guess.
+ */
+export function ResponsiveList({ stacked, table }: { stacked: ReactNode; table: ReactNode }) {
+  return (
+    <>
+      <div className="md:hidden">{stacked}</div>
+      <div className="hidden md:block">{table}</div>
+    </>
   );
 }
 
