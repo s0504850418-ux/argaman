@@ -1,5 +1,8 @@
-import { listSites } from '@argaman/api-client';
-import type { SiteSummary } from '@argaman/api-client';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import { createSite, listCustomers, listSites } from '@argaman/api-client';
+import type { CustomerSummary, SiteSummary } from '@argaman/api-client';
 import { SITE_STATUSES } from '@argaman/shared-types';
 import type { SiteStatus } from '@argaman/shared-types';
 
@@ -7,13 +10,21 @@ import {
   DataTable,
   ErrorPanel,
   FilterTabs,
+  FormCard,
+  FormError,
   PageHeader,
   RowLink,
+  Section,
+  SelectField,
   StatusBadge,
+  SubmitButton,
+  TextField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
+import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { orDash } from '@/lib/format';
+import { optionalTextField, runAction, textField, withError } from '@/lib/forms';
 import { STATUS_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -21,11 +32,14 @@ export const dynamic = 'force-dynamic';
 /**
  * Customers, seen through their sites.
  *
- * There is no customer endpoint and there is no customer screen, because the
- * work is organised by site: a plan, a schedule, a balance and a technician
- * all belong to a branch rather than to the company that owns it. Every site
- * row carries its customer's name, so a list of sites grouped by customer name
- * is the same information without an entity nothing else in the system uses.
+ * The work is organised by site: a plan, a schedule, a balance and a
+ * technician all belong to a branch rather than to the company that owns it.
+ * Every site row carries its customer's name, and the name opens the customer
+ * card, which groups that customer's sites (owner decision, 2026-09-23).
+ *
+ * Adding a customer who never was a lead happens here too, through the same
+ * set-up conversion performs (`POST /sites`), for management and the office —
+ * the matrix's `sites` (C) row, which is what it always was.
  */
 
 const PAGE_SIZE = 100;
@@ -42,31 +56,68 @@ function customersHref(status: SiteStatus | undefined, cursor?: string): string 
   return text === '' ? '/customers' : `/customers?${text}`;
 }
 
+/**
+ * A customer and its first site, or one more site for an existing customer.
+ *
+ * Lands on the new site's card: that is where the plan, the notes and the
+ * people get added next, and where the office would go anyway.
+ */
+async function create(formData: FormData) {
+  'use server';
+
+  let siteId = '';
+  const failure = await runAction(async () => {
+    const created = await createSite(serverApiClient(), {
+      customer_id: optionalTextField(formData, 'customer_id'),
+      customer_name: optionalTextField(formData, 'customer_name'),
+      legal_name: optionalTextField(formData, 'legal_name'),
+      name: textField(formData, 'name'),
+      address: textField(formData, 'address'),
+      service_area: optionalTextField(formData, 'service_area'),
+    });
+    siteId = created.id;
+  });
+
+  revalidatePath('/customers');
+
+  if (failure !== null) redirect(withError('/customers', failure));
+  redirect(`/customers/${siteId}?created=1`);
+}
+
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; cursor?: string }>;
+  searchParams: Promise<{ status?: string; cursor?: string; error?: string }>;
 }) {
   const params = await searchParams;
   const status = isSiteStatus(params.status) ? params.status : undefined;
+  const actor = await currentActor();
+  const mayCreate = hasRole(actor, ['owner_admin', 'office_staff']);
 
   let sites: SiteSummary[];
   let nextCursor: string | null;
+  let customers: CustomerSummary[] = [];
 
   try {
-    const page = await listSites(serverApiClient(), {
-      status,
-      cursor: params.cursor ?? null,
-      limit: PAGE_SIZE,
-    });
+    const client = serverApiClient();
+    const [page, customerPage] = await Promise.all([
+      listSites(client, { status, cursor: params.cursor ?? null, limit: PAGE_SIZE }),
+      mayCreate ? listCustomers(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
+    ]);
     sites = page.items;
     nextCursor = page.meta.next_cursor ?? null;
+    customers = customerPage?.items ?? [];
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
 
   const columns: readonly Column<SiteSummary>[] = [
-    { header: 'לקוח', cell: (site) => site.customer_name },
+    {
+      header: 'לקוח',
+      cell: (site) => (
+        <RowLink href={`/customers/c/${site.customer_id}`} label={site.customer_name} />
+      ),
+    },
     {
       header: 'אתר',
       cell: (site) => <RowLink href={`/customers/${site.id}`} label={site.name} />,
@@ -94,8 +145,10 @@ export default async function CustomersPage({
     <>
       <PageHeader
         title="לקוחות ואתרים"
-        description="כל האתרים בתחום האחריות, לפי שם האתר. הלקוח שאליו שייך כל אתר מופיע בעמודה הראשונה."
+        description="כל האתרים בתחום האחריות, לפי שם האתר. שם הלקוח פותח את כרטיס הלקוח עם כל האתרים שלו."
       />
+
+      <FormError code={params.error} />
 
       <FilterTabs options={tabs} />
 
@@ -117,6 +170,30 @@ export default async function CustomersPage({
               : []),
           ]}
         />
+      )}
+
+      {mayCreate && (
+        <Section
+          title="הוספת לקוח ואתר"
+          description="לקוח שלא הגיע דרך ליד. בוחרים לקוח קיים או מזינים שם לקוח חדש, ומוסיפים את האתר הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד."
+        >
+          <FormCard title="לקוח ואתר חדשים" action={create}>
+            <SelectField
+              name="customer_id"
+              label="לקוח קיים"
+              options={[
+                { value: '', label: 'לקוח חדש — לפי השם שלמטה' },
+                ...customers.map((customer) => ({ value: customer.id, label: customer.name })),
+              ]}
+            />
+            <TextField name="customer_name" label="שם הלקוח (ללקוח חדש)" />
+            <TextField name="legal_name" label="שם משפטי (לא חובה)" />
+            <TextField name="name" label="שם האתר" required />
+            <TextField name="address" label="כתובת האתר" required />
+            <TextField name="service_area" label="אזור שירות" />
+            <SubmitButton label="הקמה" />
+          </FormCard>
+        </Section>
       )}
     </>
   );

@@ -7,6 +7,7 @@ import {
   getSitePlan,
   listCustomerUsers,
   listInternalNotes,
+  updateSite,
 } from '@argaman/api-client';
 import type {
   CustomerUserSummary,
@@ -32,8 +33,10 @@ import {
   StatusBadge,
   SubmitButton,
   TextAreaField,
+  TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
+import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import {
   formatDate,
@@ -43,7 +46,7 @@ import {
   formatTime,
   orDash,
 } from '@/lib/format';
-import { runAction, textField, withDone, withError } from '@/lib/forms';
+import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
 import { CUSTOMER_USER_ROLE_LABELS, STATUS_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -80,16 +83,42 @@ async function addNote(formData: FormData) {
   redirect(withDone(siteHref(siteId)));
 }
 
+/**
+ * The three fields the office may correct — name, address, service area —
+ * which are the whole of `sites` (U)'s non-financial list. Status moves only
+ * through the plan screen's freeze and the cancel action.
+ */
+async function edit(formData: FormData) {
+  'use server';
+
+  const siteId = textField(formData, 'site_id');
+
+  const failure = await runAction(async () => {
+    await updateSite(serverApiClient(), siteId, {
+      name: optionalTextField(formData, 'name'),
+      address: optionalTextField(formData, 'address'),
+      service_area: optionalTextField(formData, 'service_area'),
+    });
+  });
+
+  revalidatePath(siteHref(siteId));
+
+  if (failure !== null) redirect(withError(siteHref(siteId), failure));
+  redirect(`${siteHref(siteId)}?saved=1`);
+}
+
 export default async function SitePage({
   params,
   searchParams,
 }: {
   params: Promise<{ siteId: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; saved?: string; created?: string }>;
 }) {
   const { siteId } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, saved, created } = await searchParams;
   const client = serverApiClient();
+  const actor = await currentActor();
+  const mayEdit = hasRole(actor, ['owner_admin', 'office_staff']);
 
   try {
     /*
@@ -122,11 +151,26 @@ export default async function SitePage({
         />
 
         <FormError code={error} />
-        <FormSuccess message={done === '1' ? 'ההערה נשמרה.' : undefined} />
+        <FormSuccess
+          message={
+            done === '1'
+              ? 'ההערה נשמרה.'
+              : saved === '1'
+                ? 'פרטי האתר נשמרו.'
+                : created === '1'
+                  ? 'הלקוח והאתר נוצרו. אפשר לקבוע מסלול, להוסיף הערות ולהזמין משתמשי לקוח.'
+                  : undefined
+          }
+        />
 
         <Card>
           <FieldGrid>
-            <Field label="לקוח" value={site.customer_name} />
+            <Field
+              label="לקוח"
+              value={
+                <RowLink href={`/customers/c/${site.customer_id}`} label={site.customer_name} />
+              }
+            />
             <Field label="כתובת" value={site.address} />
             <Field label="אזור שירות" value={orDash(site.service_area)} />
             <Field
@@ -179,6 +223,26 @@ export default async function SitePage({
             <UsersTable users={users} />
           )}
         </Section>
+
+        {mayEdit && (
+          <Section title="עריכת פרטי האתר">
+            <FormCard
+              title="שם, כתובת ואזור שירות"
+              description="שדה ריק נשאר כפי שהוא. הסטטוס משתנה רק דרך הקפאה או ביטול, ולא כאן."
+              action={edit}
+            >
+              <HiddenField name="site_id" value={site.id} />
+              <TextField name="name" label="שם האתר" defaultValue={site.name} />
+              <TextField name="address" label="כתובת" defaultValue={site.address} />
+              <TextField
+                name="service_area"
+                label="אזור שירות"
+                defaultValue={site.service_area ?? ''}
+              />
+              <SubmitButton label="שמירה" />
+            </FormCard>
+          </Section>
+        )}
       </>
     );
   } catch (caught) {
