@@ -137,6 +137,14 @@ export interface SessionProviderProps {
   connectivity?: Connectivity | undefined;
   /** Where the field record lives. Defaults to the platform secure store. */
   bootstrapStore?: BootstrapStore | undefined;
+  /**
+   * Runs before a this-device sign-out, with the client still signed in.
+   *
+   * For work that needs the session to still exist — revoking this phone's
+   * push token, for one. Non-fatal by contract: a failure is swallowed here
+   * because nothing it does may keep a person signed in.
+   */
+  onBeforeSignOut?: ((api: ApiClient) => Promise<void>) | undefined;
   children: ReactNode;
 }
 
@@ -156,7 +164,8 @@ const UNRESOLVED_MESSAGES = {
 } as const;
 
 export function SessionProvider(props: SessionProviderProps) {
-  const { supabaseUrl, supabaseAnonKey, apiBaseUrl, connectivity, children } = props;
+  const { supabaseUrl, supabaseAnonKey, apiBaseUrl, connectivity, onBeforeSignOut, children } =
+    props;
 
   // One store instance, handed to the client and inspected here, so both are
   // talking about the same session.
@@ -303,6 +312,16 @@ export function SessionProvider(props: SessionProviderProps) {
   }, [supabase]);
 
   const signOut = useCallback(async () => {
+    // Whatever needs the session before it goes — and nothing it does may
+    // stop the sign-out.
+    if (onBeforeSignOut !== undefined) {
+      try {
+        await onBeforeSignOut(api);
+      } catch {
+        // Logged by the caller if it cares; a failed revocation is not a
+        // reason to keep somebody signed in.
+      }
+    }
     // The record first, so a crash between the two cannot leave a phone that
     // still recognises a signed-out technician. This device only: the office
     // computer and any other phone stay signed in.
@@ -312,7 +331,7 @@ export function SessionProvider(props: SessionProviderProps) {
     } finally {
       endSession();
     }
-  }, [supabase, authStorage, storageKey, bootstrap, endSession]);
+  }, [supabase, authStorage, storageKey, bootstrap, endSession, onBeforeSignOut, api]);
 
   const signOutEverywhere = useCallback(async () => {
     /*

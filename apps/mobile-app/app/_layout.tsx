@@ -8,6 +8,7 @@ import { Loading, SessionProvider, useSession } from '@argaman/mobile-core';
 import { connectivity } from '@/lib/connectivity';
 import { publicEnv } from '@/lib/env';
 import { OfflineProvider } from '@/lib/offline';
+import { revokePush, usePushRegistration } from '@/lib/push';
 
 /**
  * The one application's root.
@@ -37,6 +38,7 @@ export default function RootLayout() {
         supabaseAnonKey={env.EXPO_PUBLIC_SUPABASE_ANON_KEY}
         apiBaseUrl={env.EXPO_PUBLIC_API_BASE_URL}
         connectivity={connectivity}
+        onBeforeSignOut={revokePush}
       >
         <OfflineProvider>
           <AuthenticatedNavigator />
@@ -57,6 +59,10 @@ function AuthenticatedNavigator() {
   const { status } = useSession();
   const segments = useSegments();
   const router = useRouter();
+
+  // Registers the phone for push once the server has said who this is;
+  // non-fatal, and it never delays the navigator.
+  usePushRegistration();
 
   useEffect(() => {
     if (status === 'loading') return;

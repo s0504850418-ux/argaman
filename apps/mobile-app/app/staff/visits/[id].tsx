@@ -1,0 +1,280 @@
+import { useCallback, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
+
+import {
+  assignVisit,
+  cancelVisit,
+  getVisit,
+  listEmployees,
+  listVisitChecklists,
+  updateVisitStatus,
+} from '@argaman/api-client';
+import type { ChecklistInstance, EmployeeSummary, VisitDetail } from '@argaman/api-client';
+import {
+  Badge,
+  Button,
+  Card,
+  Chip,
+  Field,
+  Note,
+  Row,
+  SectionTitle,
+  formatInstant,
+  formatIsoDateLong,
+  formatLocalTime,
+  formatMinutes,
+  useAsync,
+  useSession,
+} from '@argaman/mobile-core';
+import {
+  TICKET_PRIORITY_LABELS,
+  TICKET_STATUS_LABELS,
+  VISIT_STATUSES,
+  VISIT_STATUS_LABELS,
+  labelFor,
+} from '@argaman/shared-types';
+import type { VisitStatus } from '@argaman/shared-types';
+
+import { RaiseOverage } from '@/components/raise-overage';
+import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { optional, useAction } from '@/lib/staff';
+
+/**
+ * One visit: the work on it, who is going, and the checklists filled in
+ * there. The checklists are shown and not editable: the API authorises
+ * filling one in for the technician assigned to the visit, so the office
+ * reads them here and fills them in nowhere.
+ */
+interface VisitPage {
+  visit: VisitDetail;
+  checklists: ChecklistInstance[] | null;
+  technicians: EmployeeSummary[];
+}
+
+export default function StaffVisitScreen() {
+  return (
+    <OwnerOnly>
+      <VisitDetailScreen />
+    </OwnerOnly>
+  );
+}
+
+function VisitDetailScreen() {
+  const { api } = useSession();
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+
+  const load = useCallback(async (): Promise<VisitPage> => {
+    const visit = await getVisit(api, id);
+    const [checklists, technicians] = await Promise.all([
+      listVisitChecklists(api, id).catch(() => null),
+      listEmployees(api, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
+    ]);
+    return { visit, checklists, technicians };
+  }, [api, id]);
+  const state = useAsync(load, [api, id]);
+
+  return (
+    <Loaded state={state} notFound="הביקור לא נמצא.">
+      {(page) => <VisitBody page={page} reload={state.reload} onCancelled={() => router.back()} />}
+    </Loaded>
+  );
+}
+
+function VisitBody({
+  page,
+  reload,
+  onCancelled,
+}: {
+  page: VisitPage;
+  reload: () => void;
+  onCancelled: () => void;
+}) {
+  const { api } = useSession();
+  const router = useRouter();
+  const { visit, checklists, technicians } = page;
+
+  const assign = useAction();
+  const status = useAction();
+  const cancel = useAction();
+
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [nextStatus, setNextStatus] = useState<VisitStatus>(visit.status);
+  const [cancelReason, setCancelReason] = useState('');
+
+  const submitAssign = () => {
+    if (chosen.length === 0) return;
+    assign.run(async () => {
+      await assignVisit(api, visit.id, {
+        assignments: chosen.map((employee_id) => ({ employee_id, role_on_visit: 'primary' })),
+      });
+      reload();
+    }, 'השיבוץ נשמר.');
+  };
+
+  const submitStatus = () => {
+    status.run(async () => {
+      await updateVisitStatus(api, visit.id, {
+        status: nextStatus,
+        expected_version: visit.version,
+      });
+      reload();
+    });
+  };
+
+  const confirmCancel = () => {
+    Alert.alert('ביטול הביקור', 'לבטל את הביקור? כלל שבעת הימים ותנאי הביטול נאכפים בשרת.', [
+      { text: 'חזרה', style: 'cancel' },
+      {
+        text: 'ביטול הביקור',
+        style: 'destructive',
+        onPress: () => {
+          cancel.run(async () => {
+            await cancelVisit(api, visit.id, { reason: optional(cancelReason) });
+            onCancelled();
+          }, 'הביקור בוטל.');
+        },
+      },
+    ]);
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.heading}>
+        {visit.site_name} · {formatIsoDateLong(visit.scheduled_date)}
+      </Text>
+      <Text style={styles.hint}>{visit.site_address}</Text>
+      <Badge label={labelFor(VISIT_STATUS_LABELS, visit.status)} />
+
+      <Card onPress={() => router.push(`/staff/customers/${visit.site_id}`)}>
+        <Row label="שעת התחלה" value={formatLocalTime(visit.scheduled_start_time)} />
+        <Row label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
+        <Row label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
+        <Row label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
+        <Row label="גרסה" value={String(visit.version)} />
+        <Row label="כל הקריאות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
+        <Text style={styles.hint}>לחיצה פותחת את כרטיס האתר.</Text>
+      </Card>
+
+      <SectionTitle>העבודה בביקור</SectionTitle>
+      {visit.tickets.length === 0 ? (
+        <Text style={styles.hint}>אין קריאות משויכות לביקור הזה.</Text>
+      ) : (
+        visit.tickets.map((ticket) => (
+          <Card key={ticket.id} onPress={() => router.push(`/staff/tickets/${ticket.id}`)}>
+            <Text style={styles.title}>{ticket.title}</Text>
+            <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
+            <Row label="תמונת סיום" value={ticket.has_after_photo ? 'יש' : 'אין'} />
+            <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
+          </Card>
+        ))
+      )}
+
+      <Heading
+        title="רשימות בדיקה"
+        description="הרשימות ממולאות באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור. המשרד קורא אותן כאן."
+      />
+      {checklists === null ? (
+        <Note>אין לך הרשאה לקרוא רשימות בדיקה.</Note>
+      ) : checklists.length === 0 ? (
+        <Text style={styles.hint}>לא נפתחו רשימות בדיקה בביקור הזה.</Text>
+      ) : (
+        checklists.map((instance) => (
+          <Card key={instance.id}>
+            <Text style={styles.title}>{instance.template_name}</Text>
+            <Row label="פריטים שנרשמו" value={String(Object.keys(instance.results).length)} />
+            <Row
+              label="הושלמה"
+              value={instance.completed_at === null ? 'טרם' : formatInstant(instance.completed_at)}
+            />
+            <Row label="גרסה" value={String(instance.version)} />
+            <Row label="נפתחה" value={formatInstant(instance.created_at)} />
+          </Card>
+        ))
+      )}
+
+      <Heading title="פעולות" />
+
+      {technicians.length === 0 ? (
+        <Note>אין טכנאים לשיבוץ.</Note>
+      ) : (
+        <FormCard
+          title="שיבוץ טכנאים"
+          description="הרשימה נשלחת במלואה: טכנאי שלא סומן יוסר מהביקור."
+          action={assign}
+          submitLabel="שיבוץ"
+          onSubmit={submitAssign}
+          disabled={chosen.length === 0}
+        >
+          <FilterRow>
+            {technicians.map((technician) => (
+              <Chip
+                key={technician.id}
+                label={technician.full_name}
+                active={chosen.includes(technician.id)}
+                disabled={assign.busy}
+                onPress={() =>
+                  setChosen((current) =>
+                    current.includes(technician.id)
+                      ? current.filter((value) => value !== technician.id)
+                      : [...current, technician.id],
+                  )
+                }
+              />
+            ))}
+          </FilterRow>
+        </FormCard>
+      )}
+
+      <FormCard
+        title="שינוי סטטוס הביקור"
+        description="המעברים המותרים נאכפים בשרת; סטטוס שאינו חוקי יידחה עם הסבר."
+        action={status}
+        submitLabel="עדכון"
+        onSubmit={submitStatus}
+        disabled={nextStatus === visit.status}
+      >
+        <FilterRow>
+          {VISIT_STATUSES.map((value) => (
+            <Chip
+              key={value}
+              label={VISIT_STATUS_LABELS[value]}
+              active={nextStatus === value}
+              disabled={status.busy}
+              onPress={() => setNextStatus(value)}
+            />
+          ))}
+        </FilterRow>
+      </FormCard>
+
+      <FormCard
+        title="ביטול הביקור"
+        description="כלל שבעת הימים ותנאי הביטול נאכפים בשרת. הסיבה אינה נשמרת בביקור."
+        action={cancel}
+        submitLabel="ביטול הביקור"
+        onSubmit={confirmCancel}
+        tone="danger"
+      >
+        <Field
+          label="סיבת הביטול"
+          value={cancelReason}
+          onChangeText={setCancelReason}
+          multiline
+          editable={!cancel.busy}
+        />
+      </FormCard>
+
+      <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />
+
+      <Button label="חזרה ללוח" tone="secondary" onPress={() => router.push('/staff/visits')} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
+  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
+  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+});
