@@ -65,12 +65,15 @@ listed because values configured before that round may not match.
 
 | Item | Status |
 |---|---|
-| GitHub secret `STAGING_API_BASE_URL` and Vercel `NEXT_PUBLIC_API_BASE_URL` are the project URL followed by **`/functions/v1/api`** — the `api` function, not `/functions/v1` | **REQUIRES OWNER ACTION** — check both; the deploy workflow refuses the wrong shape before touching the database (QA B1) |
-| Auth → URL Configuration: Site URL the Vercel URL; Redirect URLs include `<Vercel URL>/auth/confirm` | **REQUIRES OWNER ACTION** (runbook 3e, QA B2) |
-| Auth → Email Templates: **Invite user** and **Reset password** bodies replaced with `supabase/templates/invite.html` and `recovery.html` | **REQUIRES OWNER ACTION** (runbook 3e). The stock templates put the token in a URL fragment the web app cannot read |
+| GitHub secret `STAGING_API_BASE_URL` and Vercel `NEXT_PUBLIC_API_BASE_URL` are the project URL followed by **`/functions/v1/api`** — the `api` function, not `/functions/v1` | **DONE** — Deploy to Staging #5 and #6 passed the shape check (2026-09-22/23) |
+| Auth → URL Configuration: Site URL the Vercel URL; Redirect URLs include `<Vercel URL>/auth/confirm` | **DONE** (owner, 2026-09-23); proven by the six invitations of 2026-09-23 landing on `/auth/set-password` |
+| Auth → Email Templates: **Invite user** and **Reset password** bodies replaced with `supabase/templates/invite.html` and `recovery.html` | **DONE** (owner, 2026-09-23); the links in the received mail carry `token_hash` and `type` |
+| Auth → SMTP Settings: custom SMTP (Gmail, `smtp.gmail.com:587`, sender `argaman1439@gmail.com`) | **DONE** (owner, 2026-09-23). Invitations and recovery mail arrive; the first batch took 20–30 minutes to be delivered by Gmail, later ones seconds |
+| Vercel → Project → Settings → Functions → Function Region = **Frankfurt (fra1)** | **DONE** (owner, 2026-09-23). Before it the Next.js server ran in Washington while the database is in Frankfurt, and every API call cost about two seconds (`PERFORMANCE.md` §1) |
 | Auth → minimum password length 8 | **REQUIRES OWNER ACTION** (runbook 3e) |
-| Auth → access token expiry **1800** seconds, not 3600 | **REQUIRES OWNER ACTION** if it was set to 3600 (runbook 3a, QA low 4) |
-| Supabase function secret `ARGAMAN_AUTH_REDIRECT_URL` = `<Vercel URL>/auth/confirm` | **REQUIRES OWNER ACTION**, before the first invitation |
+| Auth → access token expiry **1800** seconds, not 3600 | **DONE** (owner, 2026-09-23) |
+| Supabase function secret `ARGAMAN_AUTH_REDIRECT_URL` = `<Vercel URL>/auth/confirm` | **DONE** (owner, 2026-09-23); the invite calls of 2026-09-23 carry `redirect_to=…/auth/confirm` in the auth log |
+| Vault row `argaman_api_url` = `https://<ref>.supabase.co/functions/v1/api`, read by the scheduled jobs (`OPERATIONS.md` §5) | **DONE** on Staging (2026-09-23). Required once per environment, before migration `20260923100000` runs there |
 | Supabase function secret `ALLOWED_ORIGIN` | **Leave unset.** No browser calls the API (QA low 1) |
 | The first `owner_admin`: invite from the dashboard, the person chooses a password, then `supabase/bootstrap/owner-admin.sql` | **BLOCKED** by the first deploy (runbook 8a). The seed creates no login (QA H3) |
 
@@ -124,7 +127,7 @@ the Playwright base URL, and one GitHub secret.
 
 | Item | Status |
 |---|---|
-| Expo account | **REQUIRES OWNER ACTION** |
+| Expo account | **DONE** (owner, 2026-09-23) — organisation `argaman-il` |
 | EAS project id for the one mobile app (`DECISIONS.md` §18) | **REQUIRES OWNER ACTION** |
 | `eas.json` with the staging and production profiles | **BLOCKED**, then **AUTOMATABLE**. It cannot be written without the ids Expo assigns. The profile shape it needs is specified in `RELEASE.md` §3.1 |
 | `expo-notifications` client half of push | **BLOCKED** by the Expo project id |
@@ -169,7 +172,7 @@ link without a Play account, which is the fastest route to a real device.
 | Server-side token registry, revocation, rotation | **DONE** — built and VERIFIED ON REAL POSTGRES |
 | The send adapter | **BLOCKED** by an Expo project and provider credentials |
 | Client-side token acquisition from the operating system | **BLOCKED** by `expo-notifications` and an Expo project id |
-| APNs key (iOS), FCM credentials (Android) | **REQUIRES OWNER ACTION** |
+| APNs key (iOS), FCM credentials (Android) | **IN PROGRESS** — the owner is setting the FCM V1 key in expo.dev (2026-09-23); `apps/mobile-app/google-services.json` (public) is in the repository and referenced from `app.json` |
 
 **Deferred deliberately, and it blocks nothing.** The channel fails closed and
 is retried; nothing pretends to have sent.

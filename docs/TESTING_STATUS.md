@@ -77,7 +77,8 @@ independent QA were fixed. **PASS** means it ran and passed here;
 | **integration** | `pnpm run test:integration` | **Real PostgreSQL 17**, real migrations from zero, **real RLS** | VERIFIED ON REAL POSTGRES |
 | **permissions** | `pnpm run test:permissions` | **Real PostgreSQL 17**, **real RLS**, data-driven from the permission matrix | VERIFIED ON REAL POSTGRES |
 | **offline** | `pnpm run test:offline` | The real sync engine against the real API and a **real database** | VERIFIED ON REAL POSTGRES |
-| **Playwright** | see below | A deployed browser-facing environment | **NEVER RUN** |
+| **Playwright** | see below | Staging, on every deploy (`deploy-staging.yml`) and from a laptop | VERIFIED ON STAGING since 2026-09-22 |
+| **Role smoke** | `node scripts/staging-smoke.mjs` | Staging, on every deploy, as all six roles straight at the API | VERIFIED ON STAGING since 2026-09-23 |
 | **Maestro** | see below | A physical or emulated handset | **NEVER RUN** |
 
 Nothing is mocked in the database-backed suites. That is deliberate: tenant
@@ -163,11 +164,21 @@ pnpm run db:stop
 
 ## Playwright — current status
 
-**BUILT. NEVER RUN.**
+**RUNS ON EVERY STAGING DEPLOY** since 2026-09-22, and from a laptop in
+Israel since 2026-09-23.
 
-- Suites: `tests/e2e/admin/vertical-slice.spec.ts` (the office's slice) and
+- Suites: `tests/e2e/admin/vertical-slice.spec.ts` (the office's slice),
   `tests/e2e/admin/customer-portal.spec.ts` (a customer lands in the portal
-  and opens a ticket), config `tests/e2e/playwright.config.ts`.
+  and opens a ticket), `tests/e2e/admin/invitations.spec.ts` (one invitation
+  per role, to plus-addresses of a mailbox the owner controls; re-runs answer
+  `already_existed`), and `tests/e2e/admin/timing.spec.ts` (first paint and
+  load, cold and warm, for the main screens — a table, never a gate), config
+  `tests/e2e/playwright.config.ts`. The timing spec and the role smoke file
+  their tables in `staging_e2e.reports`, a Staging-only table, so they can be
+  read from the database without the CI log.
+- The six Staging accounts the deploy job signs in with live in Vault
+  (`e2e_<persona>_email` / `_password`, read through `staging_e2e.accounts()`),
+  one per role since 2026-09-23. No person and no chat holds a password.
 - It is **outside** the TypeScript project on purpose: `@playwright/test` is not
   a dependency, because installing it downloads browser binaries that could not
   be fetched on the development machine, and an uninstallable dependency breaks

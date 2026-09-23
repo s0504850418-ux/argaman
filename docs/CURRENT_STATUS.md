@@ -19,9 +19,15 @@ point:
 | **VERIFIED ON REAL DEVICE** | Has run on a physical handset |
 | **PRODUCTION VERIFIED** | Has run in Production |
 
-**Nothing in this repository has reached VERIFIED ON STAGING, VERIFIED ON REAL
-DEVICE or PRODUCTION VERIFIED.** Everything below tops out at VERIFIED ON REAL
-POSTGRES.
+**Since 2026-09-22 the system runs on Staging** (`argaman-staging`, Frankfurt;
+`argaman-admin-web.vercel.app`, Frankfurt since 2026-09-23). VERIFIED ON
+STAGING now covers: sign-in for every role, invitations and password recovery
+by real e-mail, the ticket, visit, overage, quote, lead, billing and payment
+screens, the scheduled jobs (`job_runs` fills every five minutes), SOS
+reminders, in-app delivery, and — through `scripts/staging-smoke.mjs` — the
+matrix rows of all six roles asked straight at the API and a real photograph
+uploaded, confirmed, downloaded through a signed URL and closing a ticket.
+**Nothing has reached VERIFIED ON REAL DEVICE or PRODUCTION VERIFIED.**
 
 ---
 
@@ -110,10 +116,12 @@ against a real database.
 Not because anything is broken, and not because of anything in this repository.
 Four things stand in the way, in order:
 
-1. **Nothing has ever run outside this machine.** No hosted project, no
-   browser, no device.
+1. **Nothing has run on a handset.** Staging has run in a browser since
+   2026-09-22; the mobile app has an EAS configuration since 2026-09-23 and
+   no build has been installed yet (`RELEASE.md`).
 2. **The project's own Production gate is unmet.** It requires the full E2E
-   suite green against Staging. The suites exist and have never run.
+   suite green against Staging. The suite runs on every Staging deploy since
+   2026-09-22 and must be green on the deploy that is promoted.
 3. **The restore drill has never been performed.** An untested backup is a
    hope.
 4. **Alerting does not exist.** Every signal is emitted and nothing watches
@@ -176,6 +184,8 @@ In order. Each is blocked by the one above it. Full instructions in
 ## What changed most recently
 
 | Date | Change |
+|---|---|
+| 2026-09-23 | **The owner's one push, after the Staging QA.** Vercel's function region moved to Frankfurt (owner), and every API call went from about 2 s to about 0.4 s (`PERFORMANCE.md` §1); the web app resolves `/me` once per request, has no waterfalls, streams a shell before the data, and fits a phone with the menu closed by default. PR #3 merged and deployed. Six test accounts, one per role, created through real invitations to a mailbox the owner controls (`tests/e2e/admin/invitations.spec.ts`), and two Vault-held accounts for the roles the E2E suite lacked. `pg_cron` calls the jobs every five minutes and daily with a key generated in the database (`DECISIONS.md` §27); SOS reminders exist (§25); the visit window rolls daily (§24). A customer and a site can be added without a lead, and a customer card groups a customer's sites (§26). Every checklist item is its own row on the visit page. The dashboard separates charges created from money received and adds expected monthly billing. Push has a server adapter and the app registers devices. `scripts/staging-smoke.mjs` asks the deployed API as all six roles and uploads a real photograph on every deploy. The owner's full surface on the phone (§18, amended) |
 |---|---|
 | 2026-09-15 | QA fix round, every finding: the API base URL is the `api` function and the function finds its route (B1); invitations and password recovery work on the web (B2); Expo SDK 57 alignment (H1); overages raised from web and phone (H2); no password in the seed that also seeds Staging, and a safe owner_admin bootstrap (H3); the embedded harness exit code and the provisioning flake (M1, M7); SOS billing copy (M2); SOS worked from the field app (M3); RLS tests for fourteen more tables (M4); unsent offline work never silently discarded, with an office reconciliation queue (M5); the Production Vercel sequence (M6); ten lows. Two migrations added. Nothing deployed; `git status -sb` says whether it is pushed |
 | 2026-09-14 | CI's first run on GitHub fixed. The harness now bootstraps Supabase's `auth` surface into every fresh test database, not only embedded ones, and asserts it; the dependency audit's two HIGH `image-size` advisories are gone with an in-range Metro 0.87.0 → 0.87.1 lockfile update, Metro having dropped the package |

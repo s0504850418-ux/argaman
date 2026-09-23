@@ -39,8 +39,10 @@ test.describe('the office works a ticket', () => {
     await page.getByRole('button', { name: 'פתיחת קריאה' }).click();
 
     // A server action redirects back to the list on success, newest first.
+    // The list is rendered twice — stacked rows for a phone and a table for
+    // a desk — with one hidden by CSS, so the visible one is asked for.
     await expect(page.getByText('הקריאה נפתחה.')).toBeVisible();
-    await expect(page.getByText(title)).toBeVisible();
+    await expect(page.getByText(title).first()).toBeVisible();
   });
 
   test('assigns a technician to a visit', async ({ page }) => {

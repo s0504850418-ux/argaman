@@ -12,6 +12,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { requireIdentity } from '../identity.ts';
+import type { IdentityPort } from '../identity.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -90,6 +91,31 @@ async function assertAddressIsFree(
   }
 }
 
+/**
+ * The identity behind an address: found here, or created by the provider.
+ *
+ * Supabase Auth refuses to invite an address it already holds ("already
+ * registered"), and its admin user listing has failed on Staging whenever a
+ * seeded row carried a NULL token column (QA H3, and again on 2026-09-23) —
+ * so a repeated invitation used to answer 500 instead of `already_existed`.
+ * The database this API already holds is the authoritative list of
+ * identities, and one lookup in it decides: an address that exists is used
+ * as it is, without a second e-mail; an address that does not is invited.
+ */
+async function inviteOrFindIdentity(
+  sql: SqlExecutor,
+  provider: IdentityPort,
+  input: { email: string; fullName: string },
+): Promise<{ authUserId: string; created: boolean }> {
+  const rows = await sql.query<{ id: string }>(
+    `select id from auth.users where lower(email) = lower($1) and deleted_at is null limit 1`,
+    [input.email.trim()],
+  );
+  if (rows[0] !== undefined) return { authUserId: rows[0].id, created: false };
+
+  return provider.inviteUser(input);
+}
+
 export const inviteEmployeeRoute: RouteDefinition<InviteEmployeeInput, never> = {
   method: 'POST',
   pattern: '/employees/invite',
@@ -109,7 +135,7 @@ export const inviteEmployeeRoute: RouteDefinition<InviteEmployeeInput, never> = 
     const actingEmployeeId = employeeIdOf(context);
     await assertAddressIsFree(database, body.email, 'employee');
 
-    const invitation = await provider.inviteUser({
+    const invitation = await inviteOrFindIdentity(database, provider, {
       email: body.email,
       fullName: body.full_name,
     });
@@ -205,7 +231,7 @@ export const inviteCustomerUserRoute: RouteDefinition<InviteCustomerUserInput, n
       }
     }
 
-    const invitation = await provider.inviteUser({
+    const invitation = await inviteOrFindIdentity(database, provider, {
       email: body.email,
       fullName: body.full_name,
     });
