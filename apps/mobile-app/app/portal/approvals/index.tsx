@@ -9,6 +9,7 @@ import {
   Card,
   Empty,
   ErrorPanel,
+  LoadMore,
   Loading,
   Note,
   Row,
@@ -17,6 +18,7 @@ import {
   formatMinutes,
   formatMoney,
   useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { OVERAGE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
@@ -47,15 +49,22 @@ export default function ApprovalsScreen() {
     // would read as a fault rather than as the rule it is.
     if (!mayDecide) return null;
 
-    const [overages, sites] = await Promise.all([
-      listOverages(api, { limit: 50 }),
-      listSites(api, { limit: 100 }),
-    ]);
-    const names = new Map(sites.items.map((site) => [site.id, site.name]));
-    return { items: overages.items, names };
+    // The customer's own sites, for their names: bounded by the contract,
+    // not by a cursor.
+    const sites = await listSites(api, { limit: 100 });
+    return { names: new Map(sites.items.map((site) => [site.id, site.name])) };
   }, [api, mayDecide]);
 
   const state = useAsync(load, [api, mayDecide]);
+
+  const loadOverages = useCallback(
+    (cursor: string | null) =>
+      mayDecide
+        ? listOverages(api, { cursor, limit: 50 })
+        : Promise.resolve({ items: [] as OverageSummary[] }),
+    [api, mayDecide],
+  );
+  const overages = usePagedList(loadOverages, [api, mayDecide]);
 
   if (!mayDecide) {
     return (
@@ -65,21 +74,25 @@ export default function ApprovalsScreen() {
     );
   }
 
-  if (state.loading) return <Loading />;
+  if (state.loading || overages.loading) return <Loading />;
 
-  if (state.error !== null || state.data === null) {
+  if (state.error !== null || state.data === null || overages.error !== null) {
     return (
       <View style={styles.padded}>
         <ErrorPanel
-          message={state.error ?? 'לא ניתן לטעון את הבקשות.'}
-          reference={state.errorReference}
-          onRetry={state.reload}
+          message={state.error ?? overages.error ?? 'לא ניתן לטעון את הבקשות.'}
+          reference={state.errorReference ?? overages.errorReference}
+          onRetry={() => {
+            state.reload();
+            overages.reload();
+          }}
         />
       </View>
     );
   }
 
-  const { items, names } = state.data;
+  const { names } = state.data;
+  const items = overages.items;
   const waiting = awaitingDecision(items);
   const settled = items.filter((item) => item.status !== 'pending_customer_approval');
 
@@ -122,6 +135,7 @@ export default function ApprovalsScreen() {
           </Note>
         </>
       )}
+      <LoadMore state={overages} />
     </ScrollView>
   );
 }

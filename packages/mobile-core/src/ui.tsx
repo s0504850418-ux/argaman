@@ -1,6 +1,8 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { ReactNode } from 'react';
 
+import type { PagedState } from './paging.ts';
+
 /**
  * The handful of states every screen in both apps has to render.
  *
@@ -197,6 +199,68 @@ export function Field({
   );
 }
 
+/**
+ * The next page of a paged list, on request.
+ *
+ * Nothing while the first page loads or failed; nothing when the server said
+ * the list ended; otherwise the button, with how many rows are on screen so
+ * the person knows the list goes on. A failed later page keeps the rows
+ * already read and says what happened under them.
+ */
+export function LoadMore<T>({ state }: { state: PagedState<T> }) {
+  if (state.loading || state.error !== null) return null;
+  if (!state.hasMore && state.moreError === null) return null;
+  return (
+    <View style={styles.loadMore}>
+      {state.moreError === null ? null : <ErrorPanel message={state.moreError} />}
+      {state.hasMore ? (
+        <Button
+          label={state.loadingMore ? 'טוען…' : `טעינת עוד (מוצגים ${String(state.items.length)})`}
+          tone="secondary"
+          onPress={state.loadMore}
+          disabled={state.loadingMore}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * A paged list on screen: loading, a failure with retry, the empty sentence,
+ * or every row read so far followed by the "more" button.
+ */
+export function PagedList<T>({
+  state,
+  empty,
+  notLoaded,
+  children,
+}: {
+  state: PagedState<T>;
+  /** The sentence for a list with nothing in it. */
+  empty: string;
+  /** The sentence for a first page that failed without a message. */
+  notLoaded: string;
+  children: (items: T[]) => ReactNode;
+}) {
+  if (state.loading) return <Loading />;
+  if (state.error !== null) {
+    return (
+      <ErrorPanel
+        message={state.error === '' ? notLoaded : state.error}
+        reference={state.errorReference}
+        onRetry={state.reload}
+      />
+    );
+  }
+  if (state.items.length === 0) return <Empty label={empty} />;
+  return (
+    <>
+      {children(state.items)}
+      <LoadMore state={state} />
+    </>
+  );
+}
+
 export function Card({ children, onPress }: { children: ReactNode; onPress?: () => void }) {
   if (onPress === undefined) return <View style={styles.card}>{children}</View>;
   return (
@@ -261,6 +325,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
   },
   cardPressed: { opacity: 0.75 },
+  loadMore: { gap: 8, marginTop: 4 },
   note: { fontSize: 14, textAlign: 'right', opacity: 0.7, lineHeight: 21 },
   dimmed: { opacity: 0.45 },
   chip: {

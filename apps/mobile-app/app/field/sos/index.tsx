@@ -15,13 +15,14 @@ import {
   Card,
   Empty,
   ErrorPanel,
+  LoadMore,
   Loading,
   Note,
   Row,
   SectionTitle,
   formatInstant,
   isOffline,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
@@ -44,8 +45,11 @@ export default function FieldSosListScreen() {
   const { online } = useOffline();
   const router = useRouter();
 
-  const load = useCallback(() => listSos(api, { open_only: true, limit: 50 }), [api]);
-  const state = useAsync(load, [api]);
+  const load = useCallback(
+    (cursor: string | null) => listSos(api, { open_only: true, cursor, limit: 50 }),
+    [api],
+  );
+  const state = usePagedList(load, [api]);
 
   if (state.loading) return <Loading label="טוען קריאות חירום…" />;
 
@@ -61,7 +65,7 @@ export default function FieldSosListScreen() {
     );
   }
 
-  const queues = sosFieldQueues(state.data?.items ?? [], actor);
+  const queues = sosFieldQueues(state.items, actor);
   const now = new Date();
   const open = (sos: SosSummary) => router.push(`/field/sos/${sos.id}`);
   const nothing =
@@ -92,6 +96,7 @@ export default function FieldSosListScreen() {
         onOpen={open}
       />
 
+      <LoadMore state={state} />
       <Button label="רענון" tone="secondary" onPress={state.reload} />
     </ScrollView>
   );

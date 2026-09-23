@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { listSiteCharges } from '@argaman/api-client';
+import type { SiteCharges } from '@argaman/api-client';
 import type { ChargeStatus } from '@argaman/shared-types';
 import {
   Badge,
@@ -10,12 +11,13 @@ import {
   Chip,
   Empty,
   ErrorPanel,
+  LoadMore,
   Loading,
   Note,
   Row,
   formatInstant,
   formatMoney,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import {
@@ -51,12 +53,21 @@ export default function SiteChargesScreen() {
 
   const [status, setStatus] = useState<ChargeStatus | null>(null);
 
-  const load = useCallback(async () => {
-    if (!mayRead) return null;
-    return listSiteCharges(api, siteId, { limit: 50, ...(status === null ? {} : { status }) });
-  }, [api, siteId, status, mayRead]);
+  // Asked only when the answer is allowed to exist: a site employee's request
+  // would spend a round trip to be refused, and the note below already says why.
+  const load = useCallback(
+    (cursor: string | null): Promise<SiteCharges> =>
+      mayRead
+        ? listSiteCharges(api, siteId, {
+            cursor,
+            limit: 50,
+            ...(status === null ? {} : { status }),
+          })
+        : Promise.resolve({ items: [], outstanding_balance: '0.00', next_cursor: null }),
+    [api, siteId, status, mayRead],
+  );
 
-  const state = useAsync(load, [api, siteId, status, mayRead]);
+  const state = usePagedList(load, [api, siteId, status, mayRead]);
 
   if (!mayRead) {
     return (
@@ -68,7 +79,7 @@ export default function SiteChargesScreen() {
 
   if (state.loading) return <Loading />;
 
-  if (state.error !== null || state.data === null) {
+  if (state.error !== null || state.first === null) {
     return (
       <View style={styles.padded}>
         <ErrorPanel
@@ -80,15 +91,17 @@ export default function SiteChargesScreen() {
     );
   }
 
-  const charges = state.data;
-  const owed = unpaidCount(charges.items);
+  // The balance is the site's whole position, whatever is on screen; the
+  // first page carries it.
+  const balance = state.first.outstanding_balance;
+  const owed = unpaidCount(state.items);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Card>
         <Row
-          label={isInCredit(charges.outstanding_balance) ? 'יתרת זכות' : 'יתרה לתשלום'}
-          value={formatMoney(charges.outstanding_balance)}
+          label={isInCredit(balance) ? 'יתרת זכות' : 'יתרה לתשלום'}
+          value={formatMoney(balance)}
         />
         <Row label="חיובים פתוחים בעמוד" value={String(owed)} />
       </Card>
@@ -105,10 +118,10 @@ export default function SiteChargesScreen() {
         ))}
       </View>
 
-      {charges.items.length === 0 ? (
+      {state.items.length === 0 ? (
         <Empty label="אין חיובים להצגה." />
       ) : (
-        charges.items.map((charge) => {
+        state.items.map((charge) => {
           const period = chargePeriod(charge);
           return (
             <Card
@@ -125,9 +138,7 @@ export default function SiteChargesScreen() {
         })
       )}
 
-      {charges.next_cursor === null ? null : (
-        <Note>מוצגים החיובים האחרונים. לרשימה מלאה פנו למשרד.</Note>
-      )}
+      <LoadMore state={state} />
     </ScrollView>
   );
 }

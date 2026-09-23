@@ -10,11 +10,12 @@ import {
   Card,
   Empty,
   ErrorPanel,
+  LoadMore,
   Loading,
   Note,
   Row,
   formatInstant,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { SOS_ARRIVAL_SLA_HOURS, SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
@@ -31,8 +32,8 @@ export default function SosListScreen() {
   const { api } = useSession();
   const router = useRouter();
 
-  const load = useCallback(() => listSos(api, { limit: 50 }), [api]);
-  const state = useAsync(load, [api]);
+  const load = useCallback((cursor: string | null) => listSos(api, { cursor, limit: 50 }), [api]);
+  const state = usePagedList(load, [api]);
 
   if (state.loading) return <Loading />;
 
@@ -57,10 +58,11 @@ export default function SosListScreen() {
       </Note>
 
       <FlatList<SosSummary>
-        data={state.data?.items ?? []}
+        data={state.items}
         keyExtractor={(sos) => sos.id}
         contentContainerStyle={styles.list}
         ListEmptyComponent={<Empty label="לא נפתחו קריאות חירום." />}
+        ListFooterComponent={<LoadMore state={state} />}
         renderItem={({ item }) => (
           <Card onPress={() => router.push(`/portal/sos/${item.id}`)}>
             <Text style={styles.title}>{item.site_name}</Text>

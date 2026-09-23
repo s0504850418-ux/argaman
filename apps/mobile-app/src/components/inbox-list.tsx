@@ -10,10 +10,10 @@ import {
   Chip,
   Empty,
   ErrorPanel,
+  LoadMore,
   Loading,
-  Note,
   formatInstant,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 
@@ -40,8 +40,9 @@ export function InboxList({
   const [unreadOnly, setUnreadOnly] = useState(false);
 
   const load = useCallback(
-    () =>
+    (cursor: string | null) =>
       listNotifications(api, {
+        cursor,
         limit: 50,
         // Sent only when true: the server coerces any non-empty value, `false`
         // included, to true.
@@ -50,7 +51,7 @@ export function InboxList({
     [api, unreadOnly],
   );
 
-  const state = useAsync(load, [api, unreadOnly]);
+  const state = usePagedList(load, [api, unreadOnly]);
 
   const open = (notification: NotificationSummary) => {
     const destination = destinationFor(notification);
@@ -80,21 +81,22 @@ export function InboxList({
     );
   }
 
-  const inbox = state.data;
+  // The unread count is the inbox's, not the page's; the first page carries it.
+  const unread = state.first?.unread_count ?? 0;
 
   return (
     <View style={styles.screen}>
       <View style={styles.filters}>
         <Chip label="הכל" active={!unreadOnly} onPress={() => setUnreadOnly(false)} />
         <Chip
-          label={`שלא נקראו (${String(inbox?.unread_count ?? 0)})`}
+          label={`שלא נקראו (${String(unread)})`}
           active={unreadOnly}
           onPress={() => setUnreadOnly(true)}
         />
       </View>
 
       <FlatList<NotificationSummary>
-        data={inbox?.items ?? []}
+        data={state.items}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         ListEmptyComponent={<Empty label="אין הודעות להצגה." />}
@@ -106,11 +108,7 @@ export function InboxList({
             {item.read_at === null ? <Badge label="חדש" /> : null}
           </Card>
         )}
-        ListFooterComponent={
-          inbox !== null && inbox.next_cursor !== null ? (
-            <Note>מוצגות ההודעות האחרונות.</Note>
-          ) : null
-        }
+        ListFooterComponent={<LoadMore state={state} />}
       />
     </View>
   );

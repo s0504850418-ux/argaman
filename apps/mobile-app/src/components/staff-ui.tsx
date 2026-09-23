@@ -181,6 +181,9 @@ export function FilterRow({ children }: { children: ReactNode }) {
   return <View style={styles.chips}>{children}</View>;
 }
 
+/** The paged-list pieces live in mobile-core, beside the other screen states. */
+export { LoadMore, PagedList } from '@argaman/mobile-core';
+
 /**
  * One headline number, as the web's `Stat`: a label, the number, a line
  * under it, and the screen it opens. `danger` is for the one tile that must

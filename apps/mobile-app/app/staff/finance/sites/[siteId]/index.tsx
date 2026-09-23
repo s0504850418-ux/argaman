@@ -8,13 +8,13 @@ import {
   Button,
   Card,
   Chip,
-  Empty,
-  Note,
+  PagedList,
   Row,
   formatInstant,
   formatIsoDate,
   formatMoney,
   useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import {
@@ -25,8 +25,8 @@ import {
 } from '@argaman/shared-types';
 import type { ChargeStatus } from '@argaman/shared-types';
 
-import { FilterRow, Loaded, OwnerOnly } from '@/components/staff-ui';
-import { orDash, siteLabel } from '@/lib/staff';
+import { FilterRow, OwnerOnly } from '@/components/staff-ui';
+import { PAGE_LIMIT, orDash, siteLabel } from '@/lib/staff';
 
 /**
  * Everything one site has been charged, and what it still owes.
@@ -50,81 +50,77 @@ function SiteCharges() {
   const { siteId } = useLocalSearchParams<{ siteId: string }>();
   const [status, setStatus] = useState<ChargeStatus | null>(null);
 
-  const load = useCallback(async () => {
-    const [charges, site] = await Promise.all([
-      listSiteCharges(api, siteId, { status: status ?? undefined, limit: 50 }),
-      getSite(api, siteId).catch(() => null),
-    ]);
-    return { charges, site };
-  }, [api, siteId, status]);
-  const state = useAsync(load, [api, siteId, status]);
+  const loadSite = useCallback(() => getSite(api, siteId).catch(() => null), [api, siteId]);
+  const site = useAsync(loadSite, [api, siteId]);
+  const loadCharges = useCallback(
+    (cursor: string | null) =>
+      listSiteCharges(api, siteId, { status: status ?? undefined, cursor, limit: PAGE_LIMIT }),
+    [api, siteId, status],
+  );
+  const charges = usePagedList(loadCharges, [api, siteId, status]);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Loaded state={state} notFound="החיובים לא נטענו.">
-        {({ charges, site }) => (
-          <>
-            {site === null ? null : <Text style={styles.heading}>{siteLabel(site)}</Text>}
-            <Card>
-              <Row label="יתרה פתוחה של האתר" value={formatMoney(charges.outstanding_balance)} />
-              <Text style={styles.hint}>
-                כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג במסך הזה
-              </Text>
+      {site.data == null ? null : <Text style={styles.heading}>{siteLabel(site.data)}</Text>}
+      {/* The balance is the first page's, not the rows': the whole site's
+          position, whatever is on screen. */}
+      {charges.first === null ? null : (
+        <Card>
+          <Row label="יתרה פתוחה של האתר" value={formatMoney(charges.first.outstanding_balance)} />
+          <Text style={styles.hint}>
+            כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג במסך הזה
+          </Text>
+        </Card>
+      )}
+
+      <Button
+        label="כרטיס האתר"
+        tone="secondary"
+        onPress={() => router.push(`/staff/customers/${siteId}`)}
+      />
+
+      <FilterRow>
+        <Chip label="הכול" active={status === null} onPress={() => setStatus(null)} />
+        {CHARGE_STATUSES.map((value) => (
+          <Chip
+            key={value}
+            label={CHARGE_STATUS_LABELS[value]}
+            active={status === value}
+            onPress={() => setStatus(value)}
+          />
+        ))}
+      </FilterRow>
+
+      <PagedList
+        state={charges}
+        empty="אין חיובים שעונים על הסינון הזה."
+        notLoaded="החיובים לא נטענו."
+      >
+        {(items) =>
+          items.map((charge) => (
+            <Card
+              key={charge.id}
+              onPress={() => router.push(`/staff/finance/sites/${siteId}/${charge.id}`)}
+            >
+              <Text style={styles.title}>{labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}</Text>
+              <Row label="תיאור" value={orDash(charge.description)} />
+              <Row
+                label="תקופה"
+                value={
+                  charge.billing_period_start === null
+                    ? '—'
+                    : `${formatIsoDate(charge.billing_period_start)} – ${formatIsoDate(charge.billing_period_end ?? '')}`
+                }
+              />
+              <Row label="לפני מע״מ" value={formatMoney(charge.amount)} />
+              <Row label="מע״מ" value={formatMoney(charge.vat_amount)} />
+              <Row label="סה״כ" value={formatMoney(charge.total)} />
+              <Row label="שולם" value={formatInstant(charge.paid_at)} />
+              <Badge label={labelFor(CHARGE_STATUS_LABELS, charge.status)} />
             </Card>
-
-            <Button
-              label="כרטיס האתר"
-              tone="secondary"
-              onPress={() => router.push(`/staff/customers/${siteId}`)}
-            />
-
-            <FilterRow>
-              <Chip label="הכול" active={status === null} onPress={() => setStatus(null)} />
-              {CHARGE_STATUSES.map((value) => (
-                <Chip
-                  key={value}
-                  label={CHARGE_STATUS_LABELS[value]}
-                  active={status === value}
-                  onPress={() => setStatus(value)}
-                />
-              ))}
-            </FilterRow>
-
-            {charges.items.length === 0 ? (
-              <Empty label="אין חיובים שעונים על הסינון הזה." />
-            ) : (
-              charges.items.map((charge) => (
-                <Card
-                  key={charge.id}
-                  onPress={() => router.push(`/staff/finance/sites/${siteId}/${charge.id}`)}
-                >
-                  <Text style={styles.title}>
-                    {labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
-                  </Text>
-                  <Row label="תיאור" value={orDash(charge.description)} />
-                  <Row
-                    label="תקופה"
-                    value={
-                      charge.billing_period_start === null
-                        ? '—'
-                        : `${formatIsoDate(charge.billing_period_start)} – ${formatIsoDate(charge.billing_period_end ?? '')}`
-                    }
-                  />
-                  <Row label="לפני מע״מ" value={formatMoney(charge.amount)} />
-                  <Row label="מע״מ" value={formatMoney(charge.vat_amount)} />
-                  <Row label="סה״כ" value={formatMoney(charge.total)} />
-                  <Row label="שולם" value={formatInstant(charge.paid_at)} />
-                  <Badge label={labelFor(CHARGE_STATUS_LABELS, charge.status)} />
-                </Card>
-              ))
-            )}
-
-            {charges.next_cursor === null ? null : (
-              <Note>מוצגים 50 החיובים האחרונים. הרשימה המלאה בממשק הניהול במחשב.</Note>
-            )}
-          </>
-        )}
-      </Loaded>
+          ))
+        }
+      </PagedList>
     </ScrollView>
   );
 }

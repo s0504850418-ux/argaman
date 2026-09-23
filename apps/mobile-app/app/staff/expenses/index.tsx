@@ -1,28 +1,35 @@
 import { useCallback, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import {
   createExpense,
+  createExpenseCategory,
   getExpenseTotals,
   listExpenseCategories,
   listExpenses,
+  updateExpenseCategory,
 } from '@argaman/api-client';
-import type { ExpenseCategory, ExpenseSummary, ExpenseTotals } from '@argaman/api-client';
+import type { ExpenseCategory, ExpenseTotals } from '@argaman/api-client';
 import { isValidIsoDate } from '@argaman/business-rules';
 import {
+  Badge,
   Button,
   Card,
+  Chip,
   Field,
   Note,
+  PagedList,
   Row,
   formatIsoDate,
   formatMoney,
   useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 
 import { FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
-import { optional, orDash, useAction } from '@/lib/staff';
+import { PAGE_LIMIT, optional, orDash, useAction } from '@/lib/staff';
 
 /**
  * Argaman's own costs: the one financial table with no site, because a rent
@@ -36,8 +43,6 @@ const EXPENSE_SOURCE_LABELS: Readonly<Record<string, string>> = {
 };
 
 interface ExpensesPage {
-  expenses: ExpenseSummary[];
-  nextCursor: string | null;
   totals: ExpenseTotals;
   categories: ExpenseCategory[];
 }
@@ -52,6 +57,7 @@ export default function StaffExpensesScreen() {
 
 function Expenses() {
   const { api } = useSession();
+  const router = useRouter();
 
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -61,19 +67,29 @@ function Expenses() {
   );
 
   const load = useCallback(async (): Promise<ExpensesPage> => {
-    const [page, totals, categories] = await Promise.all([
-      listExpenses(api, { ...applied, category_id: categoryId ?? undefined, limit: 50 }),
+    const [totals, categories] = await Promise.all([
       getExpenseTotals(api, applied),
       listExpenseCategories(api),
     ]);
-    return {
-      expenses: page.items,
-      nextCursor: page.meta.next_cursor ?? null,
-      totals,
-      categories,
-    };
-  }, [api, applied, categoryId]);
-  const state = useAsync(load, [api, applied, categoryId]);
+    return { totals, categories };
+  }, [api, applied]);
+  const state = useAsync(load, [api, applied]);
+
+  const loadExpenses = useCallback(
+    (cursor: string | null) =>
+      listExpenses(api, {
+        ...applied,
+        category_id: categoryId ?? undefined,
+        cursor,
+        limit: PAGE_LIMIT,
+      }),
+    [api, applied, categoryId],
+  );
+  const expenses = usePagedList(loadExpenses, [api, applied, categoryId]);
+  const reloadAll = () => {
+    state.reload();
+    expenses.reload();
+  };
 
   const apply = () => {
     setApplied({
@@ -125,31 +141,39 @@ function Expenses() {
             )}
 
             <Heading title="ההוצאות" />
-            {page.expenses.length === 0 ? (
-              <Text style={styles.hint}>אין הוצאות שעונות על הסינון הזה.</Text>
-            ) : (
-              page.expenses.map((expense) => (
-                <Card key={expense.id}>
-                  <Row label={expense.category_name} value={formatMoney(expense.amount)} />
-                  <Row label="תאריך" value={formatIsoDate(expense.date)} />
-                  <Row label="תיאור" value={orDash(expense.description)} />
-                  <Row
-                    label="מקור"
-                    value={EXPENSE_SOURCE_LABELS[expense.source] ?? expense.source}
-                  />
-                </Card>
-              ))
-            )}
-            {page.nextCursor === null ? null : (
-              <Note>מוצגות 50 ההוצאות האחרונות. צמצמו בסינון כדי לראות ישנות יותר.</Note>
-            )}
+            <PagedList
+              state={expenses}
+              empty="אין הוצאות שעונות על הסינון הזה."
+              notLoaded="ההוצאות לא נטענו."
+            >
+              {(items) =>
+                items.map((expense) => (
+                  <Card key={expense.id}>
+                    <Row label={expense.category_name} value={formatMoney(expense.amount)} />
+                    <Row label="תאריך" value={formatIsoDate(expense.date)} />
+                    <Row label="תיאור" value={orDash(expense.description)} />
+                    <Row
+                      label="מקור"
+                      value={EXPENSE_SOURCE_LABELS[expense.source] ?? expense.source}
+                    />
+                  </Card>
+                ))
+              }
+            </PagedList>
 
             <RecordExpenseCard
               categories={page.categories.filter((category) => category.is_active)}
-              onDone={state.reload}
+              onDone={reloadAll}
             />
 
-            <Note>ייבוא הוצאות מאקסל וניהול הקטגוריות נעשים בממשק הניהול במחשב בלבד.</Note>
+            <CategoriesSection categories={page.categories} onDone={reloadAll} />
+
+            <Button
+              label="ייבוא הוצאות מאקסל"
+              tone="secondary"
+              onPress={() => router.push('/staff/expenses/imports')}
+            />
+            <Note>ההעלאה של קובץ האקסל עצמה נעשית מהמחשב; כל מה שאחריה — כאן.</Note>
           </>
         )}
       </Loaded>
@@ -224,6 +248,85 @@ function RecordExpenseCard({
         multiline
         editable={!action.busy}
       />
+    </FormCard>
+  );
+}
+
+/**
+ * The categories, managed here as on the web (DECISIONS.md section 16: an
+ * owner-managed closed list). A retired category keeps its history and
+ * takes no new expenses.
+ */
+function CategoriesSection({
+  categories,
+  onDone,
+}: {
+  categories: ExpenseCategory[];
+  onDone: () => void;
+}) {
+  const { api } = useSession();
+  const add = useAction();
+  const [name, setName] = useState('');
+
+  return (
+    <>
+      <FormCard
+        title="קטגוריה חדשה"
+        description="קטגוריה שהוצאה משימוש נשארת על ההוצאות הישנות ואינה מקבלת חדשות."
+        action={add}
+        submitLabel="הוספה"
+        disabled={name.trim() === ''}
+        onSubmit={() => {
+          add.run(async () => {
+            await createExpenseCategory(api, { name: name.trim() });
+            setName('');
+            onDone();
+            return 'הפעולה נשמרה.';
+          });
+        }}
+      >
+        <Field label="שם הקטגוריה" value={name} onChangeText={setName} editable={!add.busy} />
+      </FormCard>
+
+      <Heading title="קטגוריות" />
+      {categories.length === 0 ? (
+        <Text style={styles.hint}>לא הוגדרו קטגוריות הוצאה.</Text>
+      ) : (
+        categories.map((category) => (
+          <CategoryRow key={category.id} category={category} onDone={onDone} />
+        ))
+      )}
+    </>
+  );
+}
+
+function CategoryRow({ category, onDone }: { category: ExpenseCategory; onDone: () => void }) {
+  const { api } = useSession();
+  const edit = useAction();
+  const [name, setName] = useState(category.name);
+  const [active, setActive] = useState(category.is_active);
+
+  return (
+    <FormCard
+      title={category.name}
+      action={edit}
+      submitLabel="שמירה"
+      disabled={name.trim() === ''}
+      onSubmit={() => {
+        edit.run(async () => {
+          await updateExpenseCategory(api, category.id, {
+            name: optional(name),
+            // A retired category keeps its history and takes no new expenses.
+            is_active: active,
+          });
+          onDone();
+          return 'הפעולה נשמרה.';
+        });
+      }}
+    >
+      {category.is_active ? null : <Badge label="הוצאה משימוש" />}
+      <Field label="שם חדש" value={name} onChangeText={setName} editable={!edit.busy} />
+      <Chip label="פעילה" active={active} disabled={edit.busy} onPress={() => setActive(!active)} />
     </FormCard>
   );
 }

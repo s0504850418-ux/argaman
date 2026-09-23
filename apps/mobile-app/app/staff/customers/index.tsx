@@ -8,13 +8,11 @@ import {
   Badge,
   Card,
   Chip,
-  Empty,
-  ErrorPanel,
   Field,
-  Loading,
-  Note,
+  PagedList,
   Row,
   useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { SITE_STATUSES, SITE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
@@ -53,10 +51,11 @@ function SitesList() {
   );
 
   const load = useCallback(
-    () => listSites(api, { status: status ?? undefined, limit: PAGE_LIMIT }),
+    (cursor: string | null) =>
+      listSites(api, { status: status ?? undefined, cursor, limit: PAGE_LIMIT }),
     [api, status],
   );
-  const state = useAsync(load, [api, status]);
+  const state = usePagedList(load, [api, status]);
 
   const customersLoad = useCallback(
     () => listCustomers(api, { limit: PAGE_LIMIT }).then((page) => page.items),
@@ -78,19 +77,9 @@ function SitesList() {
         ))}
       </FilterRow>
 
-      {state.loading ? (
-        <Loading />
-      ) : state.error !== null || state.data === null ? (
-        <ErrorPanel
-          message={state.error ?? 'האתרים לא נטענו.'}
-          reference={state.errorReference}
-          onRetry={state.reload}
-        />
-      ) : state.data.items.length === 0 ? (
-        <Empty label="אין אתרים שעונים על הסינון הזה." />
-      ) : (
-        <>
-          {state.data.items.map((site) => (
+      <PagedList state={state} empty="אין אתרים שעונים על הסינון הזה." notLoaded="האתרים לא נטענו.">
+        {(items) =>
+          items.map((site) => (
             <Card key={site.id} onPress={() => router.push(`/staff/customers/${site.id}`)}>
               <Text style={styles.title}>{site.name}</Text>
               <Row label="לקוח" value={site.customer_name} />
@@ -104,12 +93,9 @@ function SitesList() {
                 onPress={() => router.push(`/staff/customers/c/${site.customer_id}`)}
               />
             </Card>
-          ))}
-          {state.data.meta.next_cursor == null ? null : (
-            <Note>מוצגים {String(PAGE_LIMIT)} האתרים הראשונים. צמצמו בסינון.</Note>
-          )}
-        </>
-      )}
+          ))
+        }
+      </PagedList>
 
       <CreateSiteCard
         customers={customers.data ?? []}

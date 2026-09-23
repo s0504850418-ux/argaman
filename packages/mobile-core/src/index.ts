@@ -7,6 +7,7 @@ export * from './errors.ts';
 export * from './format.ts';
 export * from './ids.ts';
 export * from './offline-database.ts';
+export * from './paging.ts';
 export * from './push.ts';
 export * from './roles.ts';
 export * from './secure-storage.ts';

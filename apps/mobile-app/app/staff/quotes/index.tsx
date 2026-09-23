@@ -8,20 +8,18 @@ import {
   Button,
   Card,
   Chip,
-  Empty,
-  ErrorPanel,
-  Loading,
-  Note,
+  PagedList,
   Row,
   formatInstant,
   formatMoney,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { QUOTE_OUTCOMES, labelFor } from '@argaman/shared-types';
 import type { QuoteOutcome } from '@argaman/shared-types';
 
 import { FilterRow, OwnerOnly } from '@/components/staff-ui';
+import { PAGE_LIMIT } from '@/lib/staff';
 import { QUOTE_OUTCOME_LABELS, QUOTE_SOURCE_LABELS, pricingLabel } from '@/lib/quote-labels';
 
 /**
@@ -47,15 +45,16 @@ function QuotesList() {
   const [filter, setFilter] = useState<Filter>({ kind: 'pending' });
 
   const load = useCallback(
-    () =>
+    (cursor: string | null) =>
       listQuotes(api, {
-        limit: 100,
+        cursor,
+        limit: PAGE_LIMIT,
         ...(filter.kind === 'pending' ? { pending_only: true as const } : {}),
         ...(filter.kind === 'outcome' ? { outcome: filter.outcome } : {}),
       }),
     [api, filter],
   );
-  const state = useAsync(load, [api, filter]);
+  const state = usePagedList(load, [api, filter]);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -87,19 +86,13 @@ function QuotesList() {
         ))}
       </FilterRow>
 
-      {state.loading ? (
-        <Loading />
-      ) : state.error !== null || state.data === null ? (
-        <ErrorPanel
-          message={state.error ?? 'הצעות המחיר לא נטענו.'}
-          reference={state.errorReference}
-          onRetry={state.reload}
-        />
-      ) : state.data.items.length === 0 ? (
-        <Empty label="אין הצעות מחיר שעונות על הסינון הזה." />
-      ) : (
-        <>
-          {state.data.items.map((quote) => (
+      <PagedList
+        state={state}
+        empty="אין הצעות מחיר שעונות על הסינון הזה."
+        notLoaded="הצעות המחיר לא נטענו."
+      >
+        {(quotes) =>
+          quotes.map((quote) => (
             <Card key={quote.id} onPress={() => router.push(`/staff/quotes/${quote.id}`)}>
               <Text style={styles.title}>
                 {quote.site_name ?? quote.lead_business_name ?? 'ללא שיוך'}
@@ -111,10 +104,9 @@ function QuotesList() {
               <Row label="נפתחה" value={formatInstant(quote.created_at)} />
               <Badge label={labelFor(QUOTE_OUTCOME_LABELS, quote.outcome)} />
             </Card>
-          ))}
-          {state.data.meta.next_cursor == null ? null : <Note>מוצגות 100 ההצעות האחרונות.</Note>}
-        </>
-      )}
+          ))
+        }
+      </PagedList>
     </ScrollView>
   );
 }

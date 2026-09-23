@@ -1,3 +1,7 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
@@ -28,6 +32,44 @@ beforeAll(() => {
 afterAll(async () => {
   await pool.end();
 });
+
+/** Every file under a directory, recursively, as repository-relative posix paths. */
+function filesUnder(directory: string, base = directory): string[] {
+  const found: string[] = [];
+  for (const name of readdirSync(directory)) {
+    const full = join(directory, name);
+    if (statSync(full).isDirectory()) found.push(...filesUnder(full, base));
+    else found.push(relative(base, full).split('\\').join('/'));
+  }
+  return found;
+}
+
+/**
+ * The api-client list functions whose parameters carry a cursor: the ones a
+ * screen must page through. Read from the client's own source rather than
+ * listed by hand, so a new paginated function is covered the day it is added.
+ */
+function paginatedClientFunctions(clientSourceDir: string): string[] {
+  const names = new Set<string>();
+  for (const file of readdirSync(clientSourceDir)) {
+    if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue;
+    const source = readFileSync(join(clientSourceDir, file), 'utf8');
+    const signature = /export async function (list\w+)\(([^)]*)\)/g;
+    for (const match of source.matchAll(signature)) {
+      const [, name, parameters] = match;
+      if (name === undefined || parameters === undefined) continue;
+      if (parameters.includes('cursor')) {
+        names.add(name);
+        continue;
+      }
+      const named = /params: (\w+)/.exec(parameters)?.[1];
+      if (named === undefined) continue;
+      const declaration = new RegExp(`interface ${named} \\{([^}]*)\\}`).exec(source)?.[1];
+      if (declaration?.includes('cursor')) names.add(name);
+    }
+  }
+  return [...names].sort();
+}
 
 async function indexedColumns(table: string): Promise<string[]> {
   const { rows } = await pool.query<{ indexdef: string }>(
@@ -108,6 +150,72 @@ describe('every list is bounded', () => {
       .filter((pattern) => !CLOSED_VOCABULARY.has(pattern));
 
     expect(unbounded).toEqual([]);
+  });
+
+  it('pages every phone list through the endpoint it reads, or names why one page is the answer', () => {
+    /*
+     * The API bounds every list; a client that reads one page and stops is
+     * still a list cut short. Until 2026-09-23 the phone's screens did
+     * exactly that — fifty tickets and a note that there were more — and
+     * nothing here noticed, because the ceiling lives in the server's query
+     * schema and this file only ever looked there. So: every phone file that
+     * calls a cursor-paginated client function reads it through
+     * `usePagedList` (packages/mobile-core/src/paging.ts), or is listed below
+     * with the reason one page is the whole answer. A picker over a person's
+     * own sites is one; the home screen's "first few, then the full list" is
+     * another. "The user will not have that many" is not. (Visits need no
+     * excuse: listVisits is bounded by a date window and carries no cursor,
+     * so it is not in the set at all.)
+     */
+    const mobile = fileURLToPath(new URL('../../apps/mobile-app/', import.meta.url));
+    const client = fileURLToPath(new URL('../../packages/api-client/src/', import.meta.url));
+
+    const paginated = paginatedClientFunctions(client);
+    // The reader above is only as good as its regex; these prove it reads.
+    expect(paginated).toEqual(
+      expect.arrayContaining(['listTickets', 'listSos', 'listSites', 'listExpenses', 'listLeads']),
+    );
+
+    const ONE_PAGE_BY_DESIGN: Readonly<Record<string, string>> = {
+      'app/staff/index.tsx':
+        "the owner's home: exact counts come from /business-summary; the lists under the tiles show the first rows and every tile opens the full screen",
+      'app/portal/index.tsx':
+        "the customer's home: the next visits and the newest tickets, each with a screen of its own",
+      'src/lib/staff.ts':
+        "useSites: a picker over every site the caller may see, at the server's page ceiling; past 200 sites a picker must search (PERFORMANCE.md §7)",
+      'app/portal/sos/new.tsx':
+        "a site picker over the customer's own sites, bounded by their contract",
+      'app/portal/tickets/new.tsx':
+        "a site picker over the customer's own sites, bounded by their contract",
+      'app/portal/approvals/[id].tsx':
+        "names the one site an overage belongs to, from the customer's own sites",
+      'app/portal/team/index.tsx':
+        "names the customer's own sites beside a closed list of their users",
+      'app/portal/team/[id].tsx': "names the customer's own sites beside one user",
+      'app/portal/plan/index.tsx': "the customer's own sites, bounded by their contract",
+      'app/portal/finance/index.tsx':
+        "the customer's own sites, each with one charge read for its balance, not a list of charges",
+    };
+
+    const calls = new RegExp(`\\b(${paginated.join('|')})\\(`);
+    const offenders: string[] = [];
+    for (const file of filesUnder(mobile)) {
+      if (!/^(app|src)\/.*\.tsx?$/.test(file) || file.endsWith('.test.ts')) continue;
+      const source = readFileSync(join(mobile, file), 'utf8');
+      if (!calls.test(source)) continue;
+      if (source.includes('usePagedList(')) continue;
+      if (file in ONE_PAGE_BY_DESIGN) continue;
+      offenders.push(file);
+    }
+
+    expect(offenders).toEqual([]);
+
+    // A reason for a file that no longer reads a list is a reason nobody
+    // checks; the list is kept honest in both directions.
+    for (const file of Object.keys(ONE_PAGE_BY_DESIGN)) {
+      const source = readFileSync(join(mobile, file), 'utf8');
+      expect(calls.test(source), `${file} is excused but reads no paginated list`).toBe(true);
+    }
   });
 
   it('keeps every tenant-scoped list behind a cursor', () => {

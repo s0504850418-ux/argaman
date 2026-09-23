@@ -7,22 +7,19 @@ import {
   Badge,
   Card,
   Chip,
-  Empty,
-  ErrorPanel,
-  Loading,
-  Note,
+  PagedList,
   Row,
   formatInstant,
   formatMinutes,
   formatMoney,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { OVERAGE_STATUSES, OVERAGE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 import type { OverageStatus } from '@argaman/shared-types';
 
 import { FilterRow, OwnerOnly } from '@/components/staff-ui';
-import { orDash, siteNameFrom, useSites } from '@/lib/staff';
+import { PAGE_LIMIT, orDash, siteNameFrom, useSites } from '@/lib/staff';
 
 /**
  * The overage queue: extra time on a job, and who has agreed to pay for it.
@@ -48,15 +45,16 @@ function ApprovalsQueue() {
   const sites = useSites(api);
 
   const load = useCallback(
-    () =>
+    (cursor: string | null) =>
       listOverages(api, {
-        limit: 100,
+        cursor,
+        limit: PAGE_LIMIT,
         ...(filter.kind === 'pending' ? { pending_only: true as const } : {}),
         ...(filter.kind === 'status' ? { status: filter.status } : {}),
       }),
     [api, filter],
   );
-  const state = useAsync(load, [api, filter]);
+  const state = usePagedList(load, [api, filter]);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -85,19 +83,13 @@ function ApprovalsQueue() {
         ))}
       </FilterRow>
 
-      {state.loading ? (
-        <Loading />
-      ) : state.error !== null || state.data === null ? (
-        <ErrorPanel
-          message={state.error ?? 'החריגות לא נטענו.'}
-          reference={state.errorReference}
-          onRetry={state.reload}
-        />
-      ) : state.data.items.length === 0 ? (
-        <Empty label="אין חריגות שעונות על הסינון הזה." />
-      ) : (
-        <>
-          {state.data.items.map((overage) => (
+      <PagedList
+        state={state}
+        empty="אין חריגות שעונות על הסינון הזה."
+        notLoaded="החריגות לא נטענו."
+      >
+        {(overages) =>
+          overages.map((overage) => (
             <Card key={overage.id} onPress={() => router.push(`/staff/approvals/${overage.id}`)}>
               <Text style={styles.title}>{siteNameFrom(sites.data, overage.site_id)}</Text>
               <Row label="זמן נוסף" value={formatMinutes(overage.estimated_extra_minutes)} />
@@ -108,10 +100,9 @@ function ApprovalsQueue() {
               {overage.emergency_proceed ? <Badge label="המשך חירום" /> : null}
               <Badge label={labelFor(OVERAGE_STATUS_LABELS, overage.status)} />
             </Card>
-          ))}
-          {state.data.meta.next_cursor == null ? null : <Note>מוצגות 100 החריגות האחרונות.</Note>}
-        </>
-      )}
+          ))
+        }
+      </PagedList>
     </ScrollView>
   );
 }

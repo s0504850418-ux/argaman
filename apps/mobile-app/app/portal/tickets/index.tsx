@@ -11,9 +11,10 @@ import {
   Chip,
   Empty,
   ErrorPanel,
+  LoadMore,
   Loading,
   formatInstant,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { TICKET_STATUS_LABELS, TICKET_STATUSES, labelFor } from '@argaman/shared-types';
@@ -26,10 +27,11 @@ export default function TicketsScreen() {
   const [status, setStatus] = useState<TicketStatus | null>(null);
 
   const load = useCallback(
-    () => listTickets(api, status === null ? {} : { status }),
+    (cursor: string | null) =>
+      listTickets(api, { ...(status === null ? {} : { status }), cursor, limit: 50 }),
     [api, status],
   );
-  const state = useAsync(load, [api, status]);
+  const state = usePagedList(load, [api, status]);
 
   return (
     <View style={styles.screen}>
@@ -57,10 +59,11 @@ export default function TicketsScreen() {
         <ErrorPanel message={state.error} reference={state.errorReference} onRetry={state.reload} />
       ) : (
         <FlatList<TicketSummary>
-          data={state.data?.items ?? []}
+          data={state.items}
           keyExtractor={(ticket) => ticket.id}
           contentContainerStyle={styles.list}
           ListEmptyComponent={<Empty label="אין קריאות להצגה." />}
+          ListFooterComponent={<LoadMore state={state} />}
           renderItem={({ item }) => (
             <Card onPress={() => router.push(`/portal/tickets/${item.id}`)}>
               <Text style={styles.title}>{item.title}</Text>

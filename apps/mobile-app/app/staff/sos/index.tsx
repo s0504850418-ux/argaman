@@ -9,19 +9,17 @@ import {
   Button,
   Card,
   Chip,
-  Empty,
-  ErrorPanel,
-  Loading,
-  Note,
+  PagedList,
   Row,
   formatInstant,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { SOS_STATUSES, SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import { FilterRow, OwnerOnly } from '@/components/staff-ui';
+import { PAGE_LIMIT } from '@/lib/staff';
 
 /**
  * The emergency board.
@@ -51,16 +49,17 @@ function SosBoard() {
   const [filter, setFilter] = useState<Filter>({ kind: 'open' });
 
   const load = useCallback(
-    () =>
+    (cursor: string | null) =>
       listSos(api, {
-        limit: 100,
+        cursor,
+        limit: PAGE_LIMIT,
         ...(filter.kind === 'open' ? { open_only: true as const } : {}),
         ...(filter.kind === 'unassigned' ? { unassigned: true as const } : {}),
         ...(filter.kind === 'status' ? { status: filter.status } : {}),
       }),
     [api, filter],
   );
-  const state = useAsync(load, [api, filter]);
+  const state = usePagedList(load, [api, filter]);
 
   const now = Date.now();
   const isLate = (call: SosSummary): boolean =>
@@ -105,19 +104,13 @@ function SosBoard() {
         ))}
       </FilterRow>
 
-      {state.loading ? (
-        <Loading />
-      ) : state.error !== null || state.data === null ? (
-        <ErrorPanel
-          message={state.error ?? 'קריאות החירום לא נטענו.'}
-          reference={state.errorReference}
-          onRetry={state.reload}
-        />
-      ) : state.data.items.length === 0 ? (
-        <Empty label="אין קריאות חירום שעונות על הסינון הזה." />
-      ) : (
-        <>
-          {state.data.items.map((call) => (
+      <PagedList
+        state={state}
+        empty="אין קריאות חירום שעונות על הסינון הזה."
+        notLoaded="קריאות החירום לא נטענו."
+      >
+        {(calls) =>
+          calls.map((call) => (
             <Card key={call.id} onPress={() => router.push(`/staff/sos/${call.id}`)}>
               <Text style={styles.title}>{call.site_name}</Text>
               <Row label="נפתחה" value={formatInstant(call.requested_at)} />
@@ -131,10 +124,9 @@ function SosBoard() {
               {call.compensation_due ? <Badge label="מזכה בפיצוי" /> : null}
               <Badge label={labelFor(SOS_STATUS_LABELS, call.status)} />
             </Card>
-          ))}
-          {state.data.meta.next_cursor == null ? null : <Note>מוצגות 100 הקריאות האחרונות.</Note>}
-        </>
-      )}
+          ))
+        }
+      </PagedList>
     </ScrollView>
   );
 }

@@ -8,15 +8,12 @@ import {
   Button,
   Card,
   Chip,
-  Empty,
-  ErrorPanel,
-  Loading,
-  Note,
+  PagedList,
   Row,
   formatInstant,
   formatIsoDate,
   formatLocalTime,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import {
@@ -28,7 +25,7 @@ import {
 import type { TicketStatus } from '@argaman/shared-types';
 
 import { FilterRow, OwnerOnly, Picker } from '@/components/staff-ui';
-import { siteLabel, siteNameFrom, useSites } from '@/lib/staff';
+import { PAGE_LIMIT, siteLabel, siteNameFrom, useSites } from '@/lib/staff';
 
 /**
  * Every ticket in the tenant, filtered the way the office thinks about them.
@@ -63,15 +60,16 @@ function TicketsList() {
 
   const sites = useSites(api);
   const load = useCallback(
-    () =>
+    (cursor: string | null) =>
       listTickets(api, {
         status: status ?? undefined,
         site_id: siteId ?? undefined,
-        limit: 50,
+        cursor,
+        limit: PAGE_LIMIT,
       }),
     [api, status, siteId],
   );
-  const state = useAsync(load, [api, status, siteId]);
+  const state = usePagedList(load, [api, status, siteId]);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -97,19 +95,13 @@ function TicketsList() {
         onChange={setSiteId}
       />
 
-      {state.loading ? (
-        <Loading />
-      ) : state.error !== null || state.data === null ? (
-        <ErrorPanel
-          message={state.error ?? 'הקריאות לא נטענו.'}
-          reference={state.errorReference}
-          onRetry={state.reload}
-        />
-      ) : state.data.items.length === 0 ? (
-        <Empty label="אין קריאות שעונות על הסינון הזה." />
-      ) : (
-        <>
-          {state.data.items.map((ticket) => (
+      <PagedList
+        state={state}
+        empty="אין קריאות שעונות על הסינון הזה."
+        notLoaded="הקריאות לא נטענו."
+      >
+        {(tickets) =>
+          tickets.map((ticket) => (
             <Card key={ticket.id} onPress={() => router.push(`/staff/tickets/${ticket.id}`)}>
               <Text style={styles.title}>{ticket.title}</Text>
               <Row label="אתר" value={siteNameFrom(sites.data, ticket.site_id)} />
@@ -125,12 +117,9 @@ function TicketsList() {
               <Row label="נפתחה" value={formatInstant(ticket.created_at)} />
               <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
             </Card>
-          ))}
-          {state.data.meta.next_cursor == null ? null : (
-            <Note>מוצגות 50 הקריאות האחרונות. צמצמו בסינון כדי לראות ישנות יותר.</Note>
-          )}
-        </>
-      )}
+          ))
+        }
+      </PagedList>
     </ScrollView>
   );
 }

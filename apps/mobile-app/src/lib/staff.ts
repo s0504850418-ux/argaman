@@ -62,6 +62,15 @@ export function useAction(): ActionState {
 /** The largest page the list endpoints allow; the same floor the web dashboard reports. */
 export const PAGE_LIMIT = 200;
 
+/**
+ * The paging hook lives in mobile-core (`packages/mobile-core/src/paging.ts`)
+ * because the customer and the field surfaces page their lists the same
+ * way; it is re-exported here so the owner's screens read it beside
+ * `useAction` and `useSites`.
+ */
+export { usePagedList } from '@argaman/mobile-core';
+export type { PageLike, PagedState } from '@argaman/mobile-core';
+
 /** `customer · site`, as the web's pickers and headings read. */
 export function siteLabel(site: Pick<SiteSummary, 'customer_name' | 'name'>): string {
   return `${site.customer_name} · ${site.name}`;
