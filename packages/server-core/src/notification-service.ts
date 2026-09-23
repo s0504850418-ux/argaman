@@ -304,7 +304,21 @@ export async function dispatchNotifications(
 
   if (channels.length === 0) return summary;
 
-  const claimed = await claimDue(database, channels, now, batchSize);
+  /*
+   * One batch per channel, not one batch shared.
+   *
+   * Seen on Staging on 2026-09-23: push had an adapter and no registered
+   * device, so every push row failed and came back due a minute later —
+   * older than any new in-app row, and so first in a shared batch ordered by
+   * age. Three failures tripped the cutoff, the rest of the batch was
+   * released, and in-app deliveries starved behind a channel that had
+   * nothing to do with them. A channel now claims its own batch; a broken
+   * one exhausts its own retries and touches nothing else.
+   */
+  const claimed: ClaimedRow[] = [];
+  for (const channel of channels) {
+    claimed.push(...(await claimDue(database, [channel], now, batchSize)));
+  }
   const consecutiveFailures = new Map<NotificationChannel, number>();
 
   for (const row of claimed) {

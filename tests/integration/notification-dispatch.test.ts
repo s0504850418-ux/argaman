@@ -502,3 +502,35 @@ describe('push, which addresses a device rather than a person', () => {
     expect(push.sent[0]?.deviceTokens).toEqual(['brand-new-token']);
   });
 });
+
+/*
+ * Seen on Staging on 2026-09-23: push had an adapter and no registered device,
+ * every push row failed and came back due a minute later, and — being older
+ * than any new in-app row — filled a shared batch, tripped the cutoff, and left
+ * the in-app deliveries behind it unsent. A channel claims its own batch now.
+ */
+describe('a broken channel does not starve another', () => {
+  it('sends the in-app deliveries even when older push rows keep failing', async () => {
+    const pushIds: string[] = [];
+    for (let index = 0; index < 60; index += 1) pushIds.push(await queue('push'));
+    const inApp = [await queue('in_app'), await queue('in_app'), await queue('in_app')];
+
+    const summary = await dispatch(
+      { in_app: inAppAdapter, push: failingAdapter('no registered device') },
+      NOW,
+      50,
+    );
+
+    expect(summary.sent).toBe(3);
+    for (const id of inApp) expect((await readDelivery(id)).status).toBe('delivered');
+
+    // Push: three attempts before the cutoff, the rest of its own batch
+    // released for the next run — and none of that touched in-app.
+    expect(summary.failed).toBe(3);
+    expect(summary.attempted).toBe(6);
+    expect(summary.released).toBe(47);
+    const pushStatuses = await Promise.all(pushIds.map((id) => readDelivery(id)));
+    expect(pushStatuses.filter((row) => row.status === 'failed')).toHaveLength(3);
+    expect(pushStatuses.filter((row) => row.status === 'pending')).toHaveLength(57);
+  });
+});
