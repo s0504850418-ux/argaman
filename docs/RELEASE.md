@@ -106,8 +106,8 @@ is part of the one codebase, so Expo Go does not apply.
 
 | Profile | Points at | Distribution | Who uses it |
 |---|---|---|---|
-| `development` | local Supabase or `argaman-dev` | dev client, internal | Whoever is developing |
-| `staging` | `argaman-staging` | TestFlight internal, Play internal testing | E2E runs, and the owner's own review |
+| `development` | whatever `.env.local` says: local Supabase or `argaman-dev` | dev client, internal | Whoever is developing |
+| `preview` | `argaman-staging` (`rxupwboaoqxcndmhusiy`) | internal Android APK, TestFlight internal | E2E runs, and the owner's own review |
 | `production` | `argaman-production` | App Store, Play Store | Every role |
 
 The Supabase URL and anon key are compiled into the bundle, so **the channel is
@@ -115,10 +115,28 @@ the environment**. A staging build cannot be re-pointed at Production, and that
 is a safety property rather than a limitation: there is no configuration change
 that turns a test build into a live one.
 
-`eas.json` does not exist in this repository yet. It cannot be written usefully
-without the project ids EAS assigns, which requires an Expo account — recorded
-in §5 as an external prerequisite, with the profile shape above as the
-specification for it.
+`apps/mobile-app/eas.json` holds the three profiles. What is in the repository
+and what is not:
+
+- The `preview` profile carries `EXPO_PUBLIC_ARGAMAN_ENV`,
+  `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_API_BASE_URL` for Staging in its
+  `env` block. They are public by design (`src/lib/env.ts`).
+- **`EXPO_PUBLIC_SUPABASE_ANON_KEY` is not in the repository.** The owner sets
+  it as an EAS environment variable on the project (`eas env:create`,
+  visibility "plain text", environment `preview`), and the build reads it from
+  there. The `production` profile carries no `env` block at all: all four
+  variables are EAS environment variables on the `production` environment, set
+  once that Supabase project exists. A build with any of them missing fails at
+  startup naming the variable, rather than reaching a wrong backend.
+- `android.googleServicesFile` in `app.json` points at
+  `apps/mobile-app/google-services.json`, which is in the repository: it is the
+  public Firebase client configuration, and EAS needs it to build push into the
+  Android binary.
+- **TODO (owner, once the Expo account exists): run `eas init` in
+  `apps/mobile-app`.** It writes `extra.eas.projectId` into `app.json`, which
+  is what `getExpoPushTokenAsync` needs. Until then the app logs
+  `[push] {"event":"skipped","reason":"no_project_id"}` once per launch and
+  registers nothing; nothing else is affected. The id is not invented here.
 
 ### 3.2 Signing
 
@@ -140,7 +158,7 @@ Neither exists yet. No signing material is in this repository and none may be.
 1. Merge to `staging`. The pipeline deploys the backend and runs the Admin E2E
    suite.
 2. Bump `expo.version` and both build numbers in `apps/mobile-app/app.json`.
-3. `eas build --profile staging --platform all`.
+3. `eas build --profile preview --platform all`.
 4. Install on a device and run the Maestro flows in `tests/e2e/mobile/`. The
    offline flow needs a handset, not a simulator: airplane mode on a simulator
    is a setting, and the scenario is a radio.
