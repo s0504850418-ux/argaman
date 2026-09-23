@@ -5,11 +5,12 @@ import { SurfaceGate } from '@/components/surface-gate';
 /**
  * The staff surface: management and the office, on a phone.
  *
- * Deliberately small. Their work — customers, scheduling, approvals, money —
- * is on the web, and what they need of it on a phone is a question for the
- * hands-on review (MASTER_PLAN.md phase 3), not something to invent here.
- * Until then this surface offers the one thing the matrix gives every staff
- * role and that a phone is good for: the inbox.
+ * Two surfaces in one navigator, decided by role (DECISIONS.md section 18,
+ * amended 2026-09-23). The owner gets a mirror of the web — the dashboard,
+ * customers and sites, tickets, visits, quotes, charges and receipts,
+ * expenses, SOS, approvals — through the same endpoints and the same matrix.
+ * The office keeps the minimal surface: identity, the inbox, a pointer to the
+ * web. Every owner route says so in words when the office reaches it.
  */
 export default function StaffLayout() {
   return (
@@ -17,6 +18,34 @@ export default function StaffLayout() {
       <Stack screenOptions={{ headerTitleAlign: 'center' }}>
         <Stack.Screen name="index" options={{ title: 'ארגמן' }} />
         <Stack.Screen name="notifications" options={{ title: 'הודעות' }} />
+
+        <Stack.Screen name="tickets/index" options={{ title: 'קריאות' }} />
+        <Stack.Screen name="tickets/new" options={{ title: 'פתיחת קריאה' }} />
+        <Stack.Screen name="tickets/[id]" options={{ title: 'קריאה' }} />
+
+        <Stack.Screen name="visits/index" options={{ title: 'לוח ביקורים' }} />
+        <Stack.Screen name="visits/[id]" options={{ title: 'ביקור' }} />
+
+        <Stack.Screen name="customers/index" options={{ title: 'לקוחות ואתרים' }} />
+        <Stack.Screen name="customers/[siteId]" options={{ title: 'כרטיס האתר' }} />
+        <Stack.Screen name="customers/c/[customerId]" options={{ title: 'כרטיס הלקוח' }} />
+
+        <Stack.Screen name="finance/index" options={{ title: 'כספים' }} />
+        <Stack.Screen name="finance/sites/[siteId]/index" options={{ title: 'חיובי האתר' }} />
+        <Stack.Screen name="finance/sites/[siteId]/[chargeId]" options={{ title: 'חיוב' }} />
+
+        <Stack.Screen name="expenses/index" options={{ title: 'הוצאות' }} />
+
+        <Stack.Screen name="sos/index" options={{ title: 'קריאות חירום' }} />
+        <Stack.Screen name="sos/new" options={{ title: 'פתיחת קריאת חירום' }} />
+        <Stack.Screen name="sos/[id]" options={{ title: 'קריאת חירום' }} />
+
+        <Stack.Screen name="quotes/index" options={{ title: 'הצעות מחיר' }} />
+        <Stack.Screen name="quotes/new" options={{ title: 'הצעת מחיר חדשה' }} />
+        <Stack.Screen name="quotes/[id]" options={{ title: 'הצעת מחיר' }} />
+
+        <Stack.Screen name="approvals/index" options={{ title: 'אישורי חריגת זמן' }} />
+        <Stack.Screen name="approvals/[id]" options={{ title: 'חריגת זמן' }} />
       </Stack>
     </SurfaceGate>
   );

@@ -1,0 +1,312 @@
+import { useCallback, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ScrollView, StyleSheet, Text } from 'react-native';
+
+import {
+  assignSos,
+  claimSos,
+  escalateSos,
+  getSos,
+  listEmployees,
+  markSosArrived,
+  updateSosStatus,
+} from '@argaman/api-client';
+import type { EmployeeSummary, SosDetail } from '@argaman/api-client';
+import {
+  Badge,
+  Button,
+  Card,
+  Chip,
+  Field,
+  Note,
+  Row,
+  SectionTitle,
+  formatInstant,
+  useAsync,
+  useSession,
+} from '@argaman/mobile-core';
+import { SOS_STATUSES, SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import type { SosStatus } from '@argaman/shared-types';
+
+import { RaiseOverage } from '@/components/raise-overage';
+import { FilterRow, FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
+import { optional, orDash, useAction } from '@/lib/staff';
+
+/**
+ * One emergency call, with everything that happened to it.
+ *
+ * The escalation journal is the point of the screen: raised, reminded,
+ * escalated, claimed, resolved, line by line. Arrival is stamped separately
+ * from status because it is not a state, and yet the three-hour commitment is
+ * measured against it.
+ */
+const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
+  created: 'הקריאה נפתחה',
+  reminder_sent: 'נשלחה תזכורת',
+  escalated_by_technician: 'הוסלמה על ידי הטכנאי',
+  claimed: 'נלקחה על ידי טכנאי',
+  resolved: 'הקריאה נסגרה',
+  assigned: 'שויך טכנאי',
+};
+
+export default function StaffSosDetailScreen() {
+  return (
+    <OwnerOnly>
+      <SosDetailScreen />
+    </OwnerOnly>
+  );
+}
+
+function SosDetailScreen() {
+  const { api } = useSession();
+  const { id } = useLocalSearchParams<{ id: string }>();
+
+  const load = useCallback(async () => {
+    const [call, employees] = await Promise.all([
+      getSos(api, id),
+      // Any active technician, senior included: an emergency at a site nobody
+      // has visited is routed by a person choosing, not by a rule.
+      listEmployees(api).catch(() => [] as EmployeeSummary[]),
+    ]);
+    return { call, employees };
+  }, [api, id]);
+  const state = useAsync(load, [api, id]);
+
+  return (
+    <Loaded state={state} notFound="קריאת החירום לא נמצאה.">
+      {({ call, employees }) => <SosBody call={call} employees={employees} reload={state.reload} />}
+    </Loaded>
+  );
+}
+
+function SosBody({
+  call,
+  employees,
+  reload,
+}: {
+  call: SosDetail;
+  employees: EmployeeSummary[];
+  reload: () => void;
+}) {
+  const { api, actor } = useSession();
+  const router = useRouter();
+
+  const assign = useAction();
+  const claim = useAction();
+  const arrived = useAction();
+  const escalate = useAction();
+  const status = useAction();
+
+  const [technicianId, setTechnicianId] = useState<string | null>(null);
+  const [assignNote, setAssignNote] = useState('');
+  const [escalateReason, setEscalateReason] = useState('');
+  const [nextStatus, setNextStatus] = useState<SosStatus>(call.status);
+  const [statusNote, setStatusNote] = useState('');
+
+  const late =
+    call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < Date.now();
+  const technicians = employees.filter(
+    (employee) => employee.role === 'technician' || employee.role === 'senior_technician',
+  );
+  // Own work on an SOS is the call the person is handling — the same test the server runs.
+  const isOwnWork =
+    actor !== null &&
+    [
+      call.assigned_employee_id,
+      call.claimed_by_employee_id,
+      call.escalated_to_employee_id,
+    ].includes(actor.id);
+
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.heading}>קריאת חירום · {call.site_name}</Text>
+      <Badge label={labelFor(SOS_STATUS_LABELS, call.status)} />
+      {late ? <Badge label="חלף היעד" /> : null}
+
+      <Card onPress={() => router.push(`/staff/customers/${call.site_id}`)}>
+        <Row label="נפתחה" value={formatInstant(call.requested_at)} />
+        <Row label="יעד הגעה" value={formatInstant(call.arrival_target_at)} />
+        <Row label="הגעה בפועל" value={formatInstant(call.technician_arrived_at)} />
+        <Row label="נלקחה" value={formatInstant(call.claimed_at)} />
+        <Row label="יציאה לדרך" value={formatInstant(call.en_route_at)} />
+        <Row label="הוסלמה" value={formatInstant(call.escalated_at)} />
+        <Row label="נסגרה" value={formatInstant(call.resolved_at)} />
+        <Row label="פיצוי" value={call.compensation_due ? 'מזכה בפיצוי' : 'לא נדרש'} />
+        <Row label="גרסה" value={String(call.version)} />
+        {call.description === null ? null : <Text style={styles.body}>{call.description}</Text>}
+        <Text style={styles.hint}>לחיצה פותחת את כרטיס האתר.</Text>
+      </Card>
+
+      {call.compensation_due ? (
+        <Note>
+          סכום הפיצוי אינו נקבע כאן. הוא החלטה של ההנהלה לכל מקרה לגופו, ונרשם כזיכוי במסך הכספים.
+        </Note>
+      ) : null}
+
+      <Heading title="יומן הקריאה" description="מה קרה, ומתי. היומן אינו ניתן לעריכה." />
+      {call.events.length === 0 ? (
+        <Text style={styles.hint}>אין רישומים ליומן הזה.</Text>
+      ) : (
+        call.events.map((event) => (
+          <Card key={`${event.occurred_at}-${event.event_type}`}>
+            <Row label="מתי" value={formatInstant(event.occurred_at)} />
+            <Row label="האירוע" value={labelFor(SOS_EVENT_LABELS, event.event_type)} />
+            <Row
+              label="מסטטוס"
+              value={
+                event.previous_state === null
+                  ? '—'
+                  : labelFor(SOS_STATUS_LABELS, event.previous_state)
+              }
+            />
+            <Row
+              label="לסטטוס"
+              value={event.new_state === null ? '—' : labelFor(SOS_STATUS_LABELS, event.new_state)}
+            />
+            <Row label="פירוט" value={orDash(event.detail)} />
+          </Card>
+        ))
+      )}
+
+      <SectionTitle>פעולות</SectionTitle>
+
+      {call.status === 'resolved' ? null : (
+        <FormCard
+          title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
+          description={
+            call.assigned_employee_id === null
+              ? 'הקריאה נפתחה ללא טכנאי, כי באתר טרם היה ביקור. בחרו מי יוצא — המערכת אינה מנחשת.'
+              : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
+          }
+          action={assign}
+          submitLabel="שיוך"
+          onSubmit={() => {
+            if (technicianId === null) return;
+            assign.run(async () => {
+              await assignSos(api, call.id, {
+                assigned_employee_id: technicianId,
+                note: optional(assignNote),
+              });
+              reload();
+            }, 'השיוך נרשם.');
+          }}
+          disabled={technicianId === null}
+        >
+          <Picker
+            label="טכנאי"
+            options={technicians.map((employee) => ({
+              value: employee.id,
+              label: employee.full_name,
+            }))}
+            value={technicianId}
+            onChange={setTechnicianId}
+            disabled={assign.busy}
+          />
+          <Field
+            label="הערה ליומן"
+            value={assignNote}
+            onChangeText={setAssignNote}
+            multiline
+            editable={!assign.busy}
+          />
+        </FormCard>
+      )}
+
+      <FormCard
+        title="לקיחת הקריאה"
+        description="הטכנאי שלוקח את הקריאה הופך לאחראי עליה."
+        action={claim}
+        submitLabel="לקיחה"
+        onSubmit={() => {
+          claim.run(async () => {
+            await claimSos(api, call.id);
+            reload();
+          }, 'הקריאה נלקחה.');
+        }}
+      />
+
+      <FormCard
+        title="רישום הגעה"
+        description="שעת ההגעה נמדדת מול יעד שלוש השעות. אין צורך לציין שעה: היא נלקחת משעון השרת."
+        action={arrived}
+        submitLabel="הגעתי לאתר"
+        onSubmit={() => {
+          arrived.run(async () => {
+            await markSosArrived(api, call.id);
+            reload();
+          }, 'ההגעה נרשמה.');
+        }}
+      />
+
+      <FormCard
+        title="הסלמה"
+        description="העברת הקריאה לטכנאי בכיר."
+        action={escalate}
+        submitLabel="הסלמה"
+        tone="danger"
+        onSubmit={() => {
+          escalate.run(async () => {
+            await escalateSos(api, call.id, { reason: optional(escalateReason) });
+            reload();
+          }, 'הקריאה הוסלמה.');
+        }}
+      >
+        <Field
+          label="סיבת ההסלמה"
+          value={escalateReason}
+          onChangeText={setEscalateReason}
+          multiline
+          editable={!escalate.busy}
+        />
+      </FormCard>
+
+      <FormCard
+        title="שינוי סטטוס"
+        description="המעברים המותרים נאכפים בשרת."
+        action={status}
+        submitLabel="עדכון"
+        onSubmit={() => {
+          status.run(async () => {
+            await updateSosStatus(api, call.id, {
+              status: nextStatus,
+              note: optional(statusNote),
+              expected_version: call.version,
+            });
+            reload();
+          });
+        }}
+        disabled={nextStatus === call.status}
+      >
+        <FilterRow>
+          {SOS_STATUSES.map((value) => (
+            <Chip
+              key={value}
+              label={SOS_STATUS_LABELS[value]}
+              active={nextStatus === value}
+              disabled={status.busy}
+              onPress={() => setNextStatus(value)}
+            />
+          ))}
+        </FilterRow>
+        <Field
+          label="הערה ליומן"
+          value={statusNote}
+          onChangeText={setStatusNote}
+          multiline
+          editable={!status.busy}
+        />
+      </FormCard>
+
+      <RaiseOverage source={{ kind: 'sos_request', id: call.id }} isOwnWork={isOwnWork} />
+
+      <Button label="חזרה ללוח" tone="secondary" onPress={() => router.push('/staff/sos')} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
+  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+});

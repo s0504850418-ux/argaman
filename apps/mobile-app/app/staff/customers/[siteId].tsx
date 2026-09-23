@@ -1,0 +1,317 @@
+import { useCallback, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ScrollView, StyleSheet, Text } from 'react-native';
+
+import {
+  createInternalNote,
+  getSite,
+  getSitePlan,
+  listCustomerUsers,
+  listInternalNotes,
+  updateSite,
+} from '@argaman/api-client';
+import type {
+  CustomerUserSummary,
+  InternalNote,
+  SitePlanHistory,
+  SiteSummary,
+} from '@argaman/api-client';
+import { weekdayName } from '@argaman/client-core';
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Note,
+  Row,
+  SectionTitle,
+  formatInstant,
+  formatIsoDate,
+  formatLocalTime,
+  formatMinutes,
+  formatMoney,
+  useAsync,
+  useSession,
+} from '@argaman/mobile-core';
+import {
+  CUSTOMER_USER_ROLE_LABELS,
+  PLAN_TYPE_LABELS,
+  SITE_STATUS_LABELS,
+  labelFor,
+} from '@argaman/shared-types';
+
+import { FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { optional, orDash, useAction } from '@/lib/staff';
+
+/**
+ * One site: its plan, its schedule pattern, the staff notes about it, the
+ * customer people who may see it, and the way into its visits, tickets and
+ * charges. Changing or freezing a plan is a web screen: both carry rules that
+ * belong beside the schedule they move, and the phone says so.
+ */
+interface SitePage {
+  site: SiteSummary;
+  plan: SitePlanHistory | null;
+  notes: InternalNote[] | null;
+  users: CustomerUserSummary[] | null;
+}
+
+export default function StaffSiteScreen() {
+  return (
+    <OwnerOnly>
+      <SiteDetail />
+    </OwnerOnly>
+  );
+}
+
+function SiteDetail() {
+  const { api } = useSession();
+  const { siteId } = useLocalSearchParams<{ siteId: string }>();
+
+  const load = useCallback(async (): Promise<SitePage> => {
+    const site = await getSite(api, siteId);
+    // Each read is allowed to fail on its own: a site with no plan yet simply
+    // has none, and a refused read costs its section rather than the screen.
+    const [plan, notes, users] = await Promise.all([
+      getSitePlan(api, siteId).catch(() => null),
+      listInternalNotes(api, siteId).catch(() => null),
+      listCustomerUsers(api, { site_id: siteId }).catch(() => null),
+    ]);
+    return { site, plan, notes, users };
+  }, [api, siteId]);
+  const state = useAsync(load, [api, siteId]);
+
+  return (
+    <Loaded state={state} notFound="האתר לא נמצא.">
+      {(page) => <SiteBody page={page} reload={state.reload} />}
+    </Loaded>
+  );
+}
+
+function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
+  const { api } = useSession();
+  const router = useRouter();
+  const { site, plan, notes, users } = page;
+
+  const noteAction = useAction();
+  const editAction = useAction();
+  const [noteBody, setNoteBody] = useState('');
+  const [name, setName] = useState(site.name);
+  const [address, setAddress] = useState(site.address);
+  const [serviceArea, setServiceArea] = useState(site.service_area ?? '');
+
+  const addNote = () => {
+    noteAction.run(async () => {
+      await createInternalNote(api, site.id, { body: noteBody.trim() });
+      setNoteBody('');
+      reload();
+    }, 'ההערה נשמרה.');
+  };
+
+  const saveSite = () => {
+    editAction.run(async () => {
+      await updateSite(api, site.id, {
+        name: optional(name),
+        address: optional(address),
+        service_area: optional(serviceArea),
+      });
+      reload();
+    }, 'פרטי האתר נשמרו.');
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.heading}>{site.name}</Text>
+      <Text style={styles.hint}>
+        {site.customer_name} · {site.address}
+      </Text>
+      <Badge label={labelFor(SITE_STATUS_LABELS, site.status)} />
+
+      <Card>
+        <Row label="לקוח" value={site.customer_name} />
+        <Row label="כתובת" value={site.address} />
+        <Row label="אזור שירות" value={orDash(site.service_area)} />
+      </Card>
+
+      <Button
+        label="כרטיס הלקוח"
+        tone="secondary"
+        onPress={() => router.push(`/staff/customers/c/${site.customer_id}`)}
+      />
+      <Button
+        label="חיובים ותשלומים לאתר"
+        tone="secondary"
+        onPress={() => router.push(`/staff/finance/sites/${site.id}`)}
+      />
+      <Button
+        label="הביקורים של האתר"
+        tone="secondary"
+        onPress={() => router.push(`/staff/visits?site_id=${site.id}`)}
+      />
+      <Button
+        label="הקריאות של האתר"
+        tone="secondary"
+        onPress={() => router.push(`/staff/tickets?site_id=${site.id}`)}
+      />
+
+      <PlanSection plan={plan} />
+
+      <Heading
+        title="הערות פנימיות"
+        description="הערות אלה גלויות לצוות ארגמן בלבד ואינן מגיעות לעולם אל הלקוח שהן עוסקות בו."
+      />
+      {notes === null ? (
+        <Note>אין לך הרשאה לקרוא הערות פנימיות.</Note>
+      ) : (
+        <>
+          {notes.length === 0 ? (
+            <Text style={styles.hint}>אין הערות פנימיות לאתר הזה.</Text>
+          ) : (
+            notes.map((note) => (
+              <Card key={note.id}>
+                <Text style={styles.body}>{note.body}</Text>
+                <Text style={styles.hint}>
+                  {note.created_by_name} · {formatInstant(note.created_at)}
+                </Text>
+              </Card>
+            ))
+          )}
+          <FormCard
+            title="הוספת הערה"
+            action={noteAction}
+            submitLabel="שמירה"
+            onSubmit={addNote}
+            disabled={noteBody.trim() === ''}
+          >
+            <Field
+              label="תוכן ההערה"
+              value={noteBody}
+              onChangeText={setNoteBody}
+              multiline
+              editable={!noteAction.busy}
+            />
+          </FormCard>
+        </>
+      )}
+
+      <Heading title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את האתר הזה." />
+      {users === null ? (
+        <Note>אין לך הרשאה לראות את משתמשי הלקוח.</Note>
+      ) : users.length === 0 ? (
+        <Text style={styles.hint}>אין משתמשי לקוח לאתר הזה.</Text>
+      ) : (
+        users.map((user) => (
+          <Card key={user.id}>
+            <Text style={styles.title}>{user.full_name}</Text>
+            <Row label="תפקיד" value={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} />
+            <Row label="טלפון" value={orDash(user.phone)} />
+            <Row label="דואר אלקטרוני" value={orDash(user.email)} />
+            <Row label="מצב" value={user.status} />
+          </Card>
+        ))
+      )}
+
+      <FormCard
+        title="עריכת פרטי האתר"
+        description="שדה ריק נשאר כפי שהוא. הסטטוס משתנה רק דרך הקפאה או ביטול, ולא כאן."
+        action={editAction}
+        submitLabel="שמירה"
+        onSubmit={saveSite}
+      >
+        <Field label="שם האתר" value={name} onChangeText={setName} editable={!editAction.busy} />
+        <Field
+          label="כתובת"
+          value={address}
+          onChangeText={setAddress}
+          editable={!editAction.busy}
+        />
+        <Field
+          label="אזור שירות"
+          value={serviceArea}
+          onChangeText={setServiceArea}
+          editable={!editAction.busy}
+        />
+      </FormCard>
+    </ScrollView>
+  );
+}
+
+function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
+  if (plan === null) {
+    return (
+      <>
+        <SectionTitle>המסלול</SectionTitle>
+        <Note>לא ניתן לקרוא את המסלול של האתר.</Note>
+      </>
+    );
+  }
+
+  const current = plan.current;
+
+  return (
+    <>
+      <SectionTitle>המסלול</SectionTitle>
+      {current === null ? (
+        <Note>לאתר אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה נעשים בממשק הניהול במחשב.</Note>
+      ) : (
+        <Card>
+          <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, current.plan_type)} />
+          <Row label="ביקורים בחודש" value={String(current.visits_per_month)} />
+          <Row label="שעות לביקור" value={current.hours_per_visit} />
+          <Row label="מחיר חודשי" value={formatMoney(current.monthly_price)} />
+          <Row label="תעריף חירום לשעה" value={formatMoney(current.sos_hourly_rate)} />
+          <Row
+            label="מינימום ביקורים מובטח"
+            value={
+              current.min_visits_guaranteed === null ? '—' : String(current.min_visits_guaranteed)
+            }
+          />
+          <Row label="בתוקף מ־" value={formatIsoDate(current.valid_from)} />
+          <Row label="הערות הנחה" value={orDash(current.discount_notes)} />
+          <Text style={styles.hint}>
+            שינוי מסלול והקפאה נעשים בממשק הניהול במחשב, לצד לוח הביקורים שהם משנים.
+          </Text>
+        </Card>
+      )}
+
+      {plan.patterns.length === 0 ? null : (
+        <>
+          <SectionTitle>תבנית הביקורים</SectionTitle>
+          {plan.patterns.map((pattern) => (
+            <Card key={pattern.id}>
+              <Row label="יום" value={weekdayName(pattern.day_of_week)} />
+              <Row label="שעה" value={formatLocalTime(pattern.start_time_local)} />
+              <Row label="משך" value={formatMinutes(pattern.duration_minutes)} />
+              <Row label="תדירות" value={pattern.frequency} />
+            </Card>
+          ))}
+        </>
+      )}
+
+      {plan.history.length <= 1 ? null : (
+        <>
+          <SectionTitle>היסטוריית המסלול</SectionTitle>
+          {plan.history.map((version) => (
+            <Card key={version.id}>
+              <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, version.plan_type)} />
+              <Row label="מחיר חודשי" value={formatMoney(version.monthly_price)} />
+              <Row
+                label="תקופה"
+                value={`${formatIsoDate(version.valid_from)} – ${version.valid_to === null ? 'היום' : formatIsoDate(version.valid_to)}`}
+              />
+              <Row label="סיבת השינוי" value={orDash(version.change_reason)} />
+            </Card>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
+  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
+  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+});
