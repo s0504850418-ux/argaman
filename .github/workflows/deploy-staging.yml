@@ -277,6 +277,10 @@ jobs:
       - name: Run the Admin E2E suite
         env:
           E2E_BASE_URL: ${{ secrets.STAGING_WEB_BASE_URL }}
+          # The mailbox the invitation spec sends to, plus-addressed per role.
+          # Not a secret: the owner's own address, overridable by a repository
+          # variable. With it empty the invitation spec skips itself.
+          E2E_INVITE_MAILBOX: ${{ vars.E2E_INVITE_MAILBOX || 's0504850418@gmail.com' }}
         run: npx playwright test --config tests/e2e/playwright.config.ts
 
       - uses: actions/upload-artifact@v4
