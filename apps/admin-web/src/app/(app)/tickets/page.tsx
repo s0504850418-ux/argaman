@@ -31,6 +31,7 @@ import { formatDate, formatInstant, formatTime, orDash } from '@/lib/format';
 import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
 import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from '@/lib/labels';
 import { newChangeId } from '@/lib/portal';
+import { softRead } from '@/lib/soft-read';
 
 export const dynamic = 'force-dynamic';
 
@@ -118,57 +119,83 @@ export default async function TicketsPage({
   const status = isTicketStatus(params.status) ? params.status : undefined;
   const siteId = params.site_id === '' ? undefined : params.site_id;
   const client = serverApiClient();
-  const mayOpen = hasRole(await currentActor(), ['owner_admin', 'office_staff']);
 
-  let tickets: TicketSummary[];
-  let nextCursor: string | null;
-  let sites: SiteSummary[];
-
-  try {
-    const [ticketPage, sitePage] = await Promise.all([
+  /*
+   * Three reads in one round trip, and each may fail on its own. The site
+   * list is a join for the names and the filter; a role the matrix does not
+   * let list sites still gets its tickets, with the site column blank, rather
+   * than a refusal in place of the whole screen.
+   */
+  const [actor, ticketsRead, sitesRead] = await Promise.all([
+    currentActor(),
+    softRead(() =>
       listTickets(client, {
         status,
         site_id: siteId,
         cursor: params.cursor ?? null,
         limit: PAGE_SIZE,
       }),
-      listSites(client, { limit: 200 }),
-    ]);
-    tickets = ticketPage.items;
-    nextCursor = ticketPage.meta.next_cursor ?? null;
-    sites = sitePage.items;
-  } catch (error) {
-    return <ErrorPanel error={error} />;
+    ),
+    softRead(() => listSites(client, { limit: 200 })),
+  ]);
+  const mayOpen = hasRole(actor, ['owner_admin', 'office_staff']);
+
+  // Both gone is the API being unreachable, and that deserves the reason
+  // rather than two copies of it.
+  if (ticketsRead.value === null && sitesRead.value === null) {
+    return <ErrorPanel error={ticketsRead.error} />;
   }
 
-  const siteNames = new Map(sites.map((site) => [site.id, site.name]));
+  const tickets: TicketSummary[] = ticketsRead.value?.items ?? [];
+  const nextCursor = ticketsRead.value?.meta.next_cursor ?? null;
+  const sites: SiteSummary[] = sitesRead.value?.items ?? [];
 
+  const siteNames = new Map(sites.map((site) => [site.id, site.name]));
+  const siteOptions = sites.map((site) => ({
+    value: site.id,
+    label: `${site.customer_name} · ${site.name}`,
+  }));
+
+  // Named one by one, because the phone rendering shows a subset of them
+  // under the row's link and must say the same thing the table says.
+  const titleColumn: Column<TicketSummary> = {
+    header: 'כותרת',
+    cell: (ticket) => <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />,
+  };
+  const siteColumn: Column<TicketSummary> = {
+    header: 'אתר',
+    cell: (ticket) => orDash(siteNames.get(ticket.site_id)),
+  };
+  const statusColumn: Column<TicketSummary> = {
+    header: 'סטטוס',
+    cell: (ticket) => (
+      <StatusBadge status={ticket.status} label={TICKET_STATUS_LABELS[ticket.status]} />
+    ),
+  };
+  const priorityColumn: Column<TicketSummary> = {
+    header: 'דחיפות',
+    cell: (ticket) => (
+      <StatusBadge status={ticket.priority} label={TICKET_PRIORITY_LABELS[ticket.priority]} />
+    ),
+  };
+  const visitColumn: Column<TicketSummary> = {
+    header: 'הביקור',
+    cell: (ticket) =>
+      ticket.visit_scheduled_date === null
+        ? 'לא שויכה'
+        : `${formatDate(ticket.visit_scheduled_date)} ${formatTime(ticket.visit_scheduled_start_time)}`,
+  };
+  const openedColumn: Column<TicketSummary> = {
+    header: 'נפתחה',
+    cell: (ticket) => formatInstant(ticket.created_at),
+  };
   const columns: readonly Column<TicketSummary>[] = [
-    {
-      header: 'כותרת',
-      cell: (ticket) => <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />,
-    },
-    { header: 'אתר', cell: (ticket) => orDash(siteNames.get(ticket.site_id)) },
-    {
-      header: 'סטטוס',
-      cell: (ticket) => (
-        <StatusBadge status={ticket.status} label={TICKET_STATUS_LABELS[ticket.status]} />
-      ),
-    },
-    {
-      header: 'דחיפות',
-      cell: (ticket) => (
-        <StatusBadge status={ticket.priority} label={TICKET_PRIORITY_LABELS[ticket.priority]} />
-      ),
-    },
-    {
-      header: 'הביקור',
-      cell: (ticket) =>
-        ticket.visit_scheduled_date === null
-          ? 'לא שויכה'
-          : `${formatDate(ticket.visit_scheduled_date)} ${formatTime(ticket.visit_scheduled_start_time)}`,
-    },
-    { header: 'נפתחה', cell: (ticket) => formatInstant(ticket.created_at) },
+    titleColumn,
+    siteColumn,
+    statusColumn,
+    priorityColumn,
+    visitColumn,
+    openedColumn,
   ];
 
   const tabs: FilterOption[] = [
@@ -189,37 +216,42 @@ export default async function TicketsPage({
 
       {mayOpen && (
         <Section title="פתיחת קריאה על שם לקוח">
-          <FormCard
-            title="קריאה חדשה"
-            description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב באתר, או תישאר פתוחה עד שהמשרד ישבץ אותה."
-            action={openTicket}
-          >
-            <HiddenField name="client_change_id" value={newChangeId()} />
-            <SelectField
-              name="site_id"
-              label="אתר"
-              required
-              options={[
-                { value: '', label: 'בחרו אתר' },
-                ...sites.map((site) => ({
-                  value: site.id,
-                  label: `${site.customer_name} · ${site.name}`,
-                })),
-              ]}
-            />
-            <TextField name="title" label="נושא הקריאה" required placeholder="לדוגמה: תקלה במקרר" />
-            <TextAreaField name="description" label="תיאור (לא חובה)" rows={3} />
-            <SelectField
-              name="priority"
-              label="דחיפות"
-              defaultValue="normal"
-              options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
-                value,
-                label: TICKET_PRIORITY_LABELS[value],
-              }))}
-            />
-            <SubmitButton label="פתיחת קריאה" />
-          </FormCard>
+          {sitesRead.value === null ? (
+            // The form cannot be filled in without a site to put on it, so the
+            // reason the sites did not come stands where the form would be.
+            <ErrorPanel error={sitesRead.error} />
+          ) : (
+            <FormCard
+              title="קריאה חדשה"
+              description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב באתר, או תישאר פתוחה עד שהמשרד ישבץ אותה."
+              action={openTicket}
+            >
+              <HiddenField name="client_change_id" value={newChangeId()} />
+              <SelectField
+                name="site_id"
+                label="אתר"
+                required
+                options={[{ value: '', label: 'בחרו אתר' }, ...siteOptions]}
+              />
+              <TextField
+                name="title"
+                label="נושא הקריאה"
+                required
+                placeholder="לדוגמה: תקלה במקרר"
+              />
+              <TextAreaField name="description" label="תיאור (לא חובה)" rows={3} />
+              <SelectField
+                name="priority"
+                label="דחיפות"
+                defaultValue="normal"
+                options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
+                  value,
+                  label: TICKET_PRIORITY_LABELS[value],
+                }))}
+              />
+              <SubmitButton label="פתיחת קריאה" />
+            </FormCard>
+          )}
         </Section>
       )}
 
@@ -228,33 +260,34 @@ export default async function TicketsPage({
       {/*
         A plain GET form: the filter is in the address bar, so a filtered list
         can be sent to a colleague and reopened tomorrow. The status travels as
-        a hidden field so choosing a site does not silently drop the tab.
+        a hidden field so choosing a site does not silently drop the tab. With
+        no site list there is nothing to choose from, so the form is left out.
       */}
-      <form className="mb-4 flex flex-wrap items-end gap-3">
-        {status !== undefined && <input type="hidden" name="status" value={status} />}
-        <div className="min-w-64">
-          <SelectField
-            name="site_id"
-            label="סינון לפי אתר"
-            defaultValue={siteId ?? ''}
-            options={[
-              { value: '', label: 'כל האתרים' },
-              ...sites.map((site) => ({
-                value: site.id,
-                label: `${site.customer_name} · ${site.name}`,
-              })),
-            ]}
-          />
-        </div>
-        <SubmitButton label="סינון" />
-      </form>
+      {sitesRead.value !== null && (
+        <form className="mb-4 flex flex-wrap items-end gap-3">
+          {status !== undefined && <input type="hidden" name="status" value={status} />}
+          <div className="min-w-64">
+            <SelectField
+              name="site_id"
+              label="סינון לפי אתר"
+              defaultValue={siteId ?? ''}
+              options={[{ value: '', label: 'כל האתרים' }, ...siteOptions]}
+            />
+          </div>
+          <SubmitButton label="סינון" />
+        </form>
+      )}
 
-      <DataTable
-        columns={columns}
-        rows={tickets}
-        rowKey={(ticket) => ticket.id}
-        empty="אין קריאות שעונות על הסינון הזה."
-      />
+      {ticketsRead.value === null ? (
+        <ErrorPanel error={ticketsRead.error} />
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={tickets}
+          rowKey={(ticket) => ticket.id}
+          empty="אין קריאות שעונות על הסינון הזה."
+        />
+      )}
 
       {/*
         Paging is one-way. The cursor is a position in this exact ordering, so
