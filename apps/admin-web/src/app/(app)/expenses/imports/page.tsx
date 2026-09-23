@@ -72,6 +72,7 @@ async function startImport(formData: FormData) {
       file_name:
         textField(formData, 'file_name') === '' ? file.name : textField(formData, 'file_name'),
       declared_mime_type: declared,
+      file_size_bytes: file.size,
     });
     batchId = started.batch_id;
 
