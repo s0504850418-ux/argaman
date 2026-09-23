@@ -26,6 +26,11 @@
  */
 import { randomUUID } from 'node:crypto';
 
+/** The table is the output of this script, not a debugging aid. */
+function print(line) {
+  process.stdout.write(`${String(line)}\n`);
+}
+
 const PERSONAS = {
   owner: 'OWNER',
   office: 'OFFICE',
@@ -98,13 +103,13 @@ async function fileReport(kind, body) {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: sql }),
     });
-    console.log(
+    print(
       response.ok
         ? 'report filed in staging_e2e.reports'
         : `filing the report answered ${String(response.status)}`,
     );
   } catch (error) {
-    console.log(`filing the report failed: ${String(error).slice(0, 120)}`);
+    print(`filing the report failed: ${String(error).slice(0, 120)}`);
   }
 }
 
@@ -131,6 +136,19 @@ async function expectStatus(token, who, method, path, expected, body) {
   record(who, `${method} ${path.replace(/[0-9a-f-]{36}/g, ':id')}`, expected, call.status, code);
   return call;
 }
+
+// Whatever stops the run — a sign-in refused, a network error — is filed as
+// the report, so an empty table never has to be interpreted.
+process.on('uncaughtException', (error) => {
+  void fileReport('role-smoke', `crashed: ${String(error).slice(0, 500)}`).finally(() =>
+    process.exit(1),
+  );
+});
+process.on('unhandledRejection', (error) => {
+  void fileReport('role-smoke', `crashed: ${String(error).slice(0, 500)}`).finally(() =>
+    process.exit(1),
+  );
+});
 
 const tokens = {};
 for (const persona of Object.keys(PERSONAS)) tokens[persona] = await signIn(persona);
@@ -312,6 +330,6 @@ const table = ['| who | what | expected | actual | ok |', '|---|---|---|---|---|
   '\n',
 );
 const verdict = failures === 0 ? 'all checks passed' : `${String(failures)} check(s) failed`;
-console.log(`\nSTAGING ROLE SMOKE (${API})\n${table}\n\n${verdict}`);
+print(`\nSTAGING ROLE SMOKE (${API})\n${table}\n\n${verdict}`);
 await fileReport('role-smoke', `${verdict}\n\n${table}`);
 process.exit(failures === 0 ? 0 : 1);

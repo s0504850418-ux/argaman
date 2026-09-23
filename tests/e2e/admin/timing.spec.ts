@@ -134,11 +134,16 @@ test.describe('screen timings', () => {
         rows.push(`| ${screen.label} | (אין רשומה) | | | |`);
         continue;
       }
-      const cold = await loadAndMeasure(page, screen.url);
-      const warm = await loadAndMeasure(page, screen.url);
-      rows.push(
-        `| ${screen.label} | ${ms(cold.appears)} | ${ms(cold.clickable)} | ${ms(warm.appears)} | ${ms(warm.clickable)} |`,
-      );
+      // A screen that fails to load is one row, not the end of the table.
+      try {
+        const cold = await loadAndMeasure(page, screen.url);
+        const warm = await loadAndMeasure(page, screen.url);
+        rows.push(
+          `| ${screen.label} | ${ms(cold.appears)} | ${ms(cold.clickable)} | ${ms(warm.appears)} | ${ms(warm.clickable)} |`,
+        );
+      } catch (error) {
+        rows.push(`| ${screen.label} | (שגיאה: ${String(error).split('\n')[0]?.slice(0, 80) ?? ''}) | | | |`);
+      }
     }
 
     const table = [
