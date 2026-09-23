@@ -8,7 +8,7 @@ import type { IsoDate, RequestContext, SiteId } from '@argaman/shared-types';
 import { asBranded } from '@argaman/shared-types';
 
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
-import type { SqlExecutor } from './database.ts';
+import type { Database, SqlExecutor } from './database.ts';
 
 /**
  * Turning a plan's recurring pattern into rows in `visits`.
@@ -190,4 +190,66 @@ export async function withdrawFutureVisits(
   });
 
   return rewritable.length;
+}
+
+export interface RollOutcome extends Record<string, unknown> {
+  from: IsoDate;
+  to: IsoDate;
+  sites: number;
+  visits_created: number;
+  per_site: GenerationOutcome[];
+}
+
+/**
+ * Moves the six-month window along for every active site, or for one.
+ *
+ * Two callers: `POST /scheduling/generate`, when the office wants to see the
+ * effect of something now, and the daily maintenance job, which is what keeps
+ * the calendar reaching six months out however long ago a site joined
+ * (`VISIT_GENERATION_HORIZON_MONTHS`, Doc 2 section 11 "rolling";
+ * `DECISIONS.md` section 24 for the owner's decision to run it daily).
+ *
+ * The plan version in force today, per site. A version that starts next
+ * month generates nothing yet — its visits are written when it takes effect,
+ * by the plan-change transaction — and a closed version generates nothing at
+ * all. Selecting on the date rather than on `valid_to is null` keeps a plan
+ * scheduled to begin later from quietly filling the calendar now.
+ */
+export async function rollVisitWindow(
+  database: Database,
+  input: { now: Date; siteId?: string | null },
+): Promise<RollOutcome> {
+  const window = generationWindow(input.now);
+
+  const plans = await database.query<{ id: string; site_id: string }>(
+    `select p.id, p.site_id
+       from public.site_plans p
+       join public.sites s on s.id = p.site_id
+      where s.deleted_at is null
+        and s.status = 'active'
+        and p.valid_from <= $1::date
+        and (p.valid_to is null or p.valid_to > $1::date)
+        and ($2::uuid is null or p.site_id = $2::uuid)
+      order by p.site_id`,
+    [window.from, input.siteId ?? null],
+  );
+
+  const outcomes: GenerationOutcome[] = [];
+
+  // One transaction per site rather than one for everything: a pattern that
+  // fails for one site should not roll back the schedule of every other.
+  for (const plan of plans) {
+    const outcome = await database.transaction((tx) =>
+      generateVisitsForPlan(tx, { sitePlanId: plan.id, siteId: plan.site_id, now: input.now }),
+    );
+    outcomes.push(outcome);
+  }
+
+  return {
+    from: window.from,
+    to: window.to,
+    sites: outcomes.length,
+    visits_created: outcomes.reduce((total, outcome) => total + outcome.created, 0),
+    per_site: outcomes,
+  };
 }
