@@ -204,6 +204,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'lead.deleted': 'מחיקת ליד',
   'lead.imported': 'ייבוא לידים מה־CRM הזמני',
   'customer.created': 'נוצר לקוח',
+  'customer.updated': 'עדכון פרטי לקוח',
   'device_token.registered': 'רישום מכשיר להתראות',
   'device_token.revoked': 'ביטול מכשיר להתראות',
   'employee.invited': 'הזמנת עובד',
