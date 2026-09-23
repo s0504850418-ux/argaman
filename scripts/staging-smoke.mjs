@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+/**
+ * Direct-API smoke test of every role against Staging.
+ *
+ * The permission matrix is proven against a real database by the permission
+ * suite; the screens are exercised by Playwright. What neither does is ask the
+ * deployed API, as each of the six roles, for the things the matrix says they
+ * may and may not have — and the 2026-09-22 QA round said so in as many words
+ * ("direct API requests in the name of another role: not done at all"). This
+ * script does that, plus the one flow no screen could exercise yet: a real
+ * upload to the private bucket, its confirmation, a signed download of the
+ * bytes, and the ticket closing with the photograph the rule requires.
+ *
+ * It prints a table and exits non-zero on any mismatch. Nothing it prints is
+ * a credential: roles, paths, status codes, and counts. With the Management
+ * API token in the environment it also files the table in
+ * `staging_e2e.reports`, so it can be read from the database without this log.
+ *
+ * Environment (all required):
+ *   STAGING_SUPABASE_URL, STAGING_SUPABASE_ANON_KEY, STAGING_API_BASE_URL
+ *   E2E_<PERSONA>_EMAIL and E2E_<PERSONA>_PASSWORD for
+ *   OWNER, OFFICE, TECHNICIAN, SENIOR_TECHNICIAN, CUSTOMER, SITE_EMPLOYEE
+ * Optional: SUPABASE_ACCESS_TOKEN, SUPABASE_STAGING_PROJECT_REF (to file the report).
+ *
+ * Never point it at Production: it opens tickets.
+ */
+import { randomUUID } from 'node:crypto';
+
+const PERSONAS = {
+  owner: 'OWNER',
+  office: 'OFFICE',
+  technician: 'TECHNICIAN',
+  senior_technician: 'SENIOR_TECHNICIAN',
+  customer: 'CUSTOMER',
+  site_employee: 'SITE_EMPLOYEE',
+};
+
+function required(name) {
+  const value = process.env[name];
+  if (value === undefined || value === '') throw new Error(`${name} is not set.`);
+  return value;
+}
+
+const SUPABASE_URL = required('STAGING_SUPABASE_URL').replace(/\/$/, '');
+const ANON_KEY = required('STAGING_SUPABASE_ANON_KEY');
+const API = required('STAGING_API_BASE_URL').replace(/\/$/, '');
+if (/prod/i.test(API)) throw new Error('refusing to run against something named production');
+
+async function signIn(persona) {
+  const email = required(`E2E_${PERSONAS[persona]}_EMAIL`);
+  const password = required(`E2E_${PERSONAS[persona]}_PASSWORD`);
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { apikey: ANON_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!response.ok) throw new Error(`sign-in as ${persona} answered ${response.status}`);
+  const body = await response.json();
+  return body.access_token;
+}
+
+async function api(token, method, path, body) {
+  const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+  if (method !== 'GET') {
+    headers['Content-Type'] = 'application/json';
+    headers['Idempotency-Key'] = randomUUID();
+  }
+  const response = await fetch(`${API}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let parsed = null;
+  try {
+    parsed = await response.json();
+  } catch {
+    parsed = null;
+  }
+  return { status: response.status, body: parsed };
+}
+
+/**
+ * Files a report in staging_e2e.reports through the Management API. Best
+ * effort: a failure to file is printed and never fails the run. Dollar-quoted
+ * with a random tag, so the body needs no escaping.
+ */
+async function fileReport(kind, body) {
+  const token = process.env['SUPABASE_ACCESS_TOKEN'];
+  const ref = process.env['SUPABASE_STAGING_PROJECT_REF'];
+  if (!token || !ref) return;
+  const release = process.env['GITHUB_SHA'] ?? null;
+  const tag = `$r${randomUUID().replace(/-/g, '').slice(0, 12)}$`;
+  const quoted = (value) => `${tag}${value}${tag}`;
+  const sql = `insert into staging_e2e.reports (kind, release, body) values (${quoted(kind)}, ${release ? quoted(release) : 'null'}, ${quoted(body)})`;
+  try {
+    const response = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: sql }),
+    });
+    console.log(
+      response.ok
+        ? 'report filed in staging_e2e.reports'
+        : `filing the report answered ${String(response.status)}`,
+    );
+  } catch (error) {
+    console.log(`filing the report failed: ${String(error).slice(0, 120)}`);
+  }
+}
+
+// A valid 1x1 JPEG, so a content check (Doc 2 section 19.8) sees a real image.
+const JPEG_1X1 = Buffer.from(
+  '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
+  'base64',
+);
+
+const rows = [];
+let failures = 0;
+
+function record(who, what, expected, actual, note = '') {
+  const ok = expected === actual;
+  if (!ok) failures += 1;
+  rows.push(
+    `| ${who} | ${what} | ${String(expected)} | ${String(actual)} | ${ok ? '✓' : '✗'} ${note} |`,
+  );
+}
+
+async function expectStatus(token, who, method, path, expected, body) {
+  const call = await api(token, method, path, body);
+  const code = call.body?.error?.code ?? '';
+  record(who, `${method} ${path.replace(/[0-9a-f-]{36}/g, ':id')}`, expected, call.status, code);
+  return call;
+}
+
+const tokens = {};
+for (const persona of Object.keys(PERSONAS)) tokens[persona] = await signIn(persona);
+
+// The sites each customer-side role can see, for the refusals that must be
+// about the action rather than the tenant.
+const employeeSites = (await api(tokens.site_employee, 'GET', '/sites')).body?.data?.items ?? [];
+const ownerSites = (await api(tokens.customer, 'GET', '/sites')).body?.data?.items ?? [];
+const staffSites = (await api(tokens.owner, 'GET', '/sites?limit=5')).body?.data?.items ?? [];
+const employeeSite = employeeSites[0]?.id ?? null;
+const customerSite = ownerSites[0]?.id ?? null;
+const anySite = staffSites[0]?.id ?? null;
+record('site_employee', 'has at least one site on the access list', true, employeeSite !== null);
+record('customer', 'has at least one site', true, customerSite !== null);
+
+// --- site_employee versus primary_account_owner: the eight matrix rows ------
+if (employeeSite !== null) {
+  const t = tokens.site_employee;
+  await expectStatus(t, 'site_employee', 'GET', `/sites/${employeeSite}`, 200);
+  await expectStatus(t, 'site_employee', 'GET', '/tickets', 200);
+  await expectStatus(t, 'site_employee', 'GET', '/visits', 200);
+  await expectStatus(t, 'site_employee', 'GET', `/sites/${employeeSite}/charges`, 403);
+  await expectStatus(t, 'site_employee', 'GET', `/sites/${employeeSite}/plan`, 403);
+  await expectStatus(t, 'site_employee', 'GET', '/overages', 403);
+  await expectStatus(t, 'site_employee', 'GET', '/customer-users', 403);
+  await expectStatus(t, 'site_employee', 'GET', '/financial-dashboard', 403);
+  await expectStatus(t, 'site_employee', 'GET', '/leads', 403);
+  await expectStatus(t, 'site_employee', 'GET', `/sites/${employeeSite}/internal-notes`, 403);
+}
+if (customerSite !== null) {
+  const t = tokens.customer;
+  await expectStatus(t, 'customer', 'GET', `/sites/${customerSite}/charges`, 200);
+  await expectStatus(t, 'customer', 'GET', `/sites/${customerSite}/plan`, 200);
+  await expectStatus(t, 'customer', 'GET', '/overages', 200);
+  await expectStatus(t, 'customer', 'GET', '/customer-users', 200);
+  await expectStatus(t, 'customer', 'GET', '/financial-dashboard', 403);
+  await expectStatus(t, 'customer', 'GET', '/leads', 403);
+  await expectStatus(t, 'customer', 'GET', `/sites/${customerSite}/internal-notes`, 403);
+}
+
+// --- senior_technician: field authority, no money, no CRM -------------------
+{
+  const t = tokens.senior_technician;
+  await expectStatus(t, 'senior_technician', 'GET', '/sos', 200);
+  await expectStatus(t, 'senior_technician', 'GET', '/employees', 200);
+  await expectStatus(t, 'senior_technician', 'GET', '/customers', 200);
+  await expectStatus(t, 'senior_technician', 'GET', '/financial-dashboard', 403);
+  await expectStatus(t, 'senior_technician', 'GET', '/expenses', 403);
+  await expectStatus(t, 'senior_technician', 'GET', '/quotes', 403);
+  await expectStatus(t, 'senior_technician', 'GET', '/leads', 403);
+  await expectStatus(t, 'senior_technician', 'GET', '/overages', 403);
+  if (anySite !== null) {
+    await expectStatus(t, 'senior_technician', 'GET', `/sites/${anySite}/charges`, 403);
+  }
+}
+
+// --- technician, office, owner ----------------------------------------------
+{
+  await expectStatus(tokens.technician, 'technician', 'GET', '/sites', 200);
+  await expectStatus(tokens.technician, 'technician', 'GET', '/customers', 403);
+  await expectStatus(tokens.technician, 'technician', 'GET', '/financial-dashboard', 403);
+  await expectStatus(tokens.technician, 'technician', 'GET', '/leads', 403);
+  await expectStatus(tokens.office, 'office', 'GET', '/quotes', 200);
+  await expectStatus(tokens.office, 'office', 'GET', '/customers', 200);
+  await expectStatus(tokens.office, 'office', 'GET', '/financial-dashboard', 403);
+  await expectStatus(tokens.office, 'office', 'GET', '/expenses', 403);
+  const dashboard = await expectStatus(tokens.owner, 'owner', 'GET', '/financial-dashboard', 200);
+  record(
+    'owner',
+    'dashboard carries receipts and expected_billing',
+    true,
+    dashboard.body?.data?.receipts !== undefined &&
+      dashboard.body?.data?.expected_billing !== undefined,
+  );
+  await expectStatus(tokens.owner, 'owner', 'GET', '/customers', 200);
+}
+
+// --- the photograph: upload, confirm, signed download, close ----------------
+if (anySite !== null) {
+  const t = tokens.owner;
+  const stamp = new Date().toISOString();
+  const created = await expectStatus(t, 'owner', 'POST', '/tickets', 201, {
+    site_id: anySite,
+    title: `בדיקת קובץ ${stamp}`,
+    priority: 'normal',
+  });
+  const ticketId = created.body?.data?.id ?? null;
+
+  if (ticketId !== null) {
+    const requested = await expectStatus(
+      t,
+      'owner',
+      'POST',
+      `/tickets/${ticketId}/attachments`,
+      201,
+      {
+        file_name: 'after.jpg',
+        declared_mime_type: 'image/jpeg',
+        file_size_bytes: JPEG_1X1.length,
+        tag: 'after',
+      },
+    );
+    const attachment = requested.body?.data ?? null;
+    record('owner', 'upload url issued', true, typeof attachment?.upload_url === 'string');
+
+    if (typeof attachment?.upload_url === 'string') {
+      const put = await fetch(attachment.upload_url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
+        body: JPEG_1X1,
+      });
+      record('owner', 'PUT bytes to the signed upload url', true, put.ok, String(put.status));
+
+      await expectStatus(
+        t,
+        'owner',
+        'POST',
+        `/tickets/${ticketId}/attachments/${attachment.id}/confirm`,
+        200,
+      );
+      const link = await expectStatus(
+        t,
+        'owner',
+        'GET',
+        `/tickets/${ticketId}/attachments/${attachment.id}/url`,
+        200,
+      );
+      const signed = link.body?.data?.url ?? null;
+      if (typeof signed === 'string') {
+        const download = await fetch(signed);
+        const bytes = Buffer.from(await download.arrayBuffer());
+        record(
+          'owner',
+          'signed download returns the same bytes',
+          true,
+          download.ok && bytes.equals(JPEG_1X1),
+          String(download.status),
+        );
+      } else {
+        record('owner', 'signed download url present', true, false);
+      }
+    }
+
+    // The rule in the positive direction: with an after-photo, done is allowed.
+    const current = (await api(t, 'GET', `/tickets/${ticketId}`)).body?.data ?? null;
+    if (current?.status === 'open' || current?.status === 'assigned_to_visit') {
+      await expectStatus(t, 'owner', 'PATCH', `/tickets/${ticketId}/status`, 200, {
+        status: 'in_progress',
+      });
+    }
+    await expectStatus(t, 'owner', 'PATCH', `/tickets/${ticketId}/status`, 200, {
+      status: 'done',
+      note: 'סגירה עם תמונה — בדיקה אוטומטית',
+    });
+  }
+
+  // And in the negative direction, on a second ticket with no photograph.
+  const bare = await expectStatus(t, 'owner', 'POST', '/tickets', 201, {
+    site_id: anySite,
+    title: `בדיקה ללא תמונה ${stamp}`,
+    priority: 'normal',
+  });
+  const bareId = bare.body?.data?.id ?? null;
+  if (bareId !== null) {
+    const current = (await api(t, 'GET', `/tickets/${bareId}`)).body?.data ?? null;
+    if (current?.status === 'open' || current?.status === 'assigned_to_visit') {
+      await expectStatus(t, 'owner', 'PATCH', `/tickets/${bareId}/status`, 200, {
+        status: 'in_progress',
+      });
+    }
+    await expectStatus(t, 'owner', 'PATCH', `/tickets/${bareId}/status`, 422, { status: 'done' });
+    await expectStatus(t, 'owner', 'POST', `/tickets/${bareId}/cancel`, 200, {
+      reason: 'בדיקה אוטומטית',
+    });
+  }
+}
+
+const table = ['| who | what | expected | actual | ok |', '|---|---|---|---|---|', ...rows].join(
+  '\n',
+);
+const verdict = failures === 0 ? 'all checks passed' : `${String(failures)} check(s) failed`;
+console.log(`\nSTAGING ROLE SMOKE (${API})\n${table}\n\n${verdict}`);
+await fileReport('role-smoke', `${verdict}\n\n${table}`);
+process.exit(failures === 0 ? 0 : 1);

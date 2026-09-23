@@ -235,7 +235,7 @@ jobs:
           pnpm add -D -w @playwright/test
           npx playwright install --with-deps chromium
 
-      # The four Staging test accounts. Their passwords were generated inside
+      # The six Staging test accounts, one per role. Their passwords were generated inside
       # the Staging database and live only in its Vault (names `e2e_<persona>_
       # email` and `e2e_<persona>_password`), so no person and no chat ever
       # handled one. They are read with the access token this workflow already
@@ -261,7 +261,7 @@ jobs:
             echo "::error::Reading the test accounts answered ${status}: $(jq -r '.message // .error // .' /tmp/e2e-accounts.json | head -c 500)"
             exit 1
           fi
-          for persona in OWNER OFFICE TECHNICIAN CUSTOMER; do
+          for persona in OWNER OFFICE TECHNICIAN CUSTOMER SENIOR_TECHNICIAN SITE_EMPLOYEE; do
             for field in EMAIL PASSWORD; do
               value=$(jq -r --arg n "E2E_${persona}_${field}" '.[] | select(.name == $n) | .value' /tmp/e2e-accounts.json)
               if [ -z "${value}" ]; then
@@ -281,7 +281,24 @@ jobs:
           # Not a secret: the owner's own address, overridable by a repository
           # variable. With it empty the invitation spec skips itself.
           E2E_INVITE_MAILBOX: ${{ vars.E2E_INVITE_MAILBOX || 's0504850418@gmail.com' }}
+          # Lets the timing spec file its table in staging_e2e.reports, where a
+          # person can read it without opening this log.
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
         run: npx playwright test --config tests/e2e/playwright.config.ts
+
+      # Every role, straight at the deployed API: the matrix rows a screen
+      # cannot exercise, and one real upload to the private bucket followed by
+      # the ticket closing with its photograph. scripts/staging-smoke.mjs.
+      - name: Role smoke test against the deployed API
+        if: always()
+        env:
+          STAGING_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          STAGING_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          STAGING_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+        run: node scripts/staging-smoke.mjs
 
       - uses: actions/upload-artifact@v4
         if: failure()

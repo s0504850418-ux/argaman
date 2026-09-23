@@ -55,6 +55,34 @@ function ms(value: number | null): string {
   return value === null ? '—' : `${String(Math.round(value))} ms`;
 }
 
+/**
+ * Files the table in `staging_e2e.reports` through the Management API, so it
+ * can be read from the Staging database without opening the run log. Best
+ * effort: a failure to file is printed and never fails the run. The body is
+ * dollar-quoted with a random tag, so it needs no escaping.
+ */
+async function fileReport(kind: string, body: string): Promise<void> {
+  const token = process.env['SUPABASE_ACCESS_TOKEN'];
+  const ref = process.env['SUPABASE_STAGING_PROJECT_REF'];
+  if (!token || !ref) return;
+  const release = process.env['GITHUB_SHA'] ?? null;
+  const tag = `$r${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}$`;
+  const quoted = (value: string) => `${tag}${value}${tag}`;
+  const sql = `insert into staging_e2e.reports (kind, release, body) values (${quoted(kind)}, ${release ? quoted(release) : 'null'}, ${quoted(body)})`;
+  try {
+    const response = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: sql }),
+    });
+    console.log(
+      response.ok ? 'report filed in staging_e2e.reports' : `filing answered ${String(response.status)}`,
+    );
+  } catch (error) {
+    console.log(`filing the report failed: ${String(error).slice(0, 120)}`);
+  }
+}
+
 async function firstLinkHref(page: Page, listUrl: string, prefix: string): Promise<string | null> {
   await page.goto(listUrl, { waitUntil: 'load' });
   const href = await page
@@ -123,5 +151,6 @@ test.describe('screen timings', () => {
     // report keeps it.
     console.log(`\nSCREEN TIMINGS (${process.env['E2E_BASE_URL'] ?? ''})\n${table}\n`);
     await test.info().attach('screen-timings.md', { body: table, contentType: 'text/markdown' });
+    await fileReport('screen-timings', table);
   });
 });
