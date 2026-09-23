@@ -13,7 +13,8 @@
     },
     "android": {
       "package": "co.il.argaman.app",
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
       "expo-router",
