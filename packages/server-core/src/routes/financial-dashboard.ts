@@ -1,4 +1,10 @@
-import { outstandingBalance, sum, toMoneyString } from '@argaman/business-rules';
+import {
+  businessDate,
+  isBillableAmount,
+  outstandingBalance,
+  sum,
+  toMoneyString,
+} from '@argaman/business-rules';
 import { asBranded } from '@argaman/shared-types';
 import type { ChargeStatus, MoneyString } from '@argaman/shared-types';
 import { z } from 'zod';
@@ -172,6 +178,73 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
       expense_count: Number(row.count),
     }));
 
+    /*
+     * Receipts: money that actually arrived, inside the window.
+     *
+     * A charge created and a payment received are two different numbers and
+     * stay two (owner instruction, 2026-09-23). `payments` is the ledger of
+     * the second, one row per charge because partial payments do not exist,
+     * so a sum of it is exactly "cash received", with the charge and the site
+     * beside each row so the figure opens to what it is made of.
+     */
+    const paymentRows = await database.query<{
+      id: string;
+      charge_id: string;
+      site_id: string;
+      site_name: string;
+      amount: string;
+      method: string;
+      paid_at: Date;
+    }>(
+      `select p.id, p.charge_id, c.site_id, s.name as site_name, p.amount::text as amount,
+              p.method, p.paid_at
+         from public.payments p
+         join public.charges c on c.id = p.charge_id
+         join public.sites s on s.id = c.site_id
+        where ($1::date is null or p.paid_at >= $1::date)
+          and ($2::date is null or p.paid_at < ($2::date + interval '1 day'))
+        order by p.paid_at desc`,
+      [query.from ?? null, query.to ?? null],
+    );
+
+    const receiptsBySite = new Map<string, { site_name: string; amounts: string[] }>();
+    for (const row of paymentRows) {
+      const bucket = receiptsBySite.get(row.site_id) ?? { site_name: row.site_name, amounts: [] };
+      bucket.amounts.push(row.amount);
+      receiptsBySite.set(row.site_id, bucket);
+    }
+
+    /*
+     * Expected billing: what the plans in force today will bill next month.
+     *
+     * Not a forecast and not a pipeline: the monthly price each active site's
+     * current plan version carries, which is exactly what `billPlans` issues
+     * on the first of the month (billing-service.ts). A frozen plan appears at
+     * its frozen price, and one priced at zero is listed and not counted, as
+     * billing skips it. Leads and quotes are never in this number.
+     */
+    const asOf = businessDate(context.now);
+    const planRows = await database.query<{
+      plan_id: string;
+      site_id: string;
+      site_name: string;
+      plan_type: string;
+      monthly_price: string;
+      valid_from: string;
+    }>(
+      `select p.id as plan_id, p.site_id, s.name as site_name, p.plan_type::text as plan_type,
+              p.monthly_price::text as monthly_price, p.valid_from::text as valid_from
+         from public.site_plans p
+         join public.sites s on s.id = p.site_id
+        where s.deleted_at is null
+          and s.status = 'active'
+          and p.valid_from <= $1::date
+          and (p.valid_to is null or p.valid_to > $1::date)
+        order by s.name, p.site_id`,
+      [asOf],
+    );
+    const billablePlans = planRows.filter((row) => isBillableAmount(row.monthly_price));
+
     return {
       status: 200,
       body: success(
@@ -198,6 +271,41 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
           credit_notes: {
             issued_total: toMoneyString(sum(creditsInPeriod.map((row) => row.amount))),
             issued_count: creditsInPeriod.length,
+          },
+          receipts: {
+            total: toMoneyString(sum(paymentRows.map((row) => row.amount))),
+            payment_count: paymentRows.length,
+            by_site: [...receiptsBySite.entries()]
+              .map(([siteId, bucket]) => ({
+                site_id: siteId,
+                site_name: bucket.site_name,
+                total: toMoneyString(sum(bucket.amounts)),
+                payment_count: bucket.amounts.length,
+              }))
+              .sort((left, right) => (left.site_name < right.site_name ? -1 : 1)),
+            items: paymentRows.map((row) => ({
+              id: row.id,
+              charge_id: row.charge_id,
+              site_id: row.site_id,
+              site_name: row.site_name,
+              amount: row.amount,
+              method: row.method,
+              paid_at: row.paid_at.toISOString(),
+            })),
+          },
+          expected_billing: {
+            as_of: asOf,
+            monthly_total: toMoneyString(sum(billablePlans.map((row) => row.monthly_price))),
+            plan_count: billablePlans.length,
+            by_site: planRows.map((row) => ({
+              site_id: row.site_id,
+              site_name: row.site_name,
+              plan_id: row.plan_id,
+              plan_type: row.plan_type,
+              monthly_price: row.monthly_price,
+              valid_from: row.valid_from,
+              billable: isBillableAmount(row.monthly_price),
+            })),
           },
         },
         meta,
