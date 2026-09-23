@@ -29,6 +29,9 @@ interface Dashboard {
     by_site: { site_id: string; site_name: string; outstanding_balance: string }[];
   };
   charges: {
+    charge_count: number;
+    net_total: string;
+    vat_total: string;
     by_type: {
       charge_type: string;
       status: string;
@@ -195,6 +198,44 @@ describe('activity in the window', () => {
       charge_count: 1,
       net_total: '1000.00',
     });
+    // The one figure the home screen shows: every charge created, before VAT,
+    // whatever its status. Not a receipt.
+    expect(data.charges).toMatchObject({
+      charge_count: 2,
+      net_total: '3400.00',
+      vat_total: '612.00',
+    });
+  });
+
+  it('bounds the window by the business day in Jerusalem, not by UTC', async () => {
+    // 21:30 UTC on 30 September is 00:30 on 1 October in Israel (summer
+    // time), so a charge created then belongs to October. A UTC comparison
+    // would put it in September.
+    const octoberCharge = await addCharge(siteA, planA, {
+      amount: '100.00',
+      vat: '18.00',
+      period: '2026-10-01',
+    });
+    await pool.query(
+      `update public.charges set created_at = '2026-09-30T21:30:00Z' where id = $1`,
+      [octoberCharge],
+    );
+    // And 20:30 UTC on 30 September is still 23:30 on 30 September there.
+    const septemberCharge = await addCharge(siteB, planB, {
+      amount: '200.00',
+      vat: '36.00',
+      period: '2026-09-01',
+    });
+    await pool.query(
+      `update public.charges set created_at = '2026-09-30T20:30:00Z' where id = $1`,
+      [septemberCharge],
+    );
+
+    const september = await dashboard(ownerAdmin.authUserId, '?from=2026-09-01&to=2026-09-30');
+    expect(september.charges).toMatchObject({ charge_count: 1, net_total: '200.00' });
+
+    const october = await dashboard(ownerAdmin.authUserId, '?from=2026-10-01&to=2026-10-31');
+    expect(october.charges).toMatchObject({ charge_count: 1, net_total: '100.00' });
   });
 
   it('totals expenses by category inside the window and not outside it', async () => {
@@ -265,13 +306,20 @@ describe('receipts', () => {
     )) as Dashboard & {
       receipts: {
         total: string;
+        net_total: string;
+        vat_total: string;
         payment_count: number;
         by_site: { site_name: string; total: string; payment_count: number }[];
-        items: { charge_id: string; amount: string }[];
+        items: { charge_id: string; amount: string; net_amount: string; vat_amount: string }[];
       };
     };
 
     expect(data.receipts.total).toBe('2832.00');
+    // The same money before VAT, read from the charge the payment settled —
+    // not the gross divided by a rate.
+    expect(data.receipts.net_total).toBe('2400.00');
+    expect(data.receipts.vat_total).toBe('432.00');
+    expect(data.receipts.items[0]).toMatchObject({ net_amount: '2400.00', vat_amount: '432.00' });
     expect(data.receipts.payment_count).toBe(1);
     expect(data.receipts.by_site).toEqual([
       { site_id: siteA, site_name: 'Alpha', total: '2832.00', payment_count: 1 },
@@ -279,6 +327,24 @@ describe('receipts', () => {
     expect(data.receipts.items[0]).toMatchObject({ charge_id: chargeA, amount: '2832.00' });
     // The unpaid charge of April is a charge, not a receipt.
     expect(data.receivables.outstanding_balance).toBe('590.00');
+  });
+
+  it('places a payment in the month it was received in Jerusalem', async () => {
+    const chargeA = await addCharge(siteA, planA, { amount: '2400.00', vat: '432.00' });
+    // 21:30 UTC on 30 September: 00:30 on 1 October in Israel.
+    await pay(chargeA, '2832.00', '2026-09-30T21:30:00Z');
+
+    const september = (await dashboard(
+      ownerAdmin.authUserId,
+      '?from=2026-09-01&to=2026-09-30',
+    )) as Dashboard & { receipts: { payment_count: number } };
+    const october = (await dashboard(
+      ownerAdmin.authUserId,
+      '?from=2026-10-01&to=2026-10-31',
+    )) as Dashboard & { receipts: { payment_count: number } };
+
+    expect(september.receipts.payment_count).toBe(0);
+    expect(october.receipts.payment_count).toBe(1);
   });
 });
 

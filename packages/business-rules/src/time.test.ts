@@ -7,6 +7,7 @@ import {
   addMonthsToIsoDate,
   businessDate,
   businessLocalToInstant,
+  businessMonthBounds,
   daysBetweenIsoDates,
   isBusinessDay,
   isValidIsoDate,
@@ -72,6 +73,28 @@ describe('wall clock to instant', () => {
       expect(`${local.hour}:${local.minute}`).toBe('16:30');
       expect(businessDate(instant)).toBe(date);
     }
+  });
+});
+
+describe('the business month', () => {
+  it('turns over at midnight in Jerusalem, not at midnight UTC', () => {
+    // 21:30 UTC on 30 September is already 00:30 on 1 October in Jerusalem
+    // (summer time, UTC+3): the month is October.
+    expect(businessMonthBounds(new Date('2026-09-30T21:30:00Z'))).toEqual({
+      from: '2026-10-01',
+      to: '2026-10-31',
+    });
+    // And 22:30 UTC on 31 January is 00:30 on 1 February (winter, UTC+2).
+    expect(businessMonthBounds(new Date('2026-01-31T22:30:00Z'))).toEqual({
+      from: '2026-02-01',
+      to: '2026-02-28',
+    });
+  });
+
+  it('knows the length of every month, leap February included', () => {
+    expect(businessMonthBounds(new Date('2028-02-10T12:00:00Z')).to).toBe('2028-02-29');
+    expect(businessMonthBounds(new Date('2026-04-10T12:00:00Z')).to).toBe('2026-04-30');
+    expect(businessMonthBounds(new Date('2026-12-10T12:00:00Z')).to).toBe('2026-12-31');
   });
 });
 

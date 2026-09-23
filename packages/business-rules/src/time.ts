@@ -66,6 +66,26 @@ function formatIsoDate(year: number, month: number, day: number): IsoDate {
 }
 
 /**
+ * The first and last calendar day of the business-local month an instant
+ * falls in.
+ *
+ * The owner's home screen reports "this month" and the month turns over at
+ * midnight in Jerusalem, not at midnight UTC: a payment recorded at 00:30 on
+ * the first is next month's, though the UTC clock still says the previous
+ * evening. Anything that bounds a month asks here rather than slicing the ISO
+ * string of `new Date()`.
+ */
+export function businessMonthBounds(instant: Date): { from: IsoDate; to: IsoDate } {
+  const local = toBusinessLocal(instant);
+  // Day zero of the following month is the last day of this one.
+  const lastDay = new Date(Date.UTC(local.year, local.month, 0)).getUTCDate();
+  return {
+    from: formatIsoDate(local.year, local.month, 1),
+    to: formatIsoDate(local.year, local.month, lastDay),
+  };
+}
+
+/**
  * The UTC instant of a wall-clock time in the business timezone.
  *
  * Solved by trial rather than by an offset table: guess UTC, see what wall

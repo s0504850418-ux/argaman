@@ -1,12 +1,14 @@
 import {
+  addDaysToIsoDate,
   businessDate,
+  businessLocalToInstant,
   isBillableAmount,
   outstandingBalance,
   sum,
   toMoneyString,
 } from '@argaman/business-rules';
 import { asBranded } from '@argaman/shared-types';
-import type { ChargeStatus, MoneyString } from '@argaman/shared-types';
+import type { ChargeStatus, IsoDate, MoneyString } from '@argaman/shared-types';
 import { z } from 'zod';
 
 import { assertAuthorized } from '../authorization.ts';
@@ -56,6 +58,31 @@ const dashboardQuerySchema = z.object({
 });
 
 type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
+
+/**
+ * The window as instants, bounded by the business day.
+ *
+ * `from` and `to` are business dates, and the columns they bound —
+ * `created_at`, `paid_at`, `issued_at` — are instants. Comparing a date to
+ * an instant lets Postgres attach the session's timezone, which is UTC, so a
+ * payment recorded at 00:30 on the first of the month in Jerusalem would be
+ * counted in the month before. The bounds are resolved through the same
+ * timezone helper every other business-time rule uses: midnight at the start
+ * of `from`, and midnight at the start of the day after `to`, exclusive.
+ * Expenses carry a business date of their own and are compared as dates.
+ */
+function windowInstants(query: DashboardQuery): { fromAt: string | null; toAt: string | null } {
+  return {
+    fromAt:
+      query.from == null
+        ? null
+        : businessLocalToInstant(asBranded<IsoDate>(query.from)).toISOString(),
+    toAt:
+      query.to == null
+        ? null
+        : businessLocalToInstant(addDaysToIsoDate(asBranded<IsoDate>(query.to), 1)).toISOString(),
+  };
+}
 
 export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
   method: 'GET',
@@ -130,6 +157,8 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
       }))
       .sort((left, right) => (left.site_name < right.site_name ? -1 : 1));
 
+    const window = windowInstants(query);
+
     // Activity inside the window, grouped by the columns the ledger already
     // carries. Nothing derived.
     const byType = await database.query<{
@@ -142,11 +171,11 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
       `select charge_type::text as charge_type, status::text as status, count(*)::text as count,
               sum(amount)::text as net, sum(vat_amount)::text as vat
          from public.charges
-        where ($1::date is null or created_at >= $1::date)
-          and ($2::date is null or created_at < ($2::date + interval '1 day'))
+        where ($1::timestamptz is null or created_at >= $1::timestamptz)
+          and ($2::timestamptz is null or created_at < $2::timestamptz)
         group by charge_type, status
         order by charge_type, status`,
-      [query.from ?? null, query.to ?? null],
+      [window.fromAt, window.toAt],
     );
 
     const expenseRows = await database.query<{
@@ -167,9 +196,9 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
 
     const creditsInPeriod = await database.query<{ amount: string }>(
       `select amount::text as amount from public.credit_notes
-        where ($1::date is null or issued_at >= $1::date)
-          and ($2::date is null or issued_at < ($2::date + interval '1 day'))`,
-      [query.from ?? null, query.to ?? null],
+        where ($1::timestamptz is null or issued_at >= $1::timestamptz)
+          and ($2::timestamptz is null or issued_at < $2::timestamptz)`,
+      [window.fromAt, window.toAt],
     );
 
     const expensesByCategory = expenseRows.map((row) => ({
@@ -193,18 +222,21 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
       site_id: string;
       site_name: string;
       amount: string;
+      net_amount: string;
+      vat_amount: string;
       method: string;
       paid_at: Date;
     }>(
       `select p.id, p.charge_id, c.site_id, s.name as site_name, p.amount::text as amount,
+              c.amount::text as net_amount, c.vat_amount::text as vat_amount,
               p.method, p.paid_at
          from public.payments p
          join public.charges c on c.id = p.charge_id
          join public.sites s on s.id = c.site_id
-        where ($1::date is null or p.paid_at >= $1::date)
-          and ($2::date is null or p.paid_at < ($2::date + interval '1 day'))
+        where ($1::timestamptz is null or p.paid_at >= $1::timestamptz)
+          and ($2::timestamptz is null or p.paid_at < $2::timestamptz)
         order by p.paid_at desc`,
-      [query.from ?? null, query.to ?? null],
+      [window.fromAt, window.toAt],
     );
 
     const receiptsBySite = new Map<string, { site_name: string; amounts: string[] }>();
@@ -256,6 +288,12 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
             by_site: bySite,
           },
           charges: {
+            // The charges created in the window, as one figure: the net
+            // amounts of every row below, whatever their status. A charge
+            // created is not a payment received; the receipts are below.
+            charge_count: byType.reduce((total, row) => total + Number(row.count), 0),
+            net_total: toMoneyString(sum(byType.map((row) => row.net))),
+            vat_total: toMoneyString(sum(byType.map((row) => row.vat))),
             by_type: byType.map((row) => ({
               charge_type: row.charge_type,
               status: row.status,
@@ -273,7 +311,17 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
             issued_count: creditsInPeriod.length,
           },
           receipts: {
+            /*
+             * `total` is what arrived: a payment settles a charge in full,
+             * so it is the charge's amount with VAT. `net_total` is the same
+             * money without the VAT, read from the charges the payments
+             * settled — the ledger's own columns, not a division by a rate —
+             * so a screen that shows every figure before VAT can show this one
+             * the same way and say what the gross was.
+             */
             total: toMoneyString(sum(paymentRows.map((row) => row.amount))),
+            net_total: toMoneyString(sum(paymentRows.map((row) => row.net_amount))),
+            vat_total: toMoneyString(sum(paymentRows.map((row) => row.vat_amount))),
             payment_count: paymentRows.length,
             by_site: [...receiptsBySite.entries()]
               .map(([siteId, bucket]) => ({
@@ -289,6 +337,8 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
               site_id: row.site_id,
               site_name: row.site_name,
               amount: row.amount,
+              net_amount: row.net_amount,
+              vat_amount: row.vat_amount,
               method: row.method,
               paid_at: row.paid_at.toISOString(),
             })),

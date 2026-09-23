@@ -8,6 +8,7 @@ import {
   formatLocalTime,
   formatMinutes,
   formatMoney,
+  formatMonth,
 } from './format.ts';
 
 /**
@@ -20,6 +21,18 @@ import {
  * Israeli daylight-saving boundary, where the offset changes from +02:00 to
  * +03:00.
  */
+
+describe('formatMonth', () => {
+  it('names the month of a business date', () => {
+    expect(formatMonth('2026-09-23')).toBe('ספטמבר 2026');
+    expect(formatMonth('2026-12-31')).toBe('דצמבר 2026');
+  });
+
+  it('leaves anything that is not a date alone', () => {
+    expect(formatMonth('2026-13-01')).toBe('2026-13-01');
+    expect(formatMonth('soon')).toBe('soon');
+  });
+});
 
 describe('formatIsoDate', () => {
   it('reads a business date the way it is written in Israel', () => {

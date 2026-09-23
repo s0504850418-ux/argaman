@@ -19,6 +19,21 @@ const pad = (value: number): string => String(value).padStart(2, '0');
 
 const WEEKDAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'] as const;
 
+const MONTHS = [
+  'ינואר',
+  'פברואר',
+  'מרץ',
+  'אפריל',
+  'מאי',
+  'יוני',
+  'יולי',
+  'אוגוסט',
+  'ספטמבר',
+  'אוקטובר',
+  'נובמבר',
+  'דצמבר',
+] as const;
+
 /**
  * Splits an ISO business date, or returns null if it is not one.
  *
@@ -47,6 +62,14 @@ export function formatIsoDateLong(date: string): string {
   // of day, so introducing one would let a timezone shift it by a day.
   const weekday = WEEKDAYS[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()];
   return `יום ${weekday ?? ''}, ${pad(parts.day)}/${pad(parts.month)}`.trim();
+}
+
+/** The month a business date falls in: `2026-09-23` becomes `ספטמבר 2026`. */
+export function formatMonth(date: string): string {
+  const parts = isoDateParts(date);
+  if (parts === null) return date;
+  const name = MONTHS[parts.month - 1];
+  return name === undefined ? date : `${name} ${String(parts.year)}`;
 }
 
 /** `09:00:00` becomes `09:00`. Times from the API carry no timezone. */

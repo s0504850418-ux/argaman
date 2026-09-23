@@ -6,6 +6,7 @@ import {
   formatInstant,
   formatMinutes,
   formatMoney,
+  formatMonth,
   formatTime,
   orDash,
 } from '../../apps/admin-web/src/lib/format.ts';
@@ -28,6 +29,13 @@ describe('business dates', () => {
 
   it('names the weekday', () => {
     expect(formatDateLong('2026-03-01')).toBe('יום ראשון, 01/03/2026');
+  });
+
+  it('names the month, for the home screen\'s "this month" row', () => {
+    expect(formatMonth('2026-09-23')).toBe('ספטמבר 2026');
+    expect(formatMonth('2026-01-01')).toBe('ינואר 2026');
+    expect(formatMonth('2026-13-01')).toBe('2026-13-01');
+    expect(formatMonth(null)).toBe('—');
   });
 
   it('leaves anything that is not a date alone', () => {

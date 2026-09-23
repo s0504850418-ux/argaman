@@ -124,6 +124,8 @@ to have sent one.
 - `POST /api/v1/charges/:id/payment` (manual payment recording — **`owner_admin` only**, enforced server-side by role check per `PERMISSION_MATRIX.md`; not accessible to `office_staff` despite office_staff's broad access elsewhere, since financial/`ViewFinancials` scope is owner_admin-exclusive)
 - `POST /api/v1/expenses` / `POST /api/v1/expenses/import` (the Upload→Parse→Validate→Preview→Confirm→Import flow, multi-step)
 - `POST /api/v1/credit-notes` (issue a compensation/goodwill credit — **`owner_admin` only**; added during Final Architecture Freeze alongside the `credit_notes` table in `ERD.md` §8)
+- `GET /api/v1/financial-dashboard?from&to` (**`owner_admin` only** — the matrix's "Financial Dashboard" row: the open balance per site and in total (ERD.md §8's formula), charges created in the window by type and as one net figure, receipts with both the gross and the net read from the settled charges, credits issued, expenses by category, and the billing expected from the plans in force. The window is bounded by the business day in `Asia/Jerusalem`, never by UTC)
+- `GET /api/v1/business-summary` (**`owner_admin` only**, the read half of the same matrix row; added 2026-09-23 under §7 — the counts on the owner's home screen: active customers and sites, today's visits by status, tickets still open by status, open emergencies and the one waiting longest. `DECISIONS.md` §28)
 
 ### Notifications
 - `GET /api/v1/notifications` (read/unread list, per recipient)

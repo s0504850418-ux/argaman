@@ -11,7 +11,41 @@ and are not the same event.
 
 ---
 
-## 2026-09-23
+## 2026-09-23 (later)
+
+### The owner's home screen: how is the business, at a glance
+
+| | |
+|---|---|
+| **Commits** | After `b3050d2` on `staging` |
+| **Type** | A new landing screen for the owner on the web and on the phone; one additive endpoint; a correctness fix to an existing one |
+| **Tests** | `tests/integration/business-summary.test.ts` (new); `financial-dashboard.test.ts` gains the month bounded by the business day, the receipts' net figure and the charges' one total; the month helper in `business-rules`; the month name on both clients; the role smoke asks for the new endpoint as every role |
+| **Migration change** | None |
+| **API change** | Added: `GET /business-summary` (owner only). `GET /financial-dashboard` gains `charges.charge_count/net_total/vat_total`, `receipts.net_total/vat_total` and `net_amount/vat_amount` per receipt. **Behaviour corrected:** its `from`/`to` window now bounds `created_at`, `paid_at` and `issued_at` by the business day in Jerusalem; it compared a date to an instant in UTC, so a payment received at 00:30 on the first of a month was counted in the month before |
+| **Business rules changed** | **Recorded, not changed:** `DECISIONS.md` §28 holds the owner's rules for the screen — charges and receipts are two numbers, a balance is a position, every amount before VAT with the gross marked, the month by the business timezone, no break-even and no cash-flow. The matrix, RLS and the money rules are untouched |
+
+- **What the owner sees now.** Four rows: the business (active customers,
+  sites, plans), today (visits planned / done, tickets open, emergencies open
+  — the emergency tile stands out and opens the call waiting longest), the
+  named month (charges created, money received, expenses recorded), and the
+  position (open balances marked cumulative, expected billing from the plans
+  in force). Every tile opens the full screen. The office and a senior
+  technician keep the attention board.
+- **The same screen on the phone** (§18): the same tiles from the same two
+  endpoints in `apps/mobile-app/app/staff/index.tsx`, and the site list and
+  the money screen open on the status and the month a tile names.
+- **What was already there, and what was not.** `GET /financial-dashboard`
+  already carried the open balance, the charges by type, receipts, expenses
+  and expected billing; nothing of that was rewritten. What it lacked was one
+  net figure for the charges, a net figure for the receipts (read from the
+  settled charges, not divided out of the gross), and a window that respects
+  the business day. The counts — customers, sites, today's visits, open
+  tickets, open emergencies — had no endpoint and were page sizes with a
+  `+`; `GET /business-summary` gives exact counts.
+- **Open, recorded, not fixed (owner's call).** The owner's lists on the phone
+  are one page of 50–200 rows with no next page; the web has one. The budget
+  test bounds the API, not a client that never asks for page two.
+  `PERFORMANCE.md` §7 lists each screen.
 
 ### The owner's one push after the Staging QA of 2026-09-22
 

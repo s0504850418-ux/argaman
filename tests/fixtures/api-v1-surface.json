@@ -2,6 +2,7 @@
   "routes": [
     "DELETE /leads/:id",
     "GET /audit-log",
+    "GET /business-summary",
     "GET /checklist-templates",
     "GET /crm/dashboard",
     "GET /customer-users",

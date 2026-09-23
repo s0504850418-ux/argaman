@@ -214,6 +214,21 @@ simulator: Expo needs one and none was available. These are the first numbers to
 take on a real device, and the honest position until then is that they are
 untested.
 
+### Open item: the owner's lists on the phone are one page, not paginated
+
+Recorded 2026-09-23 on the owner's instruction; **not fixed yet, by decision.**
+The owner's screens in `apps/mobile-app/app/staff/` read one page from every
+cursor-paginated endpoint and stop: tickets, expenses and a site's charges at
+50 rows; SOS, quotes and approvals at 100; sites, visits and the home screen's
+lists at 200 (`PAGE_LIMIT`). Each screen says so under the list when the page
+came back full ("מוצגים N הראשונים"), so nothing is silently missing — but
+nothing past the page can be reached on the phone either, where the web screens
+carry a "next page" link. The budget test in
+`tests/integration/performance-budgets.test.ts` proves the *API* bounds every
+list; it does not see a client that never asks for the second page. The web
+pages do ask; these do not. The fix is the web's cursor link on each screen,
+and it is a change to the phone alone.
+
 ---
 
 ## 8. What is deliberately not optimised

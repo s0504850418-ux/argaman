@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { getFinancialDashboard, runBilling } from '@argaman/api-client';
@@ -48,12 +48,16 @@ export default function StaffFinanceScreen() {
 function FinanceDashboard() {
   const { api } = useSession();
   const router = useRouter();
+  const params = useLocalSearchParams<{ from?: string; to?: string }>();
+  const initialFrom = isValidIsoDate(params.from ?? '') ? (params.from ?? '') : '';
+  const initialTo = isValidIsoDate(params.to ?? '') ? (params.to ?? '') : '';
 
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [applied, setApplied] = useState<{ from?: string | undefined; to?: string | undefined }>(
-    {},
-  );
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
+  const [applied, setApplied] = useState<{ from?: string | undefined; to?: string | undefined }>({
+    from: initialFrom === '' ? undefined : initialFrom,
+    to: initialTo === '' ? undefined : initialTo,
+  });
 
   const load = useCallback(() => getFinancialDashboard(api, applied), [api, applied]);
   const state = useAsync(load, [api, applied]);

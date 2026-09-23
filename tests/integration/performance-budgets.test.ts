@@ -61,7 +61,7 @@ describe('every list is bounded', () => {
      * query schema, so a route without one accepts whatever limit a caller
      * sends — or none, and returns the table.
      *
-     * Three routes answer with one object rather than a list, and two return a
+     * Five routes answer with one object rather than a list, and three return a
      * closed vocabulary. The second pair are exemptions rather than oversights,
      * and they are listed here so that adding a third is a decision somebody
      * makes rather than a line nobody notices:
@@ -86,6 +86,9 @@ describe('every list is bounded', () => {
       // Aggregate counts, not a list. Its size is the number of pipeline
       // stages, which is fixed by the state machine.
       '/crm/dashboard',
+      // The owner's home screen: a fixed set of counts over statuses the
+      // state machines define, and the one call waiting longest. Never a list.
+      '/business-summary',
     ]);
     const CLOSED_VOCABULARY = new Set([
       '/checklist-templates',

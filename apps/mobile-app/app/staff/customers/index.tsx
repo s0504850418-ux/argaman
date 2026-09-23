@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { createSite, listCustomers, listSites } from '@argaman/api-client';
@@ -40,10 +40,17 @@ export default function StaffCustomersScreen() {
   );
 }
 
+function isSiteStatus(value: string | undefined): value is SiteStatus {
+  return value !== undefined && (SITE_STATUSES as readonly string[]).includes(value);
+}
+
 function SitesList() {
   const { api } = useSession();
   const router = useRouter();
-  const [status, setStatus] = useState<SiteStatus | null>(null);
+  const params = useLocalSearchParams<{ status?: string }>();
+  const [status, setStatus] = useState<SiteStatus | null>(
+    isSiteStatus(params.status) ? params.status : null,
+  );
 
   const load = useCallback(
     () => listSites(api, { status: status ?? undefined, limit: PAGE_LIMIT }),

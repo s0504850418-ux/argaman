@@ -177,6 +177,7 @@ if (employeeSite !== null) {
   await expectStatus(t, 'site_employee', 'GET', '/overages', 403);
   await expectStatus(t, 'site_employee', 'GET', '/customer-users', 403);
   await expectStatus(t, 'site_employee', 'GET', '/financial-dashboard', 403);
+  await expectStatus(t, 'site_employee', 'GET', '/business-summary', 403);
   await expectStatus(t, 'site_employee', 'GET', '/leads', 403);
   await expectStatus(t, 'site_employee', 'GET', `/sites/${employeeSite}/internal-notes`, 403);
 }
@@ -187,6 +188,7 @@ if (customerSite !== null) {
   await expectStatus(t, 'customer', 'GET', '/overages', 200);
   await expectStatus(t, 'customer', 'GET', '/customer-users', 200);
   await expectStatus(t, 'customer', 'GET', '/financial-dashboard', 403);
+  await expectStatus(t, 'customer', 'GET', '/business-summary', 403);
   await expectStatus(t, 'customer', 'GET', '/leads', 403);
   await expectStatus(t, 'customer', 'GET', `/sites/${customerSite}/internal-notes`, 403);
 }
@@ -198,6 +200,7 @@ if (customerSite !== null) {
   await expectStatus(t, 'senior_technician', 'GET', '/employees', 200);
   await expectStatus(t, 'senior_technician', 'GET', '/customers', 200);
   await expectStatus(t, 'senior_technician', 'GET', '/financial-dashboard', 403);
+  await expectStatus(t, 'senior_technician', 'GET', '/business-summary', 403);
   await expectStatus(t, 'senior_technician', 'GET', '/expenses', 403);
   await expectStatus(t, 'senior_technician', 'GET', '/quotes', 403);
   await expectStatus(t, 'senior_technician', 'GET', '/leads', 403);
@@ -212,10 +215,12 @@ if (customerSite !== null) {
   await expectStatus(tokens.technician, 'technician', 'GET', '/sites', 200);
   await expectStatus(tokens.technician, 'technician', 'GET', '/customers', 403);
   await expectStatus(tokens.technician, 'technician', 'GET', '/financial-dashboard', 403);
+  await expectStatus(tokens.technician, 'technician', 'GET', '/business-summary', 403);
   await expectStatus(tokens.technician, 'technician', 'GET', '/leads', 403);
   await expectStatus(tokens.office, 'office', 'GET', '/quotes', 200);
   await expectStatus(tokens.office, 'office', 'GET', '/customers', 200);
   await expectStatus(tokens.office, 'office', 'GET', '/financial-dashboard', 403);
+  await expectStatus(tokens.office, 'office', 'GET', '/business-summary', 403);
   await expectStatus(tokens.office, 'office', 'GET', '/expenses', 403);
   const dashboard = await expectStatus(tokens.owner, 'owner', 'GET', '/financial-dashboard', 200);
   record(
@@ -226,6 +231,23 @@ if (customerSite !== null) {
       dashboard.body?.data?.expected_billing !== undefined,
   );
   await expectStatus(tokens.owner, 'owner', 'GET', '/customers', 200);
+  const summary = await expectStatus(tokens.owner, 'owner', 'GET', '/business-summary', 200);
+  record(
+    'owner',
+    'business summary carries the four rows of the home screen',
+    true,
+    summary.body?.data?.customers !== undefined &&
+      summary.body?.data?.visits_today !== undefined &&
+      summary.body?.data?.tickets_open !== undefined &&
+      summary.body?.data?.sos_open !== undefined,
+  );
+  record(
+    'owner',
+    'dashboard receipts carry a net figure beside the gross',
+    true,
+    dashboard.body?.data?.receipts?.net_total !== undefined &&
+      dashboard.body?.data?.charges?.net_total !== undefined,
+  );
 }
 
 // --- the photograph: upload, confirm, signed download, close ----------------

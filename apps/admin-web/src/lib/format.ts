@@ -28,6 +28,21 @@ const pad = (value: number): string => String(value).padStart(2, '0');
 
 const WEEKDAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'] as const;
 
+const MONTHS = [
+  'ינואר',
+  'פברואר',
+  'מרץ',
+  'אפריל',
+  'מאי',
+  'יוני',
+  'יולי',
+  'אוגוסט',
+  'ספטמבר',
+  'אוקטובר',
+  'נובמבר',
+  'דצמבר',
+] as const;
+
 const EMPTY = '—';
 
 function isoDateParts(date: string): { year: number; month: number; day: number } | null {
@@ -53,6 +68,15 @@ export function formatDateLong(date: string | null | undefined): string {
   // it one lets a timezone move it to the day before.
   const weekday = WEEKDAYS[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()];
   return `יום ${weekday ?? ''}, ${formatDate(date)}`.trim();
+}
+
+/** The month a business date falls in: `2026-09-23` becomes `ספטמבר 2026`. */
+export function formatMonth(date: string | null | undefined): string {
+  if (date == null || date === '') return EMPTY;
+  const parts = isoDateParts(date);
+  if (parts === null) return date;
+  const name = MONTHS[parts.month - 1];
+  return name === undefined ? date : `${name} ${String(parts.year)}`;
 }
 
 /** `09:00:00` becomes `09:00`. A time from the API carries no timezone. */

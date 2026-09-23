@@ -196,6 +196,10 @@ export interface FinancialDashboard {
     by_site: { site_id: string; site_name: string; outstanding_balance: string }[];
   };
   charges: {
+    /** Every charge created in the window as one figure, before VAT. Not what was received. */
+    charge_count: number;
+    net_total: string;
+    vat_total: string;
     by_type: {
       charge_type: string;
       status: string;
@@ -211,7 +215,11 @@ export interface FinancialDashboard {
   credit_notes: { issued_total: string; issued_count: number };
   /** Money received inside the window: the payments ledger, not the charges. */
   receipts: {
+    /** What arrived, with VAT: a payment settles a charge in full. */
     total: string;
+    /** The same money before VAT, from the charges the payments settled. */
+    net_total: string;
+    vat_total: string;
     payment_count: number;
     by_site: { site_id: string; site_name: string; total: string; payment_count: number }[];
     items: {
@@ -220,6 +228,8 @@ export interface FinancialDashboard {
       site_id: string;
       site_name: string;
       amount: string;
+      net_amount: string;
+      vat_amount: string;
       method: string;
       paid_at: string;
     }[];

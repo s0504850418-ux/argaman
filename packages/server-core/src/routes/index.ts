@@ -2,6 +2,7 @@ import type { RouteDefinition } from '../router.ts';
 
 import { attachmentRoutes } from './attachments.ts';
 import { billingRoutes } from './billing.ts';
+import { businessSummaryRoutes } from './business-summary.ts';
 import { checklistRoutes } from './checklists.ts';
 import { crmDashboardRoutes } from './crm-dashboard.ts';
 import { customerUserRoutes } from './customer-users.ts';
@@ -83,6 +84,7 @@ export const allRoutes = [
   ...expenseRoutes,
   ...expenseImportRoutes,
   ...financialDashboardRoutes,
+  ...businessSummaryRoutes,
   ...ticketRoutes,
   ...visitRoutes,
   ...attachmentRoutes,

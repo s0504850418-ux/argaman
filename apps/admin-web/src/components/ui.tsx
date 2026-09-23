@@ -100,34 +100,52 @@ export function CardGrid({ children }: { children: ReactNode }) {
   return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
 }
 
-/** One headline number. The dashboard is made of these. */
+/**
+ * One headline number. The dashboard is made of these.
+ *
+ * `tone="danger"` is for the one tile that must be seen before anything else
+ * on the screen — an open emergency — and for nothing that is merely large.
+ */
 export function Stat({
   label,
   value,
   hint,
   href,
+  tone = 'neutral',
 }: {
   label: string;
   value: string;
   hint?: string;
   href?: string;
+  tone?: 'neutral' | 'danger';
 }) {
   const body = (
     <>
       <div className="text-sm text-neutral-600 dark:text-neutral-400">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+      <div
+        className={`mt-1 text-2xl font-semibold tabular-nums ${tone === 'danger' ? 'text-red-700 dark:text-red-300' : ''}`}
+      >
+        {value}
+      </div>
       {hint !== undefined && (
         <div className="mt-1 text-xs text-neutral-500 dark:text-neutral-500">{hint}</div>
       )}
     </>
   );
 
-  if (href === undefined) return <Card>{body}</Card>;
+  const surface =
+    tone === 'danger'
+      ? 'border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/40'
+      : 'border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900';
+
+  if (href === undefined) {
+    return <div className={`rounded-lg border p-4 ${surface}`}>{body}</div>;
+  }
 
   return (
     <Link
       href={href}
-      className="block rounded-lg border border-neutral-200 bg-white p-4 hover:border-violet-400 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-violet-700"
+      className={`block rounded-lg border p-4 hover:border-violet-400 dark:hover:border-violet-700 ${surface}`}
     >
       {body}
     </Link>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   Button,
@@ -181,6 +181,50 @@ export function FilterRow({ children }: { children: ReactNode }) {
   return <View style={styles.chips}>{children}</View>;
 }
 
+/**
+ * One headline number, as the web's `Stat`: a label, the number, a line
+ * under it, and the screen it opens. `danger` is for the one tile that must
+ * be seen before anything else — an open emergency — and for nothing that is
+ * merely large.
+ */
+export function Tile({
+  label,
+  value,
+  hint,
+  onPress,
+  danger = false,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  onPress?: () => void;
+  danger?: boolean;
+}) {
+  const body = (
+    <>
+      <Text style={styles.tileLabel}>{label}</Text>
+      <Text style={[styles.tileValue, danger ? styles.tileValueDanger : null]}>{value}</Text>
+      {hint === undefined ? null : <Text style={styles.hint}>{hint}</Text>}
+    </>
+  );
+  const surface = [styles.tile, danger ? styles.tileDanger : null];
+  if (onPress === undefined) return <View style={surface}>{body}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [...surface, pressed ? styles.tilePressed : null]}
+    >
+      {body}
+    </Pressable>
+  );
+}
+
+/** Tiles two abreast, wrapping; the web's three-column grid on a phone. */
+export function TileRow({ children }: { children: ReactNode }) {
+  return <View style={styles.tiles}>{children}</View>;
+}
+
 /** A heading with a one-line explanation under it. */
 export function Heading({ title, description }: { title: string; description?: string }) {
   return (
@@ -199,4 +243,20 @@ const styles = StyleSheet.create({
   picker: { gap: 6 },
   fieldLabel: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
   chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
+  tiles: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 },
+  tile: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    gap: 4,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e9e5ef',
+    backgroundColor: '#ffffff',
+  },
+  tileDanger: { borderColor: '#fca5a5', backgroundColor: '#fef2f2' },
+  tilePressed: { opacity: 0.75 },
+  tileLabel: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+  tileValue: { fontSize: 22, fontWeight: '700', textAlign: 'right' },
+  tileValueDanger: { color: '#b91c1c' },
 });

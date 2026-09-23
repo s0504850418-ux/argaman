@@ -719,6 +719,53 @@ and the function still accepts the platform keys.
 
 ---
 
+## 28. The owner's home screen: what it shows, and the rules it may not break
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-23 |
+| **Source** | Owner instruction, 2026-09-23; `PERMISSION_MATRIX.md` row "Financial Dashboard (R, VF)"; §18 (the phone mirrors the web) |
+
+**Decision.** After signing in, `owner_admin` lands on a summary that answers
+"how is the business" at a glance, on the web (`/dashboard`) and on the phone
+(`/staff`), the same tiles from the same endpoints. Every tile opens the full
+screen behind it. Four rows:
+
+1. **The business** — active customers, active sites, active plans (a plan in
+   force today on an active site; a frozen one is counted apart).
+2. **Today** — visits today as *planned / done*, tickets still open, open
+   emergencies. An open emergency stands out and opens the call that has
+   waited longest.
+3. **This month**, named, bounded by `BUSINESS_TIMEZONE` and never by UTC —
+   charges created, money actually received, expenses recorded.
+4. **The position** — open balances (cumulative, all time, and marked so),
+   and the billing expected from the plans in force.
+
+The rules the owner fixed, which no later screen may bend:
+
+- **"Charges created" and "money received" are two numbers.** Never merged,
+  never one shown as the other. The first is the sum of the charges the
+  ledger holds for the window; the second is the sum of the payments ledger.
+- **An open balance is a position, not a flow.** It is cumulative over all
+  time and is never placed in a month's row without saying so.
+- **Every amount is before VAT.** `VAT_RATE` lives in the constants; where a
+  figure is with VAT — the open balance, which follows ERD.md §8's formula on
+  charge totals, and the gross of what was received — the screen says so
+  beside it. The net of a receipt is read from the charge it settled, never
+  divided out of the gross.
+- **No break-even and no cash-flow forecast.** No classification of costs has
+  been approved, so any such number would be invented. A classification may
+  be proposed to the owner; it is not implemented until approved.
+
+The counts are `GET /business-summary` — `count(*)` over statuses the state
+machines define, owner only under the matrix's one dashboard row — and the
+money is `GET /financial-dashboard` bounded to the month by the client. No
+permission is added and none is widened. The office and a senior technician
+keep the attention board ("what needs a person now").
+
+---
+
 ## Standing technical decisions
 
 These predate the post-freeze list and are load-bearing. Changing one is a

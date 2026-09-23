@@ -1,0 +1,148 @@
+import { businessDate } from '@argaman/business-rules';
+
+import { assertAuthorized } from '../authorization.ts';
+import { success } from '../http.ts';
+import type { RouteDefinition } from '../router.ts';
+
+/**
+ * The owner's home screen, the half of it that is not money.
+ *
+ * The owner asked (2026-09-23) for a landing screen that answers "how is the
+ * business" at a glance: how many customers and sites are active, what today
+ * holds, what is open. The money half of that screen already exists as
+ * `GET /financial-dashboard`, bounded to the month by the client; this is the
+ * rest, and it is counts only. Every number here is `count(*)` over a column
+ * the schema already carries, grouped by a status the state machines already
+ * define. Nothing is derived, averaged or compared with a target.
+ *
+ * It exists as an endpoint rather than as six list reads because the list
+ * endpoints answer with a page, and a page is a floor rather than a count.
+ * "Active sites: 200+" is not an answer to the owner's question.
+ *
+ * Owner only, through the matrix row that already names the owner's
+ * dashboard: `PERMISSION_MATRIX.md` grants "Financial Dashboard (R, VF)" to
+ * `owner_admin` alone. This is the read half of that same screen. No
+ * permission is added and none is widened: the office and the seniors land on
+ * the attention board they always had, and a customer user never reaches it.
+ */
+
+interface CountRow {
+  active_customers: string;
+  active_sites: string;
+  open_sos: string;
+}
+
+interface StatusCountRow {
+  status: string;
+  count: string;
+}
+
+interface OldestSosRow {
+  id: string;
+  site_id: string;
+  site_name: string;
+  status: string;
+  requested_at: Date;
+  arrival_target_at: Date;
+}
+
+const VISIT_STATUSES = ['scheduled', 'in_progress', 'completed', 'cancelled'] as const;
+/** The statuses in which a ticket is still somebody's work (STATE_MACHINES.md section 1). */
+const OPEN_TICKET_STATUSES = ['open', 'assigned_to_visit', 'in_progress'] as const;
+
+function countsByStatus<TStatus extends string>(
+  rows: readonly StatusCountRow[],
+  statuses: readonly TStatus[],
+): Record<TStatus, number> {
+  const result = {} as Record<TStatus, number>;
+  for (const status of statuses) {
+    result[status] = Number(rows.find((row) => row.status === status)?.count ?? '0');
+  }
+  return result;
+}
+
+export const businessSummaryRoute: RouteDefinition<never, never> = {
+  method: 'GET',
+  pattern: '/business-summary',
+  handle: async ({ context, database, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'financial_dashboard',
+      action: 'read',
+    });
+
+    const today = businessDate(context.now);
+
+    const [counts] = await database.query<CountRow>(
+      `select
+         (select count(*) from public.customers
+           where status = 'active' and deleted_at is null)::text as active_customers,
+         (select count(*) from public.sites
+           where status = 'active' and deleted_at is null)::text as active_sites,
+         (select count(*) from public.sos_requests
+           where status <> 'resolved' and deleted_at is null)::text as open_sos`,
+    );
+
+    // Today by the business calendar: a visit is scheduled on a date, not at
+    // an instant, so the comparison is date to date.
+    const visitRows = await database.query<StatusCountRow>(
+      `select status::text as status, count(*)::text as count
+         from public.visits
+        where scheduled_date = $1::date and deleted_at is null
+        group by status`,
+      [today],
+    );
+
+    const ticketRows = await database.query<StatusCountRow>(
+      `select status::text as status, count(*)::text as count
+         from public.tickets
+        where status::text = any($1::text[]) and deleted_at is null
+        group by status`,
+      [[...OPEN_TICKET_STATUSES]],
+    );
+
+    // The call that has been waiting longest is the one the tile opens: an
+    // emergency is answered by a person, not by a list.
+    const oldestRows = await database.query<OldestSosRow>(
+      `select s.id, s.site_id, si.name as site_name, s.status::text as status,
+              s.requested_at, s.arrival_target_at
+         from public.sos_requests s
+         join public.sites si on si.id = s.site_id
+        where s.status <> 'resolved' and s.deleted_at is null
+        order by s.requested_at asc, s.id asc
+        limit 1`,
+    );
+    const oldest = oldestRows[0];
+
+    return {
+      status: 200,
+      body: success(
+        {
+          as_of: today,
+          customers: { active: Number(counts?.active_customers ?? '0') },
+          sites: { active: Number(counts?.active_sites ?? '0') },
+          visits_today: countsByStatus(visitRows, VISIT_STATUSES),
+          tickets_open: countsByStatus(ticketRows, OPEN_TICKET_STATUSES),
+          sos_open: {
+            count: Number(counts?.open_sos ?? '0'),
+            oldest:
+              oldest === undefined
+                ? null
+                : {
+                    id: oldest.id,
+                    site_id: oldest.site_id,
+                    site_name: oldest.site_name,
+                    status: oldest.status,
+                    requested_at: oldest.requested_at.toISOString(),
+                    arrival_target_at: oldest.arrival_target_at.toISOString(),
+                  },
+          },
+        },
+        meta,
+      ),
+    };
+  },
+};
+
+export const businessSummaryRoutes = [businessSummaryRoute];
