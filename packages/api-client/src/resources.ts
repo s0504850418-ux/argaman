@@ -250,3 +250,109 @@ export async function assignVisit(
   );
   return response.data;
 }
+
+// ---------------------------------------------------------------------------
+// Customers, and writing sites (owner decision, 2026-09-23)
+// ---------------------------------------------------------------------------
+
+export interface CustomerSummary {
+  id: string;
+  name: string;
+  legal_name: string | null;
+  status: string;
+  notes: string | null;
+  site_count: number;
+  created_at: string;
+}
+
+export interface CustomerSiteSummary extends SiteSummary {
+  open_tickets: number;
+  next_visit_date: string | null;
+}
+
+export interface CustomerDetail extends CustomerSummary {
+  sites: CustomerSiteSummary[];
+}
+
+export interface ListCustomersParams {
+  status?: string | undefined;
+  cursor?: string | null | undefined;
+  limit?: number | undefined;
+}
+
+export async function listCustomers(
+  client: ApiClient,
+  params: ListCustomersParams = {},
+  options: RequestOptions = {},
+): Promise<ListResult<CustomerSummary>> {
+  const response = await client.get<{ items: CustomerSummary[] }>('/customers', {
+    ...options,
+    query: { ...params },
+  });
+  return { items: response.data.items, meta: response.meta };
+}
+
+export async function getCustomer(
+  client: ApiClient,
+  customerId: string,
+  options: RequestOptions = {},
+): Promise<CustomerDetail> {
+  const response = await client.get<CustomerDetail>(`/customers/${customerId}`, options);
+  return response.data;
+}
+
+export interface UpdateCustomerBody {
+  name?: string | null;
+  legal_name?: string | null;
+  notes?: string | null;
+}
+
+export async function updateCustomer(
+  client: ApiClient,
+  customerId: string,
+  body: UpdateCustomerBody,
+  options: RequestOptions = {},
+): Promise<CustomerSummary> {
+  const response = await client.patch<CustomerSummary>(`/customers/${customerId}`, body, options);
+  return response.data;
+}
+
+export interface CreateSiteBody {
+  /** Reuse an existing customer, or describe a new one below. */
+  customer_id?: string | null;
+  customer_name?: string | null;
+  legal_name?: string | null;
+  name: string;
+  address: string;
+  service_area?: string | null;
+  client_change_id?: string | null;
+}
+
+export async function createSite(
+  client: ApiClient,
+  body: CreateSiteBody,
+  options: RequestOptions = {},
+): Promise<SiteSummary & { created_customer: boolean }> {
+  const response = await client.post<SiteSummary & { created_customer: boolean }>(
+    '/sites',
+    body,
+    options,
+  );
+  return response.data;
+}
+
+export interface UpdateSiteBody {
+  name?: string | null;
+  address?: string | null;
+  service_area?: string | null;
+}
+
+export async function updateSite(
+  client: ApiClient,
+  siteId: string,
+  body: UpdateSiteBody,
+  options: RequestOptions = {},
+): Promise<SiteSummary> {
+  const response = await client.patch<SiteSummary>(`/sites/${siteId}`, body, options);
+  return response.data;
+}

@@ -1,9 +1,16 @@
 import { asBranded } from '@argaman/shared-types';
 import type { RequestContext, SiteId } from '@argaman/shared-types';
-import { listSitesQuerySchema } from '@argaman/shared-validation';
-import type { ListSitesQuery } from '@argaman/shared-validation';
+import {
+  createSiteSchema,
+  listSitesQuerySchema,
+  updateSiteSchema,
+} from '@argaman/shared-validation';
+import type { CreateSiteInput, ListSitesQuery, UpdateSiteInput } from '@argaman/shared-validation';
 
+import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { assertAuthorized } from '../authorization.ts';
+import { createSiteWithCustomer } from '../customer-service.ts';
+import type { SqlExecutor } from '../database.ts';
 import { success } from '../http.ts';
 import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isTechnicianAtSite, loadSite } from '../repositories.ts';
@@ -163,4 +170,113 @@ function serialiseSite(site: SiteListRow) {
   };
 }
 
-export const siteRoutes = [listSitesRoute, getSiteRoute];
+async function readSite(sql: SqlExecutor, siteId: string): Promise<SiteListRow> {
+  const rows = await sql.query<SiteListRow>(
+    `select s.id, s.customer_id, c.name as customer_name, s.name, s.address,
+            s.service_area, s.status::text as status, lower(s.name) as sort_name
+       from public.sites s
+       join public.customers c on c.id = s.customer_id
+      where s.id = $1 and s.deleted_at is null`,
+    [siteId],
+  );
+  return rows[0]!;
+}
+
+/**
+ * A customer and a site, without a lead.
+ *
+ * `sites` (C) in PERMISSION_MATRIX.md — management and the office. The same
+ * set-up conversion performs, through the same function, so the two doors
+ * cannot produce two kinds of customer. Idempotent: a retried request answers
+ * with what the first one made.
+ */
+export const createSiteRoute: RouteDefinition<CreateSiteInput, never> = {
+  method: 'POST',
+  pattern: '/sites',
+  bodySchema: createSiteSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'sites',
+      action: 'create',
+    });
+
+    const outcome = await database.transaction((tx) =>
+      createSiteWithCustomer(tx, context, {
+        customerId: body.customer_id ?? null,
+        customerName: body.customer_name,
+        legalName: body.legal_name,
+        siteName: body.name,
+        address: body.address,
+        serviceArea: body.service_area,
+        origin: {},
+      }),
+    );
+
+    const site = await readSite(database, outcome.siteId);
+
+    return {
+      status: 201,
+      body: success({ ...serialiseSite(site), created_customer: outcome.createdCustomer }, meta),
+    };
+  },
+};
+
+/**
+ * The non-financial fields of a site: name, address, service area.
+ *
+ * `sites` (U). The office is limited to non-financial fields and these are
+ * that list (`SITE_NON_FINANCIAL_COLUMNS`); management edits the same three
+ * here and moves status through the freeze and cancel actions, not this one.
+ */
+export const updateSiteRoute: RouteDefinition<UpdateSiteInput, never> = {
+  method: 'PATCH',
+  pattern: '/sites/:id',
+  bodySchema: updateSiteSchema,
+  handle: async ({ context, database, body, params, meta }) => {
+    const siteId = params['id']!;
+    await loadSite(database, siteId);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'sites',
+      action: 'update',
+      siteId: asBranded<SiteId>(siteId),
+    });
+
+    const before = await readSite(database, siteId);
+
+    const updated = await database.transaction(async (tx) => {
+      await tx.query(
+        `update public.sites
+            set name = coalesce($2, name),
+                address = coalesce($3, address),
+                service_area = coalesce($4, service_area)
+          where id = $1`,
+        [siteId, body.name, body.address, body.service_area],
+      );
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.SITE_UPDATED,
+        entityType: 'sites',
+        entityId: siteId,
+        siteId: asBranded<SiteId>(siteId),
+        previousValue: {
+          name: before.name,
+          address: before.address,
+          service_area: before.service_area,
+        },
+        newValue: body,
+      });
+
+      return readSite(tx, siteId);
+    });
+
+    return { status: 200, body: success(serialiseSite(updated), meta) };
+  },
+};
+
+export const siteRoutes = [listSitesRoute, getSiteRoute, createSiteRoute, updateSiteRoute];
