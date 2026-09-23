@@ -29,12 +29,17 @@ export default function StaffLayout() {
         <Stack.Screen name="customers/index" options={{ title: 'לקוחות ואתרים' }} />
         <Stack.Screen name="customers/[siteId]" options={{ title: 'כרטיס האתר' }} />
         <Stack.Screen name="customers/c/[customerId]" options={{ title: 'כרטיס הלקוח' }} />
+        <Stack.Screen name="plans/[siteId]" options={{ title: 'מסלול האתר' }} />
+        <Stack.Screen name="customer-users/index" options={{ title: 'משתמשי לקוח' }} />
+        <Stack.Screen name="employees/index" options={{ title: 'צוות' }} />
 
         <Stack.Screen name="finance/index" options={{ title: 'כספים' }} />
         <Stack.Screen name="finance/sites/[siteId]/index" options={{ title: 'חיובי האתר' }} />
         <Stack.Screen name="finance/sites/[siteId]/[chargeId]" options={{ title: 'חיוב' }} />
 
         <Stack.Screen name="expenses/index" options={{ title: 'הוצאות' }} />
+        <Stack.Screen name="expenses/imports/index" options={{ title: 'ייבוא הוצאות' }} />
+        <Stack.Screen name="expenses/imports/[id]" options={{ title: 'קובץ ייבוא' }} />
 
         <Stack.Screen name="sos/index" options={{ title: 'קריאות חירום' }} />
         <Stack.Screen name="sos/new" options={{ title: 'פתיחת קריאת חירום' }} />
@@ -46,6 +51,18 @@ export default function StaffLayout() {
 
         <Stack.Screen name="approvals/index" options={{ title: 'אישורי חריגת זמן' }} />
         <Stack.Screen name="approvals/[id]" options={{ title: 'חריגת זמן' }} />
+
+        <Stack.Screen name="crm/index" options={{ title: 'לידים' }} />
+        <Stack.Screen name="crm/leads/index" options={{ title: 'רשימת הלידים' }} />
+        <Stack.Screen name="crm/leads/[id]/index" options={{ title: 'ליד' }} />
+        <Stack.Screen name="crm/leads/[id]/convert" options={{ title: 'הפיכה ללקוח' }} />
+        <Stack.Screen name="crm/import/index" options={{ title: 'ייבוא לידים' }} />
+        <Stack.Screen name="crm/import/[id]" options={{ title: 'קובץ ייבוא לידים' }} />
+
+        <Stack.Screen name="checklists/index" options={{ title: 'רשימות בדיקה' }} />
+        <Stack.Screen name="audit/index" options={{ title: 'יומן פעולות' }} />
+        <Stack.Screen name="reconciliation/index" options={{ title: 'עבודה שלא סונכרנה' }} />
+        <Stack.Screen name="search/index" options={{ title: 'חיפוש' }} />
       </Stack>
     </SurfaceGate>
   );

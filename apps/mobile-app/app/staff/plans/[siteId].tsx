@@ -1,0 +1,412 @@
+import { useCallback, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ScrollView, StyleSheet, Text } from 'react-native';
+
+import { changeSitePlan, freezeSitePlan, getSite, getSitePlan } from '@argaman/api-client';
+import type { PlanChangeResult, SitePlan, SitePlanHistory, SiteSummary } from '@argaman/api-client';
+import { isValidIsoDate } from '@argaman/business-rules';
+import {
+  Button,
+  Card,
+  Chip,
+  Empty,
+  Field,
+  Row,
+  formatIsoDate,
+  formatMoney,
+  useAsync,
+  useSession,
+} from '@argaman/mobile-core';
+import {
+  PLAN_TYPES,
+  PLAN_TYPE_LABELS,
+  SOS_HOURLY_RATE_OPTIONS,
+  labelFor,
+} from '@argaman/shared-types';
+import type { PlanType } from '@argaman/shared-types';
+
+import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import type { ActionState } from '@/lib/staff';
+import { optional, orDash, useAction } from '@/lib/staff';
+
+/**
+ * The plan of one site, and the two ways it may move: the web's
+ * `/plans/[siteId]`, on the phone (DECISIONS.md section 18).
+ *
+ * Neither form decides anything. A change is upgrade-only and takes thirty
+ * days' notice; a freeze has its own price rule and its own minimum; a site
+ * holds one plan at a time (DECISIONS.md section 14). All of that lives in
+ * `business-rules/plans.ts` and is enforced by the API, which also rewrites
+ * the visits already generated for the version being replaced and reports how
+ * many it withdrew and created. The screen's job is to collect the figures and
+ * show the answer, including the refusal when there is one.
+ *
+ * Money is a decimal string from the field to the API. Nothing here
+ * multiplies, halves or rounds a price: the freeze's default of half the
+ * current price is computed by the server, which is why the field may simply
+ * be left empty.
+ */
+interface PlanPage {
+  site: SiteSummary;
+  plan: SitePlanHistory;
+}
+
+export default function StaffPlanScreen() {
+  return (
+    <OwnerOnly>
+      <PlanDetail />
+    </OwnerOnly>
+  );
+}
+
+function PlanDetail() {
+  const { api } = useSession();
+  const { siteId } = useLocalSearchParams<{ siteId: string }>();
+
+  const load = useCallback(async (): Promise<PlanPage> => {
+    const [site, plan] = await Promise.all([getSite(api, siteId), getSitePlan(api, siteId)]);
+    return { site, plan };
+  }, [api, siteId]);
+  const state = useAsync(load, [api, siteId]);
+
+  // The two actions live above the loader on purpose. A successful change
+  // re-reads the plan, and the re-read unmounts the body; the confirmation,
+  // with how many visits were withdrawn and created, has to outlive that, as
+  // the web's does by carrying the counts through its redirect.
+  const change = useAction();
+  const freeze = useAction();
+
+  return (
+    <Loaded state={state} notFound="האתר לא נמצא.">
+      {(page) => <PlanBody page={page} reload={state.reload} change={change} freeze={freeze} />}
+    </Loaded>
+  );
+}
+
+/** A count typed into a field, or null when it is not a whole number. Never used for money. */
+function wholeNumber(value: string): number | null {
+  const trimmed = value.trim();
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : null;
+}
+
+function countOrDash(value: number | null): string {
+  return value === null ? '—' : String(value);
+}
+
+/** The web's confirmation line, with the two counts the API reports. */
+function outcomeLine(result: PlanChangeResult): string {
+  return `המסלול עודכן. בוטלו ${String(result.visits_withdrawn)} ביקורים עתידיים ונוצרו ${String(result.visits_created)} חדשים.`;
+}
+
+function PlanBody({
+  page,
+  reload,
+  change,
+  freeze,
+}: {
+  page: PlanPage;
+  reload: () => void;
+  change: ActionState;
+  freeze: ActionState;
+}) {
+  const router = useRouter();
+  const { site, plan } = page;
+  const current = plan.current;
+
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.heading}>מסלול · {site.name}</Text>
+      <Text style={styles.hint}>
+        {site.customer_name} · {site.address}
+      </Text>
+      <Button
+        label="חזרה לכרטיס האתר"
+        tone="secondary"
+        onPress={() => router.push(`/staff/customers/${site.id}`)}
+      />
+      <Button
+        label="הביקורים של האתר"
+        tone="secondary"
+        onPress={() => router.push(`/staff/visits?site_id=${site.id}`)}
+      />
+
+      <Heading title="המסלול בתוקף" />
+      {current === null ? (
+        <Card>
+          <Text style={styles.hint}>לאתר זה אין מסלול בתוקף.</Text>
+        </Card>
+      ) : (
+        <Card>
+          <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, current.plan_type)} />
+          <Row label="ביקורים בחודש" value={String(current.visits_per_month)} />
+          <Row label="שעות לביקור" value={current.hours_per_visit} />
+          <Row label="מחיר חודשי" value={formatMoney(current.monthly_price)} />
+          <Row
+            label="קריאת חירום לשעה"
+            value={
+              current.sos_hourly_rate === null
+                ? 'לא הוגדר — קריאת חירום לא תחויב'
+                : formatMoney(current.sos_hourly_rate)
+            }
+          />
+          <Row label="בתוקף מ־" value={formatIsoDate(current.valid_from)} />
+          <Row label="מינימום ביקורים" value={countOrDash(current.min_visits_guaranteed)} />
+          <Row label="הערות הנחה" value={orDash(current.discount_notes)} />
+        </Card>
+      )}
+
+      <Heading title="שינוי המסלול" />
+      <ChangeForm siteId={site.id} current={current} action={change} onDone={reload} />
+      <FreezeForm siteId={site.id} action={freeze} onDone={reload} />
+
+      <Heading title="היסטוריית המסלולים" description="כל גרסה נשמרת; מסלול לעולם אינו נדרס." />
+      {plan.history.length === 0 ? (
+        <Empty label="לא נרשמו גרסאות מסלול." />
+      ) : (
+        plan.history.map((version) => <VersionCard key={version.id} version={version} />)
+      )}
+    </ScrollView>
+  );
+}
+
+/** One row of the web's history table. */
+function VersionCard({ version }: { version: SitePlan }) {
+  return (
+    <Card>
+      <Row label="בתוקף מ־" value={formatIsoDate(version.valid_from)} />
+      <Row
+        label="בתוקף עד"
+        value={version.valid_to === null ? 'בתוקף כעת' : formatIsoDate(version.valid_to)}
+      />
+      <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, version.plan_type)} />
+      <Row label="ביקורים בחודש" value={String(version.visits_per_month)} />
+      <Row label="שעות לביקור" value={version.hours_per_visit} />
+      <Row label="מחיר חודשי" value={formatMoney(version.monthly_price)} />
+      <Row label="קריאת חירום לשעה" value={formatMoney(version.sos_hourly_rate)} />
+      <Row label="סיבה" value={orDash(version.change_reason)} />
+    </Card>
+  );
+}
+
+/**
+ * A new version of the plan. The fields start from the version in force, as
+ * the web's do, so an upgrade is an edit of one or two figures rather than a
+ * retyping of all of them.
+ */
+function ChangeForm({
+  siteId,
+  current,
+  action,
+  onDone,
+}: {
+  siteId: string;
+  current: SitePlan | null;
+  action: ActionState;
+  onDone: () => void;
+}) {
+  const { api } = useSession();
+  const [planType, setPlanType] = useState<PlanType>(current?.plan_type ?? 'standard');
+  const [visits, setVisits] = useState(current === null ? '' : String(current.visits_per_month));
+  const [hours, setHours] = useState(current?.hours_per_visit ?? '');
+  const [price, setPrice] = useState(current?.monthly_price ?? '');
+  const [sosRate, setSosRate] = useState(current?.sos_hourly_rate ?? '');
+  const [minVisits, setMinVisits] = useState(
+    current?.min_visits_guaranteed == null ? '' : String(current.min_visits_guaranteed),
+  );
+  const [validFrom, setValidFrom] = useState('');
+  const [discountNotes, setDiscountNotes] = useState('');
+  const [changeReason, setChangeReason] = useState('');
+
+  const visitsCount = wholeNumber(visits);
+  const minVisitsCount = wholeNumber(minVisits);
+  const canSubmit =
+    visitsCount !== null &&
+    hours.trim() !== '' &&
+    price.trim() !== '' &&
+    (minVisits.trim() === '' || minVisitsCount !== null) &&
+    isValidIsoDate(validFrom.trim());
+
+  const submit = () => {
+    if (visitsCount === null) return;
+    action.run(async () => {
+      const result = await changeSitePlan(api, siteId, {
+        plan_type: planType,
+        visits_per_month: visitsCount,
+        hours_per_visit: hours.trim(),
+        monthly_price: price.trim(),
+        sos_hourly_rate: optional(sosRate),
+        min_visits_guaranteed: minVisitsCount,
+        discount_notes: optional(discountNotes),
+        valid_from: validFrom.trim(),
+        change_reason: optional(changeReason),
+      });
+      onDone();
+      return outcomeLine(result);
+    });
+  };
+
+  return (
+    <FormCard
+      title="גרסת מסלול חדשה"
+      description="שדרוג בלבד, עם הודעה מראש. הכללים נאכפים בשרת, והביקורים העתידיים של הגרסה המוחלפת נכתבים מחדש."
+      action={action}
+      submitLabel="החלת המסלול"
+      onSubmit={submit}
+      disabled={!canSubmit}
+    >
+      <Text style={styles.fieldLabel}>סוג המסלול</Text>
+      <FilterRow>
+        {PLAN_TYPES.map((value) => (
+          <Chip
+            key={value}
+            label={PLAN_TYPE_LABELS[value]}
+            active={planType === value}
+            disabled={action.busy}
+            onPress={() => setPlanType(value)}
+          />
+        ))}
+      </FilterRow>
+      <Field
+        label="ביקורים בחודש"
+        value={visits}
+        onChangeText={setVisits}
+        keyboardType="number-pad"
+        editable={!action.busy}
+      />
+      <Field
+        label="שעות לביקור (מספר עשרוני, למשל 3.00)"
+        value={hours}
+        onChangeText={setHours}
+        keyboardType="decimal-pad"
+        editable={!action.busy}
+      />
+      <Field
+        label="מחיר חודשי (מספר עשרוני בשקלים, למשל 4200.00)"
+        value={price}
+        onChangeText={setPrice}
+        keyboardType="decimal-pad"
+        editable={!action.busy}
+      />
+      <Field
+        label="קריאת חירום לשעה"
+        value={sosRate}
+        onChangeText={setSosRate}
+        keyboardType="decimal-pad"
+        editable={!action.busy}
+      />
+      <Text style={styles.hint}>
+        {`התעריפים בשימוש: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. החיוב יחסי לזמן בפועל — חצי שעה היא חצי מהתעריף, ללא עיגול וללא חיוב מינימום — לפי גרסת המסלול שבתוקף ביום פתיחת הקריאה. ריק = קריאת חירום במסלול זה לא תחויב, ותדווח בהרצת החיובים כחסרת תעריף.`}
+      </Text>
+      <Field
+        label="מינימום ביקורים מובטח"
+        value={minVisits}
+        onChangeText={setMinVisits}
+        keyboardType="number-pad"
+        editable={!action.busy}
+      />
+      <Field
+        label="בתוקף מתאריך (YYYY-MM-DD)"
+        value={validFrom}
+        onChangeText={setValidFrom}
+        editable={!action.busy}
+      />
+      <Field
+        label="הערות הנחה"
+        value={discountNotes}
+        onChangeText={setDiscountNotes}
+        multiline
+        editable={!action.busy}
+      />
+      <Field
+        label="סיבת השינוי"
+        value={changeReason}
+        onChangeText={setChangeReason}
+        multiline
+        editable={!action.busy}
+      />
+    </FormCard>
+  );
+}
+
+/**
+ * A freeze. The price is left empty on purpose: the server takes half the
+ * current price, and the interface must not compute that itself.
+ */
+function FreezeForm({
+  siteId,
+  action,
+  onDone,
+}: {
+  siteId: string;
+  action: ActionState;
+  onDone: () => void;
+}) {
+  const { api } = useSession();
+  const [validFrom, setValidFrom] = useState('');
+  const [price, setPrice] = useState('');
+  const [minVisits, setMinVisits] = useState('');
+  const [changeReason, setChangeReason] = useState('');
+
+  const minVisitsCount = wholeNumber(minVisits);
+  const canSubmit =
+    isValidIsoDate(validFrom.trim()) && (minVisits.trim() === '' || minVisitsCount !== null);
+
+  const submit = () => {
+    action.run(async () => {
+      const result = await freezeSitePlan(api, siteId, {
+        valid_from: validFrom.trim(),
+        monthly_price: optional(price),
+        min_visits_guaranteed: minVisitsCount,
+        change_reason: optional(changeReason),
+      });
+      onDone();
+      return outcomeLine(result);
+    });
+  };
+
+  return (
+    <FormCard
+      title="הקפאת המסלול"
+      description="השאירו את המחיר ריק כדי לקחת את ברירת המחדל שהשרת מחשב מהמחיר הנוכחי. אין לחשב אותה כאן."
+      action={action}
+      submitLabel="הקפאה"
+      onSubmit={submit}
+      disabled={!canSubmit}
+    >
+      <Field
+        label="בתוקף מתאריך (YYYY-MM-DD)"
+        value={validFrom}
+        onChangeText={setValidFrom}
+        editable={!action.busy}
+      />
+      <Field
+        label="מחיר חודשי בהקפאה (ריק = ברירת המחדל שהשרת קובע)"
+        value={price}
+        onChangeText={setPrice}
+        keyboardType="decimal-pad"
+        editable={!action.busy}
+      />
+      <Field
+        label="מינימום ביקורים בהקפאה (ריק = ברירת המחדל)"
+        value={minVisits}
+        onChangeText={setMinVisits}
+        keyboardType="number-pad"
+        editable={!action.busy}
+      />
+      <Field
+        label="סיבת ההקפאה"
+        value={changeReason}
+        onChangeText={setChangeReason}
+        multiline
+        editable={!action.busy}
+      />
+    </FormCard>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
+  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  fieldLabel: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+});

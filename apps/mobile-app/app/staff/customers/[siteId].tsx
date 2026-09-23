@@ -46,8 +46,8 @@ import { optional, orDash, useAction } from '@/lib/staff';
 /**
  * One site: its plan, its schedule pattern, the staff notes about it, the
  * customer people who may see it, and the way into its visits, tickets and
- * charges. Changing or freezing a plan is a web screen: both carry rules that
- * belong beside the schedule they move, and the phone says so.
+ * charges. Changing or freezing the plan is its own screen, as on the web
+ * (`/staff/plans/[siteId]`), reached from the plan section below.
  */
 interface SitePage {
   site: SiteSummary;
@@ -155,6 +155,11 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
       />
 
       <PlanSection plan={plan} />
+      <Button
+        label="מסלול האתר, שינוי והקפאה"
+        tone="secondary"
+        onPress={() => router.push(`/staff/plans/${site.id}`)}
+      />
 
       <Heading
         title="הערות פנימיות"
@@ -252,7 +257,7 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
     <>
       <SectionTitle>המסלול</SectionTitle>
       {current === null ? (
-        <Note>לאתר אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה נעשים בממשק הניהול במחשב.</Note>
+        <Note>לאתר אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה — במסך המסלול, בכפתור שמתחת.</Note>
       ) : (
         <Card>
           <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, current.plan_type)} />
@@ -269,7 +274,7 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
           <Row label="בתוקף מ־" value={formatIsoDate(current.valid_from)} />
           <Row label="הערות הנחה" value={orDash(current.discount_notes)} />
           <Text style={styles.hint}>
-            שינוי מסלול והקפאה נעשים בממשק הניהול במחשב, לצד לוח הביקורים שהם משנים.
+            שינוי מסלול והקפאה — במסך המסלול, בכפתור שמתחת; הביקורים שהם משנים בלוח הביקורים.
           </Text>
         </Card>
       )}

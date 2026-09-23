@@ -320,6 +320,7 @@ function OwnerHome() {
       )}
 
       <SectionTitle>כל האזורים</SectionTitle>
+      <Button label="חיפוש" tone="secondary" onPress={() => router.push('/staff/search')} />
       <Button label="קריאות" tone="secondary" onPress={() => router.push('/staff/tickets')} />
       <Button label="לוח ביקורים" tone="secondary" onPress={() => router.push('/staff/visits')} />
       <Button
@@ -335,6 +336,34 @@ function OwnerHome() {
         label="אישורי חריגת זמן"
         tone="secondary"
         onPress={() => router.push('/staff/approvals')}
+      />
+      <Button label="לידים" tone="secondary" onPress={() => router.push('/staff/crm')} />
+      <Button
+        label="ייבוא לידים"
+        tone="secondary"
+        onPress={() => router.push('/staff/crm/import')}
+      />
+      <Button
+        label="משתמשי לקוח"
+        tone="secondary"
+        onPress={() => router.push('/staff/customer-users')}
+      />
+      <Button
+        label="ייבוא הוצאות"
+        tone="secondary"
+        onPress={() => router.push('/staff/expenses/imports')}
+      />
+      <Button
+        label="רשימות בדיקה"
+        tone="secondary"
+        onPress={() => router.push('/staff/checklists')}
+      />
+      <Button label="צוות" tone="secondary" onPress={() => router.push('/staff/employees')} />
+      <Button label="יומן פעולות" tone="secondary" onPress={() => router.push('/staff/audit')} />
+      <Button
+        label="עבודה שלא סונכרנה"
+        tone="secondary"
+        onPress={() => router.push('/staff/reconciliation')}
       />
 
       <Button label="יציאה" tone="secondary" onPress={confirmSignOut} />
