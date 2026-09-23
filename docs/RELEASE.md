@@ -132,11 +132,16 @@ and what is not:
   `apps/mobile-app/google-services.json`, which is in the repository: it is the
   public Firebase client configuration, and EAS needs it to build push into the
   Android binary.
-- **TODO (owner, once the Expo account exists): run `eas init` in
-  `apps/mobile-app`.** It writes `extra.eas.projectId` into `app.json`, which
-  is what `getExpoPushTokenAsync` needs. Until then the app logs
+- **TODO (owner): run `eas init` in `apps/mobile-app` with the `argaman-il`
+  Expo account** (`npx eas-cli login`, then `npx eas-cli init`, then commit the
+  `app.json` it changes). It writes `extra.eas.projectId`, which is what
+  `getExpoPushTokenAsync` needs. Until then the app logs
   `[push] {"event":"skipped","reason":"no_project_id"}` once per launch and
   registers nothing; nothing else is affected. The id is not invented here.
+  The first internal build is then `npx eas-cli build -p android --profile
+  preview`; the Expo connector of the assistant cannot do this until its user
+  is a member of the `argaman-il` organisation (expo.dev → Organization →
+  Members).
 
 ### 3.2 Signing
 

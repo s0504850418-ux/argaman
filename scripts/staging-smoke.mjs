@@ -322,8 +322,11 @@ if (anySite !== null) {
       });
     }
     await expectStatus(t, 'owner', 'PATCH', `/tickets/${bareId}/status`, 422, { status: 'done' });
-    await expectStatus(t, 'owner', 'POST', `/tickets/${bareId}/cancel`, 200, {
-      reason: 'בדיקה אוטומטית',
+    // Tidy up: a ticket in progress cannot be cancelled (STATE_MACHINES.md
+    // section 1), so it is closed as incomplete, with the reason the rule asks.
+    await expectStatus(t, 'owner', 'PATCH', `/tickets/${bareId}/status`, 200, {
+      status: 'incomplete',
+      incomplete_reason: 'בדיקה אוטומטית — נפתחה בלי תמונה כדי להוכיח את הסירוב',
     });
   }
 }
