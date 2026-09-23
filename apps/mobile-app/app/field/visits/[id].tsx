@@ -25,6 +25,7 @@ import {
 } from '@argaman/mobile-core';
 import { RaiseOverage } from '@/components/raise-overage';
 import { SyncBanner } from '@/components/sync-banner';
+import { VisitChecklists } from '@/components/visit-checklists';
 import { useOffline } from '@/lib/offline';
 
 import {
@@ -188,6 +189,8 @@ export default function VisitScreen() {
           </Card>
         ))
       )}
+
+      <VisitChecklists visitId={visit.id} />
 
       {/* A technician reads only visits they are assigned to, so this one is theirs. */}
       <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />

@@ -1,0 +1,324 @@
+import { useCallback, useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { listChecklistTemplates, listVisitChecklists } from '@argaman/api-client';
+import type { ChecklistInstance, ChecklistTemplate } from '@argaman/api-client';
+import {
+  Button,
+  CHECKLIST_RESULT_LABELS,
+  CHECKLIST_UNCHECKED_LABEL,
+  Card,
+  Chip,
+  ErrorPanel,
+  Field,
+  Loading,
+  SectionTitle,
+  checklistEntityId,
+  displayMessage,
+  errorReference,
+  formatInstant,
+  mergeChecklistRows,
+  newClientChangeId,
+  openedTemplateIds,
+  useAsync,
+  useSession,
+} from '@argaman/mobile-core';
+import type { ChecklistEntry, ChecklistRowView } from '@argaman/mobile-core';
+import { CHECKLIST_ITEM_RESULTS } from '@argaman/shared-types';
+import type { ChecklistItemResult } from '@argaman/shared-types';
+import { useOffline } from '@/lib/offline';
+
+/** One partial write: only the items touched, each with its note settled. */
+type ChecklistWrite = Record<string, { result: ChecklistItemResult; note: string | null }>;
+
+/**
+ * The checklists on one visit, filled in one item at a time.
+ *
+ * Every change is queued on its own as a partial write — only the item that
+ * was touched — so a technician who marks six items and then loses the signal
+ * has six items saved rather than none. What is shown is the server's record
+ * with the unsent queue laid over it (`mergeChecklistRows`), the same way the
+ * visit's status buttons are queued and shown.
+ *
+ * Nothing here gates the visit: a checklist is a record of the work, not a
+ * condition of closing it.
+ */
+export function VisitChecklists({ visitId }: { visitId: string }) {
+  const { api } = useSession();
+  const { engine, changes, syncNow, refresh } = useOffline();
+
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionReference, setActionReference] = useState<string | null>(null);
+  // Templates opened on this screen that no write has created yet.
+  const [openedLocally, setOpenedLocally] = useState<string[]>([]);
+
+  const load = useCallback(
+    () => Promise.all([listChecklistTemplates(api), listVisitChecklists(api, visitId)]),
+    [api, visitId],
+  );
+  const state = useAsync(load, [api, visitId]);
+  const reload = state.reload;
+
+  // This visit's unsent checklist writes, oldest first: the order they were
+  // made in, which is the order the server will apply them in.
+  const queuedForVisit = useMemo(
+    () =>
+      changes
+        .filter((change) => change.entity === 'checklist')
+        .filter((change) => change.entityId.startsWith(`${visitId}/`))
+        .sort((a, b) => a.sequence - b.sequence),
+    [changes, visitId],
+  );
+
+  const queue = useCallback(
+    async (
+      template: ChecklistTemplate,
+      instance: ChecklistInstance | undefined,
+      results: ChecklistWrite,
+      completed: boolean,
+    ) => {
+      if (engine === null) return;
+      setActionError(null);
+      setActionReference(null);
+      try {
+        await engine.queueChange({
+          entity: 'checklist',
+          entityId: checklistEntityId(visitId, template.id),
+          operation: { kind: 'checklist_results', templateId: template.id, results, completed },
+          // Zero when the row does not exist yet: the first write creates it.
+          localBaseVersion: instance?.version ?? 0,
+          clientChangeId: newClientChangeId(),
+        });
+        await refresh();
+
+        const report = await syncNow();
+        if (report !== null && report.conflicted + report.rejected > 0) {
+          setActionError('העדכון לא התקבל. פרטים במסך הסנכרון.');
+        }
+        reload();
+      } catch (thrown: unknown) {
+        setActionError(displayMessage(thrown));
+        setActionReference(errorReference(thrown));
+      }
+    },
+    [engine, visitId, refresh, syncNow, reload],
+  );
+
+  if (state.loading) return <Loading label="טוען רשימות בדיקה…" />;
+  if (state.error !== null || state.data === null) {
+    return (
+      <ErrorPanel
+        message={state.error ?? 'רשימות הבדיקה לא נטענו.'}
+        reference={state.errorReference}
+        onRetry={state.reload}
+      />
+    );
+  }
+
+  const [templates, instances] = state.data;
+  const templateById = new Map(templates.map((template) => [template.id, template]));
+  const instanceByTemplate = new Map(instances.map((instance) => [instance.template_id, instance]));
+
+  const opened = openedTemplateIds({
+    visitId,
+    instanceTemplateIds: [...instances.map((instance) => instance.template_id), ...openedLocally],
+    queuedEntityIds: queuedForVisit.map((change) => change.entityId),
+  });
+  const openedSet = new Set(opened);
+  const available = templates.filter(
+    (template) => template.is_active && !openedSet.has(template.id),
+  );
+
+  return (
+    <View style={styles.section}>
+      <SectionTitle>רשימות בדיקה</SectionTitle>
+
+      {actionError === null ? null : (
+        <ErrorPanel message={actionError} reference={actionReference} />
+      )}
+
+      {engine === null ? (
+        <Text style={styles.hint}>רשימות הבדיקה זמינות לאחר שהמאגר המקומי נפתח.</Text>
+      ) : null}
+
+      {available.length === 0 && opened.length === 0 ? (
+        <Text style={styles.hint}>אין רשימות בדיקה פעילות.</Text>
+      ) : null}
+
+      {available.length === 0 ? null : (
+        <View style={styles.picker}>
+          <Text style={styles.hint}>פתיחת רשימה בביקור זה:</Text>
+          <View style={styles.chips}>
+            {available.map((template) => (
+              <Chip
+                key={template.id}
+                label={template.name}
+                active={false}
+                role="button"
+                disabled={engine === null}
+                onPress={() => setOpenedLocally((current) => [...current, template.id])}
+              />
+            ))}
+          </View>
+        </View>
+      )}
+
+      {opened.map((templateId) => {
+        const template = templateById.get(templateId);
+        const instance = instanceByTemplate.get(templateId);
+        if (template === undefined) {
+          // An instance whose template is not in the list: readable by name,
+          // and the items cannot be rendered without their labels.
+          return (
+            <Card key={templateId}>
+              <Text style={styles.templateName}>{instance?.template_name ?? 'רשימת בדיקה'}</Text>
+              <Text style={styles.hint}>פרטי התבנית אינם זמינים כרגע.</Text>
+            </Card>
+          );
+        }
+        return (
+          <ChecklistCard
+            key={templateId}
+            template={template}
+            instance={instance}
+            queued={queuedForVisit
+              .filter((change) => change.entityId === checklistEntityId(visitId, templateId))
+              .map((change) =>
+                change.operation.kind === 'checklist_results' ? change.operation.results : {},
+              )}
+            disabled={engine === null}
+            onChange={(results) => void queue(template, instance, results, false)}
+            onComplete={() => void queue(template, instance, {}, true)}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+function ChecklistCard({
+  template,
+  instance,
+  queued,
+  disabled,
+  onChange,
+  onComplete,
+}: {
+  template: ChecklistTemplate;
+  instance: ChecklistInstance | undefined;
+  queued: readonly Readonly<Record<string, ChecklistEntry>>[];
+  disabled: boolean;
+  onChange: (results: ChecklistWrite) => void;
+  onComplete: () => void;
+}) {
+  const rows = mergeChecklistRows({
+    items: template.items,
+    serverResults: instance?.results ?? null,
+    queued,
+  });
+  const everyItemChecked = rows.every((row) => row.result !== null);
+  const completedAt = instance?.completed_at ?? null;
+
+  return (
+    <Card>
+      <Text style={styles.templateName}>{template.name}</Text>
+      {completedAt === null ? null : (
+        <Text style={styles.hint}>הושלמה ב-{formatInstant(completedAt)}</Text>
+      )}
+
+      {rows.map((row) => (
+        <ChecklistRow
+          key={row.key}
+          row={row}
+          disabled={disabled}
+          onResult={(result) => onChange({ [row.key]: { result, note: row.note } })}
+          onNote={(note) => {
+            if (row.result === null) return;
+            onChange({ [row.key]: { result: row.result, note: note === '' ? null : note } });
+          }}
+        />
+      ))}
+
+      {completedAt !== null || !everyItemChecked ? null : (
+        <Button
+          label="סימון הרשימה כהושלמה"
+          tone="secondary"
+          onPress={onComplete}
+          disabled={disabled}
+        />
+      )}
+    </Card>
+  );
+}
+
+function ChecklistRow({
+  row,
+  disabled,
+  onResult,
+  onNote,
+}: {
+  row: ChecklistRowView;
+  disabled: boolean;
+  onResult: (result: ChecklistItemResult) => void;
+  onNote: (note: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const noteShown = draft ?? row.note ?? '';
+  const noteDirty = draft !== null && draft !== (row.note ?? '');
+
+  const saveNote = () => {
+    if (!noteDirty || draft === null) return;
+    onNote(draft.trim());
+    setDraft(null);
+  };
+
+  return (
+    <View style={styles.row}>
+      <View style={styles.rowHeader}>
+        <Text style={styles.itemLabel}>{row.label}</Text>
+        <Text style={styles.itemState}>
+          {row.result === null ? CHECKLIST_UNCHECKED_LABEL : CHECKLIST_RESULT_LABELS[row.result]}
+          {row.pending ? ' · ממתין לסנכרון' : ''}
+        </Text>
+      </View>
+      <View style={styles.chips}>
+        {CHECKLIST_ITEM_RESULTS.map((result) => (
+          <Chip
+            key={result}
+            label={CHECKLIST_RESULT_LABELS[result]}
+            active={row.result === result}
+            disabled={disabled}
+            onPress={() => {
+              if (row.result !== result) onResult(result);
+            }}
+          />
+        ))}
+      </View>
+      {row.result === null ? null : (
+        <>
+          <Field
+            label="הערה (לא חובה)"
+            value={noteShown}
+            onChangeText={setDraft}
+            editable={!disabled}
+            maxLength={500}
+            onSubmitEditing={saveNote}
+          />
+          {noteDirty ? <Button label="שמירת ההערה" tone="secondary" onPress={saveNote} /> : null}
+        </>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { gap: 10 },
+  picker: { gap: 6 },
+  chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
+  templateName: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
+  row: { gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#e9e5ef' },
+  rowHeader: { flexDirection: 'row-reverse', justifyContent: 'space-between', gap: 8 },
+  itemLabel: { fontSize: 15, textAlign: 'right', flexShrink: 1 },
+  itemState: { fontSize: 13, textAlign: 'left', opacity: 0.7 },
+  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+});
