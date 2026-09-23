@@ -1,3 +1,4 @@
+import type { CurrentActor } from '@argaman/api-client';
 import type { EmployeeRole, PermissionResource } from '@argaman/shared-types';
 
 /**
@@ -103,4 +104,27 @@ export function navigationFor(role: EmployeeRole | undefined): NavGroup[] {
     title: group.title,
     items: group.items.filter((item) => item.roles.includes(role)),
   })).filter((group) => group.items.length > 0);
+}
+
+/** Where the staff shell sends somebody it cannot place: the office's first screen. */
+const STAFF_LANDING = '/dashboard';
+
+/**
+ * The first screen after signing in.
+ *
+ * A customer lands in the portal (DECISIONS.md section 19). An employee lands
+ * on the first screen their navigation offers, which is the dashboard for the
+ * office, management and a senior technician, and the ticket list for a
+ * technician — the dashboard is not in a technician's navigation, so sending
+ * them there would show a screen made of refusals and the way out of it.
+ *
+ * Derived from the navigation rather than listed again, so a role's landing
+ * screen cannot drift from the screens that role is offered. An unresolved
+ * caller goes to the staff default, where the shell says it could not
+ * identify them.
+ */
+export function landingPathFor(actor: CurrentActor | null): string {
+  if (actor === null) return STAFF_LANDING;
+  if (actor.actor_type === 'customer_user') return '/portal';
+  return navigationFor(actor.role)[0]?.items[0]?.href ?? STAFF_LANDING;
 }

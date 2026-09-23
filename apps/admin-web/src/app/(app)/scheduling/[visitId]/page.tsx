@@ -145,9 +145,10 @@ export default async function VisitPage({
   const mayRaiseOverage = canRaiseOverage(actor, { isOwnWork: true });
 
   try {
-    const visit = await getVisit(client, visitId);
-
-    const [checklists, technicians] = await Promise.all([
+    // One round trip. The visit is the screen and is not softened; the
+    // checklists and the technician list each fail on their own.
+    const [visit, checklists, technicians] = await Promise.all([
+      getVisit(client, visitId),
       listVisitChecklists(client, visitId).catch(() => null),
       listEmployees(client, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
     ]);

@@ -92,17 +92,18 @@ export default async function SitePage({
   const client = serverApiClient();
 
   try {
-    const site = await getSite(client, siteId);
-
     /*
-     * Each read is allowed to fail on its own.
+     * One round trip, four reads.
      *
-     * A senior technician may read the site and may not read its notes, and a
-     * site with no plan yet simply has none. Either one throwing inside a
-     * Promise.all would take the whole screen down over a section that was
-     * never going to be shown.
+     * Each secondary read is allowed to fail on its own: a senior technician
+     * may read the site and may not read its notes, and a site with no plan
+     * yet simply has none. Either one throwing inside the Promise.all would
+     * take the whole screen down over a section that was never going to be
+     * shown. The site itself is not softened — without it there is no screen,
+     * and its refusal is the one the catch below reports.
      */
-    const [plan, notes, users] = await Promise.all([
+    const [site, plan, notes, users] = await Promise.all([
+      getSite(client, siteId),
       getSitePlan(client, siteId).catch(() => null),
       listInternalNotes(client, siteId).catch(() => null),
       listCustomerUsers(client, { site_id: siteId }).catch(() => null),

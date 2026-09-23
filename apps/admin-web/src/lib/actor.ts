@@ -1,3 +1,5 @@
+import { cache } from 'react';
+
 import { getMe } from '@argaman/api-client';
 import type { CurrentActor, CurrentEmployee } from '@argaman/api-client';
 import type { EmployeeRole } from '@argaman/shared-types';
@@ -13,8 +15,14 @@ import { serverApiClient } from '@/lib/api';
  * a technician — and never to decide what is *allowed*. The permission matrix
  * decides that, at the API and again in the database, and it would refuse the
  * same request whether or not a link to it was on the screen.
+ *
+ * Wrapped in React's `cache`, which memoises **within one server request and
+ * no further**: the layout, the template and the page all ask who is signed
+ * in, and they get one `GET /me` between them rather than three. Nothing
+ * survives the request — the next one asks again — so this is not a session
+ * cache and cannot serve one caller another caller's identity.
  */
-export async function currentActor(): Promise<CurrentActor | null> {
+export const currentActor = cache(async (): Promise<CurrentActor | null> => {
   try {
     return await getMe(serverApiClient());
   } catch {
@@ -24,7 +32,7 @@ export async function currentActor(): Promise<CurrentActor | null> {
     // solve, so the shell renders without a name rather than crashing.
     return null;
   }
-}
+});
 
 /** The staff half of the identity, or null for anybody else. */
 export function asEmployee(actor: CurrentActor | null): CurrentEmployee | null {

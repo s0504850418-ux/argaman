@@ -1,3 +1,5 @@
+import { cache } from 'react';
+
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 
@@ -10,8 +12,13 @@ import { NO_REALTIME } from '@/lib/supabase/no-realtime';
  * Only the anon key ever reaches this file. The service role key belongs to the
  * Edge Functions runtime and must never appear in the web app, where a mistake
  * would hand a browser bundle unrestricted database access.
+ *
+ * Memoised per request with React's `cache`, like `currentActor`: the cookie
+ * jar it reads is itself per request, so one client per request is the same
+ * client it would have built each time, minus the rebuilding. The memo lives
+ * and dies with the request and is never shared between callers.
  */
-export async function createSupabaseServerClient() {
+export const createSupabaseServerClient = cache(async () => {
   const cookieStore = await cookies();
   const env = publicEnv();
 
@@ -32,11 +39,16 @@ export async function createSupabaseServerClient() {
       },
     },
   });
-}
+});
 
-/** The signed-in user's access token, or null when there is no session. */
-export async function currentAccessToken(): Promise<string | null> {
+/**
+ * The signed-in user's access token, or null when there is no session.
+ *
+ * Also memoised per request: every API read on a screen asks for it, and the
+ * answer cannot change between the first ask and the last within one render.
+ */
+export const currentAccessToken = cache(async (): Promise<string | null> => {
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? null;
-}
+});

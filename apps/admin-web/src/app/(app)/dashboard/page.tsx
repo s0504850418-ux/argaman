@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation';
+
 import { listOverages, listQuotes, listSos, listTickets, listVisits } from '@argaman/api-client';
 import type { ListResult, SosSummary, VisitSummary } from '@argaman/api-client';
 import { businessDate } from '@argaman/business-rules';
@@ -18,6 +20,8 @@ import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDateLong, formatInstant, formatTime } from '@/lib/format';
 import { SOS_STATUS_LABELS, VISIT_STATUS_LABELS } from '@/lib/labels';
+import { landingPathFor } from '@/lib/navigation';
+import { softRead } from '@/lib/soft-read';
 
 /**
  * The landing screen: what is waiting, and the way into it.
@@ -37,28 +41,11 @@ const PAGE_LIMIT = 200;
 /** How many rows an attention table shows before it defers to its own screen. */
 const TABLE_ROWS = 8;
 
-interface SoftRead<T> {
-  value: T | null;
-  error: unknown;
-}
-
-/**
- * A read whose refusal costs one card rather than the whole screen.
- *
- * The dashboard is six unrelated queries and the permission matrix does not
- * hand the same six to everybody — a senior technician may read SOS calls and
- * is refused overages outright. Inside a `Promise.all` the first rejection
- * throws away the other five results, so somebody entitled to most of the
- * landing screen would be shown a refusal instead of it. A failure here
- * becomes a null, and a null simply leaves its card out.
+/*
+ * Every read below is a `softRead` (lib/soft-read.ts): the dashboard is six
+ * unrelated queries and the permission matrix does not hand the same six to
+ * everybody, so a refusal costs one card rather than the whole screen.
  */
-async function softRead<T>(work: () => Promise<T>): Promise<SoftRead<T>> {
-  try {
-    return { value: await work(), error: null };
-  } catch (error) {
-    return { value: null, error };
-  }
-}
 
 /**
  * The number on a card.
@@ -87,6 +74,14 @@ const VISIT_COLUMNS: readonly Column<VisitSummary>[] = [
 export default async function DashboardPage() {
   const client = serverApiClient();
   const actor = await currentActor();
+
+  // The landing screen for the roles it belongs to, and nobody else's. A
+  // technician's navigation does not offer the dashboard, so rather than
+  // spend six requests to be refused, they go where their work is. A senior
+  // technician stays: the matrix reads them onto most of it.
+  const landing = landingPathFor(actor);
+  if (landing !== '/dashboard') redirect(landing);
+
   const today = businessDate(new Date());
 
   // Quotes are readable by the office alone. Asking on behalf of a senior
