@@ -114,6 +114,9 @@ describe('every list is bounded', () => {
      *   * `/expense-categories` — the expense vocabulary, the same shape.
      *   * `/plan-templates` — the packages the business sells (DECISIONS.md
      *     §29). Four today; each is a product the owner decided to sell.
+     *   * `/maintenance-catalog` — tiers A/B/C and what they include (DECISIONS.md
+     *     §36). About fifty rows the owner wrote by hand; read whole by the
+     *     technician app, so paging it would only split one short list.
      *   * `/device-tokens` — the handsets one person is signed in on. Bounded
      *     by how many phones somebody carries, and scoped to the caller, so it
      *     cannot grow with the business at all.
@@ -138,6 +141,7 @@ describe('every list is bounded', () => {
       '/checklist-templates',
       '/expense-categories',
       '/plan-templates',
+      '/maintenance-catalog',
       '/device-tokens',
     ]);
 
