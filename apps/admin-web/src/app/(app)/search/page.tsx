@@ -1,6 +1,10 @@
 import { search } from '@argaman/api-client';
 import type { SearchResults } from '@argaman/api-client';
-import { LEAD_SOURCE_LABELS, LEAD_STAGE_LABELS } from '@argaman/shared-types';
+import {
+  LEAD_SOURCE_LABELS,
+  LEAD_STAGE_LABELS,
+  employeePermissionScope,
+} from '@argaman/shared-types';
 
 import {
   Card,
@@ -13,6 +17,7 @@ import {
   StatusBadge,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
+import { currentActor } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDate, formatInstant, formatTime, orDash } from '@/lib/format';
 import {
@@ -59,6 +64,26 @@ export default async function SearchPage({
 }) {
   const { q } = await searchParams;
   const term = (q ?? '').trim();
+  const actor = await currentActor();
+
+  // The same rule the server applies (global_search in the matrix): a role
+  // that may not search is told so, instead of shown a refusal (F-03).
+  if (
+    actor === null ||
+    actor.actor_type !== 'employee' ||
+    employeePermissionScope(actor.role, 'global_search', 'read') === 'none'
+  ) {
+    return (
+      <>
+        <PageHeader title="חיפוש" />
+        <Card>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            החיפוש הכללי פתוח למשרד, להנהלה ולטכנאי בכיר.
+          </p>
+        </Card>
+      </>
+    );
+  }
 
   if (term.length < MINIMUM_TERM) {
     return (

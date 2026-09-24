@@ -16,12 +16,12 @@ import type { EmployeeRole, PermissionResource } from '@argaman/shared-types';
  * (QA finding D5).
  */
 
-const ALL_STAFF: readonly EmployeeRole[] = [
-  'owner_admin',
-  'senior_technician',
-  'office_staff',
-  'technician',
-];
+/**
+ * A technician works from the app only (DECISIONS.md §19, the owner's decision
+ * of 2026-09-23). On the web they get one page that says so, and it is where
+ * they land — never the office's screens (owner instruction, 2026-09-24).
+ */
+const TECHNICIAN: readonly EmployeeRole[] = ['technician'];
 const OFFICE: readonly EmployeeRole[] = ['owner_admin', 'office_staff'];
 const OFFICE_AND_SENIOR: readonly EmployeeRole[] = [
   'owner_admin',
@@ -51,10 +51,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     title: 'עבודה',
     items: [
+      { href: '/in-the-app', label: 'העבודה שלי — באפליקציה', roles: TECHNICIAN },
       { href: '/dashboard', label: 'לוח בקרה', roles: OFFICE_AND_SENIOR },
       { href: '/scheduling', label: 'לוח ביקורים', roles: OFFICE_AND_SENIOR },
-      { href: '/tickets', label: 'קריאות', roles: ALL_STAFF },
-      { href: '/sos', label: 'קריאות חירום', roles: ALL_STAFF },
+      { href: '/tickets', label: 'קריאות', roles: OFFICE_AND_SENIOR },
+      { href: '/sos', label: 'קריאות חירום', roles: OFFICE_AND_SENIOR },
       /*
        * The office and management only. `time_overages` is N for a senior
        * technician on every action — read, create and both approvals — so the
@@ -98,8 +99,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     title: 'מערכת',
     items: [
-      { href: '/notifications', label: 'התראות', roles: ALL_STAFF },
-      { href: '/checklists', label: 'רשימות בדיקה', roles: ALL_STAFF },
+      { href: '/notifications', label: 'התראות', roles: OFFICE_AND_SENIOR },
+      { href: '/checklists', label: 'רשימות בדיקה', roles: OFFICE_AND_SENIOR },
       { href: '/employees', label: 'צוות', roles: OFFICE_AND_SENIOR },
       { href: '/audit', label: 'יומן פעולות', roles: MANAGEMENT },
       {
@@ -129,9 +130,8 @@ const STAFF_LANDING = '/dashboard';
  *
  * A customer lands in the portal (DECISIONS.md section 19). An employee lands
  * on the first screen their navigation offers, which is the dashboard for the
- * office, management and a senior technician, and the ticket list for a
- * technician — the dashboard is not in a technician's navigation, so sending
- * them there would show a screen made of refusals and the way out of it.
+ * office, management and a senior technician, and for a technician the page
+ * that sends them to the app — the web is not their work surface (§19).
  *
  * Derived from the navigation rather than listed again, so a role's landing
  * screen cannot drift from the screens that role is offered. An unresolved

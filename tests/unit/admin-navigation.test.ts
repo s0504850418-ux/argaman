@@ -90,9 +90,18 @@ const employee = (role: EmployeeRole): CurrentActor =>
 const customer = { actor_type: 'customer_user' } as CurrentActor;
 
 describe('the landing screen', () => {
-  it('sends a technician to the ticket list, not the office dashboard', () => {
-    expect(hrefsFor('technician')).not.toContain('/dashboard');
-    expect(landingPathFor(employee('technician'))).toBe('/tickets');
+  it('sends a technician to the page that says the work is in the app, and offers nothing else', () => {
+    // DECISIONS.md §19 and the owner's decision of 2026-09-23: a technician
+    // works from the app; the web gives them one page that says so (F-04).
+    expect(landingPathFor(employee('technician'))).toBe('/in-the-app');
+    expect(hrefsFor('technician')).toEqual(['/in-the-app']);
+  });
+
+  it('offers the global search box only to the roles the matrix lets search (F-03)', () => {
+    expect(employeePermissionScope('technician', 'global_search', 'read')).toBe('none');
+    for (const role of ['owner_admin', 'office_staff', 'senior_technician'] as const) {
+      expect(employeePermissionScope(role, 'global_search', 'read'), role).not.toBe('none');
+    }
   });
 
   it('sends the office, management and a senior technician to the dashboard', () => {
