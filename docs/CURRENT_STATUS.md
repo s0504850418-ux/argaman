@@ -1,6 +1,6 @@
 # ARGAMAN — Current status
 
-Last updated: **2026-09-15**. This file records what is true today, not what is
+Last updated: **2026-09-24**. This file records what is true today, not what is
 planned. If it disagrees with a chat log, this file wins.
 
 ---
@@ -35,9 +35,9 @@ uploaded, confirmed, downloaded through a signed URL and closing a ticket.
 
 | | |
 |---|---|
-| Test files | **92** |
-| Tests | **2,187** |
-| `pnpm run verify` | **exit 0**, 2026-09-15 |
+| Test files | **107** |
+| Tests | **2,335** |
+| `pnpm run verify` | **exit 0**, 2026-09-24 |
 | Latest clean commit | The end of the 2026-09-15 QA fix round, which the numbers above were measured at; run `git log -1` |
 | Current branch | `main` |
 | GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private. `git status -sb` says whether anything is local only |
@@ -189,6 +189,7 @@ In order. Each is blocked by the one above it. Full instructions in
 
 | Date | Change |
 |---|---|
+| 2026-09-24 (afternoon) | **The round after the owner's walk-through** (`Claude outputs/argaman-round-2026-09-24.md`). The plan catalog is the business's own price list (DECISIONS.md §29; migration rewrites the seeded rows on Staging) with 250 as a fourth SOS rate, and a price-list screen on web and phone from which a site's plan is picked. Management can close any SOS with a reason, including one nobody took (the table's handler constraint had made that impossible); reminders only 07:00–21:00 and never past three hours after the arrival target, then one hand-over to management (§30) — on Staging the call that had sent 302 reminders (4,832 deliveries) was marked at 14:30 UTC and went silent. A credit may not exceed the charge it corrects without the owner's explicit approval (§31). Amounts accept "2,400" everywhere; "אושר על ידי" on approvals; bulk mark-read on notifications; "הוספת עובד" at the top; the tenant override renamed "גישת-על חריגה" with an honest sentence; audit filters by name. Phone numbers dial; "תיעוד שיחה" on the lead card. The phone chooses the leads CSV and the expenses workbook (`expo-document-picker`; no app.json/eas.json change — its plugin is iOS-only). **Planned only, awaiting the owner:** the maintenance catalog (section 5) — tables, permissions and an SOS-pricing conflict with §1. **Found, not fixed:** a call nobody reached shows "compensation not required" because the flag is only computed on arrival |
 | 2026-09-24 | **The owner's night list.** The phone mirrors nine more web areas (plans, customer users, team, checklists, audit, reconciliation, search, expense imports, the whole CRM); every phone list pages and the budget test refuses one that stops; the pipeline's reports are filed at last (a scoped token is read-only at the Management API — the pooler with the database password is not); the API reaches Postgres through the pooler after the 60-connection ceiling explained the afternoon's failures; two SQL-made test accounts repaired by migration. Open for the owner: a file picker on the phone for the two upload steps (a native module, so the APK's call) |
 | 2026-09-23 | **The owner's home screen.** `owner_admin` lands on "how is the business": four rows of tiles — the business, today, the named month, the cumulative position — on the web and on the phone, every tile opening the full screen (`DECISIONS.md` §28 has the owner's rules). One additive endpoint, `GET /business-summary`, for exact counts; `GET /financial-dashboard` gains net figures and its month window now follows the business day in Jerusalem rather than UTC |
 | 2026-09-23 | **The owner's one push, after the Staging QA.** Vercel's function region moved to Frankfurt (owner), and every API call went from about 2 s to about 0.4 s (`PERFORMANCE.md` §1); the web app resolves `/me` once per request, has no waterfalls, streams a shell before the data, and fits a phone with the menu closed by default. PR #3 merged and deployed. Six test accounts, one per role, created through real invitations to a mailbox the owner controls (`tests/e2e/admin/invitations.spec.ts`), and two Vault-held accounts for the roles the E2E suite lacked. `pg_cron` calls the jobs every five minutes and daily with a key generated in the database (`DECISIONS.md` §27); SOS reminders exist (§25); the visit window rolls daily (§24). A customer and a site can be added without a lead, and a customer card groups a customer's sites (§26). Every checklist item is its own row on the visit page. The dashboard separates charges created from money received and adds expected monthly billing. Push has a server adapter and the app registers devices. `scripts/staging-smoke.mjs` asks the deployed API as all six roles and uploads a real photograph on every deploy. The owner's full surface on the phone (§18, amended) |

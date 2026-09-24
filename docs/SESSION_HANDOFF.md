@@ -72,6 +72,11 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
   without a lead and the customer card (§26), per-item checklists on the
   visit page, receipts on the dashboard, push on both sides, and the owner's
   full surface on the phone (§18, amended).
+- **2026-09-24: the round after the owner's walk-through** (`CURRENT_STATUS.md`,
+  `DECISIONS.md` §29–31, `Claude outputs/argaman-round-2026-09-24.md`). Open
+  for the owner: the maintenance catalog (planned, not built), the SOS
+  pricing wording that conflicts with §1, compensation for a call nobody
+  reached, and two Staging test sites still on the retired 3,200 plan.
 - **READY FOR STAGING: yes — and on it. READY FOR PRODUCTION: no.**
 - **Nothing has run on a handset.** The mobile build is the remaining
   verification gap, with the restore drill and alerting.

@@ -11,6 +11,32 @@ and are not the same event.
 
 ---
 
+## 2026-09-24 (afternoon)
+
+### The round after the owner's walk-through: the real price list, SOS closing and a reminder ceiling, a credit cap, seven small fixes, calls, the phone's file picker
+
+| | |
+|---|---|
+| **Commits** | `5835bc7` … `c54417a` on `staging`, one or more per section of the owner's list |
+| **Business rules or behaviour changed** | **Yes**, each on the owner's written instruction: the plan catalog (DECISIONS.md §29), who may close an SOS and when reminders stop (§30), the credit ceiling (§31). One permission row added, `sos_requests` (close), on the owner's instruction. No RLS change; no billing rule changed |
+| **Migrations** | `20260924100000` (catalog data, guarded), `20260924110000` (SOS: `manual_handling_required_at`, `closed_by_employee_id`, the handler constraint accepts a closer, one log event type), `20260924120000` (`call_logged` lead activity) |
+
+- **Not done, by instruction:** the maintenance catalog (section 5) is a plan
+  in the owner's report, with the questions it needs answered — among them a
+  conflict between the new SOS wording and DECISIONS.md §1.
+- **Found and reported, not fixed:** `compensation_due` is written only when
+  an arrival is recorded, so a call nobody reached reads "not required"
+  (`routes/sos.ts:530-541`); no document decides that case.
+- **Why the owner could not close an untaken SOS:** two layers — resolving
+  was the claim authority, and `sos_requests_claimed_has_handler` demanded a
+  handler on every call that is not open. The close route and
+  `closed_by_employee_id` answer both.
+- **The file picker** closes the gap recorded in the night entry below:
+  `expo-document-picker` ~57.0.2; its config plugin only sets iOS iCloud
+  entitlements, so `app.json` and `eas.json` are unchanged.
+
+---
+
 ## 2026-09-24 (the night of 23–24)
 
 ### The owner's night list: the phone mirrors the web, every list pages, the evidence chain files, the connection ceiling
