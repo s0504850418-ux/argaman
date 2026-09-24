@@ -29,6 +29,21 @@ export const SOS_ARRIVAL_SLA_HOURS = 3;
  */
 export const SOS_LATE_ARRIVAL_COMPENSATION_FROM_HOUR = 4;
 
+/**
+ * SOS service hours, Jerusalem wall clock: 07:00 up to 21:00 (DECISIONS.md
+ * section 30). Reminders are sent only inside them; outside, nothing is sent
+ * and the schedule resumes at 07:00.
+ */
+export const SOS_SERVICE_HOURS_START_LOCAL_HOUR = 7;
+export const SOS_SERVICE_HOURS_END_LOCAL_HOUR = 21;
+
+/**
+ * Reminders stop for good this many hours after the arrival target. The call
+ * is marked as needing manual handling and management is told once
+ * (DECISIONS.md section 30).
+ */
+export const SOS_REMINDER_CEILING_HOURS_AFTER_TARGET = 3;
+
 /** A customer may cancel a visit only this many days or more ahead. */
 export const VISIT_CUSTOMER_CANCELLATION_MIN_DAYS_AHEAD = 7;
 

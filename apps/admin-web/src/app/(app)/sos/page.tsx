@@ -141,7 +141,17 @@ export default async function SosPage({
     },
     {
       header: 'סטטוס',
-      cell: (call) => <StatusBadge status={call.status} label={SOS_STATUS_LABELS[call.status]} />,
+      cell: (call) => (
+        <>
+          <StatusBadge status={call.status} label={SOS_STATUS_LABELS[call.status]} />
+          {call.status !== 'resolved' && (call.manual_handling_required_at ?? null) !== null && (
+            <>
+              {' '}
+              <Badge label="דורשת טיפול ידני" tone="danger" />
+            </>
+          )}
+        </>
+      ),
     },
     { header: 'נפתחה', cell: (call) => formatInstant(call.requested_at) },
     {

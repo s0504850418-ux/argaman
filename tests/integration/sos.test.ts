@@ -651,3 +651,80 @@ describe('the state machine', () => {
     expect(current.status).toBe('claimed');
   });
 });
+
+/**
+ * Closing a call with a reason (DECISIONS.md section 30, 2026-09-24).
+ *
+ * The owner could not close a call nobody took: resolving was the claim
+ * authority, which management does not hold, so such a call stayed open for
+ * ever. Management may now close any call not yet closed, and the reason is
+ * the journal line of the closure.
+ */
+describe('closing a call', () => {
+  async function close(sosId: string, as: string, body: Record<string, unknown>) {
+    return api.post(`/sos/${sosId}/close`, body, { as });
+  }
+
+  it('lets management close a call nobody took, and writes the reason to its journal', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+
+    const closed = expectData<SosRecord>(
+      await close(sos.id, ownerAdmin.authUserId, { reason: 'הלקוח תיקן בעצמו' }),
+    );
+    expect(closed.status).toBe('resolved');
+
+    const detail = expectData<SosRecord & { events: { event_type: string; detail: string }[] }>(
+      await api.get(`/sos/${sos.id}`, { as: ownerAdmin.authUserId }),
+    );
+    const closure = detail.events.find((event) => event.event_type === 'resolved');
+    expect(closure?.detail).toBe('הלקוח תיקן בעצמו');
+  });
+
+  it('lets management close a claimed or escalated call too', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+    expectData(await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId }));
+
+    const closed = expectData<SosRecord>(
+      await close(sos.id, ownerAdmin.authUserId, { reason: 'טופל בטלפון' }),
+    );
+    expect(closed.status).toBe('resolved');
+  });
+
+  it('refuses a closure without a reason', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+
+    expect(errorCode(await close(sos.id, ownerAdmin.authUserId, { reason: '  ' }))).toBe(
+      'VALIDATION_FAILED',
+    );
+    expect(errorCode(await close(sos.id, ownerAdmin.authUserId, {}))).toBe('VALIDATION_FAILED');
+  });
+
+  it('lets the technician working the call close it, and nobody else on the floor', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+
+    // The office holds no close authority, and a technician not on the call none either.
+    expect(errorCode(await close(sos.id, officeStaff.authUserId, { reason: 'x' }))).toBe(
+      'ROLE_NOT_PERMITTED',
+    );
+    expect(await close(sos.id, otherTechnician.authUserId, { reason: 'x' })).toMatchObject({
+      status: 403,
+    });
+    // Routed to them but not yet taken: they are not working it.
+    expect((await close(sos.id, technician.authUserId, { reason: 'x' })).status).toBe(403);
+
+    expectData(await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId }));
+    const closed = expectData<SosRecord>(
+      await close(sos.id, technician.authUserId, { reason: 'הוחלף אטם' }),
+    );
+    expect(closed.status).toBe('resolved');
+  });
+
+  it('refuses a customer, and a call already closed', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+    expect((await close(sos.id, accountOwner.authUserId, { reason: 'x' })).status).toBe(403);
+
+    expectData(await close(sos.id, ownerAdmin.authUserId, { reason: 'נסגרה' }));
+    const again = await close(sos.id, ownerAdmin.authUserId, { reason: 'שוב' });
+    expect(again.status).toBeGreaterThanOrEqual(400);
+  });
+});

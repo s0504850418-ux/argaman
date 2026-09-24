@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import {
   assignSos,
   claimSos,
+  closeSos,
   escalateSos,
   getSos,
   listEmployees,
@@ -47,6 +48,7 @@ const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
   claimed: 'נלקחה על ידי טכנאי',
   resolved: 'הקריאה נסגרה',
   assigned: 'שויך טכנאי',
+  manual_handling_required: 'התזכורות הופסקו — דורשת טיפול ידני',
 };
 
 export default function StaffSosDetailScreen() {
@@ -96,12 +98,15 @@ function SosBody({
   const arrived = useAction();
   const escalate = useAction();
   const status = useAction();
+  const close = useAction();
 
   const [technicianId, setTechnicianId] = useState<string | null>(null);
   const [assignNote, setAssignNote] = useState('');
   const [escalateReason, setEscalateReason] = useState('');
   const [nextStatus, setNextStatus] = useState<SosStatus>(call.status);
   const [statusNote, setStatusNote] = useState('');
+  const [closeReason, setCloseReason] = useState('');
+  const manual = call.status === 'resolved' ? null : (call.manual_handling_required_at ?? null);
 
   const late =
     call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < Date.now();
@@ -122,6 +127,12 @@ function SosBody({
       <Text style={styles.heading}>קריאת חירום · {call.site_name}</Text>
       <Badge label={labelFor(SOS_STATUS_LABELS, call.status)} />
       {late ? <Badge label="חלף היעד" /> : null}
+      {manual === null ? null : (
+        <Note>
+          דורשת טיפול ידני: אף אחד לא לקח את הקריאה שלוש שעות אחרי יעד ההגעה, והתזכורות הופסקו ב־
+          {formatInstant(manual)}. יש לשייך טכנאי, או לסגור את הקריאה עם סיבה.
+        </Note>
+      )}
 
       <Card onPress={() => router.push(`/staff/customers/${call.site_id}`)}>
         <Row label="נפתחה" value={formatInstant(call.requested_at)} />
@@ -169,6 +180,34 @@ function SosBody({
       )}
 
       <SectionTitle>פעולות</SectionTitle>
+
+      {call.status === 'resolved' ? null : (
+        <FormCard
+          title="סגירת הקריאה"
+          description="הסיבה חובה ונרשמת ביומן הקריאה. קריאה שנסגרת ללא מועד הגעה אינה מחויבת, ומדווחת בהרצת החיובים."
+          action={close}
+          submitLabel="סגירת הקריאה"
+          tone="danger"
+          onSubmit={() => {
+            close.run(async () => {
+              await closeSos(api, call.id, {
+                reason: closeReason.trim(),
+                expected_version: call.version,
+              });
+              reload();
+            }, 'הקריאה נסגרה.');
+          }}
+          disabled={closeReason.trim() === ''}
+        >
+          <Field
+            label="סיבת הסגירה (חובה)"
+            value={closeReason}
+            onChangeText={setCloseReason}
+            multiline
+            editable={!close.busy}
+          />
+        </FormCard>
+      )}
 
       {call.status === 'resolved' ? null : (
         <FormCard

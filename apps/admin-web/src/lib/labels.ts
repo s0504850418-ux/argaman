@@ -235,6 +235,7 @@ export const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
   sos_escalated: 'קריאת חירום הוסלמה',
   sos_resolved: 'קריאת חירום טופלה',
   sos_reminder_due: 'תזכורת לקריאת חירום',
+  sos_manual_handling_required: 'קריאת חירום דורשת טיפול ידני',
   overage_approval_needed: 'חריגה ממתינה לאישור',
   overage_customer_decided: 'הלקוח החליט על חריגה',
   overage_management_reviewed: 'חריגה נסקרה בהנהלה',

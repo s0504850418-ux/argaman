@@ -168,6 +168,7 @@ export const BUSINESS_EVENT_TYPES = [
   'sos_escalated',
   'sos_resolved',
   'sos_reminder_due',
+  'sos_manual_handling_required',
   'overage_approval_needed',
   'overage_customer_decided',
   'overage_management_reviewed',

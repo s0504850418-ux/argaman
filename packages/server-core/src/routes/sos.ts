@@ -15,6 +15,7 @@ import type {
 import {
   assignSosSchema,
   claimSosSchema,
+  closeSosSchema,
   createSosSchema,
   escalateSosSchema,
   listSosQuerySchema,
@@ -23,6 +24,7 @@ import {
 } from '@argaman/shared-validation';
 import type {
   AssignSosInput,
+  CloseSosInput,
   CreateSosInput,
   EscalateSosInput,
   ListSosQuery,
@@ -77,13 +79,16 @@ interface SosRow {
   escalated_at: Date | null;
   resolved_at: Date | null;
   compensation_due: boolean;
+  /** Set by the reminder sweep when reminders stopped (DECISIONS.md section 30). */
+  manual_handling_required_at: Date | null;
   version: number;
 }
 
 const SOS_COLUMNS = `s.id, s.site_id, si.name as site_name, s.assigned_employee_id,
         s.claimed_by_employee_id, s.escalated_to_employee_id, s.status::text as status,
         s.description, s.requested_at, s.arrival_target_at, s.claimed_at, s.en_route_at,
-        s.technician_arrived_at, s.escalated_at, s.resolved_at, s.compensation_due, s.version`;
+        s.technician_arrived_at, s.escalated_at, s.resolved_at, s.compensation_due,
+        s.manual_handling_required_at, s.version`;
 
 async function loadSos(sql: SqlExecutor, id: string): Promise<SosRow> {
   const rows = await sql.query<SosRow>(
@@ -326,7 +331,14 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
  */
 async function transitionSos(
   args: { context: RequestContext; database: Database; meta: ResponseMeta },
-  input: { sosId: string; to: SosStatus; note: string | null; expectedVersion: number | null },
+  input: {
+    sosId: string;
+    to: SosStatus;
+    note: string | null;
+    expectedVersion: number | null;
+    /** POST /sos/:id/close — authorised as `close`, which management holds. */
+    closure?: boolean;
+  },
 ): Promise<{ status: number; body: unknown }> {
   const { context, database, meta } = args;
   const request = await loadSos(database, input.sosId);
@@ -337,7 +349,7 @@ async function transitionSos(
     resource: 'sos_requests',
     // Escalation is its own matrix row; taking the call and then working it
     // are both the "claim" authority, because they are the same job.
-    action: input.to === 'escalated' ? 'escalate' : 'claim',
+    action: input.closure === true ? 'close' : input.to === 'escalated' ? 'escalate' : 'claim',
     siteId: asBranded<SiteId>(request.site_id),
     ownership: { isOwnRecord: isHandler(context, request) },
   });
@@ -358,6 +370,7 @@ async function transitionSos(
       context.actor.kind === 'employee' &&
       request.assigned_employee_id === context.actor.employeeId,
     isCurrentHandler: isCurrentHandler(context, request),
+    closure: input.closure === true,
   });
 
   if (!verdict.ok) {
@@ -732,6 +745,10 @@ function serialiseSos(request: SosRow) {
     escalated_at: request.escalated_at === null ? null : toIsoString(request.escalated_at),
     resolved_at: request.resolved_at === null ? null : toIsoString(request.resolved_at),
     compensation_due: request.compensation_due,
+    manual_handling_required_at:
+      request.manual_handling_required_at === null
+        ? null
+        : toIsoString(request.manual_handling_required_at),
     version: request.version,
   };
 }
@@ -844,6 +861,36 @@ export const assignSosRoute: RouteDefinition<AssignSosInput, never> = {
   },
 };
 
+/**
+ * Closing a call, with a reason (DECISIONS.md section 30).
+ *
+ * The owner found that a call nobody took could never be closed: resolving
+ * was the claim authority, and management holds none. Management may now close
+ * any call not yet closed; a technician or a senior, the call they are
+ * working, as they already could. The reason is required and becomes the
+ * journal line of the closure. It is an ordinary `→ resolved` transition —
+ * STATE_MACHINES.md section 3 already allows it from every earlier state — so
+ * reminders stop, and billing treats it as any resolved call: one with no
+ * recorded arrival is reported, never priced.
+ */
+export const closeSosRoute: RouteDefinition<CloseSosInput, never> = {
+  method: 'POST',
+  pattern: '/sos/:id/close',
+  bodySchema: closeSosSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) =>
+    transitionSos(
+      { context, database, meta },
+      {
+        sosId: params['id']!,
+        to: 'resolved',
+        note: body.reason,
+        expectedVersion: body.expected_version ?? null,
+        closure: true,
+      },
+    ),
+};
+
 export const sosRoutes = [
   createSosRoute,
   listSosRoute,
@@ -853,4 +900,5 @@ export const sosRoutes = [
   assignSosRoute,
   markSosArrivedRoute,
   updateSosStatusRoute,
+  closeSosRoute,
 ];

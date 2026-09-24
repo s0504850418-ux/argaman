@@ -652,7 +652,7 @@ maintenance job (§27) and writes its own `job_runs` row, `visits.roll`.
 
 ---
 
-## 25. SOS reminders: minute 5, then every 5 minutes, until claimed
+## 25. SOS reminders: minute 5, then every 5 minutes, until claimed (bounded by §30)
 
 | | |
 |---|---|
@@ -806,6 +806,48 @@ is exactly what the RLS policy on `plan_templates` already grants. It is
 written under `site_plans` (C) narrowed to `owner_admin`, because the table was
 built "editable by management". Editing a package never reaches a plan already
 made from it.
+
+---
+
+## 30. SOS: who may close a call, and when reminders stop
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-24 |
+| **Source** | Owner instruction, 2026-09-24, after the Staging walk-through; amends §25 |
+
+**What went wrong.** The owner could not close an emergency call: the API
+answered `ROLE_NOT_PERMITTED`, because resolving a call was the *claim*
+authority and management holds none. A call nobody took could therefore never
+be closed by anyone. Meanwhile one such call sent over 200 reminders to eight
+people for more than twenty hours, at 05:50 and 06:35 among other times.
+
+**Decision — closing.** `owner_admin` may always close a call that is not yet
+closed, whatever its state. A technician or senior may close the call they are
+working, as they already could. Every closure goes through `POST /sos/:id/close`
+with a **required reason**, which becomes the closure's line in the call's
+journal. It is the existing `→ resolved` transition (STATE_MACHINES.md §3
+allows it from every earlier state); the matrix gains one row,
+`sos_requests` (close), and RLS is untouched. A call closed with no recorded
+arrival is not billed and is reported by the billing run, as before.
+
+**Decision — the reminder ceiling.**
+
+- Reminders go out **only inside the SOS service hours, 07:00–21:00**
+  Jerusalem. Outside them nothing is sent. At 07:00 the schedule carries on
+  with the slot the call is in (one reminder, not the ones it missed).
+- **Three hours after the arrival target** the reminders stop for good. The
+  call is marked "דורשת טיפול ידני" (`sos_requests.manual_handling_required_at`),
+  its journal says so, and management gets **one** notification. After that
+  no reminder is sent for it again. The mark is set by the first sweep inside
+  service hours, so that notification never arrives at night either.
+
+The mark is a timestamp, not a state. A marked call can still be assigned,
+claimed or closed. Constants: `SOS_SERVICE_HOURS_START_LOCAL_HOUR`,
+`SOS_SERVICE_HOURS_END_LOCAL_HOUR`, `SOS_REMINDER_CEILING_HOURS_AFTER_TARGET`;
+code `packages/server-core/src/sos-reminders.ts`; migration
+`20260924110000_sos_reminder_ceiling.sql`.
 
 ---
 

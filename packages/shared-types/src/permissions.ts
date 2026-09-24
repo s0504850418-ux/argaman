@@ -52,6 +52,8 @@ export const PERMISSION_ACTIONS = [
   'assign',
   'claim',
   'escalate',
+  /** Closing an SOS with a stated reason (2026-09-24). */
+  'close',
   'update_status',
   'create_on_behalf',
   'create_standard',
@@ -207,6 +209,17 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     action: 'claim',
     scopes: { owner_admin: N, senior_technician: A, office_staff: N, technician: O },
     note: 'owner_admin views only',
+  },
+  {
+    resource: 'sos_requests',
+    action: 'close',
+    scopes: { owner_admin: A, senior_technician: O, office_staff: N, technician: O },
+    note:
+      "Added 2026-09-24 on the owner's instruction (owner_admin is always permitted). A call " +
+      'nobody took could never be closed: resolving was the claim authority, which management ' +
+      "does not hold. Closing always carries a reason, written to the call's journal. Management " +
+      'may close any call still open; a technician or senior only the call they are working, ' +
+      'exactly as they already could through the status route.',
   },
   {
     resource: 'sos_requests',

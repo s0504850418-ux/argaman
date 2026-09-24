@@ -241,6 +241,12 @@ export interface SosTransitionInput {
   isAssignedTechnician: boolean;
   /** The actor is the one who currently holds the request. */
   isCurrentHandler: boolean;
+  /**
+   * An explicit closure with a stated reason (POST /sos/:id/close, 2026-09-24).
+   * Management may close any call not yet closed — including one nobody took,
+   * which before this could never be closed by anyone.
+   */
+  closure?: boolean;
 }
 
 export function evaluateSosTransition(input: SosTransitionInput): RuleResult {
@@ -295,6 +301,9 @@ export function evaluateSosTransition(input: SosTransitionInput): RuleResult {
 
     case 'en_route':
     case 'resolved': {
+      if (input.to === 'resolved' && input.closure === true && role === 'owner_admin') {
+        return RULE_OK;
+      }
       if (role !== 'technician' && role !== 'senior_technician') {
         return notPermitted('עדכון מצב קריאת חירום מתבצע על ידי הטכנאי המטפל.');
       }

@@ -34,6 +34,12 @@ export interface SosSummary {
   escalated_at: string | null;
   resolved_at: string | null;
   compensation_due: boolean;
+  /**
+   * When the reminders stopped because nobody took the call three hours after
+   * its arrival target (DECISIONS.md §30). Null while it is being reminded
+   * about, or once somebody has it. Optional for a server older than the field.
+   */
+  manual_handling_required_at?: string | null;
   version: number;
 }
 
@@ -160,6 +166,26 @@ export async function updateSosStatus(
   options: RequestOptions = {},
 ): Promise<SosSummary> {
   const response = await client.patch<SosSummary>(`/sos/${sosId}/status`, body, options);
+  return response.data;
+}
+
+export interface CloseSosBody {
+  /** Required: it becomes the journal line of the closure. */
+  reason: string;
+  expected_version?: number | null;
+}
+
+/**
+ * Closes a call with a reason (DECISIONS.md §30). Management may close any
+ * call not yet closed; a technician or senior, the one they are working.
+ */
+export async function closeSos(
+  client: ApiClient,
+  sosId: string,
+  body: CloseSosBody,
+  options: RequestOptions = {},
+): Promise<SosSummary> {
+  const response = await client.post<SosSummary>(`/sos/${sosId}/close`, body, options);
   return response.data;
 }
 

@@ -1,3 +1,10 @@
+import { toBusinessLocal } from '@argaman/business-rules';
+import {
+  SOS_REMINDER_CEILING_HOURS_AFTER_TARGET,
+  SOS_SERVICE_HOURS_END_LOCAL_HOUR,
+  SOS_SERVICE_HOURS_START_LOCAL_HOUR,
+} from '@argaman/shared-types';
+
 import type { Database, SqlExecutor } from './database.ts';
 import { queueNotifications, recordBusinessEvent } from './events.ts';
 
@@ -17,6 +24,19 @@ import { queueNotifications, recordBusinessEvent } from './events.ts';
  * escalated is waiting again, for a senior this time, so its clock restarts
  * at the escalation and the same schedule runs until a senior claims it.
  *
+ * **The ceiling** (DECISIONS.md section 30, 2026-09-24). One call sent over
+ * two hundred reminders to eight people across twenty hours, at 05:50 among
+ * other times. So:
+ *
+ *   * nothing is sent outside the SOS service hours, 07:00–21:00 Jerusalem.
+ *     The schedule is not paused: at 07:00 the sweep sends the slot the call
+ *     is in, exactly as a late sweep does, and carries on;
+ *   * three hours after the arrival target a call stops being reminded about.
+ *     It is marked `manual_handling_required_at`, its journal says so, and
+ *     management gets **one** notification. The mark is set by the first
+ *     sweep inside service hours past the ceiling, so that notification too
+ *     never lands at night.
+ *
  * Every reminder is one `reminder_sent` row in `sos_escalation_log` (the
  * append-only history Doc 2 section 8 requires), one `sos_reminder_due`
  * business event, and one delivery per recipient on the in-app and push
@@ -27,7 +47,8 @@ import { queueNotifications, recordBusinessEvent } from './events.ts';
  * written into the log row, and a slot already logged is never sent again,
  * however many times the sweep runs inside it. A sweep that runs late sends
  * the one reminder the current slot owes, not every slot it missed: three
- * identical messages in a row would teach people to ignore the fourth.
+ * identical messages in a row would teach people to ignore the fourth. The
+ * ceiling mark is written once, under a row lock, for the same reason.
  */
 
 export const SOS_REMINDER_INTERVAL_MINUTES = 5;
@@ -42,14 +63,19 @@ interface WaitingRequest {
   assigned_employee_id: string | null;
   description: string | null;
   requested_at: Date;
+  arrival_target_at: Date;
   escalated_at: Date | null;
 }
 
 export interface SosReminderSummary extends Record<string, unknown> {
-  /** Requests still waiting for somebody. */
+  /** Requests still waiting for somebody, marked or not. */
   waiting: number;
   reminders_sent: number;
   recipients: number;
+  /** False when the sweep ran outside the SOS service hours and sent nothing. */
+  within_service_hours: boolean;
+  /** Calls that passed the ceiling on this sweep and were handed to management. */
+  marked_manual: number;
 }
 
 /** The slot a request is in: 5, 10, 15… or null before the first is due. */
@@ -57,6 +83,17 @@ export function reminderSlot(waitingSince: Date, now: Date): number | null {
   const minutes = Math.floor((now.getTime() - waitingSince.getTime()) / 60_000);
   if (minutes < SOS_REMINDER_INTERVAL_MINUTES) return null;
   return Math.floor(minutes / SOS_REMINDER_INTERVAL_MINUTES) * SOS_REMINDER_INTERVAL_MINUTES;
+}
+
+/** 07:00 up to, not including, 21:00 on the Jerusalem wall clock. */
+export function withinSosServiceHours(now: Date): boolean {
+  const { hour } = toBusinessLocal(now);
+  return hour >= SOS_SERVICE_HOURS_START_LOCAL_HOUR && hour < SOS_SERVICE_HOURS_END_LOCAL_HOUR;
+}
+
+/** The moment reminders stop for good: the arrival target plus the ceiling. */
+export function reminderCeiling(arrivalTargetAt: Date): Date {
+  return new Date(arrivalTargetAt.getTime() + SOS_REMINDER_CEILING_HOURS_AFTER_TARGET * 3_600_000);
 }
 
 function slotLabel(slot: number): string {
@@ -81,24 +118,104 @@ async function findRecipients(
   );
 }
 
+/**
+ * Past the ceiling: stop, say so in the journal, tell management once.
+ *
+ * Returns whether this sweep was the one that marked it — a second sweep, or
+ * a concurrent one, finds the mark already set and does nothing.
+ */
+async function handOverToManagement(
+  database: Database,
+  request: WaitingRequest,
+  now: Date,
+): Promise<boolean> {
+  return database.transaction(async (tx) => {
+    const marked = await tx.query<{ id: string }>(
+      `update public.sos_requests
+          set manual_handling_required_at = $2::timestamptz
+        where id = $1 and manual_handling_required_at is null
+          and status in ('open', 'escalated')
+        returning id`,
+      [request.id, now.toISOString()],
+    );
+    if (marked.length === 0) return false;
+
+    await tx.query(
+      `insert into public.sos_escalation_log
+         (sos_request_id, event_type, actor_employee_id, previous_state, new_state, detail, occurred_at)
+       values ($1, 'manual_handling_required', null, $2::public.sos_status, $2::public.sos_status,
+               $3, $4::timestamptz)`,
+      [
+        request.id,
+        request.status,
+        `התזכורות הופסקו ${String(SOS_REMINDER_CEILING_HOURS_AFTER_TARGET)} שעות אחרי יעד ההגעה. הקריאה דורשת טיפול ידני.`,
+        now.toISOString(),
+      ],
+    );
+
+    const eventId = await recordBusinessEvent(tx, {
+      type: 'sos_manual_handling_required',
+      relatedEntityType: 'sos_requests',
+      relatedEntityId: request.id,
+      siteId: request.site_id as never,
+      payload: { status: request.status, arrival_target_at: request.arrival_target_at },
+    });
+
+    const management = await tx.query<{ id: string }>(
+      `select id from public.employees
+        where status = 'active' and deleted_at is null and role = 'owner_admin'`,
+    );
+    await queueNotifications(tx, {
+      businessEventId: eventId,
+      title: 'קריאת חירום דורשת טיפול ידני',
+      body: `${request.site_name}: אף אחד לא לקח את הקריאה ${String(SOS_REMINDER_CEILING_HOURS_AFTER_TARGET)} שעות אחרי יעד ההגעה. התזכורות הופסקו.`,
+      recipients: management.map((employee) => ({
+        type: 'employee' as const,
+        id: employee.id,
+        channels: REMINDER_CHANNELS,
+      })),
+    });
+
+    return true;
+  });
+}
+
 export async function sweepSosReminders(
   database: Database,
   options: { now?: Date } = {},
 ): Promise<SosReminderSummary> {
   const now = options.now ?? new Date();
 
-  const waiting = await database.query<WaitingRequest>(
+  const waiting = await database.query<WaitingRequest & { manual: boolean }>(
     `select s.id, s.site_id, si.name as site_name, s.status::text as status,
-            s.assigned_employee_id, s.description, s.requested_at, s.escalated_at
+            s.assigned_employee_id, s.description, s.requested_at, s.arrival_target_at,
+            s.escalated_at, s.manual_handling_required_at is not null as manual
        from public.sos_requests s
        join public.sites si on si.id = s.site_id
       where s.deleted_at is null and s.status in ('open', 'escalated')
       order by s.requested_at`,
   );
 
-  const summary: SosReminderSummary = { waiting: waiting.length, reminders_sent: 0, recipients: 0 };
+  const summary: SosReminderSummary = {
+    waiting: waiting.length,
+    reminders_sent: 0,
+    recipients: 0,
+    within_service_hours: withinSosServiceHours(now),
+    marked_manual: 0,
+  };
+
+  // Outside service hours nothing at all is sent — no reminder, no hand-over.
+  if (!summary.within_service_hours) return summary;
 
   for (const request of waiting) {
+    // Handed over already: silence, for good.
+    if (request.manual) continue;
+
+    if (now.getTime() >= reminderCeiling(request.arrival_target_at).getTime()) {
+      if (await handOverToManagement(database, request, now)) summary.marked_manual += 1;
+      continue;
+    }
+
     const since =
       request.status === 'escalated' && request.escalated_at !== null
         ? request.escalated_at
@@ -150,11 +267,8 @@ export async function sweepSosReminders(
       return recipients.length;
     });
 
-    if (sent > 0 || slot !== null) {
-      // A slot with nobody to tell is still a slot that was handled.
-      summary.reminders_sent += sent > 0 ? 1 : 0;
-      summary.recipients += sent;
-    }
+    summary.reminders_sent += sent > 0 ? 1 : 0;
+    summary.recipients += sent;
   }
 
   return summary;

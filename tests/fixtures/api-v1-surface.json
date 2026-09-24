@@ -96,6 +96,7 @@
     "POST /sos/:id/arrived",
     "POST /sos/:id/assign",
     "POST /sos/:id/claim",
+    "POST /sos/:id/close",
     "POST /sos/:id/escalate",
     "POST /tickets",
     "POST /tickets/:id/attachments",

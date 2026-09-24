@@ -95,3 +95,18 @@ export const assignSosSchema = z.object({
 });
 
 export type AssignSosInput = z.infer<typeof assignSosSchema>;
+
+/**
+ * Closing a call with a stated reason (2026-09-24, DECISIONS.md section 30).
+ *
+ * The reason is required, not optional like a status note: a call closed
+ * without anyone arriving has to say why, and the journal is where the next
+ * person reads it.
+ */
+export const closeSosSchema = z.object({
+  reason: nonEmptyText(2000, 'סיבת הסגירה'),
+  expected_version: z.number().int().positive().nullish(),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type CloseSosInput = z.infer<typeof closeSosSchema>;

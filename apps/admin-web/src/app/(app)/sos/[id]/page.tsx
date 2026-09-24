@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import {
   assignSos,
   claimSos,
+  closeSos,
   escalateSos,
   getSos,
   listEmployees,
@@ -36,7 +37,7 @@ import {
 } from '@/components/ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
 import type { Column } from '@/components/ui';
-import { currentActor } from '@/lib/actor';
+import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant, orDash } from '@/lib/format';
 import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
@@ -69,6 +70,7 @@ const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
   claimed: 'נלקחה על ידי טכנאי',
   resolved: 'הקריאה נסגרה',
   assigned: 'שויך טכנאי',
+  manual_handling_required: 'התזכורות הופסקו — דורשת טיפול ידני',
 };
 
 function sosHref(id: string): string {
@@ -143,6 +145,32 @@ async function markArrived(formData: FormData) {
   redirect(withDone(sosHref(id)));
 }
 
+/**
+ * Closing the call, with a reason (DECISIONS.md section 30).
+ *
+ * Management may close any call not yet closed — including one nobody took,
+ * which before this nobody could close at all. The reason is required and is
+ * what the journal shows for the closure.
+ */
+async function close(formData: FormData) {
+  'use server';
+
+  const id = textField(formData, 'sos_id');
+  const expected = textField(formData, 'expected_version');
+
+  const failure = await runAction(async () => {
+    await closeSos(serverApiClient(), id, {
+      reason: textField(formData, 'reason'),
+      expected_version: expected === '' ? null : Number(expected),
+    });
+  });
+
+  revalidatePath(sosHref(id));
+
+  if (failure !== null) redirect(withError(sosHref(id), failure));
+  redirect(withDone(sosHref(id)));
+}
+
 async function changeStatus(formData: FormData) {
   'use server';
 
@@ -198,6 +226,14 @@ export default async function SosDetailPage({
     const late =
       call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < Date.now();
 
+    // The same test the server runs: management any call still open, anybody
+    // else only the call they are working now.
+    const currentHandler = call.escalated_to_employee_id ?? call.claimed_by_employee_id;
+    const mayClose =
+      call.status !== 'resolved' &&
+      (hasRole(actor, ['owner_admin']) || (actor !== null && actor.id === currentHandler));
+    const manual = call.manual_handling_required_at ?? null;
+
     const eventColumns: readonly Column<SosEvent>[] = [
       { header: 'מתי', cell: (event) => formatInstant(event.occurred_at) },
       { header: 'האירוע', cell: (event) => labelFor(SOS_EVENT_LABELS, event.event_type) },
@@ -225,6 +261,14 @@ export default async function SosDetailPage({
 
         <FormError code={error} />
         <FormSuccess message={done === '1' ? 'הפעולה בוצעה.' : undefined} />
+
+        {manual !== null && call.status !== 'resolved' && (
+          <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            <Badge label="דורשת טיפול ידני" tone="danger" /> אף אחד לא לקח את הקריאה שלוש שעות אחרי
+            יעד ההגעה, והתזכורות הופסקו ב־{formatInstant(manual)}. יש לשייך טכנאי, או לסגור את
+            הקריאה עם סיבה.
+          </p>
+        )}
 
         <Card>
           <FieldGrid>
@@ -284,6 +328,18 @@ export default async function SosDetailPage({
 
         <Section title="פעולות">
           <div className="grid gap-3 lg:grid-cols-2">
+            {mayClose && (
+              <FormCard
+                title="סגירת הקריאה"
+                description="הסיבה חובה ונרשמת ביומן הקריאה. קריאה שנסגרת ללא מועד הגעה אינה מחויבת, ומדווחת בהרצת החיובים."
+                action={close}
+              >
+                <HiddenField name="sos_id" value={call.id} />
+                <HiddenField name="expected_version" value={String(call.version)} />
+                <TextAreaField name="reason" label="סיבת הסגירה" required rows={2} />
+                <SubmitButton label="סגירת הקריאה" tone="danger" />
+              </FormCard>
+            )}
             {call.status !== 'resolved' && (
               <FormCard
                 title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}

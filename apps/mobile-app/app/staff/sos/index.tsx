@@ -122,6 +122,9 @@ function SosBoard() {
               />
               {isLate(call) ? <Badge label="חלף היעד" /> : null}
               {call.compensation_due ? <Badge label="מזכה בפיצוי" /> : null}
+              {call.status !== 'resolved' && (call.manual_handling_required_at ?? null) !== null ? (
+                <Badge label="דורשת טיפול ידני" />
+              ) : null}
               <Badge label={labelFor(SOS_STATUS_LABELS, call.status)} />
             </Card>
           ))
