@@ -122,10 +122,14 @@ on conflict (id) do nothing;
 -- ---------------------------------------------------------------------------
 -- Two customers, so every cross-tenant path has something real to fail against.
 -- ---------------------------------------------------------------------------
-insert into public.customers (id, name, legal_name, status)
+-- Test data, and marked as such: nobody should mistake a seed customer for a
+-- real one on a screen.
+insert into public.customers (id, name, legal_name, status, notes)
 values
-  ('30000000-0000-4000-8000-000000000001', 'מאפיית הבוקר', 'מאפיית הבוקר בע"מ', 'active'),
-  ('30000000-0000-4000-8000-000000000002', 'מעדניית הגליל', 'מעדניית הגליל בע"מ', 'active')
+  ('30000000-0000-4000-8000-000000000001', 'מאפיית הבוקר', 'מאפיית הבוקר בע"מ', 'active',
+   'נתוני בדיקה (seed) - לא לקוח אמיתי.'),
+  ('30000000-0000-4000-8000-000000000002', 'מעדניית הגליל', 'מעדניית הגליל בע"מ', 'active',
+   'נתוני בדיקה (seed) - לא לקוח אמיתי.')
 on conflict (id) do nothing;
 
 insert into public.sites (id, customer_id, name, address, service_area, status)

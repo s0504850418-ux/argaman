@@ -801,6 +801,21 @@ on Production. Site plans and charges already made from the old catalog keep
 their terms, because a plan version and a charge are snapshots (ERD.md §3). The
 250 rate joins `SOS_HOURLY_RATE_OPTIONS` (§1).
 
+**Three layers, kept apart** (owner instruction, the same day). The approved
+price list is what Argaman sells: the active `plan_templates`. A site's terms
+are what was agreed with that customer: a `site_plans` version, a snapshot that
+a template edit never reaches. Test data is marked as such, never passed off as
+policy. The first price-list migration renamed the invented seed rows in
+place, which left the old site plans (4 × 3h × 3,200 and the like) pointing at
+rows that now read "שירות שבועי". Migration `20260925100200` restores the
+invented packages as inactive templates named "נתוני בדיקה: … (מחירון שבוטל)"
+and points those plans back at them; only the pointer moves. It moves the two
+test sites on 3,200 to the real "שירות שבועי" through a new version from
+2026-10-01, without rewriting history or any charge and without loosening the
+API's downgrade rule. It also marks the seed customers "נתוני בדיקה (seed)".
+The frozen test site (850, derived from the invented 1,700) keeps its terms
+and is reported to the owner.
+
 **The list is managed on screen** (`/plan-templates` on the web, the same on
 the owner's phone): list, add, edit, retire. A site's plan screen offers
 "מסלול מהמחירון", which takes all four terms from the chosen package and
