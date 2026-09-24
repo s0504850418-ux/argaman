@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet } from 'react-native';
 
 import { createQuote } from '@argaman/api-client';
-import { Chip, Field, useSession } from '@argaman/mobile-core';
+import { Chip, Field, normaliseAmount, useSession } from '@argaman/mobile-core';
 import { QUOTE_SOURCES } from '@argaman/shared-types';
 import type { QuoteSource } from '@argaman/shared-types';
 
@@ -49,7 +49,7 @@ function NewQuoteForm() {
         // Unchecked means a price that is not on the price list, which is what
         // makes management approval a precondition for closing it.
         is_standard: isStandard,
-        agreed_price: optional(agreedPrice),
+        agreed_price: agreedPrice.trim() === '' ? null : normaliseAmount(agreedPrice),
       });
       router.replace(`/staff/quotes/${quote.id}`);
     }, 'הצעת המחיר נרשמה.');

@@ -26,6 +26,7 @@ import {
   Row,
   formatInstant,
   formatMoney,
+  normaliseAmount,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
@@ -502,7 +503,7 @@ function CreateQuoteCard({ lead, reload }: { lead: LeadDetail; reload: () => voi
         description: description.trim(),
         is_standard: isStandard,
         // A decimal string submitted as typed; nothing here parses it.
-        agreed_price: optional(agreedPrice),
+        agreed_price: agreedPrice.trim() === '' ? null : normaliseAmount(agreedPrice),
       });
       reload();
     }, DONE);

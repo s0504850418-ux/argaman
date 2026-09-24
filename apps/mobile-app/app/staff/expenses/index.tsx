@@ -23,6 +23,7 @@ import {
   Row,
   formatIsoDate,
   formatMoney,
+  normaliseAmount,
   useAsync,
   usePagedList,
   useSession,
@@ -204,7 +205,7 @@ function RecordExpenseCard({
         category_id: categoryId,
         date,
         // A decimal string, exactly as typed. Never parsed into a number here.
-        amount: amount.trim(),
+        amount: normaliseAmount(amount),
         description: optional(description),
       });
       setAmount('');

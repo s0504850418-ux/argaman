@@ -25,7 +25,14 @@ import {
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant, formatMoney } from '@/lib/format';
-import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import {
+  optionalMoneyField,
+  optionalTextField,
+  runAction,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
 import { QUOTE_OUTCOME_LABELS, QUOTE_SOURCE_LABELS } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -69,7 +76,7 @@ async function recordOutcome(formData: FormData) {
       outcome: textField(formData, 'outcome') === 'declined' ? 'declined' : 'accepted',
       // Left empty, the price already on the quote stands. Submitted as the
       // decimal string it was typed as.
-      agreed_price: optionalTextField(formData, 'agreed_price'),
+      agreed_price: optionalMoneyField(formData, 'agreed_price'),
       note: optionalTextField(formData, 'note'),
     });
   });

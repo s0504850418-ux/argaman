@@ -180,7 +180,7 @@ function ChargeBody({
       {charge.status === 'unpaid' ? (
         <FormCard
           title="רישום תשלום"
-          description={`הסכום חייב להיות זהה לסכום הכולל של החיוב: ${charge.total}. תשלום חלקי אינו נתמך במערכת.`}
+          description={`הסכום חייב להיות זהה לסכום הכולל של החיוב: ${formatMoney(charge.total)}. תשלום חלקי אינו נתמך במערכת.`}
           action={pay}
           submitLabel="רישום התשלום"
           onSubmit={submitPayment}

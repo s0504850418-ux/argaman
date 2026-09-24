@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  formatAmount,
   formatDate,
   formatDateLong,
   formatInstant,
@@ -10,6 +11,7 @@ import {
   formatTime,
   orDash,
 } from '../../apps/admin-web/src/lib/format.ts';
+import { normaliseAmount } from '../../apps/admin-web/src/lib/forms.ts';
 
 /**
  * How the Admin interface renders a value.
@@ -114,5 +116,28 @@ describe('empty values', () => {
     expect(orDash('')).toBe('—');
     expect(orDash(0)).toBe('0');
     expect(orDash('ערך')).toBe('ערך');
+  });
+});
+
+/**
+ * Every amount is grouped by thousands, on screen and in the field it is typed
+ * into (owner instruction, 2026-09-24): 1,000 and not 1000. The commas a
+ * person types are dropped again before the API sees the value.
+ */
+describe('amounts as typed', () => {
+  it('starts a field grouped, with no currency sign', () => {
+    expect(formatAmount('1000.00')).toBe('1,000.00');
+    expect(formatAmount('40000')).toBe('40,000');
+    expect(formatAmount('999.50')).toBe('999.50');
+    expect(formatAmount(null)).toBe('');
+    expect(formatAmount('')).toBe('');
+  });
+
+  it('takes back what a person types, commas, shekel sign and spaces included', () => {
+    expect(normaliseAmount('2,400')).toBe('2400');
+    expect(normaliseAmount(' ₪ 40,000.50 ')).toBe('40000.50');
+    expect(normaliseAmount('1000')).toBe('1000');
+    // Nothing else is repaired: the API decides whether what is left is money.
+    expect(normaliseAmount('12a')).toBe('12a');
   });
 });

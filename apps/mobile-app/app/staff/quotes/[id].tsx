@@ -15,6 +15,7 @@ import {
   SectionTitle,
   formatInstant,
   formatMoney,
+  normaliseAmount,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
@@ -138,7 +139,7 @@ function QuoteBody({ quote, reload }: { quote: QuoteSummary; reload: () => void 
               await recordQuoteOutcome(api, quote.id, {
                 outcome,
                 // Left empty, the price already on the quote stands.
-                agreed_price: optional(agreedPrice),
+                agreed_price: agreedPrice.trim() === '' ? null : normaliseAmount(agreedPrice),
                 note: optional(outcomeNote),
               });
               reload();

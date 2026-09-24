@@ -63,6 +63,7 @@ import {
 import { formatInstant, formatMoney } from '@/lib/format';
 import {
   booleanField,
+  optionalMoneyField,
   optionalTextField,
   runAction,
   textField,
@@ -237,7 +238,7 @@ async function openQuote(formData: FormData) {
       source: 'customer_requested',
       description: textField(formData, 'description'),
       is_standard: booleanField(formData, 'is_standard'),
-      agreed_price: optionalTextField(formData, 'agreed_price'),
+      agreed_price: optionalMoneyField(formData, 'agreed_price'),
     });
   });
 

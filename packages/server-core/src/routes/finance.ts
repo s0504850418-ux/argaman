@@ -1,5 +1,6 @@
 import {
   creditCeiling,
+  formatForDisplay,
   isFullSettlement,
   outstandingBalance,
   settlementAmount,
@@ -424,7 +425,7 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
       if (ceiling.exceeds && body.exceeds_charge_approved !== true) {
         throw new ApiError(
           API_ERROR_CODES.CREDIT_EXCEEDS_CHARGE,
-          `זיכוי אינו יכול להיות גדול מהחיוב שהוא מתקן. נותר לזכות עד ${ceiling.remaining} ₪ מתוך ${ceiling.chargeTotal} ₪. זיכוי גדול יותר דורש אישור מפורש של בעל העסק.`,
+          `זיכוי אינו יכול להיות גדול מהחיוב שהוא מתקן. נותר לזכות עד ${formatForDisplay(ceiling.remaining)} מתוך ${formatForDisplay(ceiling.chargeTotal)}. זיכוי גדול יותר דורש אישור מפורש של בעל העסק.`,
           {
             field: 'amount',
             current: { charge_total: ceiling.chargeTotal, remaining: ceiling.remaining },

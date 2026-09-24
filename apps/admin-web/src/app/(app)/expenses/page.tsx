@@ -35,6 +35,7 @@ import { serverApiClient } from '@/lib/api';
 import { formatDate, formatMoney, orDash } from '@/lib/format';
 import {
   booleanField,
+  moneyField,
   optionalTextField,
   runAction,
   textField,
@@ -87,7 +88,7 @@ async function record(formData: FormData) {
       category_id: textField(formData, 'category_id'),
       date: textField(formData, 'date'),
       // A decimal string, exactly as typed. Never parsed into a number here.
-      amount: textField(formData, 'amount'),
+      amount: moneyField(formData, 'amount'),
       description: optionalTextField(formData, 'description'),
     });
   });

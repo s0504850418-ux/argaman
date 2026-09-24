@@ -30,6 +30,7 @@ import { serverApiClient } from '@/lib/api';
 import { formatInstant, formatMoney } from '@/lib/format';
 import {
   booleanField,
+  optionalMoneyField,
   optionalTextField,
   runAction,
   textField,
@@ -82,7 +83,7 @@ async function open(formData: FormData) {
       // makes management approval a precondition for closing it.
       is_standard: booleanField(formData, 'is_standard'),
       // A decimal string, submitted exactly as typed. Nothing here parses it.
-      agreed_price: optionalTextField(formData, 'agreed_price'),
+      agreed_price: optionalMoneyField(formData, 'agreed_price'),
     });
   });
 

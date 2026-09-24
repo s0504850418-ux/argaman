@@ -20,6 +20,7 @@ import {
   displayMessage,
   errorReference,
   newClientChangeId,
+  normaliseAmount,
   useSession,
 } from '@argaman/mobile-core';
 
@@ -70,7 +71,11 @@ export function RaiseOverage({
     setReference(null);
     setResult(null);
 
-    const read = readOverageDraft(source, { minutes, cost, reason, emergencyProceed }, changeId);
+    const read = readOverageDraft(
+      source,
+      { minutes, cost: normaliseAmount(cost), reason, emergencyProceed },
+      changeId,
+    );
     if (!read.ok) {
       setProblem(read.message);
       return;

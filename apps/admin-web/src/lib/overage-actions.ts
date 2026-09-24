@@ -7,7 +7,7 @@ import { createOverage } from '@argaman/api-client';
 import { isOverageSourceKind, readOverageDraft } from '@argaman/client-core';
 
 import { serverApiClient } from '@/lib/api';
-import { booleanField, runAction, textField, withError } from '@/lib/forms';
+import { booleanField, moneyField, runAction, textField, withError } from '@/lib/forms';
 import { OVERAGE_PROBLEM_CODES, overageSourceHref, raisedOverageHref } from '@/lib/overage-form';
 
 /**
@@ -33,7 +33,7 @@ export async function raiseOverage(formData: FormData) {
     { kind, id: sourceId },
     {
       minutes: textField(formData, 'estimated_extra_minutes'),
-      cost: textField(formData, 'estimated_extra_cost'),
+      cost: moneyField(formData, 'estimated_extra_cost'),
       reason: textField(formData, 'reason'),
       emergencyProceed: booleanField(formData, 'emergency_proceed'),
     },
