@@ -61,6 +61,8 @@ test.describe('invitations', () => {
 
     for (const entry of EMPLOYEE_ROLES) {
       await page.goto('/employees');
+      // The invitation opens from the button at the top of the list (7ה).
+      await page.getByRole('link', { name: 'הוספת עובד' }).click();
       const form = inviteForm(page);
       await form.getByLabel('שם מלא').fill(`בדיקה ${entry.label}`);
       await form.getByLabel('דוא״ל').fill(plusAddress(entry.role.replace('_', '-')));

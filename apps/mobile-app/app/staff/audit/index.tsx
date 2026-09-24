@@ -116,7 +116,7 @@ function AuditLog() {
       <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
       <FilterRow>
         <Chip
-          label="רק פעולות עם עקיפת גבול לקוח"
+          label="רק פעולות עם גישת-על חריגה"
           active={override}
           onPress={() => setOverride((value) => !value)}
         />
@@ -147,7 +147,7 @@ function AuditLog() {
                 label="מזהה בקשה"
                 value={entry.request_id === null ? '—' : entry.request_id.slice(0, 8)}
               />
-              {entry.tenant_boundary_override_used ? <Badge label="עקיפת גבול" /> : null}
+              {entry.tenant_boundary_override_used ? <Badge label="גישת-על" /> : null}
             </Card>
           ))
         }

@@ -19,6 +19,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   PageHeader,
   QuickAction,
   Section,
@@ -44,6 +45,10 @@ export const dynamic = 'force-dynamic';
 
 /**
  * The staff list, and the role change management alone may make.
+ *
+ * Adding somebody starts from the button at the top (owner instruction 7ה,
+ * 2026-09-24), which opens the invitation above the list rather than leaving
+ * it at the bottom of a long page.
  *
  * Two absences on this screen are deliberate and both are stated on it. A
  * member of staff cannot be created here, because the row references an auth
@@ -128,9 +133,10 @@ async function update(formData: FormData) {
 export default async function EmployeesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ role?: string; error?: string; done?: string }>;
+  searchParams: Promise<{ role?: string; error?: string; done?: string; new?: string }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const role = isRole(params.role) ? params.role : undefined;
   const actor = await currentActor();
   const self = asEmployee(actor);
@@ -197,7 +203,7 @@ export default async function EmployeesPage({
                       <HiddenField name="override_present" value="1" />
                       <label className="flex items-center gap-2 text-sm">
                         <input type="checkbox" name="tenant_boundary_override_enabled" value="1" />
-                        <span>עקיפת גבול לקוח</span>
+                        <span>גישת-על חריגה (ראו הסבר למטה)</span>
                       </label>
                     </>
                   )}
@@ -233,30 +239,15 @@ export default async function EmployeesPage({
       <PageHeader
         title="צוות ארגמן"
         description="הרשימה מציגה עובדים פעילים בלבד. עובד שהושבת נעלם ממנה."
+        {...(mayManage && !adding
+          ? { actions: <LinkButton href="/employees?new=1" label="הוספת עובד" /> }
+          : {})}
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'העדכון נשמר.' : undefined} />
 
-      <FilterTabs options={tabs} />
-
-      <DataTable
-        columns={columns}
-        rows={employees}
-        rowKey={(employee) => employee.id}
-        empty="אין עובדים פעילים בתפקיד הזה."
-      />
-
-      {mayManage && (
-        <Section title="עקיפת גבול הלקוח">
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            ההרשאה שמאפשרת לחצות את גבול הלקוח שמורה לתפקיד ההנהלה בלבד, כבויה כברירת מחדל, וכל
-            שינוי שלה נרשם ביומן הפעולות — וכך גם כל שימוש בה. אין להשאיר אותה דלוקה מעבר למה שנדרש.
-          </p>
-        </Section>
-      )}
-
-      {mayManage && (
+      {mayManage && adding && (
         <Section
           title="הוספת עובד"
           description="ההזמנה נשלחת בדוא״ל, והעובד בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
@@ -277,6 +268,31 @@ export default async function EmployeesPage({
             <TextField name="territory" label="אזור" />
             <SubmitButton label="שליחת הזמנה" />
           </FormCard>
+          <p className="mt-2 text-sm">
+            <a href="/employees" className="text-violet-700 hover:underline dark:text-violet-400">
+              ביטול
+            </a>
+          </p>
+        </Section>
+      )}
+
+      <FilterTabs options={tabs} />
+
+      <DataTable
+        columns={columns}
+        rows={employees}
+        rowKey={(employee) => employee.id}
+        empty="אין עובדים פעילים בתפקיד הזה."
+      />
+
+      {mayManage && (
+        <Section title="גישת-על חריגה — מה זה">
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            מתג אבטחה לבעל העסק בלבד, כבוי כברירת מחדל. הוא נועד למערכת שמשרתת כמה עסקים נפרדים, כדי
+            שמנהל יוכל לחצות בין הנתונים שלהם. בארגמן יש עסק אחד, ולכן הדלקתו אינה פותחת שום מסך או
+            נתון נוסף — כל העובדים כבר רואים את כל הלקוחות לפי התפקיד שלהם. כל הדלקה וכל כיבוי
+            נרשמים ביומן הפעולות. אין סיבה להדליק אותו.
+          </p>
         </Section>
       )}
     </>

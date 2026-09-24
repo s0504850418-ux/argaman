@@ -114,7 +114,7 @@ export default async function AuditPage({
     {
       header: 'עקיפה',
       cell: (entry) =>
-        entry.tenant_boundary_override_used ? <Badge label="עקיפת גבול" tone="danger" /> : '—',
+        entry.tenant_boundary_override_used ? <Badge label="גישת-על" tone="danger" /> : '—',
     },
     {
       header: 'מזהה בקשה',
@@ -167,7 +167,7 @@ export default async function AuditPage({
             value="1"
             defaultChecked={params.override === '1'}
           />
-          <span>רק פעולות עם עקיפת גבול לקוח</span>
+          <span>רק פעולות עם גישת-על חריגה</span>
         </label>
         <div>
           <SubmitButton label="סינון" />

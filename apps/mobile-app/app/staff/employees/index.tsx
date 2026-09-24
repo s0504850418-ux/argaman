@@ -10,6 +10,7 @@ import {
 } from '@argaman/api-client';
 import type { EmployeeSummary } from '@argaman/api-client';
 import {
+  Button,
   Card,
   Chip,
   Empty,
@@ -62,6 +63,7 @@ function EmployeesList() {
 
   const load = useCallback(() => listEmployees(api, { role: role ?? undefined }), [api, role]);
   const state = useAsync(load, [api, role]);
+  const [adding, setAdding] = useState(false);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -69,6 +71,27 @@ function EmployeesList() {
         title="צוות ארגמן"
         description="הרשימה מציגה עובדים פעילים בלבד. עובד שהושבת נעלם ממנה."
       />
+
+      {/* The invitation opens from the top of the list (owner instruction 7ה). */}
+      <Button
+        label={adding ? 'ביטול הוספת עובד' : 'הוספת עובד'}
+        tone={adding ? 'secondary' : 'primary'}
+        onPress={() => setAdding((value) => !value)}
+      />
+      {adding ? (
+        <>
+          <Text style={styles.hint}>
+            ההזמנה נשלחת בדוא״ל, והעובד בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת
+            ואינה שומרת אחת.
+          </Text>
+          <InviteCard
+            onInvited={() => {
+              setAdding(false);
+              state.reload();
+            }}
+          />
+        </>
+      ) : null}
 
       <FilterRow>
         <Chip label="הכול" active={role === null} onPress={() => setRole(null)} />
@@ -105,17 +128,13 @@ function EmployeesList() {
         ))
       )}
 
-      <Heading title="עקיפת גבול הלקוח" />
+      <Heading title="גישת-על חריגה — מה זה" />
       <Text style={styles.hint}>
-        ההרשאה שמאפשרת לחצות את גבול הלקוח שמורה לתפקיד ההנהלה בלבד, כבויה כברירת מחדל, וכל שינוי
-        שלה נרשם ביומן הפעולות — וכך גם כל שימוש בה. אין להשאיר אותה דלוקה מעבר למה שנדרש.
+        מתג אבטחה לבעל העסק בלבד, כבוי כברירת מחדל. הוא נועד למערכת שמשרתת כמה עסקים נפרדים, כדי
+        שמנהל יוכל לחצות בין הנתונים שלהם. בארגמן יש עסק אחד, ולכן הדלקתו אינה פותחת שום מסך או נתון
+        נוסף — כל העובדים כבר רואים את כל הלקוחות לפי התפקיד שלהם. כל הדלקה וכל כיבוי נרשמים ביומן
+        הפעולות. אין סיבה להדליק אותו.
       </Text>
-
-      <Heading
-        title="הוספת עובד"
-        description="ההזמנה נשלחת בדוא״ל, והעובד בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
-      />
-      <InviteCard onInvited={state.reload} />
     </ScrollView>
   );
 }
@@ -216,7 +235,7 @@ function EmployeeCard({
             <FilterRow>
               <Chip
                 role="button"
-                label="עקיפת גבול לקוח"
+                label="גישת-על חריגה"
                 active={override}
                 disabled={update.busy}
                 onPress={() => setOverride(!override)}
