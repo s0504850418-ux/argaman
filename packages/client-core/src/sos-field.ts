@@ -1,7 +1,7 @@
 import type { CurrentActor, SosSummary } from '@argaman/api-client';
 import { evaluateSosTransition } from '@argaman/business-rules';
 import type { RuleResult } from '@argaman/business-rules';
-import { employeePermissionScope } from '@argaman/shared-types';
+import { employeePermissionScope, isSosClosed } from '@argaman/shared-types';
 import type { EmployeeRole, SosStatus } from '@argaman/shared-types';
 
 /**
@@ -102,7 +102,7 @@ export function sosFieldActions(sos: SosSummary, actor: CurrentActor | null): So
     return { claim: none, en_route: none, arrived: none, resolve: none, escalate: none };
   }
 
-  if (sos.status === 'resolved') {
+  if (isSosClosed(sos.status)) {
     return { claim: CLOSED, en_route: CLOSED, arrived: CLOSED, resolve: CLOSED, escalate: CLOSED };
   }
 
@@ -152,7 +152,7 @@ export function sosFieldQueues(
   const employeeId = actor?.id ?? '';
 
   for (const sos of items) {
-    if (sos.status === 'resolved') continue;
+    if (isSosClosed(sos.status)) continue;
     const actions = sosFieldActions(sos, actor);
     if (isCurrentSosHandler(sos, employeeId) && sos.status !== 'escalated') {
       queues.mine.push(sos);

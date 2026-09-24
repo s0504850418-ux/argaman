@@ -52,6 +52,11 @@ const EXPECTED_EDGES: Record<StateMachineName, readonly (readonly [string, strin
     ['en_route', 'resolved'],
     ['escalated', 'claimed'],
     ['escalated', 'resolved'],
+    // Closed without service, with a reason (DECISIONS.md section 33).
+    ['open', 'closed_without_service'],
+    ['claimed', 'closed_without_service'],
+    ['en_route', 'closed_without_service'],
+    ['escalated', 'closed_without_service'],
   ],
   // section 4
   time_overage: [
@@ -111,7 +116,7 @@ const EXPECTED_EDGES: Record<StateMachineName, readonly (readonly [string, strin
 const EXPECTED_TERMINALS: Record<StateMachineName, readonly string[]> = {
   ticket: ['done', 'cancelled'],
   visit: ['completed', 'cancelled'],
-  sos_request: ['resolved'],
+  sos_request: ['resolved', 'closed_without_service'],
   time_overage: ['rejected', 'management_reviewed'],
   quote: ['accepted', 'declined'],
   charge: ['paid'],

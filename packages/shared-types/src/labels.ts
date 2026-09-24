@@ -67,6 +67,7 @@ export const SOS_STATUS_LABELS: Readonly<Record<SosStatus, string>> = {
   en_route: 'בדרך',
   escalated: 'הוסלמה',
   resolved: 'טופלה',
+  closed_without_service: 'נסגרה מנהלית ללא ביצוע',
 };
 
 /**

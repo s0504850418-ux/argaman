@@ -40,6 +40,16 @@ export interface SosSummary {
    * about, or once somebody has it. Optional for a server older than the field.
    */
   manual_handling_required_at?: string | null;
+  /**
+   * Closed without service (DECISIONS.md §33): who, when, why, and whether the
+   * arrival target had already been missed. Null otherwise; optional for a
+   * server older than the fields.
+   */
+  closed_by_employee_id?: string | null;
+  closed_by_name?: string | null;
+  closed_at?: string | null;
+  closure_reason?: string | null;
+  arrival_target_missed?: boolean | null;
   version: number;
 }
 

@@ -49,10 +49,11 @@ Allowed transitions:
 - `claimed` (by regular technician) → `escalated` (technician-initiated only, per business rule — never automatic, never management-initiated)
 - `escalated` → `claimed` (senior technician picks it up; original technician's assignment remains visible for audit but is no longer the active handler)
 - any pre-`resolved` state → `resolved`
+- any pre-`resolved` state → `closed_without_service` (added 2026-09-24, `DECISIONS.md` §33: closed administratively **without service**, through `POST /sos/:id/close` only, with a required reason; who, when and whether the arrival target was missed are recorded. Terminal. Never billed; never counted as handled)
 
-Who may take `→ resolved` (added 2026-09-24, `DECISIONS.md` §30): the technician or senior working the call, as before, and `owner_admin` on any call not yet resolved — through `POST /sos/:id/close`, always with a reason written to the journal. No transition is added or removed.
+Who may take `→ resolved`: the technician or senior working the call. Management never marks a call handled; it closes one **without service** instead (`closed_without_service`, `DECISIONS.md` §33).
 
-Explicitly forbidden: `resolved` → anything (terminal). Escalation can only be triggered by the assigned technician, never skipped directly to senior without a `claimed` state first.
+Explicitly forbidden: `resolved` → anything (terminal); `closed_without_service` → anything (terminal). Escalation can only be triggered by the assigned technician, never skipped directly to senior without a `claimed` state first.
 
 Note (frozen decision, added after the freeze): **a site with no previous technician gets no guess.** The request is created and escalated exactly as any other, in state `open` with `assigned_employee_id` null, and it sits in the office/management urgent assignment queue until somebody assigns a technician through `POST /sos/:id/assign`. Assignment is not a state transition — an unassigned request is already `open`, its three-hour clock is already running, and the broadcast has already reached every senior technician and management. No availability heuristic and no geographic rule is applied, because none has been defined.
 

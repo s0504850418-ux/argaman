@@ -36,7 +36,12 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { SOS_ARRIVAL_SLA_HOURS, SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import {
+  SOS_ARRIVAL_SLA_HOURS,
+  SOS_STATUS_LABELS,
+  isSosClosed,
+  labelFor,
+} from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
 import { useOffline } from '@/lib/offline';
@@ -169,7 +174,7 @@ export default function FieldSosScreen() {
       <Card>
         <Row label="נפתחה" value={formatInstant(sos.requested_at)} />
         <Row label="יעד הגעה" value={formatInstant(sos.arrival_target_at)} />
-        {sos.technician_arrived_at === null && sos.status !== 'resolved' ? (
+        {sos.technician_arrived_at === null && !isSosClosed(sos.status) ? (
           <Row
             label="זמן ליעד"
             value={left >= 0 ? `${String(left)} דקות` : `חלף לפני ${String(-left)} דקות`}
@@ -272,7 +277,7 @@ export default function FieldSosScreen() {
         ))}
       </Card>
 
-      {sos.status === 'resolved' ? null : (
+      {isSosClosed(sos.status) ? null : (
         <RaiseOverage
           source={{ kind: 'sos_request', id: sos.id }}
           isOwnWork={

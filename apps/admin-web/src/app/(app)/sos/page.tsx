@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { createSos, listEmployees, listSites, listSos } from '@argaman/api-client';
 import type { EmployeeSummary, SiteSummary, SosSummary } from '@argaman/api-client';
-import { SOS_STATUSES } from '@argaman/shared-types';
+import { SOS_STATUSES, isSosClosed } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import {
@@ -132,7 +132,7 @@ export default async function SosPage({
 
   const now = Date.now();
   const isLate = (call: SosSummary): boolean =>
-    call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < now;
+    !isSosClosed(call.status) && new Date(call.arrival_target_at).getTime() < now;
 
   const columns: readonly Column<SosSummary>[] = [
     {
@@ -144,7 +144,7 @@ export default async function SosPage({
       cell: (call) => (
         <>
           <StatusBadge status={call.status} label={SOS_STATUS_LABELS[call.status]} />
-          {call.status !== 'resolved' && (call.manual_handling_required_at ?? null) !== null && (
+          {!isSosClosed(call.status) && (call.manual_handling_required_at ?? null) !== null && (
             <>
               {' '}
               <Badge label="דורשת טיפול ידני" tone="danger" />

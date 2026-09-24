@@ -67,8 +67,27 @@ export const ATTACHMENT_TAGS = ['before', 'after', 'general'] as const;
 export type AttachmentTag = (typeof ATTACHMENT_TAGS)[number];
 
 /** STATE_MACHINES.md §3 */
-export const SOS_STATUSES = ['open', 'claimed', 'en_route', 'escalated', 'resolved'] as const;
+export const SOS_STATUSES = [
+  'open',
+  'claimed',
+  'en_route',
+  'escalated',
+  'resolved',
+  /**
+   * Closed by management (or its handler) **without service**, with a reason
+   * (DECISIONS.md section 33, 2026-09-24). Not "resolved": nobody did the work,
+   * and it is never billed.
+   */
+  'closed_without_service',
+] as const;
 export type SosStatus = (typeof SOS_STATUSES)[number];
+
+/** The two end states. A call in either is no longer waiting for anybody. */
+export const SOS_CLOSED_STATUSES = ['resolved', 'closed_without_service'] as const;
+
+export function isSosClosed(status: SosStatus): boolean {
+  return (SOS_CLOSED_STATUSES as readonly string[]).includes(status);
+}
 
 export const SOS_EVENT_TYPES = [
   'created',
@@ -82,6 +101,10 @@ export const SOS_EVENT_TYPES = [
    * event rather than a second `created`, so the journal reads as history.
    */
   'assigned',
+  /** Reminders stopped three hours past the arrival target (DECISIONS.md section 30). */
+  'manual_handling_required',
+  /** Closed without service, with its reason (DECISIONS.md section 33). */
+  'closed_without_service',
 ] as const;
 export type SosEventType = (typeof SOS_EVENT_TYPES)[number];
 
@@ -169,6 +192,7 @@ export const BUSINESS_EVENT_TYPES = [
   'sos_resolved',
   'sos_reminder_due',
   'sos_manual_handling_required',
+  'sos_closed_without_service',
   'overage_approval_needed',
   'overage_customer_decided',
   'overage_management_reviewed',

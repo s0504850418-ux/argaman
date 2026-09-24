@@ -63,6 +63,7 @@ export const SOS_STATUS_LABELS: Readonly<Record<SosStatus, string>> = {
   en_route: 'בדרך',
   escalated: 'הוסלמה',
   resolved: 'טופלה',
+  closed_without_service: 'נסגרה מנהלית ללא ביצוע',
 };
 
 export const OVERAGE_STATUS_LABELS: Readonly<Record<OverageStatus, string>> = {
@@ -265,6 +266,7 @@ export const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
   sos_en_route: 'טכנאי בדרך לקריאת חירום',
   sos_escalated: 'קריאת חירום הוסלמה',
   sos_resolved: 'קריאת חירום טופלה',
+  sos_closed_without_service: 'קריאת חירום נסגרה מנהלית ללא ביצוע',
   sos_reminder_due: 'תזכורת לקריאת חירום',
   sos_manual_handling_required: 'קריאת חירום דורשת טיפול ידני',
   overage_approval_needed: 'חריגה ממתינה לאישור',

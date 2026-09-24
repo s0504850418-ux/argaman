@@ -29,7 +29,14 @@ export function sosTimeline(sos: SosSummary): TimelineStep[] {
     { key: 'en_route', label: 'הטכנאי בדרך', at: sos.en_route_at },
     { key: 'escalated', label: 'הקריאה הועברה לטכנאי בכיר', at: sos.escalated_at },
     { key: 'arrived', label: 'הטכנאי הגיע', at: sos.technician_arrived_at },
-    { key: 'resolved', label: 'הקריאה טופלה', at: sos.resolved_at },
+    sos.status === 'closed_without_service'
+      ? {
+          // Not "handled": nobody did the work (DECISIONS.md section 33).
+          key: 'closed_without_service',
+          label: 'הקריאה נסגרה מנהלית ללא ביצוע',
+          at: sos.closed_at ?? null,
+        }
+      : { key: 'resolved', label: 'הקריאה טופלה', at: sos.resolved_at },
   ].filter(
     // Escalation is shown only when it happened: listing it as a pending step
     // on every call would read as something that is expected to occur.
@@ -47,5 +54,7 @@ export function sosTimeline(sos: SosSummary): TimelineStep[] {
  * incident, recorded afterwards as a credit note.
  */
 export function missedArrivalTarget(sos: SosSummary): boolean {
-  return sos.compensation_due;
+  // A call closed without service keeps its breach on the record
+  // (DECISIONS.md section 33) — shown, never compensated automatically.
+  return sos.compensation_due || sos.arrival_target_missed === true;
 }

@@ -4,7 +4,12 @@ import {
   sosArrivalTarget,
 } from '@argaman/business-rules';
 import type { TransitionActor } from '@argaman/business-rules';
-import { API_ERROR_CODES, SOS_ARRIVAL_SLA_HOURS, asBranded } from '@argaman/shared-types';
+import {
+  API_ERROR_CODES,
+  SOS_ARRIVAL_SLA_HOURS,
+  asBranded,
+  isSosClosed,
+} from '@argaman/shared-types';
 import type {
   BusinessEventType,
   RequestContext,
@@ -81,6 +86,12 @@ interface SosRow {
   compensation_due: boolean;
   /** Set by the reminder sweep when reminders stopped (DECISIONS.md section 30). */
   manual_handling_required_at: Date | null;
+  /** Closed without service (DECISIONS.md section 33): who, when, why, and whether the target was missed. */
+  closed_by_employee_id: string | null;
+  closed_by_name: string | null;
+  closed_at: Date | null;
+  closure_reason: string | null;
+  arrival_target_missed: boolean | null;
   version: number;
 }
 
@@ -88,7 +99,9 @@ const SOS_COLUMNS = `s.id, s.site_id, si.name as site_name, s.assigned_employee_
         s.claimed_by_employee_id, s.escalated_to_employee_id, s.status::text as status,
         s.description, s.requested_at, s.arrival_target_at, s.claimed_at, s.en_route_at,
         s.technician_arrived_at, s.escalated_at, s.resolved_at, s.compensation_due,
-        s.manual_handling_required_at, s.version`;
+        s.manual_handling_required_at, s.closed_by_employee_id,
+        (select e.full_name from public.employees e where e.id = s.closed_by_employee_id) as closed_by_name,
+        s.closed_at, s.closure_reason, s.arrival_target_missed, s.version`;
 
 async function loadSos(sql: SqlExecutor, id: string): Promise<SosRow> {
   const rows = await sql.query<SosRow>(
@@ -398,14 +411,31 @@ async function transitionSos(
               end,
               escalated_at = case when $2::text = 'escalated' then now() else escalated_at end,
               resolved_at = case when $2::text = 'resolved' then now() else resolved_at end,
-              -- Who closed it, through the close route (DECISIONS.md section 30).
-              -- On a call nobody took this is what stands in for a handler.
-              closed_by_employee_id = case when $5::boolean then $3::uuid else closed_by_employee_id end
+              -- Closed without service (DECISIONS.md section 33): who, when and
+              -- why, and whether the arrival target had already been missed —
+              -- the breach stays on the record. No arrival, working time or
+              -- charge is written: billing reads 'resolved' only.
+              closed_by_employee_id = case when $5::boolean then $3::uuid else closed_by_employee_id end,
+              closed_at = case when $5::boolean then now() else closed_at end,
+              closure_reason = case when $5::boolean then $6 else closure_reason end,
+              arrival_target_missed = case
+                when $5::boolean then
+                  (technician_arrived_at is null and now() > arrival_target_at)
+                  or technician_arrived_at > arrival_target_at
+                else arrival_target_missed
+              end
         where id = $1
           and deleted_at is null
           and ($4::int is null or version = $4::int)
         returning id`,
-      [request.id, input.to, employeeId, input.expectedVersion, input.closure === true],
+      [
+        request.id,
+        input.to,
+        employeeId,
+        input.expectedVersion,
+        input.closure === true,
+        input.closure === true ? input.note : null,
+      ],
     );
 
     if (rows[0] === undefined) {
@@ -602,7 +632,7 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
         where s.deleted_at is null
           and ($1::uuid is null or s.site_id = $1::uuid)
           and ($2::text is null or s.status::text = $2::text)
-          and ($3::boolean is not true or s.status <> 'resolved')
+          and ($3::boolean is not true or s.status not in ('resolved', 'closed_without_service'))
           -- The urgent assignment queue: emergencies at a site with no visit
           -- history, waiting for a person to route them.
           and ($9::boolean is not true or s.assigned_employee_id is null)
@@ -719,6 +749,7 @@ const SOS_EVENT_BY_STATUS: Readonly<Record<SosStatus, string>> = {
   en_route: 'claimed',
   escalated: 'escalated_by_technician',
   resolved: 'resolved',
+  closed_without_service: 'closed_without_service',
 };
 
 const SOS_BUSINESS_EVENT_BY_STATUS: Readonly<Record<SosStatus, BusinessEventType>> = {
@@ -727,6 +758,7 @@ const SOS_BUSINESS_EVENT_BY_STATUS: Readonly<Record<SosStatus, BusinessEventType
   en_route: 'sos_en_route',
   escalated: 'sos_escalated',
   resolved: 'sos_resolved',
+  closed_without_service: 'sos_closed_without_service',
 };
 
 function serialiseSos(request: SosRow) {
@@ -752,6 +784,11 @@ function serialiseSos(request: SosRow) {
       request.manual_handling_required_at === null
         ? null
         : toIsoString(request.manual_handling_required_at),
+    closed_by_employee_id: request.closed_by_employee_id,
+    closed_by_name: request.closed_by_name,
+    closed_at: request.closed_at === null ? null : toIsoString(request.closed_at),
+    closure_reason: request.closure_reason,
+    arrival_target_missed: request.arrival_target_missed,
     version: request.version,
   };
 }
@@ -790,10 +827,10 @@ export const assignSosRoute: RouteDefinition<AssignSosInput, never> = {
       siteId: asBranded<SiteId>(request.site_id),
     });
 
-    if (request.status === 'resolved') {
+    if (isSosClosed(request.status)) {
       throw new ApiError(
         API_ERROR_CODES.INVALID_STATUS_TRANSITION,
-        'קריאת החירום כבר טופלה ואין למי לשייך אותה.',
+        'קריאת החירום כבר נסגרה ואין למי לשייך אותה.',
       );
     }
 
@@ -870,11 +907,11 @@ export const assignSosRoute: RouteDefinition<AssignSosInput, never> = {
  * The owner found that a call nobody took could never be closed: resolving
  * was the claim authority, and management holds none. Management may now close
  * any call not yet closed; a technician or a senior, the call they are
- * working, as they already could. The reason is required and becomes the
- * journal line of the closure. It is an ordinary `→ resolved` transition —
- * STATE_MACHINES.md section 3 already allows it from every earlier state — so
- * reminders stop, and billing treats it as any resolved call: one with no
- * recorded arrival is reported, never priced.
+ * working. The reason is required and becomes the journal line of the
+ * closure. It ends in `closed_without_service`, not `resolved` (DECISIONS.md
+ * section 33): a call nobody reached is not "handled", the arrival-target
+ * breach stays recorded, and billing — which reads 'resolved' only — never
+ * prices it.
  */
 export const closeSosRoute: RouteDefinition<CloseSosInput, never> = {
   method: 'POST',
@@ -886,7 +923,7 @@ export const closeSosRoute: RouteDefinition<CloseSosInput, never> = {
       { context, database, meta },
       {
         sosId: params['id']!,
-        to: 'resolved',
+        to: 'closed_without_service',
         note: body.reason,
         expectedVersion: body.expected_version ?? null,
         closure: true,

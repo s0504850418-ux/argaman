@@ -299,11 +299,24 @@ export function evaluateSosTransition(input: SosTransitionInput): RuleResult {
       return RULE_OK;
     }
 
+    case 'closed_without_service': {
+      // Only through the close route, with its reason (DECISIONS.md section
+      // 33): management on any call not yet closed, a technician or senior on
+      // the call they are working. Never through the status route.
+      if (input.closure !== true) {
+        return notPermitted('סגירה ללא ביצוע נעשית בכפתור "סגירה מנהלית", עם סיבה.');
+      }
+      if (role === 'owner_admin') return RULE_OK;
+      if (role !== 'technician' && role !== 'senior_technician') {
+        return notPermitted('סגירת קריאת חירום שמורה להנהלה ולטכנאי המטפל.');
+      }
+      return input.isCurrentHandler
+        ? RULE_OK
+        : notPermitted('ניתן לסגור רק קריאת חירום שאתה מטפל בה.');
+    }
+
     case 'en_route':
     case 'resolved': {
-      if (input.to === 'resolved' && input.closure === true && role === 'owner_admin') {
-        return RULE_OK;
-      }
       if (role !== 'technician' && role !== 'senior_technician') {
         return notPermitted('עדכון מצב קריאת חירום מתבצע על ידי הטכנאי המטפל.');
       }

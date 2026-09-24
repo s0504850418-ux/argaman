@@ -274,6 +274,7 @@ const STATUS_TONES: Readonly<Record<string, Tone>> = {
   done: 'positive',
   completed: 'positive',
   resolved: 'positive',
+  closed_without_service: 'warning',
   approved: 'positive',
   accepted: 'positive',
   management_reviewed: 'positive',

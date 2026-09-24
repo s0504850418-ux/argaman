@@ -92,19 +92,22 @@ export const SOS_MACHINE: StateMachine<SosStatus> = {
   name: 'sos_request',
   states: SOS_STATUSES,
   initialStates: ['open'],
-  terminalStates: ['resolved'],
+  terminalStates: ['resolved', 'closed_without_service'],
   transitions: {
     // Claiming is what stops the reminder escalation.
-    open: ['claimed', 'resolved'],
+    // Closing without service is open from every state before the end
+    // (DECISIONS.md section 33): it records that nobody did the work.
+    open: ['claimed', 'resolved', 'closed_without_service'],
     // Escalation is technician-initiated only, and only from claimed: there is
     // no path that reaches a senior technician without someone having taken
     // the call first.
-    claimed: ['en_route', 'escalated', 'resolved'],
-    en_route: ['resolved'],
+    claimed: ['en_route', 'escalated', 'resolved', 'closed_without_service'],
+    en_route: ['resolved', 'closed_without_service'],
     // A senior technician picks it up. The original assignment stays visible
     // for the audit trail but is no longer the active handler.
-    escalated: ['claimed', 'resolved'],
+    escalated: ['claimed', 'resolved', 'closed_without_service'],
     resolved: [],
+    closed_without_service: [],
   },
 };
 

@@ -660,46 +660,93 @@ describe('the state machine', () => {
  * ever. Management may now close any call not yet closed, and the reason is
  * the journal line of the closure.
  */
-describe('closing a call', () => {
+describe('closing a call without service', () => {
+  /*
+   * DECISIONS.md sections 30 and 33. A call closed by management is not
+   * "resolved": nobody did the work. It ends in closed_without_service, keeps
+   * who, when and why, keeps a missed arrival target on the record, and is
+   * never billed. Nothing invents an arrival, a working time or a charge.
+   */
   async function close(sosId: string, as: string, body: Record<string, unknown>) {
     return api.post(`/sos/${sosId}/close`, body, { as });
   }
 
-  it('lets management close a call nobody took, and writes the reason to its journal', async () => {
+  interface Closed extends SosRecord {
+    closed_at: string | null;
+    closed_by_employee_id: string | null;
+    closed_by_name: string | null;
+    closure_reason: string | null;
+    arrival_target_missed: boolean | null;
+    resolved_at?: string | null;
+  }
+
+  it('ends a call nobody took as closed without service, with who, when and why', async () => {
     const sos = await openSos(accountOwner.authUserId);
 
-    const closed = expectData<SosRecord>(
+    const closed = expectData<Closed>(
       await close(sos.id, ownerAdmin.authUserId, { reason: 'הלקוח תיקן בעצמו' }),
     );
-    expect(closed.status).toBe('resolved');
+    expect(closed.status).toBe('closed_without_service');
+    expect(closed).toMatchObject({
+      closed_by_employee_id: ownerAdmin.employeeId,
+      closure_reason: 'הלקוח תיקן בעצמו',
+      technician_arrived_at: null,
+    });
+    expect(closed.closed_at).not.toBeNull();
+    // Not handled: no resolution time is invented.
+    expect(closed.resolved_at ?? null).toBeNull();
 
     const detail = expectData<
       Omit<SosRecord, 'events'> & { events: { event_type: string; detail: string }[] }
     >(await api.get(`/sos/${sos.id}`, { as: ownerAdmin.authUserId }));
-    const closure = detail.events.find((event) => event.event_type === 'resolved');
+    const closure = detail.events.find((event) => event.event_type === 'closed_without_service');
     expect(closure?.detail).toBe('הלקוח תיקן בעצמו');
+    expect(detail.events.some((event) => event.event_type === 'resolved')).toBe(false);
   });
 
-  it('lets management close a claimed or escalated call too', async () => {
+  it('keeps a missed arrival target on the record', async () => {
     const sos = await openSos(accountOwner.authUserId);
-    expectData(await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId }));
-
-    const closed = expectData<SosRecord>(
-      await close(sos.id, ownerAdmin.authUserId, { reason: 'טופל בטלפון' }),
+    // Opened at REQUESTED_AT in 2026-09-10; its three-hour target is long past.
+    const closed = expectData<Closed>(
+      await close(sos.id, ownerAdmin.authUserId, { reason: 'לא היה טכנאי זמין' }),
     );
-    expect(closed.status).toBe('resolved');
+    expect(closed.arrival_target_missed).toBe(true);
   });
 
-  it('records who closed it; the database still refuses a closed call with nobody behind it', async () => {
+  it('is never billed, and never reported as a call waiting for an arrival', async () => {
     const sos = await openSos(accountOwner.authUserId);
     expectData(await close(sos.id, ownerAdmin.authUserId, { reason: 'כפילות' }));
 
-    const { rows } = await pool.query<{ closed_by: string | null }>(
-      `select closed_by_employee_id as closed_by from public.sos_requests where id = $1`,
-      [sos.id],
+    const run = expectData<{ issued: { source_id: string }[]; problems: { source_id: string }[] }>(
+      await api.post('/billing/run', {}, { as: ownerAdmin.authUserId }),
     );
-    expect(rows[0]!.closed_by).toBe(ownerAdmin.employeeId);
+    expect(run.issued.map((charge) => charge.source_id)).not.toContain(sos.id);
+    expect(run.problems.map((problem) => problem.source_id)).not.toContain(sos.id);
+  });
 
+  it('lets management close a claimed call too, still without service', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+    expectData(await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId }));
+
+    const closed = expectData<Closed>(
+      await close(sos.id, ownerAdmin.authUserId, { reason: 'טופל בטלפון' }),
+    );
+    expect(closed.status).toBe('closed_without_service');
+  });
+
+  it('cannot be reached through the status route, which has no reason', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+    expectData(await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId }));
+
+    const response = await api.patch(
+      `/sos/${sos.id}/status`,
+      { status: 'closed_without_service' },
+      { as: technician.authUserId },
+    );
+    expect(response.status).toBe(403);
+  });
+
+  it('the database refuses a closed call without its record, and a resolved call with nobody behind it', async () => {
     const other = await openSos(accountOwner.authUserId);
     await expect(
       pool.query(
@@ -707,6 +754,14 @@ describe('closing a call', () => {
         [other.id],
       ),
     ).rejects.toThrow(/sos_requests_claimed_has_handler/);
+    await expect(
+      pool.query(
+        `update public.sos_requests
+            set status = 'closed_without_service', closed_by_employee_id = $2
+          where id = $1`,
+        [other.id, ownerAdmin.employeeId],
+      ),
+    ).rejects.toThrow(/sos_requests_closed_has_record/);
   });
 
   it('refuses a closure without a reason', async () => {
@@ -721,7 +776,6 @@ describe('closing a call', () => {
   it('lets the technician working the call close it, and nobody else on the floor', async () => {
     const sos = await openSos(accountOwner.authUserId);
 
-    // The office holds no close authority, and a technician not on the call none either.
     expect(errorCode(await close(sos.id, officeStaff.authUserId, { reason: 'x' }))).toBe(
       'ROLE_NOT_PERMITTED',
     );
@@ -732,10 +786,10 @@ describe('closing a call', () => {
     expect((await close(sos.id, technician.authUserId, { reason: 'x' })).status).toBe(403);
 
     expectData(await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId }));
-    const closed = expectData<SosRecord>(
-      await close(sos.id, technician.authUserId, { reason: 'הוחלף אטם' }),
+    const closed = expectData<Closed>(
+      await close(sos.id, technician.authUserId, { reason: 'הלקוח ביטל בטלפון' }),
     );
-    expect(closed.status).toBe('resolved');
+    expect(closed.status).toBe('closed_without_service');
   });
 
   it('refuses a customer, and a call already closed', async () => {

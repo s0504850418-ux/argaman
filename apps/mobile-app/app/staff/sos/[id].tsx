@@ -26,7 +26,7 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { SOS_STATUSES, SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import { SOS_STATUSES, SOS_STATUS_LABELS, isSosClosed, labelFor } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
@@ -49,6 +49,7 @@ const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
   resolved: 'הקריאה נסגרה',
   assigned: 'שויך טכנאי',
   manual_handling_required: 'התזכורות הופסקו — דורשת טיפול ידני',
+  closed_without_service: 'נסגרה מנהלית ללא ביצוע',
 };
 
 export default function StaffSosDetailScreen() {
@@ -106,10 +107,9 @@ function SosBody({
   const [nextStatus, setNextStatus] = useState<SosStatus>(call.status);
   const [statusNote, setStatusNote] = useState('');
   const [closeReason, setCloseReason] = useState('');
-  const manual = call.status === 'resolved' ? null : (call.manual_handling_required_at ?? null);
+  const manual = isSosClosed(call.status) ? null : (call.manual_handling_required_at ?? null);
 
-  const late =
-    call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < Date.now();
+  const late = !isSosClosed(call.status) && new Date(call.arrival_target_at).getTime() < Date.now();
   const technicians = employees.filter(
     (employee) => employee.role === 'technician' || employee.role === 'senior_technician',
   );
@@ -148,6 +148,21 @@ function SosBody({
         <Text style={styles.hint}>לחיצה פותחת את כרטיס האתר.</Text>
       </Card>
 
+      {call.status === 'closed_without_service' ? (
+        <Card>
+          <Row label="נסגרה מנהלית" value={formatInstant(call.closed_at ?? null)} />
+          <Row label="על ידי" value={orDash(call.closed_by_name ?? null)} />
+          <Row label="הסיבה" value={orDash(call.closure_reason ?? null)} />
+          <Row
+            label="יעד ההגעה"
+            value={call.arrival_target_missed === true ? 'הוחמץ — נשאר רשום' : 'לא הוחמץ'}
+          />
+          <Text style={styles.hint}>
+            קריאה שנסגרה מנהלית לא טופלה בשטח: אין לה חיוב, ואין בה זמן עבודה או הגעה.
+          </Text>
+        </Card>
+      ) : null}
+
       {call.compensation_due ? (
         <Note>
           סכום הפיצוי אינו נקבע כאן. הוא החלטה של ההנהלה לכל מקרה לגופו, ונרשם כזיכוי במסך הכספים.
@@ -181,12 +196,12 @@ function SosBody({
 
       <SectionTitle>פעולות</SectionTitle>
 
-      {call.status === 'resolved' ? null : (
+      {isSosClosed(call.status) ? null : (
         <FormCard
-          title="סגירת הקריאה"
-          description="הסיבה חובה ונרשמת ביומן הקריאה. קריאה שנסגרת ללא מועד הגעה אינה מחויבת, ומדווחת בהרצת החיובים."
+          title="סגירה מנהלית ללא ביצוע"
+          description="לקריאה שלא תטופל בשטח — כפילות, בוטלה על ידי הלקוח, טופלה בטלפון. הסיבה חובה ונרשמת ביומן. הקריאה לא תחויב, ואם יעד ההגעה כבר עבר — זה יישאר רשום."
           action={close}
-          submitLabel="סגירת הקריאה"
+          submitLabel="סגירה מנהלית"
           tone="danger"
           onSubmit={() => {
             close.run(async () => {
@@ -209,7 +224,7 @@ function SosBody({
         </FormCard>
       )}
 
-      {call.status === 'resolved' ? null : (
+      {isSosClosed(call.status) ? null : (
         <FormCard
           title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
           description={
@@ -317,7 +332,7 @@ function SosBody({
         disabled={nextStatus === call.status}
       >
         <FilterRow>
-          {SOS_STATUSES.map((value) => (
+          {SOS_STATUSES.filter((value) => value !== 'closed_without_service').map((value) => (
             <Chip
               key={value}
               label={SOS_STATUS_LABELS[value]}

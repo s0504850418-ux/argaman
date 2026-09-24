@@ -828,7 +828,8 @@ authority and management holds none. A call nobody took could therefore never
 be closed by anyone. Meanwhile one such call sent over 200 reminders to eight
 people for more than twenty hours, at 05:50 and 06:35 among other times.
 
-**Decision — closing.** `owner_admin` may always close a call that is not yet
+**Decision — closing** (amended the same day by §33: a closure ends in
+`closed_without_service`, not `resolved`). `owner_admin` may always close a call that is not yet
 closed, whatever its state. A technician or senior may close the call they are
 working, as they already could. Every closure goes through `POST /sos/:id/close`
 with a **required reason**, which becomes the closure's line in the call's
@@ -926,6 +927,45 @@ additive only) but means the call-out fee. The screens now say "דמי קריא�
 חירום". `SOS_INCLUDED_MINUTES = 60` and `SOS_EXTRA_HOUR_RATE = '300.00'` live
 in the constants. A charge's description names the fee and the extra time.
 Charges issued before 2026-09-24 keep their amounts; nothing is repriced.
+
+---
+
+## 33. Closing without service is not "handled"; a call nobody reached earns no automatic compensation
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-24 |
+| **Source** | Owner decisions, 2026-09-24 (the round after §30) |
+
+**Decision — a separate end state.** A call closed by management through
+`POST /sos/:id/close` ends in **`closed_without_service`** ("נסגרה מנהלית ללא
+ביצוע"), never in `resolved`. A call nobody reached, closed as "handled",
+would report work that was never done. The call records the reason (required,
+and also the journal line), who closed it and when, and whether the arrival
+target had already been missed (`arrival_target_missed`). The breach stays on
+the record and is shown on the call; nothing erases it. **Nothing invents an
+arrival, a working time or a charge.** Billing reads `resolved` only, so such a
+call is never billed and never appears in a billing run's problems.
+`STATE_MACHINES.md` §3 lists the transition from every earlier state. The
+handler constraint accepts the closer in place of a handler for this state
+only. Calls closed through the route before this decision were moved to the
+new state by migration `20260925100100`, and their journal gained a line
+saying so; the old lines stay as written.
+
+**Decision — compensation when nobody arrived: none automatic.** When no
+technician ever arrives, the system **does not** mark the call for
+compensation. Management is told: the reminder ceiling of §30 sends one
+notification, and the call shows the missed target. `compensation_due`
+remains computed at arrival only (`routes/sos.ts`, the arrival route), so a
+call nobody reached shows "לא נדרש" / no compensation flag.
+
+**The gap, recorded on purpose and not closed in code.** No document decides
+what a customer is owed when nobody came at all. §3 and ERD.md §8 speak of a
+*late arrival*. The shared rule `isCompensationDue` would count a missing
+arrival against the clock, but the server never calls it for one. Until the
+owner decides otherwise, a credit for such a call is a manual decision on the
+finance screen, within the credit ceiling of §31.
 
 ---
 

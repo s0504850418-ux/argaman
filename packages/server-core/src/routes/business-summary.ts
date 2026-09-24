@@ -81,7 +81,7 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
          (select count(*) from public.sites
            where status = 'active' and deleted_at is null)::text as active_sites,
          (select count(*) from public.sos_requests
-           where status <> 'resolved' and deleted_at is null)::text as open_sos`,
+           where status not in ('resolved', 'closed_without_service') and deleted_at is null)::text as open_sos`,
     );
 
     // Today by the business calendar: a visit is scheduled on a date, not at
@@ -109,7 +109,7 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
               s.requested_at, s.arrival_target_at
          from public.sos_requests s
          join public.sites si on si.id = s.site_id
-        where s.status <> 'resolved' and s.deleted_at is null
+        where s.status not in ('resolved', 'closed_without_service') and s.deleted_at is null
         order by s.requested_at asc, s.id asc
         limit 1`,
     );

@@ -13,7 +13,7 @@ import {
 } from '@argaman/api-client';
 import type { SosEvent } from '@argaman/api-client';
 import { canRaiseOverage } from '@argaman/client-core';
-import { SOS_STATUSES } from '@argaman/shared-types';
+import { SOS_STATUSES, isSosClosed } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import {
@@ -71,6 +71,7 @@ const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
   resolved: 'הקריאה נסגרה',
   assigned: 'שויך טכנאי',
   manual_handling_required: 'התזכורות הופסקו — דורשת טיפול ידני',
+  closed_without_service: 'נסגרה מנהלית ללא ביצוע',
 };
 
 function sosHref(id: string): string {
@@ -146,11 +147,13 @@ async function markArrived(formData: FormData) {
 }
 
 /**
- * Closing the call, with a reason (DECISIONS.md section 30).
+ * Closing the call without service, with a reason (DECISIONS.md sections 30
+ * and 33).
  *
- * Management may close any call not yet closed — including one nobody took,
- * which before this nobody could close at all. The reason is required and is
- * what the journal shows for the closure.
+ * Management may close any call not yet closed — including one nobody took.
+ * It ends as "closed administratively without service", never as handled;
+ * the reason, who and when are kept, and a missed arrival target stays on
+ * the record. Nothing is billed.
  */
 async function close(formData: FormData) {
   'use server';
@@ -224,13 +227,13 @@ export default async function SosDetailPage({
     });
 
     const late =
-      call.status !== 'resolved' && new Date(call.arrival_target_at).getTime() < Date.now();
+      !isSosClosed(call.status) && new Date(call.arrival_target_at).getTime() < Date.now();
 
     // The same test the server runs: management any call still open, anybody
     // else only the call they are working now.
     const currentHandler = call.escalated_to_employee_id ?? call.claimed_by_employee_id;
     const mayClose =
-      call.status !== 'resolved' &&
+      !isSosClosed(call.status) &&
       (hasRole(actor, ['owner_admin']) || (actor !== null && actor.id === currentHandler));
     const manual = call.manual_handling_required_at ?? null;
 
@@ -262,7 +265,7 @@ export default async function SosDetailPage({
         <FormError code={error} />
         <FormSuccess message={done === '1' ? 'הפעולה בוצעה.' : undefined} />
 
-        {manual !== null && call.status !== 'resolved' && (
+        {manual !== null && !isSosClosed(call.status) && (
           <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
             <Badge label="דורשת טיפול ידני" tone="danger" /> אף אחד לא לקח את הקריאה שלוש שעות אחרי
             יעד ההגעה, והתזכורות הופסקו ב־{formatInstant(manual)}. יש לשייך טכנאי, או לסגור את
@@ -317,6 +320,29 @@ export default async function SosDetailPage({
           )}
         </Card>
 
+        {call.status === 'closed_without_service' && (
+          <Card>
+            <FieldGrid>
+              <Field label="נסגרה מנהלית" value={formatInstant(call.closed_at ?? null)} />
+              <Field label="על ידי" value={orDash(call.closed_by_name ?? null)} />
+              <Field label="הסיבה" value={orDash(call.closure_reason ?? null)} />
+              <Field
+                label="יעד ההגעה"
+                value={
+                  call.arrival_target_missed === true ? (
+                    <Badge label="הוחמץ — נשאר רשום" tone="danger" />
+                  ) : (
+                    'לא הוחמץ'
+                  )
+                }
+              />
+            </FieldGrid>
+            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+              קריאה שנסגרה מנהלית לא טופלה בשטח: אין לה חיוב, ואין בה זמן עבודה או הגעה.
+            </p>
+          </Card>
+        )}
+
         <Section title="יומן הקריאה" description="מה קרה, ומתי. היומן אינו ניתן לעריכה.">
           <DataTable
             columns={eventColumns}
@@ -330,17 +356,17 @@ export default async function SosDetailPage({
           <div className="grid gap-3 lg:grid-cols-2">
             {mayClose && (
               <FormCard
-                title="סגירת הקריאה"
-                description="הסיבה חובה ונרשמת ביומן הקריאה. קריאה שנסגרת ללא מועד הגעה אינה מחויבת, ומדווחת בהרצת החיובים."
+                title="סגירה מנהלית ללא ביצוע"
+                description="לקריאה שלא תטופל בשטח — כפילות, בוטלה על ידי הלקוח, טופלה בטלפון. הסיבה חובה ונרשמת ביומן. הקריאה לא תחויב, ואם יעד ההגעה כבר עבר — זה יישאר רשום."
                 action={close}
               >
                 <HiddenField name="sos_id" value={call.id} />
                 <HiddenField name="expected_version" value={String(call.version)} />
                 <TextAreaField name="reason" label="סיבת הסגירה" required rows={2} />
-                <SubmitButton label="סגירת הקריאה" tone="danger" />
+                <SubmitButton label="סגירה מנהלית" tone="danger" />
               </FormCard>
             )}
-            {call.status !== 'resolved' && (
+            {!isSosClosed(call.status) && (
               <FormCard
                 title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
                 description={
@@ -406,10 +432,12 @@ export default async function SosDetailPage({
                 label="סטטוס חדש"
                 required
                 defaultValue={call.status}
-                options={SOS_STATUSES.map((value) => ({
-                  value,
-                  label: SOS_STATUS_LABELS[value],
-                }))}
+                options={SOS_STATUSES.filter((value) => value !== 'closed_without_service').map(
+                  (value) => ({
+                    value,
+                    label: SOS_STATUS_LABELS[value],
+                  }),
+                )}
               />
               <TextAreaField name="note" label="הערה ליומן" rows={2} />
               <SubmitButton label="עדכון" />
