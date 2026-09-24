@@ -274,14 +274,14 @@ function ChangeForm({
         editable={!action.busy}
       />
       <Field
-        label="שעות לביקור (מספר עשרוני, למשל 3.00)"
+        label="שעות לביקור (מספר עשרוני, למשל 2.00)"
         value={hours}
         onChangeText={setHours}
         keyboardType="decimal-pad"
         editable={!action.busy}
       />
       <Field
-        label="מחיר חודשי (מספר עשרוני בשקלים, למשל 4200.00)"
+        label="מחיר חודשי (מספר עשרוני בשקלים, למשל 2,400)"
         value={price}
         onChangeText={setPrice}
         keyboardType="decimal-pad"

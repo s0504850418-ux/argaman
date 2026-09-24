@@ -324,10 +324,10 @@ describe('what an SOS call-out costs', () => {
     expect(price).toMatchObject({ ok: true, hourlyRate: '200.00', durationMs: minutes(90) });
   });
 
-  it('offers the three rates in use without making them the only ones allowed', () => {
-    // Packages are editable by management by design, so a fourth rate is a
+  it('offers the four rates in use without making them the only ones allowed', () => {
+    // Packages are editable by management by design, so a fifth rate is a
     // business decision rather than something the code refuses.
-    expect([...SOS_HOURLY_RATE_OPTIONS]).toEqual(['400.00', '300.00', '200.00']);
+    expect([...SOS_HOURLY_RATE_OPTIONS]).toEqual(['400.00', '300.00', '250.00', '200.00']);
     expect(sosCallOutPrice({ durationMs: minutes(60), hourlyRate: '350.00' })).toMatchObject({
       amount: '350.00',
     });

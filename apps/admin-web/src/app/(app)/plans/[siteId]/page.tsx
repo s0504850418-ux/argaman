@@ -238,14 +238,14 @@ export default async function PlanPage({
                   label="שעות לביקור"
                   required
                   defaultValue={current?.hours_per_visit ?? ''}
-                  hint="מספר עשרוני, למשל 3.00"
+                  hint="מספר עשרוני, למשל 2.00"
                 />
                 <TextField
                   name="monthly_price"
                   label="מחיר חודשי"
                   required
                   defaultValue={current?.monthly_price ?? ''}
-                  hint="מספר עשרוני בשקלים, למשל 4200.00"
+                  hint="מספר עשרוני בשקלים, למשל 2,400"
                 />
                 <TextField
                   name="sos_hourly_rate"

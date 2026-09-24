@@ -120,13 +120,14 @@ export const DEFAULT_CURRENCY = 'ILS';
  * (`site_plans.sos_hourly_rate`, snapshotted from `plan_templates`), where it
  * is versioned alongside every other term, and not here.
  *
- * These three are what the packages charge today, offered so the office picks
- * from a list instead of typing a figure. They are deliberately **not** a
- * constraint: `plan_templates` is editable by management by design, and a
- * fourth package at a fourth rate is a business decision this file has no
- * business refusing.
+ * These four are what the packages charge today — the owner's price list of
+ * 2026-09-24: שירות בסיס 400, שירות דו חודשי 300, שירות שבועי 250, שירות
+ * מקצועי 200 — offered so the office picks from a list instead of typing a
+ * figure. They are deliberately **not** a constraint: `plan_templates` is
+ * editable by management by design, and a fifth package at a fifth rate is a
+ * business decision this file has no business refusing.
  */
-export const SOS_HOURLY_RATE_OPTIONS = ['400.00', '300.00', '200.00'] as const;
+export const SOS_HOURLY_RATE_OPTIONS = ['400.00', '300.00', '250.00', '200.00'] as const;
 export type SosHourlyRateOption = (typeof SOS_HOURLY_RATE_OPTIONS)[number];
 
 /**

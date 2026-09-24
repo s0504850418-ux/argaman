@@ -29,7 +29,8 @@ not necessarily the date it was first spoken.
 **Decision.** A resolved SOS call-out is billed **per hour at the rate the
 customer's package sets**, in proportion to the actual time on site.
 
-- Three rates are in use: **400, 300 and 200 ILS per hour.**
+- Four rates are in use: **400, 300, 250 and 200 ILS per hour** (250 added
+  2026-09-24 with the owner's price list, §29 — it is שירות שבועי's rate).
 - The applicable package determines which.
 - Billing is **proportional to actual duration**. 200 × 90 minutes = 300.
   300 × 30 minutes = 150. 400 × 135 minutes = 900.
@@ -40,7 +41,7 @@ customer's package sets**, in proportion to the actual time on site.
 
 **Rationale, as stated.** The owner stated the rule directly and stated that the
 earlier reading — 500 ILS per hour with a 500 ILS minimum — was wrong and had to
-be removed everywhere. The reason the three rates are 400, 300 and 200 was not
+be removed everywhere. The reason the rates are 400, 300, 250 and 200 was not
 stated and is not guessed at here.
 
 **Rationale for the version choice** (implementation, recorded as interpretation
@@ -763,6 +764,37 @@ machines define, owner only under the matrix's one dashboard row — and the
 money is `GET /financial-dashboard` bounded to the month by the client. No
 permission is added and none is widened. The office and a senior technician
 keep the attention board ("what needs a person now").
+
+---
+
+## 29. The plan catalog is the business's own price list
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-24 |
+| **Source** | Owner instruction, 2026-09-24 (the round after the owner's Staging walk-through) |
+
+**Decision.** The packages the business sells, every price before VAT:
+
+| Package | Visits a month | Hours a visit | Monthly price | SOS per hour |
+|---|---|---|---|---|
+| שירות בסיס | 2 (every two weeks) | 1 | 1,000 | 400 |
+| שירות דו חודשי | 2 (every two weeks) | 2 | 1,600 | 300 |
+| שירות שבועי | 4 (weekly) | 2 | 2,400 | 250 |
+| שירות מקצועי | 4 (weekly) | 4 | 4,400 | 200 |
+
+**What it replaced.** The seed's four invented packages (בסיסי / סטנדרט /
+מורחב / פרימיום), which the business never sold. A Staging charge of 3,200
+came from "מורחב".
+
+**Consequences.** `supabase/seed.sql` carries the list above, and migration
+`20260924100000_plan_templates_real_price_list.sql` rewrites the four seeded
+rows on a database the old seed built. It is keyed on the seed's ids and the
+invented names, so it does nothing to a template anyone has since edited, or
+on Production. Site plans and charges already made from the old catalog keep
+their terms, because a plan version and a charge are snapshots (ERD.md §3). The
+250 rate joins `SOS_HOURLY_RATE_OPTIONS` (§1).
 
 ---
 

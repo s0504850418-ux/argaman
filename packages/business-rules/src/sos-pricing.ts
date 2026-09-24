@@ -132,7 +132,7 @@ export function sosCallOutPrice(input: SosPriceInput): SosPriceResult {
    * `multiplyByRatio` rounds half away from zero at the last agora, which is
    * the convention Israeli invoicing uses and the same one VAT already goes
    * through — so a customer checking the arithmetic on paper reaches the same
-   * total. The three rates divide cleanly for every quarter hour, so the
+   * total. The package rates divide cleanly for every quarter hour, so the
    * rounding only ever engages on an uneven duration, and never by more than
    * half an agora.
    */

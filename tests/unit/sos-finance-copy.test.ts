@@ -40,7 +40,7 @@ describe('what the finance screen says about SOS billing', () => {
     for (const rate of SOS_HOURLY_RATE_OPTIONS) {
       expect(SOS_BILLING_EXPLANATION).toContain(String(Number(rate)));
     }
-    expect(SOS_BILLING_EXPLANATION).toContain('400, 300 או 200 ₪ לשעה, לפי החבילה');
+    expect(SOS_BILLING_EXPLANATION).toContain('400, 300, 250 או 200 ₪ לשעה, לפי החבילה');
   });
 
   it('says the plan version is the one in force when the call was raised', () => {
