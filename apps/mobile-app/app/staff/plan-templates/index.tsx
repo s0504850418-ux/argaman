@@ -126,7 +126,7 @@ function TemplateCard({ template, onSaved }: { template?: PlanTemplate; onSaved:
           <Badge label={template.is_active ? 'פעיל' : 'הושבת'} />
           <Row label="מחיר חודשי" value={formatMoney(template.monthly_price)} />
           <Row
-            label="חירום לשעה"
+            label="דמי קריאת חירום"
             value={
               template.sos_hourly_rate === null ? 'לא הוגדר' : formatMoney(template.sos_hourly_rate)
             }
@@ -156,7 +156,7 @@ function TemplateCard({ template, onSaved }: { template?: PlanTemplate; onSaved:
         editable={!action.busy}
       />
       <Field
-        label="קריאת חירום לשעה"
+        label="דמי קריאת חירום"
         value={sosRate}
         onChangeText={setSosRate}
         keyboardType="decimal-pad"

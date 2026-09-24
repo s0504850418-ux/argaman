@@ -18,7 +18,12 @@ not necessarily the date it was first spoken.
 
 ---
 
-## 1. SOS call-out pricing
+## 1. SOS call-out pricing — SUPERSEDED by §32 (2026-09-24)
+
+> **No longer in force.** On 2026-09-24 the owner replaced this rule with §32:
+> the package's figure is a call-out fee that includes the first hour, and
+> every further hour is 300 on every package. The text below is kept as the
+> record of what applied until then.
 
 | | |
 |---|---|
@@ -882,6 +887,45 @@ rule, is the test case for it: its charge now shows the warning, and a new
 credit like it is refused without approval. A credit not tied to a charge (a
 goodwill credit against the site) has nothing to be measured against and is
 not capped. That is a reading of the instruction, noted for the owner.
+
+---
+
+## 32. SOS pricing: a call-out fee that includes the first hour — replaces §1
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-24 |
+| **Source** | Owner decision, 2026-09-24: "the price list wins over DECISIONS.md §1" |
+
+**Decision, expressly cancelling §1.** The SOS figure on a package (400 / 300
+/ 250 / 200 on the four packages of §29) is a **call-out fee, not an hourly
+rate.** It includes the first hour of work. **Every hour beyond the first
+costs 300 ILS, the same on every package.** The owner's examples, on the 300
+package: 20 minutes = 300 · one hour = 300 · two hours = 600.
+
+**Rationale, as stated.** The business's own price list says so, and the
+price list wins over the earlier reading recorded in §1.
+
+**Unchanged.** The fee is read from the plan version in force when the call
+was raised. The time is measured from the technician's arrival to the call's
+resolution. A call with no recorded arrival is not priced and is reported,
+because nothing invents an arrival, a working time or a charge. A call closed
+administratively without service is never billed (§33). Arithmetic is exact,
+in agorot.
+
+**Interpretation, put to the owner as a question.** The owner's examples are
+whole hours. Part of an hour beyond the first is priced by the time worked:
+90 minutes on the 300 package = 300 + 150 = 450. This carries over §1's "no
+rounding up" to the only place it can still apply. If the owner wants a
+started hour to count as a full one, this is a one-line change in
+`sosCallOutPrice`.
+
+**Consequences.** `sos_hourly_rate` keeps its column name (the API is
+additive only) but means the call-out fee. The screens now say "דמי קריאת
+חירום". `SOS_INCLUDED_MINUTES = 60` and `SOS_EXTRA_HOUR_RATE = '300.00'` live
+in the constants. A charge's description names the fee and the extra time.
+Charges issued before 2026-09-24 keep their amounts; nothing is repriced.
 
 ---
 

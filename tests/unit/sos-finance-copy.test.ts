@@ -33,42 +33,39 @@ function sourceFiles(directory: string): string[] {
 describe('what the finance screen says about SOS billing', () => {
   it('says the run bills them, which it does', () => {
     expect(BILLABLE_SOURCES).toContain('sos');
-    expect(SOS_BILLING_EXPLANATION).toContain('קריאות חירום שנסגרו מחויבות בהרצה זו');
+    expect(SOS_BILLING_EXPLANATION).toContain('קריאות חירום שטופלו מחויבות בהרצה זו');
   });
 
-  it('names the package rates in use, and that the package decides', () => {
-    for (const rate of SOS_HOURLY_RATE_OPTIONS) {
-      expect(SOS_BILLING_EXPLANATION).toContain(String(Number(rate)));
+  it('names the package fees in use, and that the fee includes the first hour', () => {
+    for (const fee of SOS_HOURLY_RATE_OPTIONS) {
+      expect(SOS_BILLING_EXPLANATION).toContain(String(Number(fee)));
     }
-    expect(SOS_BILLING_EXPLANATION).toContain('400, 300, 250 או 200 ₪ לשעה, לפי החבילה');
+    expect(SOS_BILLING_EXPLANATION).toContain('דמי הקריאה של המסלול (400, 300, 250 או 200 ₪)');
+    expect(SOS_BILLING_EXPLANATION).toContain('כוללים את שעת העבודה הראשונה');
   });
 
   it('says the plan version is the one in force when the call was raised', () => {
     expect(SOS_BILLING_EXPLANATION).toContain('המסלול שהיה בתוקף ביום פתיחת הקריאה');
   });
 
-  it('says proportional, with no rounding and no minimum — and the arithmetic agrees', () => {
-    expect(SOS_BILLING_EXPLANATION).toContain('יחסי לזמן בפועל');
-    expect(SOS_BILLING_EXPLANATION).toContain('ללא עיגול לשעה או לדקה');
-    expect(SOS_BILLING_EXPLANATION).toContain('ללא חיוב מינימום');
-
-    for (const rate of SOS_HOURLY_RATE_OPTIONS) {
-      const half = sosCallOutPrice({ durationMs: 30 * 60_000, hourlyRate: rate });
-      expect(half).toMatchObject({ ok: true, amount: (Number(rate) / 2).toFixed(2) });
+  it('says every further hour is 300 on every package — and the arithmetic agrees', () => {
+    expect(SOS_BILLING_EXPLANATION).toContain('כל שעה נוספת היא 300 ₪ בכל המסלולים');
+    for (const fee of SOS_HOURLY_RATE_OPTIONS) {
+      expect(sosCallOutPrice({ durationMs: 30 * 60_000, callOutFee: fee })).toMatchObject({
+        ok: true,
+        amount: fee,
+      });
+      expect(sosCallOutPrice({ durationMs: 150 * 60_000, callOutFee: fee })).toMatchObject({
+        ok: true,
+        extraAmount: '450.00',
+      });
     }
-    // Ninety minutes and forty seconds is neither 90 nor 91 minutes.
-    expect(
-      sosCallOutPrice({ durationMs: 90 * 60_000 + 40_000, hourlyRate: '400.00' }),
-    ).toMatchObject({ amount: '604.44' });
-    // Five minutes is not promoted to a minimum.
-    expect(sosCallOutPrice({ durationMs: 5 * 60_000, hourlyRate: '300.00' })).toMatchObject({
-      amount: '25.00',
-    });
   });
 
   it('says what is reported instead of billed, and how late arrival is handled', () => {
-    expect(sosCallOutPrice({ durationMs: 60_000, hourlyRate: null })).toMatchObject({ ok: false });
-    expect(SOS_BILLING_EXPLANATION).toContain('אינה מחויבת ומדווחת בסיכום ההרצה');
+    expect(sosCallOutPrice({ durationMs: 60_000, callOutFee: null })).toMatchObject({ ok: false });
+    expect(SOS_BILLING_EXPLANATION).toContain('נסגרה מנהלית ללא ביצוע');
+    expect(SOS_BILLING_EXPLANATION).toContain('מופיעות ברשימת הבעיות של ההרצה');
     expect(SOS_BILLING_EXPLANATION).toContain(`יעד ${String(SOS_ARRIVAL_SLA_HOURS)} השעות`);
   });
 
@@ -79,7 +76,14 @@ describe('what the finance screen says about SOS billing', () => {
     );
     expect(finance).toContain('{SOS_BILLING_EXPLANATION}');
 
-    const stale = [/אף מסמך אינו קובע את מחירה/, /קריאות חירום אינן מחויבות/, /500 ₪/];
+    const stale = [
+      /אף מסמך אינו קובע את מחירה/,
+      /קריאות חירום אינן מחויבות/,
+      /500 ₪/,
+      // The per-hour reading replaced by DECISIONS.md section 32.
+      /חצי שעה היא חצי מהתעריף/,
+      /קריאת חירום לשעה/,
+    ];
     for (const file of [
       ...sourceFiles(path.join(REPO_ROOT, 'apps/admin-web/src')),
       ...sourceFiles(path.join(REPO_ROOT, 'apps/mobile-app/app')),

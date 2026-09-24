@@ -34,6 +34,7 @@ import {
 import {
   PLAN_TYPES,
   PLAN_TYPE_LABELS,
+  SOS_EXTRA_HOUR_RATE,
   SOS_HOURLY_RATE_OPTIONS,
   labelFor,
 } from '@argaman/shared-types';
@@ -162,7 +163,7 @@ function PlanBody({
           <Row label="שעות לביקור" value={current.hours_per_visit} />
           <Row label="מחיר חודשי" value={formatMoney(current.monthly_price)} />
           <Row
-            label="קריאת חירום לשעה"
+            label="דמי קריאת חירום"
             value={
               current.sos_hourly_rate === null
                 ? 'לא הוגדר — קריאת חירום לא תחויב'
@@ -208,7 +209,7 @@ function VersionCard({ version }: { version: SitePlan }) {
       <Row label="ביקורים בחודש" value={String(version.visits_per_month)} />
       <Row label="שעות לביקור" value={version.hours_per_visit} />
       <Row label="מחיר חודשי" value={formatMoney(version.monthly_price)} />
-      <Row label="קריאת חירום לשעה" value={formatMoney(version.sos_hourly_rate)} />
+      <Row label="דמי קריאת חירום" value={formatMoney(version.sos_hourly_rate)} />
       <Row label="סיבה" value={orDash(version.change_reason)} />
     </Card>
   );
@@ -344,14 +345,14 @@ function ChangeForm({
         editable={!action.busy}
       />
       <Field
-        label="קריאת חירום לשעה"
+        label="דמי קריאת חירום"
         value={sosRate}
         onChangeText={setSosRate}
         keyboardType="decimal-pad"
         editable={!action.busy}
       />
       <Text style={styles.hint}>
-        {`התעריפים בשימוש: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. החיוב יחסי לזמן בפועל — חצי שעה היא חצי מהתעריף, ללא עיגול וללא חיוב מינימום — לפי גרסת המסלול שבתוקף ביום פתיחת הקריאה. ריק = קריאת חירום במסלול זה לא תחויב, ותדווח בהרצת החיובים כחסרת תעריף.`}
+        {`דמי הקריאה כוללים את שעת העבודה הראשונה; כל שעה נוספת ${SOS_EXTRA_HOUR_RATE.replace('.00', '')} ₪, בכל המסלולים. דמי הקריאה במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. אם השדה ריק, קריאת חירום באתר הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
       </Text>
       <Field
         label="מינימום ביקורים מובטח"

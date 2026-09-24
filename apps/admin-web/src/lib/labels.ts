@@ -15,7 +15,11 @@ import type {
   TicketStatus,
   VisitStatus,
 } from '@argaman/shared-types';
-import { SOS_ARRIVAL_SLA_HOURS, SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
+import {
+  SOS_ARRIVAL_SLA_HOURS,
+  SOS_EXTRA_HOUR_RATE,
+  SOS_HOURLY_RATE_OPTIONS,
+} from '@argaman/shared-types';
 
 /**
  * Every enumerated value, in Hebrew, in one place.
@@ -345,11 +349,12 @@ function spokenRates(): string {
  * standing after the code changed (QA finding M2).
  */
 export const SOS_BILLING_EXPLANATION =
-  'קריאות חירום שנסגרו מחויבות בהרצה זו, לפי התעריף השעתי של המסלול שהיה בתוקף ביום פתיחת הקריאה ' +
-  `(${spokenRates()} ₪ לשעה, לפי החבילה). ` +
-  'החיוב יחסי לזמן בפועל, מהגעת הטכנאי לאתר ועד סגירת הקריאה: ללא עיגול לשעה או לדקה, וללא חיוב מינימום. ' +
-  'קריאה שלא נרשמו לה הגעה או סגירה, או שבמסלול שלה לא הוגדר תעריף, אינה מחויבת ומדווחת בסיכום ההרצה. ' +
-  `הגעה אחרי יעד ${String(SOS_ARRIVAL_SLA_HOURS)} השעות מסומנת על החיוב, והפיצוי נקבע על ידי ההנהלה כזיכוי.`;
+  'קריאות חירום שטופלו מחויבות בהרצה זו לפי המסלול שהיה בתוקף ביום פתיחת הקריאה. ' +
+  `דמי הקריאה של המסלול (${spokenRates()} ₪) כוללים את שעת העבודה הראשונה, ` +
+  `וכל שעה נוספת היא ${SOS_EXTRA_HOUR_RATE.replace('.00', '')} ₪ בכל המסלולים — חלק משעה לפי הזמן בפועל. ` +
+  'הזמן נמדד מהגעת הטכנאי לאתר ועד סגירת הקריאה. ' +
+  'קריאה שלא נרשמו לה הגעה או סגירה, קריאה שנסגרה מנהלית ללא ביצוע, או מסלול בלי דמי קריאה — אינן מחויבות, והשתיים הראשונות מופיעות ברשימת הבעיות של ההרצה. ' +
+  `הגעה אחרי יעד ${String(SOS_ARRIVAL_SLA_HOURS)} השעות מסומנת על החיוב; הפיצוי, אם בכלל, נקבע על ידי ההנהלה כזיכוי.`;
 
 /** Looks a label up without letting a missing one blank the screen. */
 export function labelFor(labels: Readonly<Record<string, string>>, value: string): string {

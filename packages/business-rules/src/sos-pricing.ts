@@ -1,39 +1,27 @@
-import { API_ERROR_CODES } from '@argaman/shared-types';
+import { API_ERROR_CODES, SOS_EXTRA_HOUR_RATE, SOS_INCLUDED_MINUTES } from '@argaman/shared-types';
 import type { ApiErrorCode, MoneyString } from '@argaman/shared-types';
 
-import { multiplyByRatio, toMoneyString } from './money.ts';
+import { add, multiplyByRatio, toMoneyString } from './money.ts';
 
 /**
- * What an emergency call-out costs.
+ * What an emergency call-out costs — the owner's rule of 2026-09-24
+ * (DECISIONS.md section 32, which expressly replaces section 1).
  *
- * The confirmed business rule, in one sentence: **the customer's package sets
- * an hourly rate, and the call-out is billed in proportion to how long it
- * actually took.** Three rates are in use today — 400, 300 and 200 ILS per
- * hour — and which one applies is a property of the package, not of this
- * function. Two hundred an hour for ninety minutes is three hundred.
+ * **The package's SOS figure is a call-out fee, not an hourly rate.** It
+ * covers the call-out and the first hour of work. Every hour beyond the first
+ * is `SOS_EXTRA_HOUR_RATE` (300 ILS), the same on every package. On the 300
+ * package: 20 minutes is 300, an hour is 300, two hours are 600.
  *
- * Three things this deliberately does not do, each of which it used to:
+ * Time beyond the first hour is priced in proportion to the time actually
+ * worked — ninety minutes on the 300 package is 300 + 150 = 450. The owner's
+ * examples are whole hours; carrying the old "no rounding up" principle over
+ * to the part-hour beyond the first is an interpretation, recorded in section
+ * 32 and put to the owner as a question rather than decided quietly.
  *
- *   * **No rounding up.** Half an hour is half the rate. A partial hour is not
- *     promoted to a full one, so a thirty-minute call-out on the 300 package
- *     is 150 rather than 300.
- *   * **No minimum charge.** There is no floor: the price is the rate times
- *     the time, and nothing else.
- *   * **No single system-wide rate.** The rate comes from the plan version in
- *     force when the call-out happened, so an old call-out is priced at the
- *     terms that customer's package carried on the day rather than at today's.
- *
- * The arithmetic is exact. `multiplyByRatio` works in minor units with bigint
- * and a numerator over a denominator, so `rate × duration / hour` never passes
- * through a float — which is the whole reason money is a decimal string in
- * this system.
- *
- * **The duration is not rounded to the minute either** (QA low finding 6). It
- * used to be: `Math.round` on the minutes meant a call-out of 90 minutes and
- * 40 seconds was billed as 91 minutes. Proportional to the actual duration
- * means the measured duration, so the price is taken from the milliseconds the
- * server recorded, and the only rounding left is to the agora, which money
- * cannot avoid.
+ * Unchanged from before: the fee is read from the plan version in force when
+ * the call-out was raised; a call-out with no recorded arrival is not priced
+ * (nothing here invents an arrival or a working time); arithmetic is exact, in
+ * minor units, with no float.
  */
 
 /** Milliseconds in the hour the rate is quoted against. Not a policy knob. */
@@ -41,23 +29,12 @@ const MILLISECONDS_PER_HOUR = 3_600_000n;
 
 export type SosPriceRefusal = 'no_billable_time' | 'no_rate_on_plan';
 
-export type SosPriceResult =
-  | {
-      ok: true;
-      amount: MoneyString;
-      /** The exact time on site the price was computed from, in milliseconds. Never rounded. */
-      durationMs: number;
-      /** The package rate that produced it, for the charge snapshot. */
-      hourlyRate: MoneyString;
-    }
-  | { ok: false; reason: SosPriceRefusal; code: ApiErrorCode; message: string };
-
 /**
  * The billable window of a call-out.
  *
  * Arrival to resolution, which is the time the technician actually spent on
- * site. Interpretation, and stated as one: the rate is quoted per hour of a
- * call-out, `sos_requests` records `technician_arrived_at` and `resolved_at`
+ * site. Interpretation, and stated as one: the included hour and the hours
+ * beyond it are hours of work, `sos_requests` records `technician_arrived_at` and `resolved_at`
  * and nothing else that could bound the work, and billing from `requested_at`
  * would charge the customer for the travel their three-hour arrival commitment
  * already covers.
@@ -94,19 +71,36 @@ export interface SosPriceInput {
   /** Exact time on site in milliseconds, from `sosBillableDuration`. */
   durationMs: number;
   /**
-   * The hourly rate of the package in force when the call-out happened.
+   * The call-out fee of the package in force when the call-out was raised
+   * (`site_plans.sos_hourly_rate` — the column kept its old name). It covers
+   * the first hour.
    *
    * Null when that plan version carries none, which is not a free call-out: it
    * is a package whose SOS terms nobody has set, and the caller reports it
    * rather than choosing a figure.
    */
-  hourlyRate: MoneyString | string | null;
+  callOutFee: MoneyString | string | null;
 }
 
-export function sosCallOutPrice(input: SosPriceInput): SosPriceResult {
-  const { durationMs, hourlyRate } = input;
+export type SosPriceResult =
+  | {
+      ok: true;
+      amount: MoneyString;
+      /** The exact time on site the price was computed from, in milliseconds. Never rounded. */
+      durationMs: number;
+      /** The package's call-out fee, for the charge snapshot. */
+      callOutFee: MoneyString;
+      /** Time beyond the included hour, in milliseconds (0 when none). */
+      extraMs: number;
+      /** What the time beyond the included hour cost. */
+      extraAmount: MoneyString;
+    }
+  | { ok: false; reason: SosPriceRefusal; code: ApiErrorCode; message: string };
 
-  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+export function sosCallOutPrice(input: SosPriceInput): SosPriceResult {
+  const { durationMs, callOutFee } = input;
+
+  if (!Number.isFinite(durationMs) || durationMs < 0) {
     return {
       ok: false,
       reason: 'no_billable_time',
@@ -115,33 +109,29 @@ export function sosCallOutPrice(input: SosPriceInput): SosPriceResult {
     };
   }
 
-  if (hourlyRate === null) {
+  if (callOutFee === null) {
     return {
       ok: false,
       reason: 'no_rate_on_plan',
       code: API_ERROR_CODES.NOT_CONFIGURED,
       message:
-        'לא הוגדר תעריף שעתי לקריאת חירום במסלול שהיה בתוקף באותו מועד. יש להשלים את תנאי המסלול לפני הפקת החיוב.',
+        'לא הוגדרו דמי קריאת חירום במסלול שהיה בתוקף באותו מועד. יש להשלים את תנאי המסלול לפני הפקת החיוב.',
     };
   }
 
-  /*
-   * rate × milliseconds ÷ milliseconds-per-hour, in minor units, with no float
-   * anywhere.
-   *
-   * `multiplyByRatio` rounds half away from zero at the last agora, which is
-   * the convention Israeli invoicing uses and the same one VAT already goes
-   * through — so a customer checking the arithmetic on paper reaches the same
-   * total. The package rates divide cleanly for every quarter hour, so the
-   * rounding only ever engages on an uneven duration, and never by more than
-   * half an agora.
-   */
-  const amount = multiplyByRatio(hourlyRate, BigInt(Math.trunc(durationMs)), MILLISECONDS_PER_HOUR);
+  const included = SOS_INCLUDED_MINUTES * 60_000;
+  const extraMs = Math.max(0, Math.trunc(durationMs) - included);
+  // rate × milliseconds ÷ milliseconds-per-hour, in minor units, rounded half
+  // away from zero at the last agora — the convention VAT already follows.
+  const extraAmount = multiplyByRatio(SOS_EXTRA_HOUR_RATE, BigInt(extraMs), MILLISECONDS_PER_HOUR);
+  const fee = multiplyByRatio(callOutFee, 1n, 1n);
 
   return {
     ok: true,
-    amount: toMoneyString(amount),
+    amount: toMoneyString(add(fee, extraAmount)),
     durationMs,
-    hourlyRate: toMoneyString(multiplyByRatio(hourlyRate, 1n, 1n)),
+    callOutFee: toMoneyString(fee),
+    extraMs,
+    extraAmount: toMoneyString(extraAmount),
   };
 }

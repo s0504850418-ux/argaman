@@ -317,7 +317,8 @@ describe('a technician works an emergency from the phone', () => {
     ).toBe(false);
 
     // The whole flow ran in milliseconds; give the call forty-five minutes on
-    // site so the billed amount is one a person would recognise.
+    // site. Inside the first hour, so the charge is the package's call-out fee
+    // (DECISIONS.md section 32).
     await pool.query(
       `update public.sos_requests
           set technician_arrived_at = resolved_at - interval '45 minutes'
@@ -326,7 +327,7 @@ describe('a technician works an emergency from the phone', () => {
     );
     const run = await runBilling(as(ownerAdmin), { site_id: siteId });
     expect(run.issued.filter((charge) => charge.charge_type === 'sos')).toEqual([
-      expect.objectContaining({ source_id: raised.id, amount: '300.00' }),
+      expect.objectContaining({ source_id: raised.id, amount: '400.00' }),
     ]);
   });
 

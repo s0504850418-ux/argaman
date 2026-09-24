@@ -127,11 +127,21 @@ export const MONEY_PRECISION = 12;
 export const DEFAULT_CURRENCY = 'ILS';
 
 /**
- * The SOS hourly rates in use today, as choices rather than as a rule.
+ * SOS pricing (DECISIONS.md section 32, 2026-09-24, replacing section 1): the
+ * package's figure is a call-out fee that includes the first hour of work;
+ * every hour beyond it costs this, on every package.
+ */
+export const SOS_INCLUDED_MINUTES = 60;
+export const SOS_EXTRA_HOUR_RATE = '300.00';
+
+/**
+ * The packages' SOS call-out fees in use today, as choices rather than as a
+ * rule. (The name says "hourly" because the column it fills does; since
+ * section 32 the figure is a call-out fee including the first hour.)
  *
- * An emergency call-out is billed per hour at a rate the customer's **package**
- * sets, and billing is proportional to the actual duration — 200 an hour for
- * ninety minutes is 300. The rate therefore lives on the plan
+ * An emergency call-out costs the fee the customer's **package** sets, which
+ * covers the first hour; see `SOS_EXTRA_HOUR_RATE` for the rest. The fee
+ * therefore lives on the plan
  * (`site_plans.sos_hourly_rate`, snapshotted from `plan_templates`), where it
  * is versioned alongside every other term, and not here.
  *

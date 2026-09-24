@@ -265,7 +265,7 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
           <Row label="ביקורים בחודש" value={String(current.visits_per_month)} />
           <Row label="שעות לביקור" value={current.hours_per_visit} />
           <Row label="מחיר חודשי" value={formatMoney(current.monthly_price)} />
-          <Row label="תעריף חירום לשעה" value={formatMoney(current.sos_hourly_rate)} />
+          <Row label="דמי קריאת חירום" value={formatMoney(current.sos_hourly_rate)} />
           <Row
             label="מינימום ביקורים מובטח"
             value={

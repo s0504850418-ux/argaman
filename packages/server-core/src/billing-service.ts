@@ -8,7 +8,7 @@ import {
   sosCallOutPrice,
 } from '@argaman/business-rules';
 import type { BillingPeriod } from '@argaman/business-rules';
-import { asBranded } from '@argaman/shared-types';
+import { SOS_EXTRA_HOUR_RATE, asBranded } from '@argaman/shared-types';
 import type {
   ChargeType,
   IsoDate,
@@ -511,7 +511,7 @@ async function billSosCallOuts(
 
     const price = sosCallOutPrice({
       durationMs: duration,
-      hourlyRate: plan?.sos_hourly_rate ?? null,
+      callOutFee: plan?.sos_hourly_rate ?? null,
     });
 
     if (!price.ok) {
@@ -530,7 +530,10 @@ async function billSosCallOuts(
       chargeType: 'sos',
       sourceId: request.id,
       netAmount: price.amount,
-      description: `קריאת חירום — ${describeSosDuration(price.durationMs)} לפי ${price.hourlyRate} לשעה`,
+      description:
+        price.extraMs === 0
+          ? `קריאת חירום — ${describeSosDuration(price.durationMs)}, דמי קריאה ${price.callOutFee} (כולל שעת עבודה ראשונה)`
+          : `קריאת חירום — ${describeSosDuration(price.durationMs)}: דמי קריאה ${price.callOutFee} (כולל שעה ראשונה) ועוד ${describeSosDuration(price.extraMs)} × ${SOS_EXTRA_HOUR_RATE} לשעה = ${price.extraAmount}`,
       plan,
       period: null,
       // The late-arrival flag travels with the charge it flags. A flag and

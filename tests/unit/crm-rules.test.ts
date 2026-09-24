@@ -16,7 +16,11 @@ import {
   sosCallOutPrice,
   whatsAppDigits,
 } from '@argaman/business-rules';
-import { LEAD_PIPELINE_STAGES, SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
+import {
+  LEAD_PIPELINE_STAGES,
+  SOS_EXTRA_HOUR_RATE,
+  SOS_HOURLY_RATE_OPTIONS,
+} from '@argaman/shared-types';
 import type { IsoDate } from '@argaman/shared-types';
 
 /**
@@ -218,117 +222,90 @@ describe('what an SOS call-out costs', () => {
   const minutes = (count: number): number => count * 60_000;
 
   /*
-   * The confirmed rule: the customer's package sets an hourly rate, and the
-   * call-out is billed in proportion to how long it actually took. No rounding
-   * up to the next hour, and no minimum charge — both of which an earlier
-   * temporary assumption had, and neither of which is the business's rule.
+   * The owner's rule of 2026-09-24 (DECISIONS.md section 32, replacing
+   * section 1): the package's figure is a call-out fee that includes the first
+   * hour of work; every hour beyond it is 300, on every package. The part of
+   * an hour beyond the first is priced by the time worked — an interpretation
+   * the owner has been asked to confirm.
    */
-  it('bills the three worked examples exactly', () => {
-    expect(sosCallOutPrice({ durationMs: minutes(90), hourlyRate: '200.00' })).toMatchObject({
+  it("bills the owner's three worked examples exactly (the 300 package)", () => {
+    expect(sosCallOutPrice({ durationMs: minutes(20), callOutFee: '300.00' })).toMatchObject({
       ok: true,
       amount: '300.00',
     });
-    expect(sosCallOutPrice({ durationMs: minutes(30), hourlyRate: '300.00' })).toMatchObject({
+    expect(sosCallOutPrice({ durationMs: minutes(60), callOutFee: '300.00' })).toMatchObject({
       ok: true,
-      amount: '150.00',
+      amount: '300.00',
     });
-    expect(sosCallOutPrice({ durationMs: minutes(135), hourlyRate: '400.00' })).toMatchObject({
+    expect(sosCallOutPrice({ durationMs: minutes(120), callOutFee: '300.00' })).toMatchObject({
       ok: true,
-      amount: '900.00',
-    });
-  });
-
-  it('bills every package rate for the same hour', () => {
-    for (const rate of SOS_HOURLY_RATE_OPTIONS) {
-      expect(sosCallOutPrice({ durationMs: minutes(60), hourlyRate: rate })).toMatchObject({
-        ok: true,
-        amount: rate,
-      });
-    }
-  });
-
-  it('never rounds a partial hour up to a whole one', () => {
-    // The regression against the rule that was removed. Under it, ninety
-    // minutes cost a full second hour and half an hour cost a whole one.
-    expect(sosCallOutPrice({ durationMs: minutes(90), hourlyRate: '400.00' })).toMatchObject({
       amount: '600.00',
     });
-    expect(sosCallOutPrice({ durationMs: minutes(30), hourlyRate: '400.00' })).toMatchObject({
-      amount: '200.00',
+  });
+
+  it('charges every package its own fee for the first hour, and 300 for each hour after', () => {
+    for (const fee of SOS_HOURLY_RATE_OPTIONS) {
+      expect(sosCallOutPrice({ durationMs: minutes(60), callOutFee: fee })).toMatchObject({
+        amount: fee,
+      });
+    }
+    // The hours beyond the first cost the same whatever the package.
+    expect(sosCallOutPrice({ durationMs: minutes(180), callOutFee: '400.00' })).toMatchObject({
+      amount: '1000.00',
+      extraAmount: '600.00',
     });
-    expect(sosCallOutPrice({ durationMs: minutes(15), hourlyRate: '200.00' })).toMatchObject({
-      amount: '50.00',
+    expect(sosCallOutPrice({ durationMs: minutes(180), callOutFee: '200.00' })).toMatchObject({
+      amount: '800.00',
+      extraAmount: '600.00',
     });
   });
 
-  it('applies no minimum, however short the call-out', () => {
-    // A five-minute call-out on the 300 package is 25, not 300 and not 500.
-    expect(sosCallOutPrice({ durationMs: minutes(5), hourlyRate: '300.00' })).toMatchObject({
-      amount: '25.00',
+  it('includes the first hour whatever part of it was used, even a single minute', () => {
+    expect(sosCallOutPrice({ durationMs: minutes(1), callOutFee: '250.00' })).toMatchObject({
+      amount: '250.00',
+      extraMs: 0,
     });
-    expect(sosCallOutPrice({ durationMs: minutes(1), hourlyRate: '200.00' })).toMatchObject({
-      amount: '3.33',
-    });
-  });
-
-  it('stays exact across long call-outs and odd minutes', () => {
-    /*
-     * Decimal correctness. 200 × 7 ÷ 60 is 23.333… and lands on 23.33; 400 ×
-     * 505 ÷ 60 is 3366.666… and lands on 3366.67. Both are computed in minor
-     * units with bigint, so neither passes through a float on the way.
-     */
-    expect(sosCallOutPrice({ durationMs: minutes(7), hourlyRate: '200.00' })).toMatchObject({
-      amount: '23.33',
-    });
-    expect(sosCallOutPrice({ durationMs: minutes(505), hourlyRate: '400.00' })).toMatchObject({
-      amount: '3366.67',
-    });
-    expect(sosCallOutPrice({ durationMs: minutes(1440), hourlyRate: '300.00' })).toMatchObject({
-      amount: '7200.00',
+    expect(sosCallOutPrice({ durationMs: 0, callOutFee: '250.00' })).toMatchObject({
+      amount: '250.00',
     });
   });
 
-  it('adds up the same way twice, which is what a customer checks', () => {
-    // Four quarter-hours at 400 is the same as one hour at 400. A rule that
-    // rounded, or arithmetic that drifted, would break this.
-    const quarter = sosCallOutPrice({ durationMs: minutes(15), hourlyRate: '400.00' });
-    const hour = sosCallOutPrice({ durationMs: minutes(60), hourlyRate: '400.00' });
-
-    expect(quarter).toMatchObject({ amount: '100.00' });
-    expect(hour).toMatchObject({ amount: '400.00' });
+  it('prices the time beyond the first hour by the time worked', () => {
+    // Ninety minutes on the 300 package: 300 + half of 300.
+    expect(sosCallOutPrice({ durationMs: minutes(90), callOutFee: '300.00' })).toMatchObject({
+      amount: '450.00',
+      extraMs: minutes(30),
+      extraAmount: '150.00',
+    });
+    // Ninety minutes and forty seconds: 300 × 1,840 s ÷ 3,600 s = 153.33.
+    expect(
+      sosCallOutPrice({ durationMs: minutes(90) + 40_000, callOutFee: '400.00' }),
+    ).toMatchObject({ amount: '553.33' });
   });
 
-  it('refuses a call-out with no time on it', () => {
-    expect(sosCallOutPrice({ durationMs: minutes(0), hourlyRate: '400.00' })).toMatchObject({
+  it('refuses a negative duration, and a package with no fee rather than choosing one', () => {
+    expect(sosCallOutPrice({ durationMs: minutes(-30), callOutFee: '400.00' })).toMatchObject({
       ok: false,
       reason: 'no_billable_time',
     });
-    expect(sosCallOutPrice({ durationMs: minutes(-30), hourlyRate: '400.00' })).toMatchObject({
-      ok: false,
-      reason: 'no_billable_time',
-    });
-  });
-
-  it('refuses a package with no emergency rate rather than choosing one', () => {
-    // Not a free call-out: a package whose SOS terms nobody has filled in. The
-    // billing run reports it, and issues nothing.
-    expect(sosCallOutPrice({ durationMs: minutes(90), hourlyRate: null })).toMatchObject({
+    expect(sosCallOutPrice({ durationMs: minutes(90), callOutFee: null })).toMatchObject({
       ok: false,
       reason: 'no_rate_on_plan',
     });
   });
 
-  it('reports the rate it used, so a charge can be explained later', () => {
-    const price = sosCallOutPrice({ durationMs: minutes(90), hourlyRate: '200.00' });
-
-    expect(price).toMatchObject({ ok: true, hourlyRate: '200.00', durationMs: minutes(90) });
+  it('reports the fee it used, so a charge can be explained later', () => {
+    expect(sosCallOutPrice({ durationMs: minutes(90), callOutFee: '200.00' })).toMatchObject({
+      ok: true,
+      callOutFee: '200.00',
+      durationMs: minutes(90),
+    });
   });
 
-  it('offers the four rates in use without making them the only ones allowed', () => {
-    // Packages are editable by management by design, so a fifth rate is a
-    // business decision rather than something the code refuses.
+  it('offers the four fees in use without making them the only ones allowed', () => {
     expect([...SOS_HOURLY_RATE_OPTIONS]).toEqual(['400.00', '300.00', '250.00', '200.00']);
-    expect(sosCallOutPrice({ durationMs: minutes(60), hourlyRate: '350.00' })).toMatchObject({
+    expect(SOS_EXTRA_HOUR_RATE).toBe('300.00');
+    expect(sosCallOutPrice({ durationMs: minutes(60), callOutFee: '350.00' })).toMatchObject({
       amount: '350.00',
     });
   });
@@ -336,34 +313,7 @@ describe('what an SOS call-out costs', () => {
   it('measures the time the technician was on site', () => {
     const arrived = new Date('2026-09-15T08:00:00.000Z');
     const resolved = new Date('2026-09-15T10:00:00.000Z');
-
     expect(sosBillableDuration({ arrivedAt: arrived, resolvedAt: resolved })).toBe(minutes(120));
-  });
-
-  it('bills the measured duration, not a duration rounded to the minute', () => {
-    /*
-     * QA low finding 6. The duration used to be rounded to a whole minute
-     * before pricing, so 90 minutes and 40 seconds was billed as 91 minutes.
-     * 400 × 5,440 s ÷ 3,600 s is 604.444… and lands on 604.44 — not 606.67
-     * (91 minutes) and not 600.00 (90 minutes).
-     */
-    const arrived = new Date('2026-09-15T08:00:00.000Z');
-    const resolved = new Date('2026-09-15T09:30:40.000Z');
-    const duration = sosBillableDuration({ arrivedAt: arrived, resolvedAt: resolved });
-
-    expect(duration).toBe(minutes(90) + 40_000);
-    expect(sosCallOutPrice({ durationMs: duration!, hourlyRate: '400.00' })).toMatchObject({
-      ok: true,
-      amount: '604.44',
-    });
-    // Twenty-nine seconds are neither promoted to a minute nor dropped.
-    expect(
-      sosCallOutPrice({ durationMs: minutes(30) + 29_000, hourlyRate: '300.00' }),
-    ).toMatchObject({ amount: '152.42' });
-    // No minimum even below a minute: one second at 200 an hour is six agorot.
-    expect(sosCallOutPrice({ durationMs: 1_000, hourlyRate: '200.00' })).toMatchObject({
-      amount: '0.06',
-    });
   });
 
   it('describes the duration on the charge the way it was measured', () => {
@@ -375,7 +325,7 @@ describe('what an SOS call-out costs', () => {
 
   it('cannot price a call-out with no recorded arrival', () => {
     // A gap in what was written down rather than a free call-out. The billing
-    // run reports it; nothing here guesses at travel time.
+    // run reports it; nothing here invents an arrival or a working time.
     expect(sosBillableDuration({ arrivedAt: null, resolvedAt: new Date() })).toBeNull();
     expect(sosBillableDuration({ arrivedAt: new Date(), resolvedAt: null })).toBeNull();
   });

@@ -121,7 +121,7 @@ function TermsFields({ template }: { template?: PlanTemplate }) {
       />
       <TextField
         name="sos_hourly_rate"
-        label="קריאת חירום לשעה"
+        label="דמי קריאת חירום"
         defaultValue={formatAmount(template?.sos_hourly_rate)}
         hint={SOS_HINT}
       />
@@ -159,7 +159,7 @@ export default async function PlanTemplatesPage({
       numeric: true,
     },
     {
-      header: 'חירום לשעה',
+      header: 'דמי קריאת חירום',
       cell: (template) =>
         template.sos_hourly_rate === null ? 'לא הוגדר' : formatMoney(template.sos_hourly_rate),
       numeric: true,

@@ -9,7 +9,7 @@ import {
   listPlanTemplates,
 } from '@argaman/api-client';
 import type { PlanTemplate, SitePlan } from '@argaman/api-client';
-import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
+import { SOS_EXTRA_HOUR_RATE, SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 import {
   Card,
@@ -221,7 +221,7 @@ export default async function PlanPage({
         numeric: true,
       },
       {
-        header: 'קריאת חירום לשעה',
+        header: 'דמי קריאת חירום',
         cell: (version) => formatMoney(version.sos_hourly_rate),
         numeric: true,
       },
@@ -264,7 +264,7 @@ export default async function PlanPage({
                 <Field label="שעות לביקור" value={current.hours_per_visit} />
                 <Field label="מחיר חודשי" value={formatMoney(current.monthly_price)} />
                 <Field
-                  label="קריאת חירום לשעה"
+                  label="דמי קריאת חירום"
                   value={
                     current.sos_hourly_rate === null
                       ? 'לא הוגדר — קריאת חירום לא תחויב'
@@ -343,9 +343,9 @@ export default async function PlanPage({
                 />
                 <TextField
                   name="sos_hourly_rate"
-                  label="קריאת חירום לשעה"
+                  label="דמי קריאת חירום"
                   defaultValue={formatAmount(current?.sos_hourly_rate)}
-                  hint={`התעריפים בשימוש: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. החיוב יחסי לזמן בפועל — חצי שעה היא חצי מהתעריף, ללא עיגול וללא חיוב מינימום — לפי גרסת המסלול שבתוקף ביום פתיחת הקריאה. ריק = קריאת חירום במסלול זה לא תחויב, ותדווח בהרצת החיובים כחסרת תעריף.`}
+                  hint={`דמי הקריאה כוללים את שעת העבודה הראשונה; כל שעה נוספת ${SOS_EXTRA_HOUR_RATE.replace('.00', '')} ₪, בכל המסלולים. דמי הקריאה במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. אם השדה ריק, קריאת חירום באתר הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
                 />
                 <TextField
                   name="min_visits_guaranteed"

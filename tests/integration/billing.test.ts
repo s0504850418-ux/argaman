@@ -376,62 +376,62 @@ describe('SOS', () => {
     return rows[0]!.id;
   };
 
-  it('bills in proportion to the time on site, at the package rate', async () => {
+  it("bills the package's call-out fee, which includes the first hour", async () => {
     /*
-     * The confirmed rule and its worked examples. The package sets the hourly
-     * rate; the call-out is billed for the minutes it actually took. Ninety
-     * minutes on the 200 package is 300 — not a rounded-up second hour, and not
-     * a minimum.
+     * DECISIONS.md section 32 (2026-09-24, replacing section 1): the package's
+     * SOS figure is a call-out fee covering the first hour of work. The
+     * owner's own examples on the 300 package: 20 minutes and an hour are both
+     * 300.
      */
-    await pool.query(`update public.site_plans set sos_hourly_rate = '200.00' where id = $1`, [
-      sitePlanId,
-    ]);
-    await resolvedCallOut(90);
-
-    const result = await run(ownerAdmin.authUserId);
-    const sos = result.issued.filter((charge) => charge.charge_type === 'sos');
-
-    expect(sos).toHaveLength(1);
-    expect(sos[0]!.amount).toBe('300.00');
-  });
-
-  it('bills half an hour as half the rate', async () => {
     await pool.query(`update public.site_plans set sos_hourly_rate = '300.00' where id = $1`, [
       sitePlanId,
     ]);
-    await resolvedCallOut(30);
+    const short = await resolvedCallOut(20);
+    const hour = await resolvedCallOut(60);
 
     const result = await run(ownerAdmin.authUserId);
+    const bySource = new Map(result.issued.map((charge) => [charge.source_id, charge.amount]));
 
-    expect(result.issued.find((charge) => charge.charge_type === 'sos')?.amount).toBe('150.00');
+    expect(bySource.get(short)).toBe('300.00');
+    expect(bySource.get(hour)).toBe('300.00');
   });
 
-  it('bills two and a quarter hours exactly', async () => {
+  it('adds 300 for every hour beyond the first, whatever the package', async () => {
+    // The owner's third example: two hours on the 300 package are 600.
+    await pool.query(`update public.site_plans set sos_hourly_rate = '300.00' where id = $1`, [
+      sitePlanId,
+    ]);
+    const twoHours = await resolvedCallOut(120);
+    const result = await run(ownerAdmin.authUserId);
+    expect(result.issued.find((charge) => charge.source_id === twoHours)?.amount).toBe('600.00');
+  });
+
+  it('adds the same 300 an hour on a dearer package', async () => {
     await pool.query(`update public.site_plans set sos_hourly_rate = '400.00' where id = $1`, [
       sitePlanId,
     ]);
-    await resolvedCallOut(135);
-
+    const id = await resolvedCallOut(180);
     const result = await run(ownerAdmin.authUserId);
-
-    expect(result.issued.find((charge) => charge.charge_type === 'sos')?.amount).toBe('900.00');
+    expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('1000.00');
   });
 
-  it('bills the seconds too, without rounding the duration to a minute', async () => {
-    // QA low finding 6: 90 minutes and 40 seconds used to be billed as 91.
+  it('prices the part-hour beyond the first by the time worked, and says so on the charge', async () => {
     await pool.query(`update public.site_plans set sos_hourly_rate = '400.00' where id = $1`, [
       sitePlanId,
     ]);
     const id = await resolvedCallOut(90 + 40 / 60);
 
     const result = await run(ownerAdmin.authUserId);
-    expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('604.44');
+    // 400 + 300 × (30 min 40 s) / 60 min = 400 + 153.33.
+    expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('553.33');
 
     const { rows } = await pool.query<{ description: string }>(
       `select description from public.charges where charge_type = 'sos' and source_id = $1`,
       [id],
     );
-    expect(rows[0]!.description).toBe('קריאת חירום — 90 דקות ו־40 שניות לפי 400.00 לשעה');
+    expect(rows[0]!.description).toBe(
+      'קריאת חירום — 90 דקות ו־40 שניות: דמי קריאה 400.00 (כולל שעה ראשונה) ועוד 30 דקות ו־40 שניות × 300.00 לשעה = 153.33',
+    );
   });
 
   it('bills at the package rate in force when the call-out was raised', async () => {
@@ -439,7 +439,7 @@ describe('SOS', () => {
      * Historical correctness, which is the reason the rate lives on the
      * versioned plan rather than in a settings table. The site was on the 200
      * package in February and moved to the 400 package in March; a February
-     * call-out billed afterwards is still 200 an hour.
+     * call-out billed afterwards still costs the 200 fee.
      */
     await pool.query(
       `update public.site_plans set sos_hourly_rate = '200.00', valid_to = '2026-03-01'
