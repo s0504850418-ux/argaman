@@ -225,8 +225,8 @@ describe('what an SOS call-out costs', () => {
    * The owner's rule of 2026-09-24 (DECISIONS.md section 32, replacing
    * section 1): the package's figure is a call-out fee that includes the first
    * hour of work; every hour beyond it is 300, on every package. The part of
-   * an hour beyond the first is priced by the time worked — an interpretation
-   * the owner has been asked to confirm.
+   * an hour beyond the first is priced by the time worked, never rounded up —
+   * the owner's explicit decision (an hour and a half = 300 + 150).
    */
   it("bills the owner's three worked examples exactly (the 300 package)", () => {
     expect(sosCallOutPrice({ durationMs: minutes(20), callOutFee: '300.00' })).toMatchObject({

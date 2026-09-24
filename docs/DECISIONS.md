@@ -939,12 +939,10 @@ because nothing invents an arrival, a working time or a charge. A call closed
 administratively without service is never billed (§33). Arithmetic is exact,
 in agorot.
 
-**Interpretation, put to the owner as a question.** The owner's examples are
-whole hours. Part of an hour beyond the first is priced by the time worked:
-90 minutes on the 300 package = 300 + 150 = 450. This carries over §1's "no
-rounding up" to the only place it can still apply. If the owner wants a
-started hour to count as a full one, this is a one-line change in
-`sosCallOutPrice`.
+**Part of an hour beyond the first — the owner's explicit decision (2026-09-24,
+second message).** Proportional, never rounded: an hour and a half on the 300
+package is 300 + 150 = 450. Time beyond the included hour is billed by the
+minute worked (to the agora), and a started hour is not counted as a full one.
 
 **Consequences.** `sos_hourly_rate` keeps its column name (the API is
 additive only) but means the call-out fee. The screens now say "דמי קריאת

@@ -13,10 +13,8 @@ import { add, multiplyByRatio, toMoneyString } from './money.ts';
  * package: 20 minutes is 300, an hour is 300, two hours are 600.
  *
  * Time beyond the first hour is priced in proportion to the time actually
- * worked — ninety minutes on the 300 package is 300 + 150 = 450. The owner's
- * examples are whole hours; carrying the old "no rounding up" principle over
- * to the part-hour beyond the first is an interpretation, recorded in section
- * 32 and put to the owner as a question rather than decided quietly.
+ * worked — ninety minutes on the 300 package is 300 + 150 = 450 — never
+ * rounded up to a whole hour: the owner's explicit decision, section 32.
  *
  * Unchanged from before: the fee is read from the plan version in force when
  * the call-out was raised; a call-out with no recorded arrival is not priced
