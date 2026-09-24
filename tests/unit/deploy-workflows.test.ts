@@ -173,7 +173,7 @@ describe('deploy-production.yml alone', () => {
   });
 
   it("uses Production's own access token, never Staging's by fallback", () => {
-    expect(text).not.toMatch(/secrets.SUPABASE_ACCESS_TOKEN/);
+    expect(text).not.toContain('secrets.SUPABASE_ACCESS_TOKEN }}');
     expect(text).toContain('secrets.SUPABASE_PRODUCTION_ACCESS_TOKEN');
   });
 

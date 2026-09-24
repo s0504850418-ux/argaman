@@ -173,8 +173,7 @@ export default function DayViewScreen() {
             const open = visit.tickets.filter(
               (ticket) => ticket.status !== 'done' && ticket.status !== 'incomplete',
             ).length;
-            const firstOfDay =
-              tab === 'later' && (index === 0 || visits[index - 1]!.date !== date);
+            const firstOfDay = tab === 'later' && (index === 0 || visits[index - 1]!.date !== date);
 
             return (
               <View key={visit.id} style={styles.item}>

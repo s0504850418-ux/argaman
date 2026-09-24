@@ -69,8 +69,7 @@ export default async function SearchPage({
   // The same rule the server applies (global_search in the matrix): a role
   // that may not search is told so, instead of shown a refusal (F-03).
   if (
-    actor === null ||
-    actor.actor_type !== 'employee' ||
+    actor?.actor_type !== 'employee' ||
     employeePermissionScope(actor.role, 'global_search', 'read') === 'none'
   ) {
     return (
