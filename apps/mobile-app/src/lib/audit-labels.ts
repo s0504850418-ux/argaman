@@ -22,6 +22,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'visit.cancelled': 'ביטול ביקור',
   'plan.changed': 'שינוי מסלול',
   'plan.frozen': 'הקפאת מסלול',
+  'plan_template.created': 'מסלול חדש במחירון',
+  'plan_template.updated': 'עדכון מסלול במחירון',
   'sos.created': 'נפתחה קריאת חירום',
   'sos.claimed': 'לקיחת קריאת חירום',
   'sos.status_changed': 'שינוי סטטוס קריאת חירום',

@@ -127,6 +127,27 @@ export function formatMoney(value: string | null | undefined): string {
   return `₪${groupDecimalString(value)}`;
 }
 
+/**
+ * `2400.00` becomes `2,400.00`, no currency sign — the value an amount field
+ * starts with, so what the owner edits reads like what every screen shows.
+ */
+export function formatAmount(value: string | null | undefined): string {
+  if (value == null || value === '') return '';
+  if (!/^-?\d+(\.\d+)?$/.test(value)) return value;
+  return groupDecimalString(value);
+}
+
+/**
+ * An amount as typed, as the decimal string the API takes: `2,400` becomes
+ * `2400`. Grouping commas, a shekel sign and spaces go; nothing else is
+ * touched, and the API still decides whether what is left is an amount. The
+ * web's `normaliseAmount` does the same, so a figure typed on either is read
+ * alike.
+ */
+export function normaliseAmount(value: string): string {
+  return value.replace(/[,\s₪]/g, '');
+}
+
 /** `180` becomes `3 שעות`, `90` becomes `שעה וחצי`. */
 export function formatMinutes(minutes: number): string {
   if (minutes < 60) return `${String(minutes)} דקות`;

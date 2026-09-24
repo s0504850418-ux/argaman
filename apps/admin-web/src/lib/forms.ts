@@ -32,6 +32,29 @@ export function optionalTextField(formData: FormData, name: string): string | nu
   return value === '' ? null : value;
 }
 
+/**
+ * An amount as typed, as the decimal string the API takes.
+ *
+ * People type `2,400` because that is how every screen shows it. The grouping
+ * commas, a shekel sign and stray spaces are dropped here and nothing else is
+ * touched: what is left is still a string, and the API's money schema is what
+ * decides whether it is a valid amount. Never through a number.
+ */
+export function normaliseAmount(value: string): string {
+  return value.replace(/[,\s₪]/g, '');
+}
+
+/** A money field, normalised. Empty stays empty. */
+export function moneyField(formData: FormData, name: string): string {
+  return normaliseAmount(textField(formData, name));
+}
+
+/** A money field, or null when it was left empty. */
+export function optionalMoneyField(formData: FormData, name: string): string | null {
+  const value = moneyField(formData, name);
+  return value === '' ? null : value;
+}
+
 /** Every checked value of a repeated field. */
 export function multiField(formData: FormData, name: string): string[] {
   return formData

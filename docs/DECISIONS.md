@@ -796,6 +796,17 @@ on Production. Site plans and charges already made from the old catalog keep
 their terms, because a plan version and a charge are snapshots (ERD.md §3). The
 250 rate joins `SOS_HOURLY_RATE_OPTIONS` (§1).
 
+**The list is managed on screen** (`/plan-templates` on the web, the same on
+the owner's phone): list, add, edit, retire. A site's plan screen offers
+"מסלול מהמחירון", which takes all four terms from the chosen package and
+records which package it came from, so nobody retypes them per site; the
+upgrade-only and notice rules still apply to it. No permission row was added.
+The catalog is read under `site_plans` (R), the office and management, which
+is exactly what the RLS policy on `plan_templates` already grants. It is
+written under `site_plans` (C) narrowed to `owner_admin`, because the table was
+built "editable by management". Editing a package never reaches a plan already
+made from it.
+
 ---
 
 ## Standing technical decisions

@@ -9,6 +9,7 @@ export * from './offline-reconciliation.ts';
 export * from './lead-import.ts';
 export * from './leads.ts';
 export * from './overages.ts';
+export * from './plan-templates.ts';
 export * from './plans.ts';
 export * from './primitives.ts';
 export * from './quotes.ts';

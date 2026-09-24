@@ -103,15 +103,17 @@ describe('every list is bounded', () => {
      * query schema, so a route without one accepts whatever limit a caller
      * sends — or none, and returns the table.
      *
-     * Five routes answer with one object rather than a list, and three return a
+     * Five routes answer with one object rather than a list, and four return a
      * closed vocabulary. The second pair are exemptions rather than oversights,
-     * and they are listed here so that adding a third is a decision somebody
+     * and they are listed here so that adding another is a decision somebody
      * makes rather than a line nobody notices:
      *
      *   * `/checklist-templates` — the maintenance checklists the office
      *     writes. Growth is bounded by a person typing them, and the technician
      *     app needs the whole set to fill one in.
      *   * `/expense-categories` — the expense vocabulary, the same shape.
+     *   * `/plan-templates` — the packages the business sells (DECISIONS.md
+     *     §29). Four today; each is a product the owner decided to sell.
      *   * `/device-tokens` — the handsets one person is signed in on. Bounded
      *     by how many phones somebody carries, and scoped to the caller, so it
      *     cannot grow with the business at all.
@@ -135,6 +137,7 @@ describe('every list is bounded', () => {
     const CLOSED_VOCABULARY = new Set([
       '/checklist-templates',
       '/expense-categories',
+      '/plan-templates',
       '/device-tokens',
     ]);
 

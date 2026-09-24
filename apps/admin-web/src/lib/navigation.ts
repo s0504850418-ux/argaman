@@ -70,6 +70,16 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { href: '/crm', label: 'לידים', roles: OFFICE },
       { href: '/crm/import', label: 'ייבוא לידים', roles: MANAGEMENT },
       { href: '/customers', label: 'לקוחות ואתרים', roles: OFFICE_AND_SENIOR },
+      /*
+       * The catalog a site plan is filled in from. Read by the office, which
+       * picks from it; edited by management alone (routes/plan-templates.ts).
+       */
+      {
+        href: '/plan-templates',
+        label: 'מחירון מסלולים',
+        roles: OFFICE,
+        resource: 'site_plans',
+      },
       { href: '/customer-users', label: 'משתמשי לקוח', roles: OFFICE },
     ],
   },

@@ -132,6 +132,17 @@ export function formatMoney(value: string | null | undefined): string {
   return `₪${groupDecimalString(value)}`;
 }
 
+/**
+ * `2400.00` becomes `2,400.00`, with no currency sign — for the value an
+ * amount field starts with, so what the office edits reads like what every
+ * screen shows. `moneyField` strips the commas again on the way back.
+ */
+export function formatAmount(value: string | null | undefined): string {
+  if (value == null || value === '') return '';
+  if (!/^-?\d+(\.\d+)?$/.test(value)) return value;
+  return groupDecimalString(value);
+}
+
 /** `180` becomes `3 שעות`, `90` becomes `שעה וחצי`. */
 export function formatMinutes(minutes: number): string {
   if (minutes < 60) return `${String(minutes)} דקות`;

@@ -23,6 +23,8 @@ export const AUDIT_ACTIONS = {
   SITE_CANCELLED: 'site.cancelled',
   PLAN_CHANGED: 'plan.changed',
   PLAN_FROZEN: 'plan.frozen',
+  PLAN_TEMPLATE_CREATED: 'plan_template.created',
+  PLAN_TEMPLATE_UPDATED: 'plan_template.updated',
   VISIT_ASSIGNED: 'visit.assigned',
   VISIT_UNASSIGNED: 'visit.unassigned',
   VISIT_CANCELLED: 'visit.cancelled',

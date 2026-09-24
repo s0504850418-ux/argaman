@@ -1,8 +1,14 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { changeSitePlan, freezeSitePlan, getSite, getSitePlan } from '@argaman/api-client';
-import type { SitePlan } from '@argaman/api-client';
+import {
+  changeSitePlan,
+  freezeSitePlan,
+  getSite,
+  getSitePlan,
+  listPlanTemplates,
+} from '@argaman/api-client';
+import type { PlanTemplate, SitePlan } from '@argaman/api-client';
 import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 import {
@@ -26,8 +32,16 @@ import {
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDate, formatMoney, orDash } from '@/lib/format';
-import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import { formatAmount, formatDate, formatMoney, orDash } from '@/lib/format';
+import {
+  moneyField,
+  optionalMoneyField,
+  optionalTextField,
+  runAction,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,8 +76,8 @@ async function change(formData: FormData) {
       plan_type: textField(formData, 'plan_type') === 'frozen' ? 'frozen' : 'standard',
       visits_per_month: Number(textField(formData, 'visits_per_month')),
       hours_per_visit: textField(formData, 'hours_per_visit'),
-      monthly_price: textField(formData, 'monthly_price'),
-      sos_hourly_rate: optionalTextField(formData, 'sos_hourly_rate'),
+      monthly_price: moneyField(formData, 'monthly_price'),
+      sos_hourly_rate: optionalMoneyField(formData, 'sos_hourly_rate'),
       min_visits_guaranteed:
         textField(formData, 'min_visits_guaranteed') === ''
           ? null
@@ -84,6 +98,58 @@ async function change(formData: FormData) {
   );
 }
 
+/**
+ * A new version from a package in the price list (DECISIONS.md §29).
+ *
+ * The terms are the template's, read from the API at the moment of the change
+ * rather than carried in hidden fields, so a stale page cannot apply an old
+ * price. It is still an ordinary change: upgrade-only, with notice, decided by
+ * the server.
+ */
+async function fromTemplate(formData: FormData) {
+  'use server';
+
+  const siteId = textField(formData, 'site_id');
+  const templateId = textField(formData, 'template_id');
+  let withdrawn = 0;
+  let created = 0;
+  let retired = false;
+
+  const failure = await runAction(async () => {
+    const client = serverApiClient();
+    const template = (await listPlanTemplates(client)).find(
+      (candidate) => candidate.id === templateId && candidate.is_active,
+    );
+    if (template === undefined) {
+      // Retired or removed since the page was drawn.
+      retired = true;
+      return;
+    }
+    const result = await changeSitePlan(client, siteId, {
+      plan_type: 'standard',
+      based_on_template_id: template.id,
+      visits_per_month: template.visits_per_month,
+      hours_per_visit: template.hours_per_visit,
+      monthly_price: template.monthly_price,
+      sos_hourly_rate: template.sos_hourly_rate,
+      min_visits_guaranteed: null,
+      discount_notes: optionalTextField(formData, 'discount_notes'),
+      valid_from: textField(formData, 'valid_from'),
+      change_reason: optionalTextField(formData, 'change_reason') ?? `מסלול ${template.name}`,
+    });
+    withdrawn = result.visits_withdrawn;
+    created = result.visits_created;
+  });
+
+  revalidatePath(planHref(siteId));
+
+  if (retired) redirect(withError(planHref(siteId), 'NOT_FOUND'));
+  if (failure !== null) redirect(withError(planHref(siteId), failure));
+  redirect(
+    `${withDone(planHref(siteId))}&withdrawn=${String(withdrawn)}&created=${String(created)}`,
+  );
+}
+
 async function freeze(formData: FormData) {
   'use server';
 
@@ -96,7 +162,7 @@ async function freeze(formData: FormData) {
       valid_from: textField(formData, 'valid_from'),
       // Left empty on purpose: the server takes half the current price. The
       // interface must not compute that itself.
-      monthly_price: optionalTextField(formData, 'monthly_price'),
+      monthly_price: optionalMoneyField(formData, 'monthly_price'),
       min_visits_guaranteed:
         textField(formData, 'min_visits_guaranteed') === ''
           ? null
@@ -129,7 +195,12 @@ export default async function PlanPage({
   const mayChange = hasRole(actor, ['owner_admin', 'office_staff']);
 
   try {
-    const [site, plan] = await Promise.all([getSite(client, siteId), getSitePlan(client, siteId)]);
+    const [site, plan, templates] = await Promise.all([
+      getSite(client, siteId),
+      getSitePlan(client, siteId),
+      mayChange ? listPlanTemplates(client) : Promise.resolve([] as PlanTemplate[]),
+    ]);
+    const offered = templates.filter((template) => template.is_active);
 
     const historyColumns: readonly Column<SitePlan>[] = [
       { header: 'בתוקף מ־', cell: (version) => formatDate(version.valid_from) },
@@ -211,8 +282,31 @@ export default async function PlanPage({
         {mayChange && (
           <Section title="שינוי המסלול">
             <div className="grid gap-3 lg:grid-cols-2">
+              {offered.length > 0 && (
+                <FormCard
+                  title="מסלול מהמחירון"
+                  description="הביקורים, השעות, המחיר ותעריף החירום נלקחים מהמחירון. שדרוג בלבד, עם הודעה מראש."
+                  action={fromTemplate}
+                >
+                  <HiddenField name="site_id" value={siteId} />
+                  <SelectField
+                    name="template_id"
+                    label="מסלול"
+                    required
+                    defaultValue={current?.based_on_template_id ?? offered[0]?.id ?? ''}
+                    options={offered.map((template) => ({
+                      value: template.id,
+                      label: `${template.name} · ${String(template.visits_per_month)} ביקורים · ${template.hours_per_visit} שעות · ${formatMoney(template.monthly_price)}`,
+                    }))}
+                  />
+                  <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
+                  <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
+                  <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
+                  <SubmitButton label="החלת המסלול" />
+                </FormCard>
+              )}
               <FormCard
-                title="גרסת מסלול חדשה"
+                title="גרסת מסלול חדשה — ידנית"
                 description="שדרוג בלבד, עם הודעה מראש. הכללים נאכפים בשרת, והביקורים העתידיים של הגרסה המוחלפת נכתבים מחדש."
                 action={change}
               >
@@ -244,13 +338,13 @@ export default async function PlanPage({
                   name="monthly_price"
                   label="מחיר חודשי"
                   required
-                  defaultValue={current?.monthly_price ?? ''}
+                  defaultValue={formatAmount(current?.monthly_price)}
                   hint="מספר עשרוני בשקלים, למשל 2,400"
                 />
                 <TextField
                   name="sos_hourly_rate"
                   label="קריאת חירום לשעה"
-                  defaultValue={current?.sos_hourly_rate ?? ''}
+                  defaultValue={formatAmount(current?.sos_hourly_rate)}
                   hint={`התעריפים בשימוש: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. החיוב יחסי לזמן בפועל — חצי שעה היא חצי מהתעריף, ללא עיגול וללא חיוב מינימום — לפי גרסת המסלול שבתוקף ביום פתיחת הקריאה. ריק = קריאת חירום במסלול זה לא תחויב, ותדווח בהרצת החיובים כחסרת תעריף.`}
                 />
                 <TextField

@@ -2,8 +2,20 @@ import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { changeSitePlan, freezeSitePlan, getSite, getSitePlan } from '@argaman/api-client';
-import type { PlanChangeResult, SitePlan, SitePlanHistory, SiteSummary } from '@argaman/api-client';
+import {
+  changeSitePlan,
+  freezeSitePlan,
+  getSite,
+  getSitePlan,
+  listPlanTemplates,
+} from '@argaman/api-client';
+import type {
+  PlanChangeResult,
+  PlanTemplate,
+  SitePlan,
+  SitePlanHistory,
+  SiteSummary,
+} from '@argaman/api-client';
 import { isValidIsoDate } from '@argaman/business-rules';
 import {
   Button,
@@ -12,8 +24,10 @@ import {
   Empty,
   Field,
   Row,
+  formatAmount,
   formatIsoDate,
   formatMoney,
+  normaliseAmount,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
@@ -49,6 +63,8 @@ import { optional, orDash, useAction } from '@/lib/staff';
 interface PlanPage {
   site: SiteSummary;
   plan: SitePlanHistory;
+  /** The price list's active packages, which fill the change form in one tap. */
+  templates: PlanTemplate[];
 }
 
 export default function StaffPlanScreen() {
@@ -64,8 +80,12 @@ function PlanDetail() {
   const { siteId } = useLocalSearchParams<{ siteId: string }>();
 
   const load = useCallback(async (): Promise<PlanPage> => {
-    const [site, plan] = await Promise.all([getSite(api, siteId), getSitePlan(api, siteId)]);
-    return { site, plan };
+    const [site, plan, templates] = await Promise.all([
+      getSite(api, siteId),
+      getSitePlan(api, siteId),
+      listPlanTemplates(api),
+    ]);
+    return { site, plan, templates: templates.filter((template) => template.is_active) };
   }, [api, siteId]);
   const state = useAsync(load, [api, siteId]);
 
@@ -156,7 +176,13 @@ function PlanBody({
       )}
 
       <Heading title="שינוי המסלול" />
-      <ChangeForm siteId={site.id} current={current} action={change} onDone={reload} />
+      <ChangeForm
+        siteId={site.id}
+        current={current}
+        templates={page.templates}
+        action={change}
+        onDone={reload}
+      />
       <FreezeForm siteId={site.id} action={freeze} onDone={reload} />
 
       <Heading title="היסטוריית המסלולים" description="כל גרסה נשמרת; מסלול לעולם אינו נדרס." />
@@ -191,16 +217,19 @@ function VersionCard({ version }: { version: SitePlan }) {
 /**
  * A new version of the plan. The fields start from the version in force, as
  * the web's do, so an upgrade is an edit of one or two figures rather than a
- * retyping of all of them.
+ * retyping of all of them — and a package from the price list fills all four
+ * terms in one tap (DECISIONS.md §29), recording which package it came from.
  */
 function ChangeForm({
   siteId,
   current,
+  templates,
   action,
   onDone,
 }: {
   siteId: string;
   current: SitePlan | null;
+  templates: readonly PlanTemplate[];
   action: ActionState;
   onDone: () => void;
 }) {
@@ -208,8 +237,11 @@ function ChangeForm({
   const [planType, setPlanType] = useState<PlanType>(current?.plan_type ?? 'standard');
   const [visits, setVisits] = useState(current === null ? '' : String(current.visits_per_month));
   const [hours, setHours] = useState(current?.hours_per_visit ?? '');
-  const [price, setPrice] = useState(current?.monthly_price ?? '');
-  const [sosRate, setSosRate] = useState(current?.sos_hourly_rate ?? '');
+  const [price, setPrice] = useState(formatAmount(current?.monthly_price));
+  const [sosRate, setSosRate] = useState(formatAmount(current?.sos_hourly_rate));
+  const [templateId, setTemplateId] = useState<string | null>(
+    current?.based_on_template_id ?? null,
+  );
   const [minVisits, setMinVisits] = useState(
     current?.min_visits_guaranteed == null ? '' : String(current.min_visits_guaranteed),
   );
@@ -232,9 +264,10 @@ function ChangeForm({
       const result = await changeSitePlan(api, siteId, {
         plan_type: planType,
         visits_per_month: visitsCount,
+        based_on_template_id: templateId,
         hours_per_visit: hours.trim(),
-        monthly_price: price.trim(),
-        sos_hourly_rate: optional(sosRate),
+        monthly_price: normaliseAmount(price),
+        sos_hourly_rate: sosRate.trim() === '' ? null : normaliseAmount(sosRate),
         min_visits_guaranteed: minVisitsCount,
         discount_notes: optional(discountNotes),
         valid_from: validFrom.trim(),
@@ -254,6 +287,29 @@ function ChangeForm({
       onSubmit={submit}
       disabled={!canSubmit}
     >
+      {templates.length === 0 ? null : (
+        <>
+          <Text style={styles.fieldLabel}>מסלול מהמחירון</Text>
+          <FilterRow>
+            {templates.map((template) => (
+              <Chip
+                key={template.id}
+                label={`${template.name} · ${formatMoney(template.monthly_price)}`}
+                active={templateId === template.id}
+                disabled={action.busy}
+                onPress={() => {
+                  setTemplateId(template.id);
+                  setPlanType('standard');
+                  setVisits(String(template.visits_per_month));
+                  setHours(template.hours_per_visit);
+                  setPrice(formatAmount(template.monthly_price));
+                  setSosRate(formatAmount(template.sos_hourly_rate));
+                }}
+              />
+            ))}
+          </FilterRow>
+        </>
+      )}
       <Text style={styles.fieldLabel}>סוג המסלול</Text>
       <FilterRow>
         {PLAN_TYPES.map((value) => (
@@ -355,7 +411,7 @@ function FreezeForm({
     action.run(async () => {
       const result = await freezeSitePlan(api, siteId, {
         valid_from: validFrom.trim(),
-        monthly_price: optional(price),
+        monthly_price: price.trim() === '' ? null : normaliseAmount(price),
         min_visits_guaranteed: minVisitsCount,
         change_reason: optional(changeReason),
       });
