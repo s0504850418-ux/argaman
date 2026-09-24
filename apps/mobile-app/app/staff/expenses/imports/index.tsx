@@ -1,24 +1,34 @@
+import { useState } from 'react';
 import { useRouter } from 'expo-router';
+import { File } from 'expo-file-system';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { listImportBatches } from '@argaman/api-client';
+import { listImportBatches, startExpenseImport } from '@argaman/api-client';
 import { Badge, Button, Card, Note, Row, formatInstant, useSession } from '@argaman/mobile-core';
-import { labelFor } from '@argaman/shared-types';
+import { EXPENSE_IMPORTS_BUCKET, labelFor } from '@argaman/shared-types';
 import type { ImportBatchStatus } from '@argaman/shared-types';
 
-import { Heading, OwnerOnly, PagedList } from '@/components/staff-ui';
-import { PAGE_LIMIT, orDash, usePagedList } from '@/lib/staff';
+import { FormCard, Heading, OwnerOnly, PagedList } from '@/components/staff-ui';
+import {
+  WORKBOOK_PICKER_TYPES,
+  documentSize,
+  pickDocument,
+  withinUploadLimit,
+  workbookMimeType,
+} from '@/lib/documents';
+import type { PickedDocument } from '@/lib/documents';
+import { PAGE_LIMIT, orDash, useAction, usePagedList } from '@/lib/staff';
 
 /**
  * Importing expenses from a spreadsheet, as the web's `/expenses/imports`.
  *
  * Doc 2 §12 makes this a sequence with a person in the middle: upload, parse,
  * validate, preview, errors, confirm, import. The web's screen is the first
- * step and the list of everything that has been through it. The phone has the
- * list and every step after the upload: the app carries no file picker
- * (`expo-document-picker` is not a dependency, and one is not added for a
- * single screen), so the workbook itself is placed from the web, and the batch
- * it makes is then worked here or there — the same endpoints either way
+ * step and the list of everything that has been through it. Since 2026-09-24
+ * (owner instruction 9) the phone does the first step too: the workbook is
+ * chosen with the system's file picker and written to storage through the
+ * one-use signed link the API issues, exactly as the web writes it, and the
+ * batch it makes is then worked here or there — the same endpoints either way
  * (DECISIONS.md section 18).
  */
 
@@ -56,10 +66,7 @@ function ImportBatches() {
       </Text>
 
       <Heading title="העלאת קובץ חדש" />
-      <Note>
-        הקובץ עצמו מועלה בממשק הניהול במחשב, במסך ייבוא הוצאות (/expenses/imports): לאפליקציה אין
-        בורר קבצים. מרגע שהקובץ נקלט, הבדיקה, התצוגה המקדימה והאישור נעשים גם כאן.
-      </Note>
+      <NewBatch />
       <Note>
         הקובץ חייב לכלול עמודות של קטגוריה, תאריך וסכום. תאריך נקרא בתבנית ISO (YYYY-MM-DD) או
         כתאריך של אקסל; תאריך עם לוכסנים נדחה כדי שלא ייקרא הפוך.
@@ -87,6 +94,77 @@ function ImportBatches() {
         onPress={() => router.push('/staff/expenses')}
       />
     </ScrollView>
+  );
+}
+
+/**
+ * Choosing the workbook and placing it in storage. The API issues the path
+ * and a one-use token; the phone never holds a storage credential. A batch
+ * whose file did not reach storage says so on the next screen, as the web's
+ * does, rather than pretending it was uploaded.
+ */
+function NewBatch() {
+  const { api, supabase } = useSession();
+  const router = useRouter();
+  const action = useAction();
+  const [workbook, setWorkbook] = useState<PickedDocument | null>(null);
+
+  const choose = () => {
+    pickDocument(WORKBOOK_PICKER_TYPES)
+      .then((document) => {
+        if (document !== null) setWorkbook(document);
+      })
+      .catch(() => {
+        // The picker could not open; nothing was chosen.
+      });
+  };
+
+  const tooLarge = workbook !== null && !withinUploadLimit(workbook);
+
+  const submit = () => {
+    if (workbook === null || tooLarge) return;
+    action.run(async () => {
+      const contentType = workbookMimeType(workbook);
+      const started = await startExpenseImport(api, {
+        file_name: workbook.name,
+        declared_mime_type: contentType,
+        file_size_bytes: documentSize(workbook),
+      });
+
+      let uploaded = false;
+      if (started.upload_url !== null && started.upload_token !== null) {
+        // `File` implements Blob, so the bytes stream from disk.
+        const { error } = await supabase.storage
+          .from(EXPENSE_IMPORTS_BUCKET)
+          .uploadToSignedUrl(started.upload_path, started.upload_token, new File(workbook.uri), {
+            contentType,
+          });
+        uploaded = error === null;
+      }
+
+      setWorkbook(null);
+      router.push(`/staff/expenses/imports/${started.batch_id}?uploaded=${uploaded ? '1' : '0'}`);
+    }, 'הקובץ נקלט.');
+  };
+
+  return (
+    <FormCard
+      title="בחירת קובץ"
+      description="אקסל (xlsx) או CSV, עד 15MB. אחרי ההעלאה — בדיקה, תצוגה מקדימה ואישור, כל אחד בנפרד."
+      action={action}
+      submitLabel="העלאה"
+      onSubmit={submit}
+      disabled={workbook === null || tooLarge}
+    >
+      <Row label="קובץ" value={workbook?.name ?? 'לא נבחר'} />
+      {tooLarge ? <Note>הקובץ גדול מ־15MB ואינו יכול לעלות.</Note> : null}
+      <Button
+        label={workbook === null ? 'בחירת קובץ' : 'החלפת הקובץ'}
+        tone="secondary"
+        onPress={choose}
+        disabled={action.busy}
+      />
+    </FormCard>
   );
 }
 

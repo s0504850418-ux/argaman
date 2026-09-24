@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { listLeadImports } from '@argaman/api-client';
+import { listLeadImports, previewLeadImport } from '@argaman/api-client';
 import { Badge, Button, Card, Note, Row, formatInstant, useSession } from '@argaman/mobile-core';
 
-import { Heading, OwnerOnly, PagedList } from '@/components/staff-ui';
-import { PAGE_LIMIT, orDash, usePagedList } from '@/lib/staff';
+import { FormCard, Heading, OwnerOnly, PagedList } from '@/components/staff-ui';
+import { CSV_PICKER_TYPES, pickDocument, readDocumentText } from '@/lib/documents';
+import type { PickedDocument } from '@/lib/documents';
+import { PAGE_LIMIT, orDash, useAction, usePagedList } from '@/lib/staff';
 
 import { IMPORT_STATUS_LABELS } from '@/lib/crm-labels';
 
@@ -16,10 +19,11 @@ import { IMPORT_STATUS_LABELS } from '@/lib/crm-labels';
  *
  * The web reads two CSV files in the browser and sends them to the API as
  * text; the API keeps them on the run so the confirmation imports exactly
- * what was previewed. The phone has no file picker, so the one step it does
- * not mirror is choosing the files: that is said in words, and everything
- * after it — the runs, what each would do, the confirmation — is here. The
- * web opens this to management alone, and so does the phone.
+ * what was previewed. The phone does the same since 2026-09-24 (owner
+ * instruction 9): the two files are chosen with the system's file picker, read
+ * as text on the phone, and sent exactly as the web sends them. Everything
+ * after — the runs, what each would do, the confirmation — was already here.
+ * The web opens this to management alone, and so does the phone.
  */
 export default function LeadImportsScreen() {
   return (
@@ -41,10 +45,7 @@ function ImportRuns() {
       </Text>
 
       <Heading title="תצוגה מקדימה של ייבוא חדש" />
-      <Note>
-        הקבצים מהייצוא מועלים מהמחשב, במסך הייבוא בממשק הניהול (‎/crm/import). לאפליקציה אין בורר
-        קבצים. אחרי ההעלאה הריצה מופיעה כאן, ואפשר לקרוא אותה ולאשר אותה מהטלפון.
-      </Note>
+      <NewRun />
       <Note>
         העמודות, הערכים והתאריכים מוגדרים ב־docs/TEMP_CRM_IMPORT_CONTRACT.md, ותבניות לדוגמה נמצאות
         ב־docs/templates/temp-crm. עמודה שאינה בחוזה, מקור או שלב שאינם ברשימה, ותאריך ללא אזור זמן
@@ -72,6 +73,78 @@ function ImportRuns() {
 
       <Button label="חזרה ללידים" tone="secondary" onPress={() => router.push('/staff/crm')} />
     </ScrollView>
+  );
+}
+
+/**
+ * Choosing the two files and asking for the dry run. Nothing is written but
+ * the run itself; the next screen shows what the import would do.
+ */
+function NewRun() {
+  const { api } = useSession();
+  const router = useRouter();
+  const action = useAction();
+  const [leads, setLeads] = useState<PickedDocument | null>(null);
+  const [activities, setActivities] = useState<PickedDocument | null>(null);
+
+  const choose = (set: (document: PickedDocument | null) => void) => {
+    pickDocument(CSV_PICKER_TYPES)
+      .then((document) => {
+        if (document !== null) set(document);
+      })
+      .catch(() => {
+        // The picker could not open; nothing was chosen, and the button stays.
+      });
+  };
+
+  const submit = () => {
+    if (leads === null) return;
+    action.run(async () => {
+      const run = await previewLeadImport(api, {
+        external_source: 'airtable',
+        leads_file_name: leads.name,
+        activities_file_name: activities?.name ?? null,
+        leads_csv: await readDocumentText(leads),
+        activities_csv: activities === null ? null : await readDocumentText(activities),
+      });
+      setLeads(null);
+      setActivities(null);
+      router.push(`/staff/crm/import/${run.id}`);
+    }, 'התצוגה המקדימה מוכנה.');
+  };
+
+  return (
+    <FormCard
+      title="בחירת קבצים"
+      description="קובץ הלידים חובה; קובץ הפעילויות לא חובה. שום ליד אינו נכתב בשלב הזה."
+      action={action}
+      submitLabel="תצוגה מקדימה"
+      onSubmit={submit}
+      disabled={leads === null}
+    >
+      <Row label="לידים (leads.csv)" value={leads?.name ?? 'לא נבחר'} />
+      <Button
+        label={leads === null ? 'בחירת קובץ לידים' : 'החלפת קובץ הלידים'}
+        tone="secondary"
+        onPress={() => choose(setLeads)}
+        disabled={action.busy}
+      />
+      <Row label="פעילויות (activities.csv)" value={activities?.name ?? 'לא נבחר'} />
+      <Button
+        label={activities === null ? 'בחירת קובץ פעילויות' : 'החלפת קובץ הפעילויות'}
+        tone="secondary"
+        onPress={() => choose(setActivities)}
+        disabled={action.busy}
+      />
+      {activities === null ? null : (
+        <Button
+          label="בלי קובץ פעילויות"
+          tone="secondary"
+          onPress={() => setActivities(null)}
+          disabled={action.busy}
+        />
+      )}
+    </FormCard>
   );
 }
 

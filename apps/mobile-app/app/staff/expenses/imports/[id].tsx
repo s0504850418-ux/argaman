@@ -13,6 +13,7 @@ import {
   Badge,
   Button,
   Card,
+  Note,
   Row,
   formatInstant,
   formatMoney,
@@ -67,19 +68,28 @@ export default function StaffImportBatchScreen() {
 
 function ImportBatchScreen() {
   const { api } = useSession();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, uploaded } = useLocalSearchParams<{ id: string; uploaded?: string }>();
 
   const load = useCallback(() => getImportBatch(api, id), [api, id]);
   const state = useAsync(load, [api, id]);
 
   return (
     <Loaded state={state} notFound="קובץ הייבוא לא נמצא.">
-      {(batch) => <BatchBody batch={batch} reload={state.reload} />}
+      {(batch) => <BatchBody batch={batch} reload={state.reload} uploadFailed={uploaded === '0'} />}
     </Loaded>
   );
 }
 
-function BatchBody({ batch, reload }: { batch: ImportBatch; reload: () => void }) {
+function BatchBody({
+  batch,
+  reload,
+  uploadFailed,
+}: {
+  batch: ImportBatch;
+  reload: () => void;
+  /** Set by the upload on the list screen when the file did not reach storage (the web's `uploaded=0`). */
+  uploadFailed: boolean;
+}) {
   const { api } = useSession();
   const router = useRouter();
   const errors = errorsOf(batch.error_report);
@@ -92,6 +102,12 @@ function BatchBody({ batch, reload }: { batch: ImportBatch; reload: () => void }
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>{orDash(batch.original_file_name)}</Text>
       <Badge label={labelFor(IMPORT_STATUS_LABELS, batch.status)} />
+      {uploadFailed ? (
+        <Note>
+          הקובץ לא נכתב לאחסון: שורת הייבוא נוצרה, אך העלאת הקובץ עצמו לא הושלמה. בלי הקובץ שלב
+          הבדיקה ייכשל. נסו להעלות שוב.
+        </Note>
+      ) : null}
 
       <Card>
         <Row label="הועלה" value={formatInstant(batch.uploaded_at)} />
