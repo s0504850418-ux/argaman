@@ -673,9 +673,9 @@ describe('closing a call', () => {
     );
     expect(closed.status).toBe('resolved');
 
-    const detail = expectData<SosRecord & { events: { event_type: string; detail: string }[] }>(
-      await api.get(`/sos/${sos.id}`, { as: ownerAdmin.authUserId }),
-    );
+    const detail = expectData<
+      Omit<SosRecord, 'events'> & { events: { event_type: string; detail: string }[] }
+    >(await api.get(`/sos/${sos.id}`, { as: ownerAdmin.authUserId }));
     const closure = detail.events.find((event) => event.event_type === 'resolved');
     expect(closure?.detail).toBe('הלקוח תיקן בעצמו');
   });
