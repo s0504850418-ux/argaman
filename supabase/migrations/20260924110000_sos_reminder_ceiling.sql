@@ -26,7 +26,7 @@ comment on column public.sos_requests.manual_handling_required_at is
 -- ---------------------------------------------------------------------------
 -- Closing a call nobody took (DECISIONS.md §30).
 --
--- STATE_MACHINES.md §3 has always allowed `open → resolved`, but this table
+-- STATE_MACHINES.md §3 has always allowed `open -> resolved`, but this table
 -- demanded a handler on every call that is not open, so a call nobody took
 -- could never be closed at all. Management may now close any call with a
 -- reason; the person who closed it is recorded, and stands in for a handler
