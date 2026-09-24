@@ -115,6 +115,111 @@ export function generateVisits(input: {
   return visits;
 }
 
+/** `YYYY-MM` of a business date. */
+function monthOf(date: IsoDate): string {
+  return date.slice(0, 7);
+}
+
+function firstOfMonth(month: string): IsoDate {
+  return `${month}-01` as IsoDate;
+}
+
+/**
+ * The dates a month's visits fall on, derived from the plan's monthly count
+ * (owner instruction 2026-09-24): **the count is the basis, the spread follows
+ * from it.** A "every fourteen days" cadence produced three visits in a month
+ * whose plan promised two (the 1st, 15th and 29th); this cannot.
+ *
+ * The pattern gives the weekday. The month's occurrences of that weekday are
+ * the candidates (four or five), and the plan's count is spread over them
+ * evenly — occurrence `floor(i × n ÷ k)` for the i-th of k visits. Two a month
+ * are the 1st and 3rd occurrence; four are the first four, never a fifth; one
+ * is the first. A month with fewer occurrences than the count gets all of
+ * them — the weekday cannot be repeated. A custom interval keeps its own
+ * cadence, and only the first `k` of it in the month are taken.
+ */
+export function monthlyVisitDates(input: {
+  pattern: RecurringPattern;
+  month: string;
+  visitsPerMonth: number;
+}): IsoDate[] {
+  const first = firstOfMonth(input.month);
+  const last = addDaysToIsoDate(addMonthsToIsoDate(first, 1), -1);
+  const wanted = Math.max(0, Math.trunc(input.visitsPerMonth));
+  if (wanted === 0) return [];
+
+  if (input.pattern.frequency === 'custom') {
+    return generateVisits({ pattern: { ...input.pattern, active: true }, from: first, to: last })
+      .map((visit) => visit.scheduledDate)
+      .slice(0, wanted);
+  }
+
+  const candidates: IsoDate[] = [];
+  for (let date = first; daysBetweenIsoDates(date, last) >= 0; date = addDaysToIsoDate(date, 1)) {
+    if (isoDateDayOfWeek(date) === input.pattern.dayOfWeek) candidates.push(date);
+  }
+  const count = Math.min(wanted, candidates.length);
+  const dates: IsoDate[] = [];
+  for (let index = 0; index < count; index += 1) {
+    dates.push(candidates[Math.floor((index * candidates.length) / count)]!);
+  }
+  return dates;
+}
+
+/**
+ * The visits a plan still needs inside a window, month by month.
+ *
+ * Every calendar month the window touches gets at most `visitsPerMonth`
+ * visits in total: visits already on the schedule that month — from any
+ * pattern or plan version, passed in `existingDates` — count toward it, and
+ * only the missing ones are returned, on the dates `monthlyVisitDates`
+ * gives. Deterministic and idempotent: a second run over the same window
+ * returns nothing.
+ */
+export function generateMonthlyVisits(input: {
+  pattern: RecurringPattern;
+  visitsPerMonth: number;
+  from: IsoDate;
+  to: IsoDate;
+  existingDates?: readonly IsoDate[];
+}): GeneratedVisit[] {
+  if (!input.pattern.active) return [];
+  if (daysBetweenIsoDates(input.from, input.to) < 0) return [];
+
+  const taken = new Set(input.existingDates ?? []);
+  const visits: GeneratedVisit[] = [];
+
+  for (
+    let month = monthOf(input.from);
+    month <= monthOf(input.to);
+    month = monthOf(addMonthsToIsoDate(firstOfMonth(month), 1))
+  ) {
+    let room = input.visitsPerMonth - [...taken].filter((date) => monthOf(date) === month).length;
+    if (room <= 0) continue;
+
+    for (const date of monthlyVisitDates({
+      pattern: input.pattern,
+      month,
+      visitsPerMonth: input.visitsPerMonth,
+    })) {
+      if (room <= 0) break;
+      if (daysBetweenIsoDates(input.from, date) < 0 || daysBetweenIsoDates(date, input.to) < 0) {
+        continue;
+      }
+      if (taken.has(date)) continue;
+      visits.push({
+        scheduledDate: date,
+        scheduledStartTime: input.pattern.startTimeLocal,
+        plannedDurationMinutes: input.pattern.durationMinutes,
+      });
+      taken.add(date);
+      room -= 1;
+    }
+  }
+
+  return visits;
+}
+
 /** The rolling six-month window the generator fills, starting from today. */
 export function generationWindow(now: Date): { from: IsoDate; to: IsoDate } {
   const from = businessDate(now);

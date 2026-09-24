@@ -978,6 +978,39 @@ finance screen, within the credit ceiling of §31.
 
 ---
 
+## 34. A plan's monthly count decides the schedule; the spread follows from it
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-24 |
+| **Source** | Owner instruction, 2026-09-24: "the monthly quota decides, not every 14 days" |
+
+**What went wrong.** Generation stepped a fixed cadence from an anchor
+("every fourteen days"). A two-visit plan got visits on the 1st, 15th and
+29th, three in a month where two were promised.
+
+**Decision.** `visits_per_month` (for a frozen plan, the guaranteed floor of
+`guaranteedVisitsForMonth`) is the number of visits in every calendar month.
+The pattern supplies the weekday and the time. The month's occurrences of that
+weekday are the candidates, and the count is spread over them evenly
+(`floor(i × n ÷ k)`): two a month are the 1st and 3rd occurrence, four the
+first four and never a fifth, one the first. A custom interval keeps its
+cadence and takes only the first `k` of the month. Visits already in the
+month, from any pattern or plan version, count toward it. A month the window
+reaches after its dates have passed is not back-filled.
+
+**The surplus the old rule left.** The roll (and every plan change) now
+withdraws future visits over the month's count, latest first. It touches only
+visits it generated itself (`generated_from_pattern_id`), still `scheduled`,
+strictly in the future and with no ticket. They are cancelled, not deleted,
+with the reason "חורג ממספר הביקורים החודשי של המסלול" on the visit and an
+audit entry by the system. Code: `monthlyVisitDates`,
+`generateMonthlyVisits` (business-rules), `withdrawSurplusVisits`
+(scheduling-service).
+
+---
+
 ## Standing technical decisions
 
 These predate the post-freeze list and are load-bearing. Changing one is a

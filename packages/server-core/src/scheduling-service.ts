@@ -1,6 +1,10 @@
 import {
-  generateVisits,
+  addDaysToIsoDate,
+  addMonthsToIsoDate,
+  businessDate,
+  generateMonthlyVisits,
   generationWindow,
+  guaranteedVisitsForMonth,
   isRewritableByPlanChange,
 } from '@argaman/business-rules';
 import type { RecurringPattern } from '@argaman/business-rules';
@@ -59,6 +63,106 @@ export interface GenerationOutcome {
   created: number;
   /** Dates already on the schedule, which the generator left alone. */
   skipped: number;
+  /** Future generated visits withdrawn because their month was over the plan's count. */
+  withdrawn: number;
+}
+
+/** The plan's monthly count: the basis of the schedule (owner instruction, 2026-09-24). */
+async function monthlyQuota(sql: SqlExecutor, sitePlanId: string): Promise<number> {
+  const rows = await sql.query<{
+    plan_type: string;
+    visits_per_month: number;
+    min_visits_guaranteed: number | null;
+  }>(
+    `select plan_type::text as plan_type, visits_per_month, min_visits_guaranteed
+       from public.site_plans where id = $1`,
+    [sitePlanId],
+  );
+  const plan = rows[0];
+  if (plan === undefined) return 0;
+  return guaranteedVisitsForMonth({
+    planType: plan.plan_type,
+    visitsPerMonth: plan.visits_per_month,
+    minVisitsGuaranteed: plan.min_visits_guaranteed,
+  });
+}
+
+/**
+ * Withdraws the future visits that put a month over the plan's count.
+ *
+ * The old cadence ("every fourteen days") could put three visits in a month
+ * of two. Only visits this generator made, still scheduled, strictly in the
+ * future and with no ticket attached are withdrawn — the latest of the month
+ * first — so nothing a person arranged or is working on is touched. Cancelled,
+ * not deleted, with the reason on the visit and an audit entry by the system.
+ */
+async function withdrawSurplusVisits(
+  sql: SqlExecutor,
+  input: { siteId: string; quota: number; from: IsoDate; to: IsoDate; now: Date },
+): Promise<number> {
+  const today = businessDate(input.now);
+  const visits = await sql.query<{
+    id: string;
+    scheduled_date: IsoDate;
+    generated: boolean;
+    status: string;
+    has_ticket: boolean;
+  }>(
+    `select v.id, v.scheduled_date, v.generated_from_pattern_id is not null as generated,
+            v.status::text as status,
+            exists (select 1 from public.tickets t
+                     where t.visit_id = v.id and t.deleted_at is null) as has_ticket
+       from public.visits v
+      where v.site_id = $1 and v.deleted_at is null and v.status <> 'cancelled'
+        and v.scheduled_date >= $2::date and v.scheduled_date <= $3::date
+      order by v.scheduled_date desc`,
+    [input.siteId, input.from, input.to],
+  );
+
+  const byMonth = new Map<string, typeof visits>();
+  for (const visit of visits) {
+    const month = visit.scheduled_date.slice(0, 7);
+    byMonth.set(month, [...(byMonth.get(month) ?? []), visit]);
+  }
+
+  const surplus: string[] = [];
+  for (const monthVisits of byMonth.values()) {
+    let over = monthVisits.length - input.quota;
+    // Latest first: the dates the old cadence added at the end of a month.
+    for (const visit of monthVisits) {
+      if (over <= 0) break;
+      if (
+        visit.generated &&
+        visit.status === 'scheduled' &&
+        !visit.has_ticket &&
+        visit.scheduled_date > today
+      ) {
+        surplus.push(visit.id);
+        over -= 1;
+      }
+    }
+  }
+
+  if (surplus.length === 0) return 0;
+
+  const reason = 'חורג ממספר הביקורים החודשי של המסלול';
+  await sql.query(
+    `update public.visits
+        set status = 'cancelled', cancelled_at = now(), cancelled_reason = $2
+      where id = any($1::uuid[])`,
+    [surplus, reason],
+  );
+  await sql.query(
+    `insert into public.audit_log
+       (actor_type, action, entity_type, entity_id, site_id, previous_value, new_value)
+     values (null, 'visit.cancelled', 'visits', $1, $1, $2::jsonb, $3::jsonb)`,
+    [
+      input.siteId,
+      JSON.stringify({ visit_ids: surplus }),
+      JSON.stringify({ status: 'cancelled', reason }),
+    ],
+  );
+  return surplus.length;
 }
 
 /**
@@ -74,6 +178,10 @@ export async function generateVisitsForPlan(
 ): Promise<GenerationOutcome> {
   const window = generationWindow(input.now);
   const from = input.from ?? window.from;
+  // Counting starts at the first of the month: visits earlier in the month
+  // already use part of its count.
+  const monthStart = `${from.slice(0, 7)}-01` as IsoDate;
+  const quota = await monthlyQuota(sql, input.sitePlanId);
 
   const patterns = await sql.query<PatternRow>(
     `select id, site_plan_id, frequency::text as frequency, day_of_week, start_time_local,
@@ -95,15 +203,16 @@ export async function generateVisitsForPlan(
         and status <> 'cancelled'
         and scheduled_date >= $2::date
         and scheduled_date <= $3::date`,
-    [input.siteId, from, window.to],
+    [input.siteId, monthStart, window.to],
   );
 
   const existingDates = existing.map((row) => row.scheduled_date);
   let created = 0;
 
   for (const row of patterns) {
-    const wanted = generateVisits({
+    const wanted = generateMonthlyVisits({
       pattern: toPattern(row),
+      visitsPerMonth: quota,
       from,
       to: window.to,
       existingDates,
@@ -130,11 +239,20 @@ export async function generateVisitsForPlan(
     }
   }
 
+  const withdrawn = await withdrawSurplusVisits(sql, {
+    siteId: input.siteId,
+    quota,
+    from: monthStart,
+    to: addDaysToIsoDate(addMonthsToIsoDate(`${window.to.slice(0, 7)}-01` as IsoDate, 1), -1),
+    now: input.now,
+  });
+
   return {
     siteId: input.siteId,
     sitePlanId: input.sitePlanId,
     created,
     skipped: existing.length,
+    withdrawn,
   };
 }
 

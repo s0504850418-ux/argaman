@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { IsoDate } from '@argaman/shared-types';
 
 import {
+  generateMonthlyVisits,
   generateVisits,
   generationWindow,
   guaranteedVisitsForMonth,
   isRewritableByPlanChange,
+  monthlyVisitDates,
 } from './scheduling.ts';
 import type { RecurringPattern } from './scheduling.ts';
 
@@ -272,5 +274,100 @@ describe('frozen plan visit floor', () => {
         minVisitsGuaranteed: 2,
       }),
     ).toBe(4);
+  });
+});
+
+/**
+ * The monthly count is the basis (owner instruction, 2026-09-24). A cadence of
+ * "every fourteen days" put visits on the 1st, 15th and 29th — three in a
+ * month whose plan promised two.
+ */
+describe('the monthly count', () => {
+  // Thursday. October 2026 has five Thursdays: 1, 8, 15, 22, 29.
+  const thursday: RecurringPattern = {
+    ...weekly,
+    frequency: 'biweekly',
+    dayOfWeek: 4,
+    anchorDate: '2026-10-01' as IsoDate,
+  };
+
+  it('the old fourteen-day cadence gave three visits in a month of two', () => {
+    const cadence = generateVisits({
+      pattern: thursday,
+      from: '2026-10-01' as IsoDate,
+      to: '2026-10-31' as IsoDate,
+    }).map((visit) => visit.scheduledDate);
+    expect(cadence).toEqual(['2026-10-01', '2026-10-15', '2026-10-29']);
+  });
+
+  it('two a month are the 1st and 3rd occurrence of the weekday, never three', () => {
+    expect(monthlyVisitDates({ pattern: thursday, month: '2026-10', visitsPerMonth: 2 })).toEqual([
+      '2026-10-01',
+      '2026-10-15',
+    ]);
+    // November has four Thursdays (5, 12, 19, 26): still the 1st and 3rd.
+    expect(monthlyVisitDates({ pattern: thursday, month: '2026-11', visitsPerMonth: 2 })).toEqual([
+      '2026-11-05',
+      '2026-11-19',
+    ]);
+  });
+
+  it('four a month are the first four occurrences, never a fifth', () => {
+    expect(
+      monthlyVisitDates({
+        pattern: { ...thursday, frequency: 'weekly' },
+        month: '2026-10',
+        visitsPerMonth: 4,
+      }),
+    ).toEqual(['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22']);
+  });
+
+  it('gives exactly the count in every month of the six-month window', () => {
+    for (const perMonth of [1, 2, 4]) {
+      const visits = generateMonthlyVisits({
+        pattern: thursday,
+        visitsPerMonth: perMonth,
+        from: '2026-10-01' as IsoDate,
+        to: '2027-03-31' as IsoDate,
+      });
+      const counts = new Map<string, number>();
+      for (const visit of visits) {
+        const month = visit.scheduledDate.slice(0, 7);
+        counts.set(month, (counts.get(month) ?? 0) + 1);
+      }
+      expect([...counts.values()]).toEqual(Array(6).fill(perMonth));
+    }
+  });
+
+  it('counts visits already in the month, and adds nothing on a second run', () => {
+    const existing = ['2026-10-06' as IsoDate];
+    const first = generateMonthlyVisits({
+      pattern: thursday,
+      visitsPerMonth: 2,
+      from: '2026-10-01' as IsoDate,
+      to: '2026-10-31' as IsoDate,
+      existingDates: existing,
+    });
+    expect(first.map((visit) => visit.scheduledDate)).toEqual(['2026-10-01']);
+
+    const second = generateMonthlyVisits({
+      pattern: thursday,
+      visitsPerMonth: 2,
+      from: '2026-10-01' as IsoDate,
+      to: '2026-10-31' as IsoDate,
+      existingDates: [...existing, ...first.map((visit) => visit.scheduledDate)],
+    });
+    expect(second).toEqual([]);
+  });
+
+  it('never fills a month in the past: a window starting mid-month adds only what is still ahead', () => {
+    const visits = generateMonthlyVisits({
+      pattern: thursday,
+      visitsPerMonth: 2,
+      from: '2026-10-20' as IsoDate,
+      to: '2026-10-31' as IsoDate,
+    });
+    // The month's two dates are the 1st and the 15th, both behind the window.
+    expect(visits).toEqual([]);
   });
 });

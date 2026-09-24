@@ -158,7 +158,14 @@ describe('POST /scheduling/generate', () => {
     expect(await visitCount(siteId)).toBe(after);
   });
 
-  it('keeps a biweekly cadence anchored, so regeneration does not drift', async () => {
+  it('gives a two-visit plan exactly two visits in every month, never three', async () => {
+    /*
+     * The monthly count is the basis (owner instruction, 2026-09-24). The old
+     * fourteen-day cadence put three visits in some months of a two-visit
+     * plan (the 1st, 15th and 29th); now each month gets the plan's count, on
+     * the 1st and 3rd occurrence of the pattern's weekday.
+     */
+    await pool.query(`update public.site_plans set visits_per_month = 2 where id = $1`, [planId]);
     await addPattern(planId, {
       frequency: 'biweekly',
       dayOfWeek: 2,
@@ -167,16 +174,20 @@ describe('POST /scheduling/generate', () => {
 
     await api.post('/scheduling/generate', { site_id: siteId }, { as: officeStaff.authUserId });
 
-    const { rows } = await pool.query<{ scheduled_date: string }>(
-      `select scheduled_date from public.visits where site_id = $1 order by scheduled_date limit 4`,
+    const { rows } = await pool.query<{ month: string; visits: number; days: number[] }>(
+      `select to_char(scheduled_date, 'YYYY-MM') as month, count(*)::int as visits,
+              array_agg(extract(day from scheduled_date)::int order by scheduled_date) as days
+         from public.visits where site_id = $1 and status <> 'cancelled'
+        group by 1 order by 1`,
       [siteId],
     );
 
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-    for (let index = 1; index < rows.length; index += 1) {
-      const previous = Date.parse(`${rows[index - 1]!.scheduled_date}T00:00:00Z`);
-      const current = Date.parse(`${rows[index]!.scheduled_date}T00:00:00Z`);
-      expect((current - previous) / 86_400_000).toBe(14);
+    expect(rows.length).toBeGreaterThanOrEqual(6);
+    for (const row of rows) expect(row.visits).toBeLessThanOrEqual(2);
+    // Every month the window fully covers has exactly two, a fortnight apart.
+    for (const row of rows.slice(1, -1)) {
+      expect(row.visits).toBe(2);
+      expect(row.days[1]! - row.days[0]!).toBe(14);
     }
   });
 
