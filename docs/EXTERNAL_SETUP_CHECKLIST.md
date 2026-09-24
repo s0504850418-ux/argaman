@@ -34,7 +34,7 @@ An item can carry two marks. Most owner actions unblock an automatable one.
 | Branch protection on `main` | **REQUIRES OWNER ACTION**, recommended before other people commit |
 | The nine deploy secrets | **DONE** (confirmed 2026-09-14). Names in `STAGING_RUNBOOK.md` step 5a |
 | `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` | **REQUIRES OWNER ACTION** ← **the current next action**. Identifiers, not credentials; the fixed web deploy step needs them |
-| The eight `E2E_*` secrets | **BLOCKED** by the test accounts. **Never paste a value into a chat message** |
+| `E2E_*` secrets and `SUPABASE_STAGING_SERVICE_ROLE_KEY` | **NOT USED — delete from GitHub** (2026-09-24): the test accounts are read from the Staging Vault, and readiness uses the project's secret key |
 
 ---
 

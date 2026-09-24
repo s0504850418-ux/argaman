@@ -157,6 +157,30 @@ describe('deploy-production.yml alone', () => {
     expect(text).toContain('SUPABASE_PRODUCTION_PROJECT_REF is the Staging project');
   });
 
+  it("checks readiness the way Staging does: the project's secret key on apikey, never a JWT bearer", () => {
+    // The Staging fix of 0599954 was never ported; a Production deploy would
+    // have failed its readiness gate with 403 (found 2026-09-24).
+    expect(text).not.toContain('SERVICE_ROLE_KEY');
+    expect(text).toContain('api-keys?reveal=true');
+    expect(text).toContain('echo "::add-mask::${secret_key}"');
+    expect(text).toContain('-H "apikey: ${secret_key}"');
+  });
+
+  it('stamps the pooler host, and refuses to go on without it', () => {
+    expect(text).toContain('POOLER_HOST: ${{ vars.SUPABASE_PRODUCTION_POOLER_HOST }}');
+    expect(text).toContain('ARGAMAN_DB_POOLER_HOST="${POOLER_HOST}"');
+    expect(text).toContain('SUPABASE_PRODUCTION_POOLER_HOST is not set');
+  });
+
+  it("uses Production's own access token, never Staging's by fallback", () => {
+    expect(text).not.toMatch(/secrets.SUPABASE_ACCESS_TOKEN/);
+    expect(text).toContain('secrets.SUPABASE_PRODUCTION_ACCESS_TOKEN');
+  });
+
+  it('reads no E2E secret', () => {
+    expect(text).not.toMatch(/secrets.E2E_/);
+  });
+
   it('pins the Supabase CLI', () => {
     expect(text).toMatch(/SUPABASE_CLI_VERSION: '\d+\.\d+\.\d+'/);
     expect(text).toContain('version: ${{ env.SUPABASE_CLI_VERSION }}');

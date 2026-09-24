@@ -301,7 +301,7 @@ Two endpoints, deliberately different:
   because a public endpoint that makes the database work is an amplifier, and a
   health check that fails when the database is slow tells a monitor to restart
   the one component that was fine.
-- `GET /ready` — requires the service role token. Reports the database, whether
+- `GET /ready` — requires one of the project's platform secret keys, on the `apikey` header (not the legacy service-role JWT). Reports the database, whether
   the object store and error reporting are configured, and which notification
   channels have adapters. For the deploy pipeline and for the operator after a
   migration. Not public, because it is a map of the deployment.
@@ -373,7 +373,8 @@ workflows in `.github/workflows/`:
   `VERCEL_PRODUCTION_TOKEN`, `PRODUCTION_SUPABASE_URL`,
   `PRODUCTION_SUPABASE_ANON_KEY`, `PRODUCTION_API_BASE_URL`,
   `SUPABASE_PRODUCTION_PROJECT_REF`, `SUPABASE_PRODUCTION_DB_PASSWORD`,
-  `SUPABASE_PRODUCTION_SERVICE_ROLE_KEY` — so a Production environment that
+  `SUPABASE_PRODUCTION_ACCESS_TOKEN`, and the repository variable
+  `SUPABASE_PRODUCTION_POOLER_HOST` — so a Production environment that
   lacks one can never fall back to a Staging value. None exists yet.
 
 There is no automatic path to Production. That friction is the point: it is the

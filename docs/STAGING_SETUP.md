@@ -120,7 +120,6 @@ The workflow fails on a missing one rather than guessing.
 | `SUPABASE_ACCESS_TOKEN` | Supabase → Account → Access Tokens |
 | `SUPABASE_STAGING_PROJECT_REF` | The project ref in the dashboard URL |
 | `SUPABASE_STAGING_DB_PASSWORD` | Chosen when the project is created |
-| `SUPABASE_STAGING_SERVICE_ROLE_KEY` | Project → Settings → API |
 | `STAGING_SUPABASE_URL` | Project → Settings → API |
 | `STAGING_SUPABASE_ANON_KEY` | Project → Settings → API |
 | `STAGING_API_BASE_URL` | `<project url>/functions/v1/api` — the `api` function itself. The deploy checks the shape before touching the database |
@@ -128,10 +127,11 @@ The workflow fails on a missing one rather than guessing.
 | `VERCEL_TOKEN` | Vercel → Account → Tokens |
 | `VERCEL_ORG_ID` | Vercel → team or account → Settings → General. An identifier, not a credential |
 | `VERCEL_PROJECT_ID` | Vercel → `argaman-admin-web` → Settings → General. An identifier, not a credential |
-| `E2E_OWNER_EMAIL` / `E2E_OWNER_PASSWORD` | The test accounts from §5 |
-| `E2E_OFFICE_EMAIL` / `E2E_OFFICE_PASSWORD` | ditto |
-| `E2E_TECHNICIAN_EMAIL` / `E2E_TECHNICIAN_PASSWORD` | ditto |
-| `E2E_CUSTOMER_EMAIL` / `E2E_CUSTOMER_PASSWORD` | ditto |
+
+**No longer used, to be deleted from GitHub (2026-09-24):** `SUPABASE_STAGING_SERVICE_ROLE_KEY`
+(readiness uses the project's secret key since `0599954`) and every `E2E_*`
+secret (the deploy reads the test accounts from the Staging Vault through
+`staging_e2e.accounts()`). Nothing in the workflows reads them.
 
 **The service role key is the sharp one.** It bypasses every RLS policy. It
 belongs in exactly two places — Supabase's own project secrets and this GitHub

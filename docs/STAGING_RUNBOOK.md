@@ -238,7 +238,6 @@ names. The workflow fails on a missing one rather than guessing a default.
 | `SUPABASE_ACCESS_TOKEN` | Step 3c |
 | `SUPABASE_STAGING_PROJECT_REF` | The project ref from step 2 |
 | `SUPABASE_STAGING_DB_PASSWORD` | Chosen in step 2 |
-| `SUPABASE_STAGING_SERVICE_ROLE_KEY` | Project → Settings → API |
 | `STAGING_SUPABASE_URL` | Project → Settings → API |
 | `STAGING_SUPABASE_ANON_KEY` | Project → Settings → API |
 | `STAGING_API_BASE_URL` | `<project url>/functions/v1/api` — the `api` function itself. The deploy checks the shape before touching the database |
@@ -250,9 +249,9 @@ names. The workflow fails on a missing one rather than guessing a default.
 Neither id is a credential; both are secrets only so the workflow reads every
 name from one place.
 
-Eight more are added later, in step 8, once the accounts exist:
-`E2E_OWNER_EMAIL` and `E2E_OWNER_PASSWORD`, and the same pair for
-`E2E_OFFICE_*`, `E2E_TECHNICIAN_*` and `E2E_CUSTOMER_*` — nineteen in total.
+No `E2E_*` secrets: the deploy reads the test accounts from the Staging Vault
+(`staging_e2e.accounts()`). `SUPABASE_STAGING_SERVICE_ROLE_KEY` and any `E2E_*`
+secret still in GitHub are unused and can be deleted (2026-09-24).
 
 **5b. GitHub → Settings → Environments.** Optional. The deploy job names an
 environment called **`staging`**, and GitHub creates an environment the first
@@ -399,7 +398,7 @@ should: a technician sees no money, a site employee sees one site. On the web,
 a customer account lands in the customer portal and an employee in the staff
 screens (`DECISIONS.md` §19).
 
-**[OWNER]** Add the eight `E2E_*` secrets from step 5a.
+**[OWNER]** Nothing to add here: the test accounts live in the Staging Vault. Delete any `E2E_*` secret left in GitHub.
 
 ---
 

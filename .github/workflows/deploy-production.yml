@@ -206,7 +206,7 @@ jobs:
 
       - name: Link the Production project
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_PRODUCTION_ACCESS_TOKEN }}
           PROJECT_REF: ${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}
           STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
         run: |
@@ -225,7 +225,7 @@ jobs:
       # nobody expected is the moment to cancel.
       - name: Show pending migrations
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_PRODUCTION_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_PRODUCTION_DB_PASSWORD }}
         run: supabase migration list
 
@@ -233,36 +233,64 @@ jobs:
       # is never reset (QA finding H3).
       - name: Apply pending migrations
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_PRODUCTION_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_PRODUCTION_DB_PASSWORD }}
         run: supabase db push
 
+      # The pooler host, as on Staging (DECISIONS.md, standing technical
+      # decisions): without it the function opens direct connections, and a
+      # small instance's connection ceiling is not a budget many isolates can
+      # share. Supavisor's host belongs to the project's region and cohort, so
+      # it is a repository variable, and the run refuses to go on without it.
       - name: Stamp the release
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_PRODUCTION_ACCESS_TOKEN }}
           PROJECT_REF: ${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}
+          POOLER_HOST: ${{ vars.SUPABASE_PRODUCTION_POOLER_HOST }}
         run: |
+          set -euo pipefail
+          if [ -z "${POOLER_HOST}" ]; then
+            echo "::error::The repository variable SUPABASE_PRODUCTION_POOLER_HOST is not set."
+            exit 1
+          fi
           supabase secrets set \
             ARGAMAN_ENV=production \
             ARGAMAN_RELEASE="${RELEASE}" \
+            ARGAMAN_DB_POOLER_HOST="${POOLER_HOST}" \
             --project-ref "${PROJECT_REF}"
 
       - name: Deploy the Edge Functions
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_PRODUCTION_ACCESS_TOKEN }}
           PROJECT_REF: ${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}
         run: supabase functions deploy api --project-ref "${PROJECT_REF}"
 
+      # Readiness exactly as Staging checks it (the fix of 0599954, ported
+      # 2026-09-24). The function accepts the project's platform secret keys,
+      # not the legacy service_role JWT, and a secret key is not a JWT, so it
+      # goes on `apikey`, never as a bearer. The default secret key is read
+      # from the Management API and masked before anything can print it.
       - name: Check readiness
         env:
           API_BASE_URL: ${{ secrets.PRODUCTION_API_BASE_URL }}
-          SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_PRODUCTION_SERVICE_ROLE_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_PRODUCTION_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}
         run: |
           set -euo pipefail
+          secret_key=$(curl -sS --fail \
+            "https://api.supabase.com/v1/projects/${PROJECT_REF}/api-keys?reveal=true" \
+            -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            | jq -r '[.[] | select(.type == "secret" and .name == "default") | .api_key][0] // empty')
+          if [ -z "${secret_key}" ]; then
+            echo "::error::The Production project has no default secret API key to check readiness with."
+            exit 1
+          fi
+          echo "::add-mask::${secret_key}"
           status=$(curl -sS -o /tmp/ready.json -w '%{http_code}' \
             -X GET "${API_BASE_URL%/}/ready" \
-            -H "Authorization: Bearer ${SERVICE_ROLE_KEY}")
+            -H "apikey: ${secret_key}")
           echo "readiness responded ${status}"
+          jq -c '{success, data, error}' /tmp/ready.json || true
           test "${status}" = "200"
 
       # Vercel's CI sequence: build with the Vercel CLI from the settings and
