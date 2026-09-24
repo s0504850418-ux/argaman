@@ -102,17 +102,21 @@ values
 on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------------
--- Plan templates — the four base plans.
+-- Plan templates — the four packages the business sells.
 -- ---------------------------------------------------------------------------
--- The emergency rate is a term of the package: a bigger package pays less per
--- call-out hour. The three rates in use are 400, 300 and 200.
+-- The owner's price list of 2026-09-24, every price before VAT. Two visits a
+-- month is one every two weeks; four is weekly. The emergency rate is a term
+-- of the package: a bigger package pays less per call-out hour.
+--
+-- These rows are a starting catalog, not a rule: management edits them on the
+-- plan-templates screen, and a site plan snapshots its terms from one.
 insert into public.plan_templates
   (id, name, visits_per_month, hours_per_visit, monthly_price, sos_hourly_rate)
 values
-  ('20000000-0000-4000-8000-000000000001', 'בסיסי', 1, 3.00, 900.00, 400.00),
-  ('20000000-0000-4000-8000-000000000002', 'סטנדרט', 2, 3.00, 1700.00, 400.00),
-  ('20000000-0000-4000-8000-000000000003', 'מורחב', 4, 3.00, 3200.00, 300.00),
-  ('20000000-0000-4000-8000-000000000004', 'פרימיום', 8, 4.00, 6000.00, 200.00)
+  ('20000000-0000-4000-8000-000000000001', 'שירות בסיס', 2, 1.00, 1000.00, 400.00),
+  ('20000000-0000-4000-8000-000000000002', 'שירות דו חודשי', 2, 2.00, 1600.00, 300.00),
+  ('20000000-0000-4000-8000-000000000003', 'שירות שבועי', 4, 2.00, 2400.00, 250.00),
+  ('20000000-0000-4000-8000-000000000004', 'שירות מקצועי', 4, 4.00, 4400.00, 200.00)
 on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------------
@@ -169,23 +173,23 @@ insert into public.site_plans (
 )
 values
   ('60000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001',
-   '20000000-0000-4000-8000-000000000003', 'standard', 4, 3.00, 3200.00, 300.00, null,
+   '20000000-0000-4000-8000-000000000003', 'standard', 4, 2.00, 2400.00, 250.00, null,
    date_trunc('month', now() - interval '6 months')::date, null, 'התקשרות ראשונית',
    '10000000-0000-4000-8000-000000000001'),
 
   ('60000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000002',
-   '20000000-0000-4000-8000-000000000002', 'standard', 2, 3.00, 1700.00, 400.00, null,
+   '20000000-0000-4000-8000-000000000001', 'standard', 2, 1.00, 1000.00, 400.00, null,
    date_trunc('month', now() - interval '8 months')::date,
    date_trunc('month', now() - interval '2 months')::date, 'התקשרות ראשונית',
    '10000000-0000-4000-8000-000000000001'),
   ('60000000-0000-4000-8000-000000000003', '40000000-0000-4000-8000-000000000002',
-   '20000000-0000-4000-8000-000000000003', 'standard', 4, 3.00, 3200.00, 300.00, null,
+   '20000000-0000-4000-8000-000000000002', 'standard', 2, 2.00, 1600.00, 300.00, null,
    date_trunc('month', now() - interval '2 months')::date, null, 'שדרוג מסלול',
    '10000000-0000-4000-8000-000000000001'),
 
   -- A frozen plan at the confirmed defaults: half price, two visits guaranteed.
   ('60000000-0000-4000-8000-000000000004', '40000000-0000-4000-8000-000000000003',
-   '20000000-0000-4000-8000-000000000002', 'frozen', 2, 3.00, 850.00, 400.00, 2,
+   '20000000-0000-4000-8000-000000000001', 'frozen', 2, 1.00, 500.00, 400.00, 2,
    date_trunc('month', now() - interval '1 month')::date, null, 'הקפאה לבקשת הלקוח',
    '10000000-0000-4000-8000-000000000001')
 on conflict (id) do nothing;
@@ -196,11 +200,11 @@ insert into public.recurring_visit_patterns (
 )
 values
   ('70000000-0000-4000-8000-000000000001', '60000000-0000-4000-8000-000000000001',
-   'weekly', 1, '08:00', 180, date_trunc('month', now() - interval '6 months')::date, true),
+   'weekly', 1, '08:00', 120, date_trunc('month', now() - interval '6 months')::date, true),
   ('70000000-0000-4000-8000-000000000002', '60000000-0000-4000-8000-000000000003',
-   'weekly', 3, '13:00', 180, date_trunc('month', now() - interval '2 months')::date, true),
+   'biweekly', 3, '13:00', 120, date_trunc('month', now() - interval '2 months')::date, true),
   ('70000000-0000-4000-8000-000000000003', '60000000-0000-4000-8000-000000000004',
-   'biweekly', 2, '09:30', 180, date_trunc('month', now() - interval '1 month')::date, true)
+   'biweekly', 2, '09:30', 60, date_trunc('month', now() - interval '1 month')::date, true)
 on conflict (id) do nothing;
 
 insert into public.expense_categories (id, name)
@@ -235,13 +239,13 @@ insert into public.visits (
 values
   ('a0000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001',
    '60000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001',
-   current_date, '08:00', 180, 'scheduled'),
+   current_date, '08:00', 120, 'scheduled'),
   ('a0000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000002',
    '60000000-0000-4000-8000-000000000003', '70000000-0000-4000-8000-000000000002',
-   current_date + 1, '13:00', 180, 'scheduled'),
+   current_date + 1, '13:00', 120, 'scheduled'),
   ('a0000000-0000-4000-8000-000000000003', '40000000-0000-4000-8000-000000000003',
    '60000000-0000-4000-8000-000000000004', '70000000-0000-4000-8000-000000000003',
-   current_date + 2, '09:30', 180, 'scheduled')
+   current_date + 2, '09:30', 60, 'scheduled')
 on conflict (id) do nothing;
 
 insert into public.visit_assignments (visit_id, employee_id, role_on_visit, assigned_by_employee_id)

@@ -50,6 +50,52 @@ describe('seed data', () => {
     expect(Number(rows[0]!.count)).toBe(2);
   });
 
+  it("offers the business's own four packages, at the owner's price list", async () => {
+    // DECISIONS.md §29. The earlier seed invented four packages the business
+    // never sold, and a Staging charge of 3,200 came from one of them.
+    const { rows } = await pool.query<{
+      name: string;
+      visits_per_month: number;
+      hours_per_visit: string;
+      monthly_price: string;
+      sos_hourly_rate: string;
+    }>(
+      `select name, visits_per_month, hours_per_visit::text as hours_per_visit,
+              monthly_price::text as monthly_price, sos_hourly_rate::text as sos_hourly_rate
+         from public.plan_templates where deleted_at is null order by monthly_price`,
+    );
+    expect(rows).toEqual([
+      {
+        name: 'שירות בסיס',
+        visits_per_month: 2,
+        hours_per_visit: '1.00',
+        monthly_price: '1000.00',
+        sos_hourly_rate: '400.00',
+      },
+      {
+        name: 'שירות דו חודשי',
+        visits_per_month: 2,
+        hours_per_visit: '2.00',
+        monthly_price: '1600.00',
+        sos_hourly_rate: '300.00',
+      },
+      {
+        name: 'שירות שבועי',
+        visits_per_month: 4,
+        hours_per_visit: '2.00',
+        monthly_price: '2400.00',
+        sos_hourly_rate: '250.00',
+      },
+      {
+        name: 'שירות מקצועי',
+        visits_per_month: 4,
+        hours_per_visit: '4.00',
+        monthly_price: '4400.00',
+        sos_hourly_rate: '200.00',
+      },
+    ]);
+  });
+
   it('gives every site exactly one current plan version', async () => {
     const { rows } = await pool.query<{ site_id: string; current_versions: string }>(
       `select s.id as site_id, count(p.id) filter (where p.valid_to is null) as current_versions
