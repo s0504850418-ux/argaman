@@ -135,10 +135,7 @@ export interface CreateCreditNoteBody {
   /** Money, as a decimal string, always positive: it is applied as a deduction. */
   amount: string;
   reason: string;
-  /**
-   * The owner's explicit approval of a credit larger than what is left of the
-   * charge (DECISIONS.md §31). Without it the API answers CREDIT_EXCEEDS_CHARGE.
-   */
+  /** Ignored since 2026-09-24: the ceiling has no override (DECISIONS.md §31). */
   exceeds_charge_approved?: boolean | null;
   client_change_id?: string | null;
 }

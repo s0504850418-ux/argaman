@@ -54,8 +54,10 @@ export const createCreditNoteSchema = z.object({
   amount: moneySchema,
   reason: nonEmptyText(2000, 'סיבת הזיכוי'),
   /**
-   * The owner's explicit approval of a credit larger than what is left of the
-   * charge it corrects (DECISIONS.md §31). Without it such a credit is refused.
+   * No longer honoured (DECISIONS.md §31, amended 2026-09-24): a credit never
+   * exceeds the charge it corrects or the customer's open balance, and there
+   * is no override. Still accepted so an older client is not refused for
+   * sending it.
    */
   exceeds_charge_approved: z.boolean().nullish(),
   client_change_id: clientChangeIdSchema.nullish(),

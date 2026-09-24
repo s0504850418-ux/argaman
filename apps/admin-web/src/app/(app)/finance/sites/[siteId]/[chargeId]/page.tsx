@@ -7,7 +7,6 @@ import type { ChargeCreditNote, ChargePayment } from '@argaman/api-client';
 import {
   Badge,
   Card,
-  CheckboxField,
   DataTable,
   ErrorPanel,
   Field,
@@ -29,7 +28,6 @@ import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatAmount, formatDate, formatInstant, formatMoney, orDash } from '@/lib/format';
 import {
-  booleanField,
   moneyField,
   optionalTextField,
   runAction,
@@ -90,7 +88,6 @@ async function credit(formData: FormData) {
       related_charge_id: chargeId,
       amount: moneyField(formData, 'amount'),
       reason: textField(formData, 'reason'),
-      exceeds_charge_approved: booleanField(formData, 'exceeds_charge_approved'),
     });
   });
 
@@ -205,7 +202,8 @@ export default async function ChargePage({
           {charge.credits_exceed_charge === true && (
             <p className="mb-2 rounded-md bg-red-50 p-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-300">
               <Badge label="הזיכויים גדולים מהחיוב" tone="danger" /> סך הזיכויים כנגד החיוב הזה גדול
-              מהחיוב עצמו. מאז 24.09.2026 זיכוי כזה נדחה, אלא אם בעל העסק אישר את החריגה במפורש.
+              מהחיוב עצמו. מאז 24.09.2026 זיכוי כזה נדחה תמיד. הזיכוי הזה נשמר כמקרה בדיקה ואינו
+              נמחק.
             </p>
           )}
           <DataTable
@@ -250,14 +248,9 @@ export default async function ChargePage({
                 name="amount"
                 label="סכום הזיכוי"
                 required
-                hint="מספר חיובי בשקלים, למשל 250. הוא תמיד מקטין את היתרה, ואינו יכול להיות גדול מהחיוב."
+                hint="מספר חיובי בשקלים, למשל 250. מקטין את היתרה; לא יותר ממה שנשאר מהחיוב (כולל מע״מ), ולא יותר מהיתרה הפתוחה של הלקוח."
               />
               <TextAreaField name="reason" label="סיבת הזיכוי" required rows={2} />
-              <CheckboxField
-                name="exceeds_charge_approved"
-                value="1"
-                label="אני, בעל העסק, מאשר זיכוי גדול מהחיוב"
-              />
               <SubmitButton label="הנפקת זיכוי" />
             </FormCard>
           </div>

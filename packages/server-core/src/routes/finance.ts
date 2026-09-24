@@ -1,4 +1,5 @@
 import {
+  compare,
   creditCeiling,
   formatForDisplay,
   isFullSettlement,
@@ -363,6 +364,34 @@ export const recordPaymentRoute: RouteDefinition<RecordPaymentInput, never> = {
 };
 
 /**
+ * What a customer owes right now, across all of its sites: every unpaid
+ * charge with VAT, less every credit (ERD.md section 8's formula, at the
+ * customer rather than the site). The credit ceiling reads it.
+ */
+async function customerOpenBalance(sql: SqlExecutor, customerId: string): Promise<MoneyString> {
+  const charges = await sql.query<{ amount: string; vat_amount: string; status: ChargeStatus }>(
+    `select c.amount::text as amount, c.vat_amount::text as vat_amount, c.status::text as status
+       from public.charges c join public.sites s on s.id = c.site_id
+      where s.customer_id = $1`,
+    [customerId],
+  );
+  const credits = await sql.query<{ amount: string }>(
+    `select n.amount::text as amount
+       from public.credit_notes n join public.sites s on s.id = n.site_id
+      where s.customer_id = $1`,
+    [customerId],
+  );
+  return outstandingBalance({
+    charges: charges.map((charge) => ({
+      amount: asBranded<MoneyString>(charge.amount),
+      vatAmount: asBranded<MoneyString>(charge.vat_amount),
+      status: charge.status,
+    })),
+    creditNotes: credits.map((note) => ({ amount: asBranded<MoneyString>(note.amount) })),
+  });
+}
+
+/**
  * Issues a credit.
  *
  * A positive magnitude, always applied as a deduction, never mixed into a
@@ -394,7 +423,6 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
       throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
     }
 
-    let exceedsCharge = false;
     if (body.related_charge_id != null) {
       const charge = await loadCharge(database, body.related_charge_id);
       if (charge.site_id !== siteId) {
@@ -404,39 +432,66 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
           field: 'related_charge_id',
         });
       }
-
-      /*
-       * The ceiling (DECISIONS.md section 31): a credit is never larger than
-       * what is left of the charge it corrects. Beyond that only the owner
-       * approves, and says so explicitly; the approval is in the audit entry.
-       * Credit notes are owner_admin's alone under the matrix, so the approver
-       * is always the owner — the flag is the act of approving, not a role.
-       */
-      const credited = await database.query<{ amount: string }>(
-        `select amount::text as amount from public.credit_notes where related_charge_id = $1`,
-        [charge.id],
-      );
-      const ceiling = creditCeiling({
-        charge: { amount: charge.amount, vatAmount: charge.vat_amount, status: charge.status },
-        alreadyCredited: credited.map((row) => row.amount),
-        proposed: body.amount,
-      });
-      exceedsCharge = ceiling.exceeds;
-      if (ceiling.exceeds && body.exceeds_charge_approved !== true) {
-        throw new ApiError(
-          API_ERROR_CODES.CREDIT_EXCEEDS_CHARGE,
-          `זיכוי אינו יכול להיות גדול מהחיוב שהוא מתקן. נותר לזכות עד ${formatForDisplay(ceiling.remaining)} מתוך ${formatForDisplay(ceiling.chargeTotal)}. זיכוי גדול יותר דורש אישור מפורש של בעל העסק.`,
-          {
-            field: 'amount',
-            current: { charge_total: ceiling.chargeTotal, remaining: ceiling.remaining },
-          },
-        );
-      }
     }
 
     const employeeId = context.actor.employeeId;
 
+    /*
+     * The ceiling (DECISIONS.md section 31, as amended the same day): a credit
+     * corrects money the customer owes and never creates money Argaman owes
+     * them. So it may not exceed
+     *   * what is left of the charge it corrects — the charge's total with
+     *     VAT, less every credit already issued against it; nor
+     *   * the customer's open balance — every unpaid charge of every site of
+     *     the customer, with VAT, less every credit — which is the only cap a
+     *     credit tied to no charge has.
+     * There is no override. The check and the insert run in one transaction
+     * under a lock per customer, so two credits sent at once are decided one
+     * after the other and cannot both pass on the same remainder.
+     */
     const created = await database.transaction(async (tx) => {
+      const customer = await tx.query<{ customer_id: string }>(
+        `select customer_id from public.sites where id = $1`,
+        [siteId],
+      );
+      const customerId = customer[0]!.customer_id;
+      await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+        `credit-notes:${customerId}`,
+      ]);
+
+      const balance = await customerOpenBalance(tx, customerId);
+
+      if (body.related_charge_id != null) {
+        const charge = await loadCharge(tx, body.related_charge_id);
+        const credited = await tx.query<{ amount: string }>(
+          `select amount::text as amount from public.credit_notes where related_charge_id = $1`,
+          [charge.id],
+        );
+        const ceiling = creditCeiling({
+          charge: { amount: charge.amount, vatAmount: charge.vat_amount, status: charge.status },
+          alreadyCredited: credited.map((row) => row.amount),
+          proposed: body.amount,
+        });
+        if (ceiling.exceeds) {
+          throw new ApiError(
+            API_ERROR_CODES.CREDIT_EXCEEDS_CHARGE,
+            `זיכוי אינו יכול להיות גדול מהחיוב שהוא מתקן. נותר לזכות עד ${formatForDisplay(ceiling.remaining)} מתוך ${formatForDisplay(ceiling.chargeTotal)} (כולל מע״מ).`,
+            {
+              field: 'amount',
+              current: { charge_total: ceiling.chargeTotal, remaining: ceiling.remaining },
+            },
+          );
+        }
+      }
+
+      if (compare(body.amount, balance) > 0) {
+        throw new ApiError(
+          API_ERROR_CODES.CREDIT_EXCEEDS_BALANCE,
+          `זיכוי אינו יכול להיות גדול מהיתרה הפתוחה של הלקוח (${formatForDisplay(balance)}, כולל מע״מ). זיכוי מתקן חוב של הלקוח, ואינו יוצר חוב של ארגמן כלפיו.`,
+          { field: 'amount', current: { open_balance: balance } },
+        );
+      }
+
       const rows = await tx.query<{
         id: string;
         amount: string;
@@ -461,9 +516,7 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
           amount: note.amount,
           reason: note.reason,
           related_charge_id: body.related_charge_id ?? null,
-          // Recorded only when it happened: the owner approved a credit above
-          // what was left of the charge (DECISIONS.md section 31).
-          ...(exceedsCharge ? { exceeds_charge_approved: true } : {}),
+          customer_open_balance_before: balance,
         },
       });
 

@@ -369,11 +369,12 @@ describe('issuing a credit note', () => {
 });
 
 /**
- * The credit ceiling (DECISIONS.md section 31, 2026-09-24): a credit is never
- * larger than the charge it corrects — its total with VAT, less what was
- * already credited against it. Beyond that only the owner approves, and says
- * so explicitly. Staging keeps a 99,999 credit issued before the rule, on
- * purpose, as the case the rule exists for.
+ * The credit ceiling (DECISIONS.md section 31, as amended 2026-09-24): a
+ * credit corrects money the customer owes and never creates money Argaman
+ * owes. It may not exceed what is left of the charge it corrects (with VAT,
+ * less earlier credits), nor the customer's open balance; there is no
+ * override; and the check is atomic. Staging keeps a 99,999 credit issued
+ * before the rule, on purpose, as the case the rule exists for.
  */
 describe('the credit ceiling', () => {
   async function credit(amount: string, extra: Record<string, unknown> = {}) {
@@ -384,8 +385,8 @@ describe('the credit ceiling', () => {
     );
   }
 
-  it('accepts a credit up to the whole charge with VAT, and refuses a shekel more', async () => {
-    // 2,400 + 432 VAT.
+  it('measures against the charge with VAT: 2,832 passes, 2,832.01 does not', async () => {
+    // 2,400 + 432 VAT. Measuring against 2,400 would mix the two figures.
     expect(errorCode(await credit('2832.01'))).toBe('CREDIT_EXCEEDS_CHARGE');
     expect(expectData<{ amount: string }>(await credit('2832.00')).amount).toBe('2832.00');
   });
@@ -401,33 +402,125 @@ describe('the credit ceiling', () => {
     expectData(await credit('832.00'));
   });
 
-  it("allows more only with the owner's explicit approval, and audits the approval", async () => {
-    const created = expectData<{ id: string; amount: string }>(
-      await credit('99999.00', { exceeds_charge_approved: true }),
+  it('has no override: the old approval flag no longer lets a larger credit through', async () => {
+    expect(errorCode(await credit('99999.00', { exceeds_charge_approved: true }))).toBe(
+      'CREDIT_EXCEEDS_CHARGE',
     );
-    expect(created.amount).toBe('99999.00');
+  });
 
-    const { rows } = await pool.query<{ approved: string | null }>(
-      `select new_value->>'exceeds_charge_approved' as approved
-         from public.audit_log where entity_id = $1`,
-      [created.id],
+  it('decides two credits sent at once one after the other', async () => {
+    /*
+     * The owner's example: a charge of 3,000 and two credits of 2,000. Each
+     * passes alone; together they would be 4,000.
+     *
+     * A timing race is not a test (the harness staggers requests by more than
+     * the window), so the race is built by hand: a first credit of 2,000 is
+     * written inside a transaction that holds the customer's lock and has not
+     * committed. The API's credit of 2,000 must wait for it and then refuse.
+     * Without the lock it would read the charge as untouched and pass —
+     * which is exactly how this test was checked to fail.
+     */
+    const bigCharge = await createCharge({
+      amount: '3000.00',
+      vat: '0.00',
+      periodStart: '2026-02-01',
+      periodEnd: '2026-02-28',
+    });
+    const { rows: siteRows } = await pool.query<{ customer_id: string }>(
+      `select customer_id from public.sites where id = $1`,
+      [siteId],
     );
-    expect(rows[0]!.approved).toBe('true');
 
+    const holder = await pool.connect();
+    let settled = false;
+    let pending: Promise<{ status: number; body: unknown }>;
+    try {
+      await holder.query('begin');
+      await holder.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+        `credit-notes:${siteRows[0]!.customer_id}`,
+      ]);
+      await holder.query(
+        `insert into public.credit_notes (site_id, related_charge_id, amount, reason, issued_by_employee_id)
+         values ($1, $2, 2000, 'הראשון', $3)`,
+        [siteId, bigCharge, ownerAdmin.employeeId],
+      );
+
+      pending = api.post(
+        '/credit-notes',
+        { site_id: siteId, related_charge_id: bigCharge, amount: '2000.00', reason: 'השני' },
+        { as: ownerAdmin.authUserId },
+      );
+      void pending.then(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      // Still waiting for the lock: it has not decided on a stale remainder.
+      expect(settled).toBe(false);
+
+      await holder.query('commit');
+    } finally {
+      holder.release();
+    }
+
+    expect(errorCode(await pending!)).toBe('CREDIT_EXCEEDS_CHARGE');
+    const { rows } = await pool.query<{ total: string }>(
+      `select sum(amount)::text as total from public.credit_notes where related_charge_id = $1`,
+      [bigCharge],
+    );
+    expect(rows[0]!.total).toBe('2000.00');
+  });
+
+  it("caps a credit tied to no charge at the customer's open balance", async () => {
+    // One unpaid charge of 2,832 with VAT is everything this customer owes.
+    const general = (amount: string) =>
+      api.post(
+        '/credit-notes',
+        { site_id: siteId, amount, reason: 'מחווה' },
+        { as: ownerAdmin.authUserId },
+      );
+
+    expect(errorCode(await general('2832.01'))).toBe('CREDIT_EXCEEDS_BALANCE');
+    expectData(await general('2832.00'));
+    // The balance is now zero: nothing more can be credited anywhere.
+    expect(errorCode(await general('1.00'))).toBe('CREDIT_EXCEEDS_BALANCE');
+    expect(errorCode(await credit('1.00'))).toBe('CREDIT_EXCEEDS_BALANCE');
+  });
+
+  it('refuses a credit on a charge the customer has already paid, when nothing else is owed', async () => {
+    const paid = await createCharge({
+      status: 'paid',
+      periodStart: '2026-03-01',
+      periodEnd: '2026-03-31',
+    });
+    // Settle the other, unpaid charge too, so the customer owes nothing.
+    await pool.query(`update public.charges set status = 'paid', paid_at = now() where id = $1`, [
+      chargeId,
+    ]);
+
+    const response = await api.post(
+      '/credit-notes',
+      { site_id: siteId, related_charge_id: paid, amount: '100.00', reason: 'אחרי תשלום' },
+      { as: ownerAdmin.authUserId },
+    );
+    expect(errorCode(response)).toBe('CREDIT_EXCEEDS_BALANCE');
+  });
+
+  it('shows the credited total on the charge, and when credits exceed it', async () => {
+    expectData(await credit('100.00'));
     const detail = expectData<
       ChargeRecord & { credited_total: string; credits_exceed_charge: boolean }
     >(await api.get(`/sites/${siteId}/charges/${chargeId}`, { as: ownerAdmin.authUserId }));
-    expect(detail).toMatchObject({ credited_total: '99999.00', credits_exceed_charge: true });
-  });
+    expect(detail).toMatchObject({ credited_total: '100.00', credits_exceed_charge: false });
 
-  it('does not mark an ordinary credit as an approved excess', async () => {
-    const created = expectData<{ id: string }>(await credit('100.00'));
-
-    const { rows } = await pool.query<{ approved: string | null }>(
-      `select new_value->>'exceeds_charge_approved' as approved
-         from public.audit_log where entity_id = $1`,
-      [created.id],
+    // A credit written before the rule (the Staging 99,999 case) is shown as one.
+    await pool.query(
+      `insert into public.credit_notes (site_id, related_charge_id, amount, reason, issued_by_employee_id)
+       values ($1, $2, 99999, 'לפני הכלל', $3)`,
+      [siteId, chargeId, ownerAdmin.employeeId],
     );
-    expect(rows[0]!.approved).toBeNull();
+    const after = expectData<ChargeRecord & { credits_exceed_charge: boolean }>(
+      await api.get(`/sites/${siteId}/charges/${chargeId}`, { as: ownerAdmin.authUserId }),
+    );
+    expect(after.credits_exceed_charge).toBe(true);
   });
 });

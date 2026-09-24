@@ -860,34 +860,43 @@ code `packages/server-core/src/sos-reminders.ts`; migration
 
 ---
 
-## 31. A credit is never larger than the charge it corrects
+## 31. A credit corrects what the customer owes, and never creates money Argaman owes
 
 | | |
 |---|---|
 | **Type** | BUSINESS |
-| **Recorded** | 2026-09-24 |
-| **Source** | Owner instruction, 2026-09-24; a 99,999 credit issued on Staging against a charge of a few thousand |
+| **Recorded** | 2026-09-24; amended the same day |
+| **Source** | Owner instructions, 2026-09-24 (two rounds); a 99,999 credit issued on Staging against a charge of a few thousand |
 
-**Decision.** A credit issued against a charge may not be larger than that
-charge. Beyond it, only the owner approves.
+**Decision, as amended.** A credit corrects money the customer owes and never
+creates money Argaman owes them:
 
-**As implemented.** "The charge" is its total with VAT, because that is what
-the customer owes and what a credit is subtracted from in the open balance
-(ERD.md §8). Credits already issued against the same charge count toward it.
-A larger credit is refused with `CREDIT_EXCEEDS_CHARGE` (the answer says how
-much is left) unless the request carries `exceeds_charge_approved: true`. The
-screens show that as the checkbox "אני, בעל העסק, מאשר זיכוי גדול מהחיוב",
-and the approval is written into the credit's audit entry. Credit notes are
-already `owner_admin`'s alone under the matrix, so the approver is always the
-owner. The flag records the act of approving; it does not add a role. The
-charge screen shows the credited total, and warns when the credits are larger
-than the charge. `creditCeiling` in `business-rules/finance.ts`.
+- A credit tied to a charge may not exceed **what is left of that charge,
+  with VAT** (3,776, not 3,200, on a 3,200 charge), less every credit
+  already issued against it.
+- **Any** credit — tied to a charge or not — may not exceed the **customer's
+  open balance**: every unpaid charge of every site of the customer, with
+  VAT, less every credit. So a general credit cannot move the problem to
+  another door, and a credit on a charge already paid is refused when
+  nothing else is owed.
+- **There is no override.** The first version of this decision let the owner
+  approve a larger credit explicitly; the amendment removed that. The field
+  `exceeds_charge_approved` is still accepted from older clients and ignored.
+- **Atomic.** The check and the insert run in one transaction under a lock
+  per customer, so two credits sent at once (two of 2,000 against 3,000) are
+  decided one after the other. A test holds the lock from outside, writes the
+  first credit, and proves the second waits and is refused. The same test
+  fails when the lock is removed.
+
+Refusals: `CREDIT_EXCEEDS_CHARGE` (with the charge total and what is left)
+and `CREDIT_EXCEEDS_BALANCE` (with the open balance). The charge screen shows
+the credited total and warns when credits exceed the charge.
+`creditCeiling` and `customerOpenBalance`
+(`packages/business-rules/src/finance.ts`, `routes/finance.ts`).
 
 **Left as it is, on purpose.** The 99,999 credit on Staging, issued before the
-rule, is the test case for it: its charge now shows the warning, and a new
-credit like it is refused without approval. A credit not tied to a charge (a
-goodwill credit against the site) has nothing to be measured against and is
-not capped. That is a reading of the instruction, noted for the owner.
+rule, is the test case: its charge shows the warning, and that customer's
+balance is now negative, so no further credit to it passes.
 
 ---
 
