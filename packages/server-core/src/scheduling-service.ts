@@ -67,24 +67,48 @@ export interface GenerationOutcome {
   withdrawn: number;
 }
 
-/** The plan's monthly count: the basis of the schedule (owner instruction, 2026-09-24). */
-async function monthlyQuota(sql: SqlExecutor, sitePlanId: string): Promise<number> {
+/**
+ * The plan's monthly count — the basis of the schedule (owner instruction,
+ * 2026-09-24) — and the dates the version is in force, which bound what it
+ * may generate: a version ending on the 1st generates nothing after it, and
+ * one starting on the 1st nothing before.
+ */
+async function planTerms(
+  sql: SqlExecutor,
+  sitePlanId: string,
+): Promise<{ quota: number; validFrom: IsoDate; lastDay: IsoDate | null } | null> {
   const rows = await sql.query<{
     plan_type: string;
     visits_per_month: number;
     min_visits_guaranteed: number | null;
+    valid_from: IsoDate;
+    valid_to: IsoDate | null;
   }>(
-    `select plan_type::text as plan_type, visits_per_month, min_visits_guaranteed
+    `select plan_type::text as plan_type, visits_per_month, min_visits_guaranteed,
+            valid_from, valid_to
        from public.site_plans where id = $1`,
     [sitePlanId],
   );
   const plan = rows[0];
-  if (plan === undefined) return 0;
-  return guaranteedVisitsForMonth({
-    planType: plan.plan_type,
-    visitsPerMonth: plan.visits_per_month,
-    minVisitsGuaranteed: plan.min_visits_guaranteed,
-  });
+  if (plan === undefined) return null;
+  return {
+    quota: guaranteedVisitsForMonth({
+      planType: plan.plan_type,
+      visitsPerMonth: plan.visits_per_month,
+      minVisitsGuaranteed: plan.min_visits_guaranteed,
+    }),
+    validFrom: plan.valid_from,
+    // valid_to is exclusive: the version ends the day before it.
+    lastDay: plan.valid_to === null ? null : addDaysToIsoDate(plan.valid_to, -1),
+  };
+}
+
+function laterOf(left: IsoDate, right: IsoDate): IsoDate {
+  return left >= right ? left : right;
+}
+
+function earlierOf(left: IsoDate, right: IsoDate | null): IsoDate {
+  return right === null || left <= right ? left : right;
 }
 
 /**
@@ -177,11 +201,32 @@ export async function generateVisitsForPlan(
   input: { sitePlanId: string; siteId: string; now: Date; from?: IsoDate },
 ): Promise<GenerationOutcome> {
   const window = generationWindow(input.now);
-  const from = input.from ?? window.from;
+  const terms = await planTerms(sql, input.sitePlanId);
+  if (terms === null) {
+    return {
+      siteId: input.siteId,
+      sitePlanId: input.sitePlanId,
+      created: 0,
+      skipped: 0,
+      withdrawn: 0,
+    };
+  }
+  // Only inside the version's own dates, and only inside the window.
+  const from = laterOf(input.from ?? window.from, terms.validFrom);
+  const to = earlierOf(window.to, terms.lastDay);
+  if (from > to) {
+    return {
+      siteId: input.siteId,
+      sitePlanId: input.sitePlanId,
+      created: 0,
+      skipped: 0,
+      withdrawn: 0,
+    };
+  }
   // Counting starts at the first of the month: visits earlier in the month
   // already use part of its count.
   const monthStart = `${from.slice(0, 7)}-01` as IsoDate;
-  const quota = await monthlyQuota(sql, input.sitePlanId);
+  const quota = terms.quota;
 
   const patterns = await sql.query<PatternRow>(
     `select id, site_plan_id, frequency::text as frequency, day_of_week, start_time_local,
@@ -203,7 +248,7 @@ export async function generateVisitsForPlan(
         and status <> 'cancelled'
         and scheduled_date >= $2::date
         and scheduled_date <= $3::date`,
-    [input.siteId, monthStart, window.to],
+    [input.siteId, monthStart, to],
   );
 
   const existingDates = existing.map((row) => row.scheduled_date);
@@ -214,7 +259,7 @@ export async function generateVisitsForPlan(
       pattern: toPattern(row),
       visitsPerMonth: quota,
       from,
-      to: window.to,
+      to,
       existingDates,
     });
 
@@ -242,8 +287,8 @@ export async function generateVisitsForPlan(
   const withdrawn = await withdrawSurplusVisits(sql, {
     siteId: input.siteId,
     quota,
-    from: monthStart,
-    to: addDaysToIsoDate(addMonthsToIsoDate(`${window.to.slice(0, 7)}-01` as IsoDate, 1), -1),
+    from,
+    to,
     now: input.now,
   });
 
@@ -339,17 +384,21 @@ export async function rollVisitWindow(
 ): Promise<RollOutcome> {
   const window = generationWindow(input.now);
 
+  // Every version that overlaps the window: the one in force today, and one
+  // already agreed to start inside it. Each generates only within its own
+  // dates, so a version ending on the 1st and its successor starting on the
+  // 1st never both fill the same month.
   const plans = await database.query<{ id: string; site_id: string }>(
     `select p.id, p.site_id
        from public.site_plans p
        join public.sites s on s.id = p.site_id
       where s.deleted_at is null
         and s.status = 'active'
-        and p.valid_from <= $1::date
+        and p.valid_from <= $3::date
         and (p.valid_to is null or p.valid_to > $1::date)
         and ($2::uuid is null or p.site_id = $2::uuid)
-      order by p.site_id`,
-    [window.from, input.siteId ?? null],
+      order by p.site_id, p.valid_from`,
+    [window.from, input.siteId ?? null, window.to],
   );
 
   const outcomes: GenerationOutcome[] = [];
@@ -366,7 +415,7 @@ export async function rollVisitWindow(
   return {
     from: window.from,
     to: window.to,
-    sites: outcomes.length,
+    sites: new Set(outcomes.map((outcome) => outcome.siteId)).size,
     visits_created: outcomes.reduce((total, outcome) => total + outcome.created, 0),
     per_site: outcomes,
   };

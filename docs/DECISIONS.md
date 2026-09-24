@@ -1009,6 +1009,13 @@ audit entry by the system. Code: `monthlyVisitDates`,
 `generateMonthlyVisits` (business-rules), `withdrawSurplusVisits`
 (scheduling-service).
 
+**Each plan version schedules only inside its own dates.** A version ending on
+the 1st generates nothing after it, and its successor nothing before it. The
+daily roll covers every version that overlaps the six-month window, including
+one agreed to start later, as the plan-change transaction already did. Before
+this, a version ending on the 1st kept generating visits under its old terms
+until the day its successor took effect.
+
 ---
 
 ## Standing technical decisions

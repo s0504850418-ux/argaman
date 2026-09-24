@@ -215,3 +215,46 @@ describe('a month over its count', () => {
     expect(rows.map((row) => row.status)).toEqual(['cancelled', 'scheduled']);
   });
 });
+
+describe('a plan version that ends, and the one that follows', () => {
+  it('generates each version only inside its own dates', async () => {
+    const customerId = await createCustomer(pool);
+    const site = await createSite(pool, customerId, 'Changing');
+    // The current version ends at the start of next month; the next begins then.
+    const next = new Date();
+    next.setUTCMonth(next.getUTCMonth() + 1, 1);
+    const boundary = next.toISOString().slice(0, 10);
+    const oldPlan = await createSitePlan(pool, site, ownerAdmin.employeeId, {
+      validFrom: '2026-01-01',
+      validTo: boundary,
+      visitsPerMonth: 4,
+    });
+    const newPlan = await createSitePlan(pool, site, ownerAdmin.employeeId, {
+      validFrom: boundary,
+      visitsPerMonth: 2,
+    });
+    await addPattern(oldPlan);
+    await addPattern(newPlan);
+
+    const outcome = await rollVisitWindow(database, { now: new Date() });
+    expect(outcome.sites).toBe(1);
+
+    const { rows } = await pool.query<{ plan: string; first: string; last: string }>(
+      `select site_plan_id as plan, min(scheduled_date)::text as first, max(scheduled_date)::text as last
+         from public.visits where site_id = $1 and status <> 'cancelled' group by 1`,
+      [site],
+    );
+    const byPlan = new Map(rows.map((row) => [row.plan, row]));
+    expect(byPlan.get(oldPlan)!.last < boundary).toBe(true);
+    expect(byPlan.get(newPlan)!.first >= boundary).toBe(true);
+
+    // Under the new version, two a month.
+    const { rows: months } = await pool.query<{ visits: number }>(
+      `select count(*)::int as visits from public.visits
+        where site_plan_id = $1 and status <> 'cancelled'
+        group by to_char(scheduled_date, 'YYYY-MM')`,
+      [newPlan],
+    );
+    for (const month of months) expect(month.visits).toBeLessThanOrEqual(2);
+  });
+});

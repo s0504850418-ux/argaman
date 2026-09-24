@@ -223,7 +223,7 @@ describe('POST /scheduling/generate', () => {
     expect(result.visits_created).toBe(0);
   });
 
-  it('ignores a plan version that has not taken effect yet', async () => {
+  it('fills a version that starts later only from its own start date', async () => {
     // Close the current version and open one that starts next year.
     await pool.query(`update public.site_plans set valid_to = $2::date where id = $1`, [
       planId,
@@ -238,10 +238,16 @@ describe('POST /scheduling/generate', () => {
       await api.post('/scheduling/generate', { site_id: siteId }, { as: officeStaff.authUserId }),
     );
 
-    // The version in force today has no pattern, and the future one is not in
-    // force, so nothing is written — its visits are created when it takes
-    // effect, by the plan-change transaction.
-    expect(result.visits_created).toBe(0);
+    // The version in force today has no pattern, so it writes nothing. The
+    // version agreed to start in 120 days writes its visits from that day on
+    // and not a day before — as the plan-change transaction already did when
+    // such a version was created (DECISIONS.md §34).
+    expect(result.visits_created).toBeGreaterThan(0);
+    const { rows } = await pool.query<{ first: string }>(
+      `select min(scheduled_date)::text as first from public.visits where site_id = $1`,
+      [siteId],
+    );
+    expect(rows[0]!.first >= plusDays(120)).toBe(true);
   });
 
   it('covers every site in scope when no site is named', async () => {
