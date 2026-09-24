@@ -690,6 +690,25 @@ describe('closing a call', () => {
     expect(closed.status).toBe('resolved');
   });
 
+  it('records who closed it; the database still refuses a closed call with nobody behind it', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+    expectData(await close(sos.id, ownerAdmin.authUserId, { reason: 'כפילות' }));
+
+    const { rows } = await pool.query<{ closed_by: string | null }>(
+      `select closed_by_employee_id as closed_by from public.sos_requests where id = $1`,
+      [sos.id],
+    );
+    expect(rows[0]!.closed_by).toBe(ownerAdmin.employeeId);
+
+    const other = await openSos(accountOwner.authUserId);
+    await expect(
+      pool.query(
+        `update public.sos_requests set status = 'resolved', resolved_at = now() where id = $1`,
+        [other.id],
+      ),
+    ).rejects.toThrow(/sos_requests_claimed_has_handler/);
+  });
+
   it('refuses a closure without a reason', async () => {
     const sos = await openSos(accountOwner.authUserId);
 

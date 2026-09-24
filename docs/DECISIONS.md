@@ -829,7 +829,10 @@ working, as they already could. Every closure goes through `POST /sos/:id/close`
 with a **required reason**, which becomes the closure's line in the call's
 journal. It is the existing `→ resolved` transition (STATE_MACHINES.md §3
 allows it from every earlier state); the matrix gains one row,
-`sos_requests` (close), and RLS is untouched. A call closed with no recorded
+`sos_requests` (close), and RLS is untouched. The table used to demand a
+handler on every call that is not open, which is why such a call could not be
+closed at all. Now `sos_requests.closed_by_employee_id` records who closed it
+and stands in for a handler on a call that never had one. A call closed with no recorded
 arrival is not billed and is reported by the billing run, as before.
 
 **Decision — the reminder ceiling.**

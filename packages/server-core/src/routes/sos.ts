@@ -397,12 +397,15 @@ async function transitionSos(
                 else escalated_to_employee_id
               end,
               escalated_at = case when $2::text = 'escalated' then now() else escalated_at end,
-              resolved_at = case when $2::text = 'resolved' then now() else resolved_at end
+              resolved_at = case when $2::text = 'resolved' then now() else resolved_at end,
+              -- Who closed it, through the close route (DECISIONS.md section 30).
+              -- On a call nobody took this is what stands in for a handler.
+              closed_by_employee_id = case when $5::boolean then $3::uuid else closed_by_employee_id end
         where id = $1
           and deleted_at is null
           and ($4::int is null or version = $4::int)
         returning id`,
-      [request.id, input.to, employeeId, input.expectedVersion],
+      [request.id, input.to, employeeId, input.expectedVersion, input.closure === true],
     );
 
     if (rows[0] === undefined) {
