@@ -14,7 +14,7 @@ export default function FieldLayout() {
   return (
     <SurfaceGate surface="field">
       <Stack screenOptions={{ headerTitleAlign: 'center' }}>
-        <Stack.Screen name="index" options={{ title: 'יום העבודה' }} />
+        <Stack.Screen name="index" options={{ title: 'העבודה שלי' }} />
         <Stack.Screen name="sync" options={{ title: 'מצב סנכרון' }} />
         <Stack.Screen name="visits/[id]" options={{ title: 'ביקור' }} />
         <Stack.Screen name="tickets/[id]" options={{ title: 'קריאה' }} />
