@@ -1066,6 +1066,45 @@ decision for the owner.
 
 ---
 
+## 36. The maintenance catalog (tiers A/B/C), stage 1: a managed list, nothing charged yet
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-24 |
+| **Source** | Owner instruction, 2026-09-24 (round 1, section 5), and the owner's approval of the plan the same evening: "build the four tables; the new matrix row is approved only for read access to the catalog, and editing for management" |
+
+**The rule the catalog records.** Each tier is worth one hour of the site's
+monthly quota. What differs is how much that hour covers: tier A up to 5
+items and up to 3 repairs of each, tier B up to 2 items and 2 repairs of each,
+tier C one item. The items are the owner's list, verbatim, with the limits
+written next to some of them ("עד 2 מ"ר", "עד 6 עבודות"). The surcharge "פתיחת
+סתימת צנרת" is 400 before VAT. The SOS reasons are הפסקת חשמל, תקלת מיזוג,
+הפסקת קירור, בית/חדר נעול, הצפת מים/ביוב.
+
+**What was built.** Four tables (`maintenance_rate_tiers`,
+`maintenance_catalog_items`, `maintenance_surcharges`, `sos_trigger_reasons`,
+migration `20260925100400`), filled with the list in the migration itself so
+every environment starts with it. `GET/PATCH/POST /maintenance-catalog…`; the
+screen "מחירון אחזקה" on the web and the owner's phone; "מה נכלל" in the field
+app, from the day screen and from a visit. The three tiers are edited, never
+added; items, surcharges and reasons are added and retired, never deleted.
+Every edit is audited with the row before and after.
+
+**Permissions: one new row, nothing else.** `maintenance_catalog` (R) for
+every employee role, (C/U) for `owner_admin` alone; no customer role. RLS gives
+the four tables a SELECT policy for employees only. No existing row or policy
+changed.
+
+**Not built, deliberately (stage 2).** Linking a ticket or visit to a tier,
+taking hours off the quota, charging a surcharge separately, and recording a
+reason on an SOS call. Each is a money or workflow rule the owner has not yet
+decided (questions 3 and 4 of 2026-09-24). Until then the catalog tells the
+technician what a tier includes and the office what belongs where, and bills
+nothing.
+
+---
+
 ## Standing technical decisions
 
 These predate the post-freeze list and are load-bearing. Changing one is a

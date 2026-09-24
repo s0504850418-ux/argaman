@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = {
   PLAN_FROZEN: 'plan.frozen',
   PLAN_TEMPLATE_CREATED: 'plan_template.created',
   PLAN_TEMPLATE_UPDATED: 'plan_template.updated',
+  MAINTENANCE_CATALOG_CREATED: 'maintenance_catalog.created',
+  MAINTENANCE_CATALOG_UPDATED: 'maintenance_catalog.updated',
   VISIT_ASSIGNED: 'visit.assigned',
   VISIT_UNASSIGNED: 'visit.unassigned',
   VISIT_CANCELLED: 'visit.cancelled',

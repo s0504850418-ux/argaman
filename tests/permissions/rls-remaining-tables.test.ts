@@ -45,6 +45,10 @@ interface Rows {
   expenseCategories: { a: string; b: string };
   importBatches: { a: string; b: string };
   planTemplates: { a: string; b: string };
+  maintenanceTiers: { a: string; b: string };
+  maintenanceItems: { a: string; b: string };
+  maintenanceSurcharges: { a: string; b: string };
+  sosReasons: { a: string; b: string };
   patterns: { a: string; b: string };
   assignments: { technicianA: string; seniorB: string };
   waitlist: { a: string; b: string };
@@ -86,6 +90,12 @@ async function buildRows(): Promise<Rows> {
        values ($1, $2) returning id`,
       [owner, `imports/${label}.xlsx`],
     ),
+  );
+  const maintenanceTiers = await perTenant((_site, label) =>
+    one(`insert into public.maintenance_rate_tiers (code, name) values ($1, $2) returning id`, [
+      `P${label}`,
+      `Probe tier ${label}`,
+    ]),
   );
   const eventFor = (siteId: string, label: string) =>
     one(
@@ -157,6 +167,28 @@ async function buildRows(): Promise<Rows> {
          values ($1, 4, 3, 2400) returning id`,
         [`Probe template ${label}`],
       ),
+    ),
+    maintenanceTiers,
+    maintenanceItems: {
+      a: await one(
+        `insert into public.maintenance_catalog_items (tier_id, name) values ($1, 'Probe item A') returning id`,
+        [maintenanceTiers.a],
+      ),
+      b: await one(
+        `insert into public.maintenance_catalog_items (tier_id, name) values ($1, 'Probe item B') returning id`,
+        [maintenanceTiers.b],
+      ),
+    },
+    maintenanceSurcharges: await perTenant((_site, label) =>
+      one(
+        `insert into public.maintenance_surcharges (name, amount) values ($1, 100) returning id`,
+        [`Probe surcharge ${label}`],
+      ),
+    ),
+    sosReasons: await perTenant((_site, label) =>
+      one(`insert into public.sos_trigger_reasons (name) values ($1) returning id`, [
+        `Probe reason ${label}`,
+      ]),
     ),
     patterns: {
       a: await one(
@@ -411,6 +443,19 @@ const CASES: readonly TableCase[] = [
     expected: staffOnly(() => rows.planTemplates, ['owner_admin', 'office_staff']),
     why: 'plans are site_plans(R): owner and office; the customer reads their plan, never the price list',
   },
+  ...(
+    [
+      ['maintenance_rate_tiers', () => rows.maintenanceTiers],
+      ['maintenance_catalog_items', () => rows.maintenanceItems],
+      ['maintenance_surcharges', () => rows.maintenanceSurcharges],
+      ['sos_trigger_reasons', () => rows.sosReasons],
+    ] as const
+  ).map(([table, pick]) => ({
+    table,
+    probe: () => [pick().a, pick().b],
+    expected: staffOnly(pick, ['owner_admin', 'senior_technician', 'office_staff', 'technician']),
+    why: 'maintenance_catalog(R), added 2026-09-24: every member of staff, no customer',
+  })),
   {
     table: 'recurring_visit_patterns',
     probe: () => [rows.patterns.a, rows.patterns.b],

@@ -12,6 +12,7 @@ export * from './actor.ts';
 export * from './approvals.ts';
 export * from './charges.ts';
 export * from './inbox.ts';
+export * from './maintenance-catalog.ts';
 export * from './overages.ts';
 export * from './plan.ts';
 export * from './site-access.ts';

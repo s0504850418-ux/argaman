@@ -203,6 +203,11 @@ export default function DayViewScreen() {
       )}
 
       <Button label="קריאות חירום" tone="danger" onPress={() => router.push('/field/sos')} />
+      <Button
+        label="מה נכלל — מחירון אחזקה"
+        tone="secondary"
+        onPress={() => router.push('/field/catalog')}
+      />
       <Button label="מצב סנכרון" tone="secondary" onPress={() => router.push('/field/sync')} />
     </View>
   );

@@ -192,6 +192,12 @@ export default function VisitScreen() {
 
       <VisitChecklists visitId={visit.id} />
 
+      <Button
+        label="מה נכלל — מחירון אחזקה"
+        tone="secondary"
+        onPress={() => router.push('/field/catalog')}
+      />
+
       {/* A technician reads only visits they are assigned to, so this one is theirs. */}
       <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />
     </ScrollView>

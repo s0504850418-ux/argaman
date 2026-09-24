@@ -61,6 +61,7 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/sites/:id/plan/change` (server-side enforces: upgrade-only, 30-day notice, versioning insert — never a raw UPDATE)
 - `POST /api/v1/sites/:id/plan/freeze`
 - `GET /api/v1/plan-templates` · `POST /api/v1/plan-templates` · `PATCH /api/v1/plan-templates/:id` — the price list a site plan is filled in from (added 2026-09-24, `DECISIONS.md` §29). Read under `site_plans` (R), written under `site_plans` (C) narrowed to `owner_admin`; no matrix row added. Edited in place (a site plan snapshots its terms) and audited as `plan_template.created` / `plan_template.updated`; retired with `is_active: false`, never deleted. A closed vocabulary, unpaginated by review.
+- `GET /api/v1/maintenance-catalog` · `PATCH /api/v1/maintenance-catalog/tiers/:id` · `POST|PATCH /api/v1/maintenance-catalog/items[/:id]` · `POST|PATCH /api/v1/maintenance-catalog/surcharges[/:id]` · `POST|PATCH /api/v1/maintenance-catalog/sos-reasons[/:id]` — tiers A/B/C, their items, surcharges and SOS reasons (added 2026-09-24, `DECISIONS.md` §36). Read under `maintenance_catalog` (R) by every employee role — management also receives retired rows; written under `maintenance_catalog` (C/U), `owner_admin` only. Audited as `maintenance_catalog.created` / `maintenance_catalog.updated`. Charges nothing.
 
 ### Visits / Scheduling
 - `GET /api/v1/visits?site_id=&from=&to=` (list/calendar views)

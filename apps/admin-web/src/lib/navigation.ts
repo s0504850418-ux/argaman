@@ -86,6 +86,17 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         roles: OFFICE,
         resource: 'site_plans',
       },
+      /*
+       * Tiers A/B/C and what each includes (DECISIONS.md §36). Every member of
+       * staff reads it; the technician does so in the app, which is where they
+       * work. Edited by management alone.
+       */
+      {
+        href: '/maintenance-catalog',
+        label: 'מחירון אחזקה',
+        roles: OFFICE_AND_SENIOR,
+        resource: 'maintenance_catalog',
+      },
       { href: '/customer-users', label: 'משתמשי לקוח', roles: OFFICE },
     ],
   },

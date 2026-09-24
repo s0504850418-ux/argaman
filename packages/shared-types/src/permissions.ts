@@ -38,6 +38,8 @@ export const PERMISSION_RESOURCES = [
   'customer_user_site_access',
   'global_search',
   'maintenance_checklist_templates',
+  /** Tiers A/B/C, their items, surcharges and SOS reasons (2026-09-24). */
+  'maintenance_catalog',
   'tenant_boundary',
   'offline_reconciliation',
 ] as const;
@@ -524,6 +526,24 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     resource: 'maintenance_checklist_templates',
     action: 'update',
     scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'maintenance_catalog',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: A },
+    note: 'added 2026-09-24 on the owner approval: a technician must see what a tier includes',
+  },
+  {
+    resource: 'maintenance_catalog',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'added 2026-09-24: editing the catalog is management only',
+  },
+  {
+    resource: 'maintenance_catalog',
+    action: 'update',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'added 2026-09-24: editing the catalog is management only',
   },
   {
     resource: 'tenant_boundary',

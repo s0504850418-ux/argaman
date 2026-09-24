@@ -61,6 +61,7 @@ export default function StaffLayout() {
 
         <Stack.Screen name="checklists/index" options={{ title: 'רשימות בדיקה' }} />
         <Stack.Screen name="plan-templates/index" options={{ title: 'מחירון מסלולים' }} />
+        <Stack.Screen name="maintenance-catalog/index" options={{ title: 'מחירון אחזקה' }} />
         <Stack.Screen name="audit/index" options={{ title: 'יומן פעולות' }} />
         <Stack.Screen name="reconciliation/index" options={{ title: 'עבודה שלא סונכרנה' }} />
         <Stack.Screen name="search/index" options={{ title: 'חיפוש' }} />

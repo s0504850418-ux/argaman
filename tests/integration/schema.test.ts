@@ -179,6 +179,7 @@ describe('schema — money is never a float', () => {
     ['payments', 'amount'],
     ['credit_notes', 'amount'],
     ['expenses', 'amount'],
+    ['maintenance_surcharges', 'amount'],
   ];
 
   it.each(MONEY_COLUMNS)('%s.%s is numeric(12,2)', async (table, column) => {

@@ -16,6 +16,7 @@ export default function FieldLayout() {
       <Stack screenOptions={{ headerTitleAlign: 'center' }}>
         <Stack.Screen name="index" options={{ title: 'העבודה שלי' }} />
         <Stack.Screen name="sync" options={{ title: 'מצב סנכרון' }} />
+        <Stack.Screen name="catalog" options={{ title: 'מה נכלל — מחירון אחזקה' }} />
         <Stack.Screen name="visits/[id]" options={{ title: 'ביקור' }} />
         <Stack.Screen name="tickets/[id]" options={{ title: 'קריאה' }} />
         <Stack.Screen name="sos/index" options={{ title: 'קריאות חירום' }} />

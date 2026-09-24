@@ -58,6 +58,8 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `customer_users` (R, manage — from Argaman side) | ✔ | ✘ | ✔ (reset access, disable — never view passwords) | ✘ |
 | Global Search | ✔ | ✔ | ✔ | ✘ |
 | `maintenance_checklist_templates` (C/U) | ✔ | ✘ | ✔ | ✘ |
+| `maintenance_catalog` (R — tiers A/B/C, their items, surcharges, SOS reasons; added 2026-09-24) | ✔ | ✔ | ✔ | ✔ |
+| `maintenance_catalog` (C/U — added 2026-09-24) | ✔ | ✘ | ✘ | ✘ |
 | Super-admin tenant-boundary override | ✔ (only if explicitly enabled per Doc 2 §19.18 — off by default, requires separate hardened flag, always logged to `audit_log`) | ✘ | ✘ | ✘ |
 
 ## Customer-side resources (scoped to the customer_user's own `site_id` access list — enforced via `customer_user_site_access`)

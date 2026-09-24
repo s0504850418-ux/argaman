@@ -349,6 +349,11 @@ function OwnerHome() {
         onPress={() => router.push('/staff/plan-templates')}
       />
       <Button
+        label="מחירון אחזקה"
+        tone="secondary"
+        onPress={() => router.push('/staff/maintenance-catalog')}
+      />
+      <Button
         label="משתמשי לקוח"
         tone="secondary"
         onPress={() => router.push('/staff/customer-users')}

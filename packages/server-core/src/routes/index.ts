@@ -20,6 +20,7 @@ import { meRoutes } from './me.ts';
 import { notificationRoutes } from './notifications.ts';
 import { offlineReconciliationRoutes } from './offline-reconciliation.ts';
 import { overageRoutes } from './overages.ts';
+import { maintenanceCatalogRoutes } from './maintenance-catalog.ts';
 import { planTemplateRoutes } from './plan-templates.ts';
 import { planRoutes } from './plans.ts';
 import { quoteRoutes } from './quotes.ts';
@@ -50,6 +51,7 @@ export * from './me.ts';
 export * from './notifications.ts';
 export * from './offline-reconciliation.ts';
 export * from './overages.ts';
+export * from './maintenance-catalog.ts';
 export * from './plan-templates.ts';
 export * from './plans.ts';
 export * from './quotes.ts';
@@ -68,6 +70,7 @@ export const allRoutes = [
   ...customerRoutes,
   ...planRoutes,
   ...planTemplateRoutes,
+  ...maintenanceCatalogRoutes,
   ...schedulingRoutes,
   ...sosRoutes,
   ...overageRoutes,
