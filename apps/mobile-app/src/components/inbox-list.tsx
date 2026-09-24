@@ -2,10 +2,15 @@ import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
-import { listNotifications, markNotificationRead } from '@argaman/api-client';
+import {
+  listNotifications,
+  markNotificationRead,
+  markNotificationsRead,
+} from '@argaman/api-client';
 import type { NotificationSummary } from '@argaman/api-client';
 import {
   Badge,
+  Button,
   Card,
   Chip,
   Empty,
@@ -29,6 +34,10 @@ import {
  * is depends on the surface — a ticket opens in the portal for a customer and
  * has no screen on the staff surface yet — so the caller supplies the
  * translation, and null means the row is read and stays put.
+ *
+ * "בחירה" switches the list into choosing (owner instruction 7ד, 2026-09-24):
+ * a tap ticks a row instead of opening it, and one request marks the ticked
+ * rows — or every unread one — read.
  */
 export function InboxList({
   destinationFor,
@@ -38,6 +47,10 @@ export function InboxList({
   const { api } = useSession();
   const router = useRouter();
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const load = useCallback(
     (cursor: string | null) =>
@@ -53,7 +66,37 @@ export function InboxList({
 
   const state = usePagedList(load, [api, unreadOnly]);
 
+  const toggle = (id: string) => {
+    setChosen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const markMany = (body: { ids: string[] } | { all_unread: true }) => {
+    setBusy(true);
+    setProblem(null);
+    markNotificationsRead(api, body)
+      .then(() => {
+        setChosen(new Set());
+        setChoosing(false);
+        state.reload();
+      })
+      .catch(() => {
+        setProblem('הסימון לא נשמר. נסו שוב.');
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
   const open = (notification: NotificationSummary) => {
+    if (choosing) {
+      if (notification.read_at === null) toggle(notification.id);
+      return;
+    }
     const destination = destinationFor(notification);
 
     if (notification.read_at === null) {
@@ -93,7 +136,35 @@ export function InboxList({
           active={unreadOnly}
           onPress={() => setUnreadOnly(true)}
         />
+        {unread > 0 ? (
+          <Chip
+            label="בחירה"
+            active={choosing}
+            onPress={() => {
+              setChoosing((value) => !value);
+              setChosen(new Set());
+            }}
+          />
+        ) : null}
       </View>
+
+      {choosing ? (
+        <View style={styles.actions}>
+          <Text style={styles.meta}>הקישו על התראות שלא נקראו כדי לבחור אותן.</Text>
+          <Button
+            label={`סימון הנבחרות כנקראו (${String(chosen.size)})`}
+            onPress={() => markMany({ ids: [...chosen] })}
+            disabled={busy || chosen.size === 0}
+          />
+          <Button
+            label={`סימון כל ${String(unread)} שלא נקראו כנקראו`}
+            tone="secondary"
+            onPress={() => markMany({ all_unread: true })}
+            disabled={busy}
+          />
+          {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+        </View>
+      ) : null}
 
       <FlatList<NotificationSummary>
         data={state.items}
@@ -105,7 +176,9 @@ export function InboxList({
             <Text style={styles.title}>{item.title}</Text>
             <Text style={styles.body}>{item.body}</Text>
             <Text style={styles.meta}>{formatInstant(item.created_at)}</Text>
-            {item.read_at === null ? <Badge label="חדש" /> : null}
+            {item.read_at === null ? (
+              <Badge label={choosing && chosen.has(item.id) ? '✓ נבחרה' : 'חדש'} />
+            ) : null}
           </Card>
         )}
         ListFooterComponent={<LoadMore state={state} />}
@@ -122,4 +195,6 @@ const styles = StyleSheet.create({
   title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
   body: { fontSize: 14, textAlign: 'right', lineHeight: 21 },
   meta: { fontSize: 12, textAlign: 'right', opacity: 0.6 },
+  actions: { gap: 8 },
+  problem: { fontSize: 13, textAlign: 'right', color: '#7f1d1d' },
 });

@@ -1,7 +1,13 @@
 import { API_ERROR_CODES } from '@argaman/shared-types';
 import type { BusinessEventType, RequestContext } from '@argaman/shared-types';
-import { listNotificationsQuerySchema } from '@argaman/shared-validation';
-import type { ListNotificationsQuery } from '@argaman/shared-validation';
+import {
+  listNotificationsQuerySchema,
+  markNotificationsReadSchema,
+} from '@argaman/shared-validation';
+import type {
+  ListNotificationsQuery,
+  MarkNotificationsReadInput,
+} from '@argaman/shared-validation';
 
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
@@ -172,4 +178,40 @@ export const markNotificationReadRoute: RouteDefinition<never, never> = {
   },
 };
 
-export const notificationRoutes = [listNotificationsRoute, markNotificationReadRoute];
+/**
+ * Marks several read at once: the ones chosen, or every unread one.
+ *
+ * Same statement as the single route, over a set: `read_at` is stamped once
+ * and never moves, only the caller's own in-app deliveries are touched, and an
+ * id that is not theirs is not updated rather than refused — answering which
+ * of a list exist would disclose the same thing the single route refuses to.
+ * The count says how many were newly marked. No idempotency key, for the same
+ * reason as the single route: a retry is the same request with the same result.
+ */
+export const markNotificationsReadRoute: RouteDefinition<MarkNotificationsReadInput, never> = {
+  method: 'POST',
+  pattern: '/notifications/read',
+  bodySchema: markNotificationsReadSchema,
+  handle: async ({ context, database, body, meta }) => {
+    const recipient = recipientOf(context);
+
+    const rows = await database.query<{ id: string }>(
+      `update public.notification_deliveries
+          set read_at = now()
+        where channel = 'in_app' and read_at is null
+          and ($1::uuid is not null and recipient_employee_id = $1::uuid
+               or $2::uuid is not null and recipient_customer_user_id = $2::uuid)
+          and ($3::boolean or id = any($4::uuid[]))
+        returning id`,
+      [recipient.employeeId, recipient.customerUserId, body.all_unread === true, body.ids ?? []],
+    );
+
+    return { status: 200, body: success({ marked: rows.length }, meta) };
+  },
+};
+
+export const notificationRoutes = [
+  listNotificationsRoute,
+  markNotificationReadRoute,
+  markNotificationsReadRoute,
+];

@@ -73,6 +73,19 @@ export async function markNotificationRead(
   return response.data;
 }
 
+/**
+ * Marks several read at once: the ones chosen (`ids`), or every unread one
+ * (`all_unread`). Only the caller's own; returns how many were newly marked.
+ */
+export async function markNotificationsRead(
+  client: ApiClient,
+  body: { ids: string[] } | { all_unread: true },
+  options: RequestOptions = {},
+): Promise<{ marked: number }> {
+  const response = await client.post<{ marked: number }>('/notifications/read', body, options);
+  return response.data;
+}
+
 // ---------------------------------------------------------------------------
 // Global search
 // ---------------------------------------------------------------------------

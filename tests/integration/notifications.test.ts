@@ -335,3 +335,56 @@ describe('what the business operations queue', () => {
     expect((await inbox(accountOwner.authUserId)).items).toEqual([]);
   });
 });
+
+/**
+ * Several at once (owner instruction 7ד, 2026-09-24: 214 unread and one
+ * button per row). Still the caller's own and nobody else's.
+ */
+describe('marking several read', () => {
+  it('marks the chosen ones and leaves the rest', async () => {
+    const first = await deliver({ employeeId: officeStaff.employeeId });
+    const second = await deliver({ employeeId: officeStaff.employeeId });
+    await deliver({ employeeId: officeStaff.employeeId });
+
+    const result = expectData<{ marked: number }>(
+      await api.post(
+        '/notifications/read',
+        { ids: [first, second] },
+        { as: officeStaff.authUserId },
+      ),
+    );
+
+    expect(result.marked).toBe(2);
+    expect((await inbox(officeStaff.authUserId)).unread_count).toBe(1);
+  });
+
+  it("marks every unread one, and only the caller's", async () => {
+    for (let index = 0; index < 4; index += 1) {
+      await deliver({ employeeId: officeStaff.employeeId });
+    }
+    const theirs = await deliver({ employeeId: technician.employeeId });
+
+    const result = expectData<{ marked: number }>(
+      await api.post('/notifications/read', { all_unread: true }, { as: officeStaff.authUserId }),
+    );
+
+    expect(result.marked).toBe(4);
+    expect((await inbox(officeStaff.authUserId)).unread_count).toBe(0);
+    expect((await inbox(technician.authUserId)).unread_count).toBe(1);
+
+    // Somebody else's id is not marked, and is not reported as existing.
+    const attempt = expectData<{ marked: number }>(
+      await api.post('/notifications/read', { ids: [theirs] }, { as: officeStaff.authUserId }),
+    );
+    expect(attempt.marked).toBe(0);
+  });
+
+  it('asks for a choice: ids, or all of them, not both and not neither', async () => {
+    const id = await deliver({ employeeId: officeStaff.employeeId });
+    for (const body of [{}, { ids: [] }, { ids: [id], all_unread: true }]) {
+      expect(
+        errorCode(await api.post('/notifications/read', body, { as: officeStaff.authUserId })),
+      ).toBe('VALIDATION_FAILED');
+    }
+  });
+});

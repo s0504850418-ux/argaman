@@ -1,7 +1,11 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { listNotifications, markNotificationRead } from '@argaman/api-client';
+import {
+  listNotifications,
+  markNotificationRead,
+  markNotificationsRead,
+} from '@argaman/api-client';
 import type { NotificationSummary } from '@argaman/api-client';
 
 import {
@@ -22,7 +26,7 @@ import {
 import type { Column, FilterOption } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
-import { runAction, textField, withDone, withError } from '@/lib/forms';
+import { multiField, runAction, textField, withDone, withError } from '@/lib/forms';
 import { EVENT_TYPE_LABELS, NOTIFICATION_CHANNEL_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -80,12 +84,51 @@ async function markRead(formData: FormData) {
   redirect(withDone(back));
 }
 
+/**
+ * Marks several read at once (owner instruction 7ד, 2026-09-24): the rows
+ * ticked, or every unread notification. The ticks live in the table, tied to
+ * this form by the HTML `form` attribute, which is how a plain server-rendered
+ * table can carry a selection with no client code.
+ */
+async function markMany(formData: FormData) {
+  'use server';
+
+  const back = textField(formData, 'back');
+  const all = textField(formData, 'mode') === 'all';
+  const ids = multiField(formData, 'ids');
+
+  if (!all && ids.length === 0) redirect(withError(back, 'VALIDATION_FAILED'));
+
+  let marked = 0;
+  const failure = await runAction(async () => {
+    const result = await markNotificationsRead(
+      serverApiClient(),
+      all ? { all_unread: true } : { ids },
+    );
+    marked = result.marked;
+  });
+
+  revalidatePath('/notifications');
+
+  if (failure !== null) redirect(withError(back, failure));
+  const separator = back.includes('?') ? '&' : '?';
+  redirect(`${back}${separator}marked=${String(marked)}`);
+}
+
+const BULK_FORM = 'bulk-read';
+
 export default async function NotificationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ unread?: string; cursor?: string; error?: string; done?: string }>;
+  searchParams: Promise<{
+    unread?: string;
+    cursor?: string;
+    error?: string;
+    done?: string;
+    marked?: string;
+  }>;
 }) {
-  const { unread, cursor, error, done } = await searchParams;
+  const { unread, cursor, error, done, marked } = await searchParams;
   const unreadOnly = unread === '1';
   const client = serverApiClient();
 
@@ -105,6 +148,20 @@ export default async function NotificationsPage({
     const here = inboxHref(unreadOnly, cursor ?? null);
 
     const columns: readonly Column<NotificationSummary>[] = [
+      {
+        header: 'בחירה',
+        cell: (row) =>
+          row.read_at === null ? (
+            <input
+              type="checkbox"
+              name="ids"
+              value={row.id}
+              form={BULK_FORM}
+              aria-label={`בחירת ההתראה ${row.title}`}
+              className="h-4 w-4"
+            />
+          ) : null,
+      },
       { header: 'כותרת', cell: (row) => row.title },
       { header: 'פירוט', cell: (row) => row.body },
       { header: 'האירוע', cell: (row) => labelFor(EVENT_TYPE_LABELS, row.event_type) },
@@ -119,9 +176,8 @@ export default async function NotificationsPage({
           ),
       },
       {
-        // One form per unread row rather than one form for the screen: the API
-        // marks a single delivery at a time and there is no bulk endpoint, so
-        // a "mark everything" button would be a loop pretending to be an action.
+        // One row at a time still works; the bulk form above the table marks
+        // the ticked rows, or every unread one, in one request.
         header: 'פעולה',
         cell: (row) =>
           row.read_at === null ? (
@@ -180,7 +236,44 @@ export default async function NotificationsPage({
         {/* The banners sit above the table rather than inside a form, because
             the forms are one per row and any of them can be the one that failed. */}
         <FormError code={error} />
-        <FormSuccess message={done === '1' ? 'ההתראה סומנה כנקראה.' : undefined} />
+        <FormSuccess
+          message={
+            done === '1'
+              ? 'ההתראה סומנה כנקראה.'
+              : marked !== undefined
+                ? `סומנו כנקראו: ${marked}.`
+                : undefined
+          }
+        />
+
+        {inbox.unread_count > 0 && (
+          <form
+            id={BULK_FORM}
+            action={markMany}
+            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-white p-3 text-sm dark:border-neutral-800 dark:bg-neutral-900"
+          >
+            <HiddenField name="back" value={here} />
+            <span className="text-neutral-600 dark:text-neutral-400">
+              סמנו שורות בעמודת „בחירה”, ואז:
+            </span>
+            <button
+              type="submit"
+              name="mode"
+              value="selected"
+              className="rounded-md bg-neutral-900 px-3 py-1.5 font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
+            >
+              סימון הנבחרות כנקראו
+            </button>
+            <button
+              type="submit"
+              name="mode"
+              value="all"
+              className="rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+            >
+              {`סימון כל ${String(inbox.unread_count)} שלא נקראו כנקראו`}
+            </button>
+          </form>
+        )}
 
         <DataTable
           columns={columns}

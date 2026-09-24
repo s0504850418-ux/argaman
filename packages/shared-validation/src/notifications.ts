@@ -17,3 +17,27 @@ export const listNotificationsQuerySchema = paginationSchema.extend({
 });
 
 export type ListNotificationsQuery = z.infer<typeof listNotificationsQuerySchema>;
+
+/**
+ * Marking several notifications read at once (owner instruction 7ד,
+ * 2026-09-24: 214 unread and one button per row).
+ *
+ * Either the ones chosen, or every unread one the caller has. Never somebody
+ * else's: the recipient is still the authenticated actor, and an id that is not
+ * theirs is simply not updated.
+ */
+export const markNotificationsReadSchema = z
+  .object({
+    ids: z
+      .array(z.uuid({ message: 'מזהה אינו תקין.' }))
+      .min(1)
+      .max(500)
+      .nullish(),
+    all_unread: z.literal(true).nullish(),
+  })
+  .refine((value) => (value.ids != null) !== (value.all_unread === true), {
+    message: 'יש לבחור התראות, או לסמן את כולן.',
+    path: ['ids'],
+  });
+
+export type MarkNotificationsReadInput = z.infer<typeof markNotificationsReadSchema>;
