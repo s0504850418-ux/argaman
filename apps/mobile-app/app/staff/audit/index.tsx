@@ -5,10 +5,8 @@ import { listAuditLog, listEmployees } from '@argaman/api-client';
 import type { ListAuditParams } from '@argaman/api-client';
 import { isValidIsoDate } from '@argaman/business-rules';
 import {
-  Badge,
   Button,
   Card,
-  Chip,
   Field,
   Note,
   Row,
@@ -18,7 +16,7 @@ import {
 } from '@argaman/mobile-core';
 import { labelFor } from '@argaman/shared-types';
 
-import { FilterRow, Heading, OwnerOnly, PagedList, Picker } from '@/components/staff-ui';
+import { Heading, OwnerOnly, PagedList, Picker } from '@/components/staff-ui';
 import { AUDIT_ACTION_LABELS, AUDIT_ENTITY_LABELS } from '@/lib/audit-labels';
 import { PAGE_LIMIT, siteLabel, usePagedList, useSites } from '@/lib/staff';
 
@@ -74,7 +72,6 @@ function AuditLog() {
   const [actorEmployeeId, setActorEmployeeId] = useState<string | null>(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [override, setOverride] = useState(false);
   const [applied, setApplied] = useState<AuditFilters>({});
 
   const state = usePagedList(
@@ -90,8 +87,6 @@ function AuditLog() {
       actor_employee_id: actorEmployeeId ?? undefined,
       from: isValidIsoDate(from) ? from : undefined,
       to: isValidIsoDate(to) ? to : undefined,
-      // Sent only when asked for: the server coerces, and any value is true.
-      override_used: override ? true : undefined,
     });
   };
 
@@ -134,13 +129,6 @@ function AuditLog() {
       />
       <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
       <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
-      <FilterRow>
-        <Chip
-          label="רק פעולות עם גישת-על חריגה"
-          active={override}
-          onPress={() => setOverride((value) => !value)}
-        />
-      </FilterRow>
       <Button label="סינון" tone="secondary" onPress={apply} />
 
       <PagedList
@@ -167,7 +155,6 @@ function AuditLog() {
                 label="מזהה בקשה"
                 value={entry.request_id === null ? '—' : entry.request_id.slice(0, 8)}
               />
-              {entry.tenant_boundary_override_used ? <Badge label="גישת-על" /> : null}
             </Card>
           ))
         }

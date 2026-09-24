@@ -18,9 +18,9 @@ import {
  *
  * The `employees` (C/U — role changes) row, which management holds alone. Three
  * things move here and each is a check on somebody: a role, an account, and the
- * super-admin tenant-boundary override Doc 2 §19.18 keeps off by default. So
- * the cases are mostly about who may move them, and about the log that has to
- * show it afterwards.
+ * super-admin tenant-boundary override, which can now only be turned off
+ * (DECISIONS.md section 35). So the cases are mostly about who may move them,
+ * and about the log that has to show it afterwards.
  */
 
 interface EmployeeRecord {
@@ -210,73 +210,69 @@ describe('the tenant-boundary override', () => {
     expect(expectData<EmployeeRecord>(response).tenant_boundary_override_enabled).toBe(false);
   });
 
-  it('can be turned on for management, and says so in the log', async () => {
-    const response = await api.patch(
-      `/employees/${secondAdmin.employeeId}`,
-      { tenant_boundary_override_enabled: true },
-      { as: ownerAdmin.authUserId },
-    );
+  // Removed on the owner's decision (DECISIONS.md section 35): only management
+  // could carry it, and management already sees the whole tenant.
+  it('can no longer be turned on, for anybody', async () => {
+    for (const employee of [secondAdmin, officeStaff]) {
+      const response = await api.patch(
+        `/employees/${employee.employeeId}`,
+        { tenant_boundary_override_enabled: true },
+        { as: ownerAdmin.authUserId },
+      );
+      expect(errorCode(response)).toBe('VALIDATION_FAILED');
+    }
 
-    expect(expectData<EmployeeRecord>(response).tenant_boundary_override_enabled).toBe(true);
-    // The log should show when the door was unlocked as well as when somebody
-    // walked through it.
-    expect(await auditFor(secondAdmin.employeeId)).toEqual(['tenant_boundary.override_changed']);
+    const { rows } = await pool.query<{ enabled: number }>(
+      `select count(*)::int as enabled from public.employees where tenant_boundary_override_enabled`,
+    );
+    expect(rows[0]!.enabled).toBe(0);
+    expect(await auditFor(secondAdmin.employeeId)).toEqual([]);
   });
 
-  it('is refused for anybody who is not management', async () => {
+  it('turns off a flag set before the removal, and says so in the log', async () => {
+    const holder = await createEmployee(pool, 'owner_admin', { override: true });
+
     const response = await api.patch(
-      `/employees/${officeStaff.employeeId}`,
-      { tenant_boundary_override_enabled: true },
+      `/employees/${holder.employeeId}`,
+      { tenant_boundary_override_enabled: false },
       { as: ownerAdmin.authUserId },
     );
 
-    expect(errorCode(response)).toBe('VALIDATION_FAILED');
-
-    const { rows } = await pool.query<{ enabled: boolean }>(
-      `select tenant_boundary_override_enabled as enabled from public.employees where id = $1`,
-      [officeStaff.employeeId],
-    );
-    expect(rows[0]!.enabled).toBe(false);
+    expect(expectData<EmployeeRecord>(response).tenant_boundary_override_enabled).toBe(false);
+    expect(await auditFor(holder.employeeId)).toEqual(['tenant_boundary.override_changed']);
   });
 
-  it('is refused when the same request would demote the person carrying it', async () => {
-    await api.patch(
-      `/employees/${secondAdmin.employeeId}`,
-      { tenant_boundary_override_enabled: true },
-      { as: ownerAdmin.authUserId },
-    );
+  it('goes off with a demotion rather than failing it', async () => {
+    const holder = await createEmployee(pool, 'owner_admin', { override: true });
 
     const response = await api.patch(
-      `/employees/${secondAdmin.employeeId}`,
+      `/employees/${holder.employeeId}`,
       { role: 'office_staff' },
-      { as: ownerAdmin.authUserId },
-    );
-
-    // Demoting them while the flag stands would leave a non-manager holding it.
-    expect(errorCode(response)).toBe('VALIDATION_FAILED');
-  });
-
-  it('is allowed when the same request turns it off as it demotes', async () => {
-    await api.patch(
-      `/employees/${secondAdmin.employeeId}`,
-      { tenant_boundary_override_enabled: true },
-      { as: ownerAdmin.authUserId },
-    );
-
-    const response = await api.patch(
-      `/employees/${secondAdmin.employeeId}`,
-      { role: 'office_staff', tenant_boundary_override_enabled: false },
       { as: ownerAdmin.authUserId },
     );
 
     const employee = expectData<EmployeeRecord>(response);
     expect(employee.role).toBe('office_staff');
     expect(employee.tenant_boundary_override_enabled).toBe(false);
-    expect(await auditFor(secondAdmin.employeeId)).toEqual([
-      'tenant_boundary.override_changed',
+    expect(await auditFor(holder.employeeId)).toEqual([
       'role.changed',
       'tenant_boundary.override_changed',
     ]);
+  });
+
+  it('never marks a log entry, even for somebody still holding an old flag', async () => {
+    const holder = await createEmployee(pool, 'owner_admin', { override: true });
+
+    await api.patch(
+      `/employees/${technician.employeeId}`,
+      { role: 'senior_technician' },
+      { as: holder.authUserId },
+    );
+
+    const { rows } = await pool.query<{ marked: number }>(
+      `select count(*)::int as marked from public.audit_log where tenant_boundary_override_used`,
+    );
+    expect(rows[0]!.marked).toBe(0);
   });
 });
 

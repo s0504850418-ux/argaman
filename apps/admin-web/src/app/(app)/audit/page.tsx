@@ -2,7 +2,6 @@ import { listAuditLog, listEmployees, listSites } from '@argaman/api-client';
 import type { AuditEntry } from '@argaman/api-client';
 
 import {
-  Badge,
   Card,
   DataTable,
   ErrorPanel,
@@ -72,7 +71,6 @@ export default async function AuditPage({
     actor_employee_id?: string;
     from?: string;
     to?: string;
-    override?: string;
     cursor?: string;
   }>;
 }) {
@@ -108,8 +106,6 @@ export default async function AuditPage({
         actor_employee_id: params.actor_employee_id === '' ? undefined : params.actor_employee_id,
         from: params.from === '' ? undefined : params.from,
         to: params.to === '' ? undefined : params.to,
-        // Sent only when asked for: the server coerces, and any value is true.
-        override_used: params.override === '1' ? true : undefined,
         cursor: params.cursor ?? null,
         limit: PAGE_SIZE,
       }),
@@ -147,11 +143,6 @@ export default async function AuditPage({
     {
       header: 'שינוי',
       cell: (entry) => <ValueSummary previous={entry.previous_value} next={entry.new_value} />,
-    },
-    {
-      header: 'גישת-על',
-      cell: (entry) =>
-        entry.tenant_boundary_override_used ? <Badge label="גישת-על" tone="danger" /> : '—',
     },
     {
       header: 'מזהה בקשה',
@@ -221,15 +212,6 @@ export default async function AuditPage({
         )}
         <TextField name="from" label="מתאריך" type="date" defaultValue={params.from ?? ''} />
         <TextField name="to" label="עד תאריך" type="date" defaultValue={params.to ?? ''} />
-        <label className="flex items-end gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="override"
-            value="1"
-            defaultChecked={params.override === '1'}
-          />
-          <span>רק פעולות עם גישת-על חריגה</span>
-        </label>
         <div>
           <SubmitButton label="סינון" />
         </div>

@@ -36,9 +36,9 @@ import { optional, orDash, useAction } from '@/lib/staff';
  * Two absences on this screen are deliberate and both are stated on it. A
  * member of staff cannot be created here, because the row references an auth
  * identity and issuing one is a Supabase Auth admin operation rather than an
- * insert (DECISIONS.md section 8). And nobody may change their own role,
- * status or override flag: each of the three is a check on the person making
- * it, and a check somebody can apply to themselves is not a check. The API
+ * insert (DECISIONS.md section 8). And nobody may change their own role or
+ * status: each is a check on the person making it, and a check somebody can
+ * apply to themselves is not a check. The API
  * refuses it; the screen does not offer it.
  *
  * `listEmployees` answers the whole list with no cursor, so it is read once;
@@ -128,14 +128,6 @@ function EmployeesList() {
           />
         ))
       )}
-
-      <Heading title="גישת-על חריגה — מה זה" />
-      <Text style={styles.hint}>
-        מתג אבטחה לבעל העסק בלבד, כבוי כברירת מחדל. הוא נועד למערכת שמשרתת כמה עסקים נפרדים, כדי
-        שמנהל יוכל לחצות בין הנתונים שלהם. בארגמן יש עסק אחד, ולכן הדלקתו אינה פותחת שום מסך או נתון
-        נוסף — כל העובדים כבר רואים את כל הלקוחות לפי התפקיד שלהם. כל הדלקה וכל כיבוי נרשמים ביומן
-        הפעולות. אין סיבה להדליק אותו.
-      </Text>
     </ScrollView>
   );
 }
@@ -155,11 +147,6 @@ function EmployeeCard({
   const reset = useAction();
   const [role, setRole] = useState(employee.role);
   const [status, setStatus] = useState<'active' | 'disabled'>('active');
-  const [override, setOverride] = useState(false);
-
-  // The flag is only offered on a row that already holds the management role;
-  // the API refuses it for anybody else, and so does the screen.
-  const holdsManagement = employee.role === 'owner_admin';
   const chosenRole = isRole(role) ? role : null;
 
   const save = () => {
@@ -168,7 +155,6 @@ function EmployeeCard({
       await updateEmployee(api, employee.id, {
         role: chosenRole,
         status,
-        tenant_boundary_override_enabled: holdsManagement ? override : null,
       });
       onSaved();
     }, 'העדכון נשמר.');
@@ -232,17 +218,6 @@ function EmployeeCard({
               onPress={() => setStatus('disabled')}
             />
           </FilterRow>
-          {holdsManagement ? (
-            <FilterRow>
-              <Chip
-                role="button"
-                label="גישת-על חריגה"
-                active={override}
-                disabled={update.busy}
-                onPress={() => setOverride(!override)}
-              />
-            </FilterRow>
-          ) : null}
         </FormCard>
       )}
 

@@ -32,14 +32,7 @@ import type { Column, FilterOption } from '@/components/ui';
 import { asEmployee, currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { orDash } from '@/lib/format';
-import {
-  booleanField,
-  optionalTextField,
-  runAction,
-  textField,
-  withDone,
-  withError,
-} from '@/lib/forms';
+import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
 import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -54,8 +47,8 @@ export const dynamic = 'force-dynamic';
  * Two absences on this screen are deliberate and both are stated on it. A
  * member of staff cannot be created here, because the row references an auth
  * identity and issuing one is a Supabase Auth admin operation rather than an
- * insert. And nobody may change their own role, status or override flag: each
- * of the three is a check on the person making it, and a check somebody can
+ * insert. And nobody may change their own role or status: each is a check on
+ * the person making it, and a check somebody can
  * apply to themselves is not a check. The API refuses it; the screen does not
  * offer it.
  */
@@ -117,11 +110,6 @@ async function update(formData: FormData) {
     await updateEmployee(serverApiClient(), id, {
       role: textField(formData, 'role') as EmployeeRole,
       status: textField(formData, 'status') === 'disabled' ? 'disabled' : 'active',
-      // Only submitted from a row that already holds the management role; the
-      // table refuses the flag for anybody else, and so does the route.
-      tenant_boundary_override_enabled: formData.has('override_present')
-        ? booleanField(formData, 'tenant_boundary_override_enabled')
-        : null,
     });
   });
 
@@ -199,15 +187,6 @@ export default async function EmployeesPage({
                       <option value="disabled">מושבת</option>
                     </select>
                   </label>
-                  {employee.role === 'owner_admin' && (
-                    <>
-                      <HiddenField name="override_present" value="1" />
-                      <label className="flex items-center gap-2 text-sm">
-                        <input type="checkbox" name="tenant_boundary_override_enabled" value="1" />
-                        <span>גישת-על חריגה (ראו הסבר למטה)</span>
-                      </label>
-                    </>
-                  )}
                   <SubmitButton label="שמירה" />
                 </form>
               ),
@@ -285,17 +264,6 @@ export default async function EmployeesPage({
         rowKey={(employee) => employee.id}
         empty="אין עובדים פעילים בתפקיד הזה."
       />
-
-      {mayManage && (
-        <Section title="גישת-על חריגה — מה זה">
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            מתג אבטחה לבעל העסק בלבד, כבוי כברירת מחדל. הוא נועד למערכת שמשרתת כמה עסקים נפרדים, כדי
-            שמנהל יוכל לחצות בין הנתונים שלהם. בארגמן יש עסק אחד, ולכן הדלקתו אינה פותחת שום מסך או
-            נתון נוסף — כל העובדים כבר רואים את כל הלקוחות לפי התפקיד שלהם. כל הדלקה וכל כיבוי
-            נרשמים ביומן הפעולות. אין סיבה להדליק אותו.
-          </p>
-        </Section>
-      )}
     </>
   );
 }

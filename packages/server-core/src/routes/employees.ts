@@ -80,12 +80,11 @@ export const listEmployeesRoute: RouteDefinition<never, ListEmployeesQuery> = {
  * entry — Doc 2 section 9 lists permission changes among the things the log
  * must cover.
  *
- * The tenant-boundary override is here rather than anywhere else because it is
- * an attribute of a person, not an action. Doc 2 section 19.18 keeps it off by
- * default, allows it only for `owner_admin` — a table constraint enforces that
- * independently — and requires every use to be logged. Turning it on is not a
- * use, so it is logged separately: the log should show when the door was
- * unlocked as well as when somebody walked through it.
+ * The tenant-boundary override can no longer be turned on (owner decision,
+ * 2026-09-24, DECISIONS.md section 35). Only `owner_admin` could carry it and
+ * `owner_admin` already reads the whole tenant, so it opened nothing, while
+ * every audit entry made with it on was marked as an override. Turning it off
+ * is still accepted, and logged, so a flag set before cannot get stuck on.
  *
  * Creating a member of staff is not here. An employee row references an auth
  * identity, and issuing one is a Supabase Auth admin operation rather than an
@@ -149,23 +148,25 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
        * separation the matrix implies by giving the row to management over the
        * staff list rather than to everybody over their own record.
        */
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'לא ניתן לשנות תפקיד או מצב של עצמך.');
+    }
+
+    if (body.tenant_boundary_override_enabled === true) {
       throw new ApiError(
-        API_ERROR_CODES.ROLE_NOT_PERMITTED,
-        'לא ניתן לשנות תפקיד, מצב או הרשאת עקיפה של עצמך.',
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'הרשאת גישת-על הוסרה מהמערכת: היא לא פתחה דבר מעבר למה שההנהלה כבר רואה.',
+        { field: 'tenant_boundary_override_enabled' },
       );
     }
 
     const role = body.role ?? employee.role;
-    const override =
-      body.tenant_boundary_override_enabled ?? employee.tenant_boundary_override_enabled;
 
-    if (override && role !== 'owner_admin') {
-      // The table refuses this too. Saying which of the two changes is the
-      // problem is what makes it fixable.
-      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'עקיפת גבול הלקוח שמורה להנהלה בלבד.', {
-        field: 'tenant_boundary_override_enabled',
-      });
-    }
+    // A flag set before the removal goes off when asked, and also when its
+    // holder leaves management: the table refuses that combination, so it goes
+    // with the role change rather than failing it.
+    const overrideOff =
+      employee.tenant_boundary_override_enabled &&
+      (body.tenant_boundary_override_enabled === false || role !== 'owner_admin');
 
     const updated = await database.transaction(async (tx) => {
       const rows = await tx.query<EmployeeRecord>(
@@ -173,15 +174,10 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
             set role = coalesce($2::public.employee_role, role),
                 status = coalesce($3::public.employee_status, status),
                 tenant_boundary_override_enabled =
-                  coalesce($4, tenant_boundary_override_enabled)
+                  case when $4::boolean then false else tenant_boundary_override_enabled end
           where id = $1 and deleted_at is null
           returning ${EMPLOYEE_COLUMNS}`,
-        [
-          employee.id,
-          body.role ?? null,
-          body.status ?? null,
-          body.tenant_boundary_override_enabled ?? null,
-        ],
+        [employee.id, body.role ?? null, body.status ?? null, overrideOff],
       );
 
       if (body.role != null && body.role !== employee.role) {
@@ -221,21 +217,14 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
         }
       }
 
-      if (
-        body.tenant_boundary_override_enabled != null &&
-        body.tenant_boundary_override_enabled !== employee.tenant_boundary_override_enabled
-      ) {
+      if (overrideOff) {
         await writeAuditEntry(tx, context, {
           action: AUDIT_ACTIONS.TENANT_BOUNDARY_OVERRIDE_CHANGED,
           entityType: 'employees',
           entityId: employee.id,
           siteId: null,
-          previousValue: {
-            tenant_boundary_override_enabled: employee.tenant_boundary_override_enabled,
-          },
-          newValue: {
-            tenant_boundary_override_enabled: body.tenant_boundary_override_enabled,
-          },
+          previousValue: { tenant_boundary_override_enabled: true },
+          newValue: { tenant_boundary_override_enabled: false },
         });
       }
 

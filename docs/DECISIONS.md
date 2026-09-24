@@ -1034,6 +1034,38 @@ until the day its successor took effect.
 
 ---
 
+## 35. The "גישת-על חריגה" switch is removed: it opened nothing
+
+| | |
+|---|---|
+| **Type** | TECHNICAL |
+| **Recorded** | 2026-09-24 |
+| **Source** | Owner instruction, 2026-09-24: "do what's right; if it opens nothing, better to remove it than keep a switch that lies in the log" |
+
+**What it did.** `employees.tenant_boundary_override_enabled` (Doc 2 §19.18)
+was built for a multi-tenant system. The table allows it only on
+`owner_admin`, and `owner_admin` already reads every site
+(`auth_can_read_site`), so turning it on opened no screen and no row. What it
+did change was the log: every entry written by somebody holding it was marked
+`tenant_boundary_override_used`, claiming an override that never happened.
+
+**Decision.** Removed from use, not from the schema. The API refuses to turn it
+on (422, for anybody); turning off a flag set before is still accepted and
+logged, and a demotion turns it off instead of failing. New audit entries are
+never marked. The switch and its explanation are gone from the employees
+screens (web and phone), and the "override only" filter and column from the
+audit screens. The column, the RLS helper and the API's `override_used` filter
+stay, so nothing written before is lost; on Staging no employee held it and no
+entry was ever marked (checked 2026-09-24).
+
+**Left as it is, deliberately.** The row "Super-admin tenant-boundary override"
+in PERMISSION_MATRIX.md and the helper in `auth_can_read_site`: the owner's
+instruction forbids touching the matrix or RLS in this round, and with the
+flag impossible to set neither grants anything. Removing them is a separate
+decision for the owner.
+
+---
+
 ## Standing technical decisions
 
 These predate the post-freeze list and are load-bearing. Changing one is a

@@ -99,8 +99,12 @@ export async function writeAuditEntry(
   const employeeId = context.actor.kind === 'employee' ? context.actor.employeeId : null;
   const customerUserId =
     context.actor.kind === 'customer_user' ? context.actor.customerUserId : null;
-  const overrideUsed =
-    context.actor.kind === 'employee' && context.actor.tenantBoundaryOverrideEnabled;
+  // The tenant-boundary override was removed (owner decision, 2026-09-24,
+  // DECISIONS.md section 35): it opened nothing, since only management could
+  // carry it and management already sees the whole tenant, so marking an entry
+  // "made with the override" said something untrue. New entries are never
+  // marked; the column stays for the entries written before.
+  const overrideUsed = false;
 
   await sql.query(
     `insert into public.audit_log
