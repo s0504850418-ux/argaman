@@ -326,7 +326,10 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
         />
       </Section>
 
-      <Section title="היסטוריית המסלולים" description="כל גרסה נשמרת; מסלול לעולם אינו נדרס.">
+      <Section
+        title="היסטוריית המסלולים"
+        description="כל שינוי נשמר כגרסה חדשה; הגרסאות הקודמות נשארות כאן לעיון."
+      >
         <DataTable
           columns={historyColumns}
           rows={plan.history}

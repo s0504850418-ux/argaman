@@ -215,7 +215,6 @@ export default async function TicketPage({
               }
             />
             <Field label="נפתחה" value={formatInstant(ticket.created_at)} />
-            <Field label="גרסה" value={String(ticket.version)} />
             {ticket.incomplete_reason !== null && (
               <Field label="סיבת אי-השלמה" value={ticket.incomplete_reason} />
             )}
@@ -240,7 +239,7 @@ export default async function TicketPage({
           <div className="grid gap-3 lg:grid-cols-2">
             <FormCard
               title="שינוי סטטוס"
-              description="המעברים המותרים נאכפים בשרת. סטטוס שאינו חוקי יידחה עם הסבר."
+              description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
               action={changeStatus}
             >
               <HiddenField name="ticket_id" value={ticket.id} />
@@ -276,7 +275,7 @@ export default async function TicketPage({
             {visit !== null && technicians.length > 0 && (
               <FormCard
                 title={`שיבוץ טכנאים לביקור ב־${formatDateLong(visit.scheduled_date)}`}
-                description="הרשימה נשלחת במלואה: טכנאי שלא סומן יוסר מהביקור."
+                description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
                 action={assign}
               >
                 <HiddenField name="ticket_id" value={ticket.id} />
@@ -295,7 +294,7 @@ export default async function TicketPage({
 
             <FormCard
               title="ביטול הקריאה"
-              description="חלון הביטול ותנאיו נאכפים בשרת."
+              description="אם אי אפשר לבטל את הקריאה, תופיע הודעה שמסבירה למה."
               action={cancel}
             >
               <HiddenField name="ticket_id" value={ticket.id} />

@@ -143,7 +143,6 @@ function SosBody({
         <Row label="הוסלמה" value={formatInstant(call.escalated_at)} />
         <Row label="נסגרה" value={formatInstant(call.resolved_at)} />
         <Row label="פיצוי" value={call.compensation_due ? 'מזכה בפיצוי' : 'לא נדרש'} />
-        <Row label="גרסה" value={String(call.version)} />
         {call.description === null ? null : <Text style={styles.body}>{call.description}</Text>}
         <Text style={styles.hint}>לחיצה פותחת את כרטיס האתר.</Text>
       </Card>
@@ -229,7 +228,7 @@ function SosBody({
           title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
           description={
             call.assigned_employee_id === null
-              ? 'הקריאה נפתחה ללא טכנאי, כי באתר טרם היה ביקור. בחרו מי יוצא — המערכת אינה מנחשת.'
+              ? 'הקריאה נפתחה בלי טכנאי, כי באתר עוד לא היה ביקור. בחרו מי יוצא.'
               : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
           }
           action={assign}
@@ -281,7 +280,7 @@ function SosBody({
 
       <FormCard
         title="רישום הגעה"
-        description="שעת ההגעה נמדדת מול יעד שלוש השעות. אין צורך לציין שעה: היא נלקחת משעון השרת."
+        description="שעת ההגעה נרשמת אוטומטית ברגע הלחיצה, ונמדדת מול יעד שלוש השעות."
         action={arrived}
         submitLabel="הגעתי לאתר"
         onSubmit={() => {
@@ -316,7 +315,7 @@ function SosBody({
 
       <FormCard
         title="שינוי סטטוס"
-        description="המעברים המותרים נאכפים בשרת."
+        description="אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
         action={status}
         submitLabel="עדכון"
         onSubmit={() => {

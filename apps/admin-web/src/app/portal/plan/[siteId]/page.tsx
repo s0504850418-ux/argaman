@@ -136,7 +136,7 @@ export default async function PortalPlanPage({ params }: { params: Promise<{ sit
         <Section>
           <Note>
             שינוי מסלול הוא שדרוג בלבד ובהודעה מראש, והקפאה נקבעת מול המשרד. שתי הפעולות נרשמות
-            כגרסה חדשה, כך שחיוב שכבר הונפק אינו משתנה למפרע.
+            כגרסה חדשה; חיוב שכבר יצא לא ישתנה.
           </Note>
         </Section>
       </>

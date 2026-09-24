@@ -307,7 +307,7 @@ export default async function PlanPage({
               )}
               <FormCard
                 title="גרסת מסלול חדשה — ידנית"
-                description="שדרוג בלבד, עם הודעה מראש. הכללים נאכפים בשרת, והביקורים העתידיים של הגרסה המוחלפת נכתבים מחדש."
+                description="אפשר רק לשדרג, ובהודעה של 30 יום מראש. מהתאריך שבחרתם ייקבעו הביקורים מחדש לפי המסלול החדש."
                 action={change}
               >
                 <HiddenField name="site_id" value={siteId} />
@@ -365,7 +365,7 @@ export default async function PlanPage({
 
               <FormCard
                 title="הקפאת המסלול"
-                description="השאירו את המחיר ריק כדי לקחת את ברירת המחדל שהשרת מחשב מהמחיר הנוכחי. אין לחשב אותה כאן."
+                description="השאירו את המחיר ריק — יחושב חצי מהמחיר הנוכחי. אם סוכם מחיר אחר, כתבו אותו."
                 action={freeze}
               >
                 <HiddenField name="site_id" value={siteId} />
@@ -373,13 +373,13 @@ export default async function PlanPage({
                 <TextField
                   name="monthly_price"
                   label="מחיר חודשי בהקפאה"
-                  hint="ריק = ברירת המחדל שהשרת קובע"
+                  hint="ריק = חצי מהמחיר הנוכחי"
                 />
                 <TextField
                   name="min_visits_guaranteed"
                   label="מינימום ביקורים בהקפאה"
                   type="number"
-                  hint="ריק = ברירת המחדל"
+                  hint="ריק = 2 ביקורים בחודש"
                 />
                 <TextAreaField name="change_reason" label="סיבת ההקפאה" rows={2} />
                 <SubmitButton label="הקפאה" />
@@ -388,7 +388,10 @@ export default async function PlanPage({
           </Section>
         )}
 
-        <Section title="היסטוריית המסלולים" description="כל גרסה נשמרת; מסלול לעולם אינו נדרס.">
+        <Section
+          title="היסטוריית המסלולים"
+          description="כל שינוי נשמר כגרסה חדשה; הגרסאות הקודמות נשארות כאן לעיון."
+        >
           <DataTable
             columns={historyColumns}
             rows={plan.history}

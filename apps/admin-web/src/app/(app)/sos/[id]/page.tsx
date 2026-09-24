@@ -301,7 +301,6 @@ export default async function SosDetailPage({
                 call.compensation_due ? <Badge label="מזכה בפיצוי" tone="warning" /> : 'לא נדרש'
               }
             />
-            <Field label="גרסה" value={String(call.version)} />
             <Field
               label="האתר"
               value={<RowLink href={`/customers/${call.site_id}`} label="כרטיס האתר" />}
@@ -371,7 +370,7 @@ export default async function SosDetailPage({
                 title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
                 description={
                   call.assigned_employee_id === null
-                    ? 'הקריאה נפתחה ללא טכנאי, כי באתר טרם היה ביקור. בחרו מי יוצא — המערכת אינה מנחשת.'
+                    ? 'הקריאה נפתחה בלי טכנאי, כי באתר עוד לא היה ביקור. בחרו מי יוצא.'
                     : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
                 }
                 action={assign}
@@ -407,7 +406,7 @@ export default async function SosDetailPage({
 
             <FormCard
               title="רישום הגעה"
-              description="שעת ההגעה נמדדת מול יעד שלוש השעות. אין צורך לציין שעה: היא נלקחת משעון השרת."
+              description="שעת ההגעה נרשמת אוטומטית ברגע הלחיצה, ונמדדת מול יעד שלוש השעות."
               action={markArrived}
             >
               <HiddenField name="sos_id" value={call.id} />
@@ -422,7 +421,7 @@ export default async function SosDetailPage({
 
             <FormCard
               title="שינוי סטטוס"
-              description="המעברים המותרים נאכפים בשרת."
+              description="אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
               action={changeStatus}
             >
               <HiddenField name="sos_id" value={call.id} />

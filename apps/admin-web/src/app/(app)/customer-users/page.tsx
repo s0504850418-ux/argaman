@@ -215,7 +215,7 @@ export default async function CustomerUsersPage({
                 <HiddenField name="site_access_present" value="1" />
                 <div className="space-y-1">
                   <span className="block text-xs text-neutral-500 dark:text-neutral-400">
-                    אתרים מותרים — הרשימה נשלחת במלואה
+                    אתרים מותרים — סמנו את כל האתרים שהמשתמש יראה
                   </span>
                   {customerSites.map((site) => (
                     <label key={site.id} className="flex items-center gap-2 text-sm">

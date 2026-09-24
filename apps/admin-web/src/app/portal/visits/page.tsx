@@ -60,9 +60,7 @@ export default async function PortalVisitsPage() {
       />
 
       <Section>
-        <Note>
-          לשינוי מועד או לביטול ביקור פנו למשרד. ביקור שבוטל מוצע לאתר אחר, ולכן אינו נמחק מכאן.
-        </Note>
+        <Note>לשינוי מועד או לביטול ביקור פנו למשרד.</Note>
       </Section>
     </>
   );

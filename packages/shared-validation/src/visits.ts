@@ -59,6 +59,8 @@ export const cancelVisitSchema = z.object({
 
 export const updateVisitStatusSchema = z.object({
   status: z.enum(VISIT_STATUSES),
+  /** Why, when the new status is `cancelled`. Saved on the visit and in the audit log. */
+  reason: optionalText(2000),
   expected_version: z.number().int().positive().nullish(),
   client_change_id: clientChangeIdSchema.nullish(),
 });

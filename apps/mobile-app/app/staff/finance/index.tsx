@@ -247,7 +247,7 @@ function BillingRunCard({ onDone }: { onDone: () => void }) {
       <SectionTitle>הרצת חיובים</SectionTitle>
       <FormCard
         title="הנפקת חיובים לחודש"
-        description="ברירת המחדל היא החודש שבמהלכו אנחנו נמצאים, לפי שעון השרת. אפשר להריץ שוב: מקור שכבר חויב מדווח ככזה ואינו מחויב פעמיים."
+        description="אם לא בוחרים חודש — החודש הנוכחי. אפשר להריץ שוב בלי חשש: מה שכבר חויב לא יחויב פעמיים."
         action={action}
         submitLabel="הרצת חיובים"
         onSubmit={run}

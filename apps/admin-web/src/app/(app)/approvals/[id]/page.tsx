@@ -185,7 +185,6 @@ export default async function OveragePage({
             <Field label="המשך חירום" value={overage.emergency_proceed ? 'כן' : 'לא'} />
             <Field label="דווחה" value={formatInstant(overage.created_at)} />
             <Field label="סקירת הנהלה" value={formatInstant(overage.management_reviewed_at)} />
-            <Field label="גרסה" value={String(overage.version)} />
             <Field label="השלב הבא" value={overageNextStep(overage)} />
             <Field
               label="האתר"

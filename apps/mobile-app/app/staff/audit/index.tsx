@@ -98,8 +98,7 @@ function AuditLog() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>
-        רישום בלתי הפיך של פעולות קריטיות. אין כאן עריכה ואין מחיקה — הטבלה אוסרת אותן ברמת בסיס
-        הנתונים.
+        רישום של פעולות חשובות: מי עשה מה ומתי. אי אפשר לערוך או למחוק רישום.
       </Text>
 
       <Picker

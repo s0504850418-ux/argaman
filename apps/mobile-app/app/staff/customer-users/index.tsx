@@ -199,7 +199,7 @@ function CustomerUserCard({
 
         {isSiteEmployee ? (
           <>
-            <Text style={styles.fieldLabel}>אתרים מותרים — הרשימה נשלחת במלואה</Text>
+            <Text style={styles.fieldLabel}>אתרים מותרים — סמנו את כל האתרים שהמשתמש יראה</Text>
             <FilterRow>
               {customerSites.map((site) => (
                 <Chip

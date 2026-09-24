@@ -186,7 +186,10 @@ function PlanBody({
       />
       <FreezeForm siteId={site.id} action={freeze} onDone={reload} />
 
-      <Heading title="היסטוריית המסלולים" description="כל גרסה נשמרת; מסלול לעולם אינו נדרס." />
+      <Heading
+        title="היסטוריית המסלולים"
+        description="כל שינוי נשמר כגרסה חדשה; הגרסאות הקודמות נשארות כאן לעיון."
+      />
       {plan.history.length === 0 ? (
         <Empty label="לא נרשמו גרסאות מסלול." />
       ) : (
@@ -282,7 +285,7 @@ function ChangeForm({
   return (
     <FormCard
       title="גרסת מסלול חדשה"
-      description="שדרוג בלבד, עם הודעה מראש. הכללים נאכפים בשרת, והביקורים העתידיים של הגרסה המוחלפת נכתבים מחדש."
+      description="אפשר רק לשדרג, ובהודעה של 30 יום מראש. מהתאריך שבחרתם ייקבעו הביקורים מחדש לפי המסלול החדש."
       action={action}
       submitLabel="החלת המסלול"
       onSubmit={submit}
@@ -424,7 +427,7 @@ function FreezeForm({
   return (
     <FormCard
       title="הקפאת המסלול"
-      description="השאירו את המחיר ריק כדי לקחת את ברירת המחדל שהשרת מחשב מהמחיר הנוכחי. אין לחשב אותה כאן."
+      description="השאירו את המחיר ריק — יחושב חצי מהמחיר הנוכחי. אם סוכם מחיר אחר, כתבו אותו."
       action={action}
       submitLabel="הקפאה"
       onSubmit={submit}
@@ -437,14 +440,14 @@ function FreezeForm({
         editable={!action.busy}
       />
       <Field
-        label="מחיר חודשי בהקפאה (ריק = ברירת המחדל שהשרת קובע)"
+        label="מחיר חודשי בהקפאה (ריק = חצי מהמחיר הנוכחי)"
         value={price}
         onChangeText={setPrice}
         keyboardType="decimal-pad"
         editable={!action.busy}
       />
       <Field
-        label="מינימום ביקורים בהקפאה (ריק = ברירת המחדל)"
+        label="מינימום ביקורים בהקפאה (ריק = 2 ביקורים בחודש)"
         value={minVisits}
         onChangeText={setMinVisits}
         keyboardType="number-pad"

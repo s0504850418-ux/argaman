@@ -120,8 +120,7 @@ export default async function FinancePage({
         <PageHeader title="כספים" />
         <Card>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            מסכי הכספים פתוחים להנהלה בלבד. כל נתון כספי — חיובים, תשלומים, זיכויים והוצאות — מוגבל
-            להנהלה גם בשרת וגם בבסיס הנתונים.
+            מסכי הכספים — חיובים, תשלומים, זיכויים והוצאות — פתוחים להנהלה בלבד.
           </p>
         </Card>
       </>
@@ -325,7 +324,7 @@ export default async function FinancePage({
       <Section title="הרצת חיובים">
         <FormCard
           title="הנפקת חיובים לחודש"
-          description="ברירת המחדל היא החודש שבמהלכו אנחנו נמצאים, לפי שעון השרת. אפשר להריץ שוב: מקור שכבר חויב מדווח ככזה ואינו מחויב פעמיים."
+          description="אם לא בוחרים חודש — החודש הנוכחי. אפשר להריץ שוב בלי חשש: מה שכבר חויב לא יחויב פעמיים."
           action={bill}
         >
           <input type="hidden" name="back" value={here} />

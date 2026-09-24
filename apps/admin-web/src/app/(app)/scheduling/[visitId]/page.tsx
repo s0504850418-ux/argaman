@@ -45,7 +45,7 @@ import { RaiseOverageForm } from '@/components/raise-overage-form';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDateLong, formatInstant, formatMinutes, formatTime } from '@/lib/format';
+import { formatDateLong, formatInstant, formatMinutes, formatTime, orDash } from '@/lib/format';
 import {
   multiField,
   optionalTextField,
@@ -255,8 +255,13 @@ export default async function VisitPage({
             <Field label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
             <Field label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
             <Field label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
-            <Field label="גרסה" value={String(visit.version)} />
             <Field label="כל הקריאות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
+            {visit.status === 'cancelled' && (
+              <>
+                <Field label="בוטל" value={formatInstant(visit.cancelled_at ?? null)} />
+                <Field label="סיבת הביטול" value={orDash(visit.cancelled_reason ?? null)} />
+              </>
+            )}
             <Field
               label="האתר"
               value={<RowLink href={`/customers/${visit.site_id}`} label="כרטיס האתר" />}
@@ -290,7 +295,7 @@ export default async function VisitPage({
             {mayDispatch && technicians.length > 0 && (
               <FormCard
                 title="שיבוץ טכנאים"
-                description="הרשימה נשלחת במלואה: טכנאי שלא סומן יוסר מהביקור."
+                description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
                 action={assign}
               >
                 <HiddenField name="visit_id" value={visit.id} />
@@ -308,7 +313,7 @@ export default async function VisitPage({
 
             <FormCard
               title="שינוי סטטוס הביקור"
-              description="המעברים המותרים נאכפים בשרת; סטטוס שאינו חוקי יידחה עם הסבר."
+              description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
               action={changeStatus}
             >
               <HiddenField name="visit_id" value={visit.id} />
@@ -329,7 +334,7 @@ export default async function VisitPage({
             {mayCancel && (
               <FormCard
                 title="ביטול הביקור"
-                description="כלל שבעת הימים ותנאי הביטול נאכפים בשרת. הסיבה נרשמת לצורך התיעוד במסך זה בלבד — היא אינה נשמרת בביקור."
+                description="המשרד יכול לבטל ביקור בכל עת. הסיבה נשמרת בביקור ומופיעה בו וביומן הפעולות; הלקוח רואה שהביקור בוטל, לא את הסיבה."
                 action={cancel}
               >
                 <HiddenField name="visit_id" value={visit.id} />

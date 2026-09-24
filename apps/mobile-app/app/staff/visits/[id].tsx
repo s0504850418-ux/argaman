@@ -38,7 +38,7 @@ import type { VisitStatus } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
-import { optional, useAction } from '@/lib/staff';
+import { optional, orDash, useAction } from '@/lib/staff';
 
 /**
  * One visit: the work on it, who is going, and the checklists filled in
@@ -124,7 +124,7 @@ function VisitBody({
   };
 
   const confirmCancel = () => {
-    Alert.alert('ביטול הביקור', 'לבטל את הביקור? כלל שבעת הימים ותנאי הביטול נאכפים בשרת.', [
+    Alert.alert('ביטול הביקור', 'לבטל את הביקור? הביטול נשמר יחד עם הסיבה.', [
       { text: 'חזרה', style: 'cancel' },
       {
         text: 'ביטול הביקור',
@@ -152,8 +152,13 @@ function VisitBody({
         <Row label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
         <Row label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
         <Row label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
-        <Row label="גרסה" value={String(visit.version)} />
         <Row label="כל הקריאות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
+        {visit.status === 'cancelled' ? (
+          <>
+            <Row label="בוטל" value={formatInstant(visit.cancelled_at ?? null)} />
+            <Row label="סיבת הביטול" value={orDash(visit.cancelled_reason ?? null)} />
+          </>
+        ) : null}
         <Text style={styles.hint}>לחיצה פותחת את כרטיס האתר.</Text>
       </Card>
 
@@ -188,7 +193,6 @@ function VisitBody({
               label="הושלמה"
               value={instance.completed_at === null ? 'טרם' : formatInstant(instance.completed_at)}
             />
-            <Row label="גרסה" value={String(instance.version)} />
             <Row label="נפתחה" value={formatInstant(instance.created_at)} />
           </Card>
         ))
@@ -201,7 +205,7 @@ function VisitBody({
       ) : (
         <FormCard
           title="שיבוץ טכנאים"
-          description="הרשימה נשלחת במלואה: טכנאי שלא סומן יוסר מהביקור."
+          description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
           action={assign}
           submitLabel="שיבוץ"
           onSubmit={submitAssign}
@@ -229,7 +233,7 @@ function VisitBody({
 
       <FormCard
         title="שינוי סטטוס הביקור"
-        description="המעברים המותרים נאכפים בשרת; סטטוס שאינו חוקי יידחה עם הסבר."
+        description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
         action={status}
         submitLabel="עדכון"
         onSubmit={submitStatus}
@@ -250,7 +254,7 @@ function VisitBody({
 
       <FormCard
         title="ביטול הביקור"
-        description="כלל שבעת הימים ותנאי הביטול נאכפים בשרת. הסיבה אינה נשמרת בביקור."
+        description="המשרד יכול לבטל ביקור בכל עת. הסיבה נשמרת בביקור ומופיעה בו וביומן הפעולות; הלקוח רואה שהביקור בוטל, לא את הסיבה."
         action={cancel}
         submitLabel="ביטול הביקור"
         onSubmit={confirmCancel}

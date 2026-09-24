@@ -165,9 +165,9 @@ export async function confirmTicketAttachment(
  *
  * A thin alias for the status route: the server delegates it to the same
  * handler with `cancelled`, so the cancellation window and the role rules in
- * STATE_MACHINES.md §2 are enforced in exactly one place. The reason is
- * accepted by the schema and not persisted anywhere, so a screen should not
- * promise the customer it was recorded.
+ * STATE_MACHINES.md §2 are enforced in exactly one place. The reason is saved
+ * on the visit (`cancelled_reason`) and in the audit entry since 2026-09-24,
+ * and staff see it on the visit; a customer does not.
  */
 export async function cancelVisit(
   client: ApiClient,
@@ -248,6 +248,9 @@ export async function getTechnicianDay(
 export interface VisitDetail extends DayVisit {
   /** Every ticket on the visit has reached done, incomplete or cancelled. */
   all_tickets_terminal: boolean;
+  /** Staff only: when and why the visit was cancelled (saved since 2026-09-24). */
+  cancelled_at?: string | null;
+  cancelled_reason?: string | null;
 }
 
 export async function getVisit(

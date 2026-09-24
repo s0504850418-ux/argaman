@@ -43,7 +43,7 @@ export function RaiseOverageForm({
         label="עלות מוערכת (₪, לפני מע״מ)"
         required
         placeholder="300.00"
-        hint="הסכום שיוצג ללקוח לאישור. אינו מחושב אוטומטית."
+        hint="הסכום שהלקוח יתבקש לאשר."
       />
       <TextAreaField name="reason" label="סיבת החריגה" required rows={3} />
       <CheckboxField

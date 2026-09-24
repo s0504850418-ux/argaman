@@ -51,6 +51,8 @@ interface VisitListRow {
   version: number;
   actual_start_at: Date | null;
   actual_end_at: Date | null;
+  cancelled_at?: Date | null;
+  cancelled_reason?: string | null;
 }
 
 interface DayTicketRow {
@@ -264,7 +266,8 @@ export const getVisitRoute: RouteDefinition<never, never> = {
     const rows = await database.query<VisitListRow>(
       `select v.id, v.site_id, s.name as site_name, s.address as site_address,
               v.scheduled_date, v.scheduled_start_time, v.planned_duration_minutes,
-              v.status::text as status, v.version, v.actual_start_at, v.actual_end_at
+              v.status::text as status, v.version, v.actual_start_at, v.actual_end_at,
+              v.cancelled_at, v.cancelled_reason
          from public.visits v
          join public.sites s on s.id = v.site_id
         where v.id = $1`,
@@ -278,6 +281,14 @@ export const getVisitRoute: RouteDefinition<never, never> = {
       body: success(
         {
           ...serialiseVisit(rows[0]!),
+          // When and why it was cancelled — for staff. A customer sees the
+          // visit was cancelled, not the office's reason.
+          ...(context.actor.kind === 'employee'
+            ? {
+                cancelled_at: rows[0]!.cancelled_at?.toISOString() ?? null,
+                cancelled_reason: rows[0]!.cancelled_reason ?? null,
+              }
+            : {}),
           all_tickets_terminal: visit.all_tickets_terminal,
           tickets: tickets.map(serialiseDayTicket),
         },
@@ -455,14 +466,22 @@ export const updateVisitStatusRoute: RouteDefinition<UpdateVisitStatusInput, nev
                   else actual_start_at
                 end,
                 actual_end_at = case when $2::text = 'completed' then now() else actual_end_at end,
-                cancelled_at = case when $2::text = 'cancelled' then now() else cancelled_at end
+                cancelled_at = case when $2::text = 'cancelled' then now() else cancelled_at end,
+                -- The reason the office gave. It used to be accepted and
+                -- thrown away (F-02, 2026-09-24); it is kept now.
+                cancelled_reason = case when $2::text = 'cancelled' then $4 else cancelled_reason end
           where id = $1
             and deleted_at is null
             and ($3::int is null or version = $3::int)
           returning id, site_id, site_plan_id, scheduled_date, scheduled_start_time,
                     planned_duration_minutes, status, version, actual_start_at, actual_end_at,
                     true as all_tickets_terminal`,
-        [visit.id, body.status, body.expected_version ?? null],
+        [
+          visit.id,
+          body.status,
+          body.expected_version ?? null,
+          body.status === 'cancelled' ? (body.reason ?? null) : null,
+        ],
       );
 
       const row = rows[0];
@@ -493,7 +512,10 @@ export const updateVisitStatusRoute: RouteDefinition<UpdateVisitStatusInput, nev
         entityId: visit.id,
         siteId: asBranded<SiteId>(visit.site_id),
         previousValue: { status: visit.status },
-        newValue: { status: body.status },
+        newValue:
+          body.status === 'cancelled'
+            ? { status: body.status, reason: body.reason ?? null }
+            : { status: body.status },
       });
 
       await recordBusinessEvent(tx, {
@@ -532,6 +554,7 @@ export const cancelVisitRoute: RouteDefinition<z.infer<typeof cancelVisitSchema>
       ...args,
       body: {
         status: 'cancelled',
+        reason: args.body.reason ?? null,
         expected_version: null,
         client_change_id: args.body.client_change_id ?? null,
       },

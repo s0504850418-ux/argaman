@@ -88,7 +88,7 @@ function ConvertBody({ lead, sites }: { lead: LeadDetail; sites: SiteSummary[] }
         <Text style={styles.heading}>המרה ללקוח · {lead.business_name}</Text>
         <Blocked
           title="הליד הזה כבר הומר ללקוח"
-          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. המרה חוזרת לא תיצור לקוח או אתר נוספים — היא תחזיר את אותם רשומות.`}
+          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. לחיצה חוזרת לא תיצור לקוח או אתר נוספים.`}
         />
         <Heading title="הרשומות שנוצרו" />
         <Button

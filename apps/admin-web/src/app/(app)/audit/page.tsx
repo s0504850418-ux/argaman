@@ -169,7 +169,7 @@ export default async function AuditPage({
     <>
       <PageHeader
         title="יומן פעולות"
-        description="רישום בלתי הפיך של פעולות קריטיות. אין כאן עריכה ואין מחיקה — הטבלה אוסרת אותן ברמת בסיס הנתונים."
+        description="רישום של פעולות חשובות: מי עשה מה ומתי. אי אפשר לערוך או למחוק רישום."
       />
 
       <form className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

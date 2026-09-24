@@ -149,7 +149,7 @@ function TicketBody({
   };
 
   const confirmCancel = () => {
-    Alert.alert('ביטול הקריאה', 'לבטל את הקריאה? חלון הביטול ותנאיו נאכפים בשרת.', [
+    Alert.alert('ביטול הקריאה', 'לבטל את הקריאה?', [
       { text: 'חזרה', style: 'cancel' },
       {
         text: 'ביטול הקריאה',
@@ -175,7 +175,6 @@ function TicketBody({
         <Row label="אתר" value={site === null ? '—' : siteLabel(site)} />
         <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
         <Row label="נפתחה" value={formatInstant(ticket.created_at)} />
-        <Row label="גרסה" value={String(ticket.version)} />
         {ticket.incomplete_reason === null ? null : (
           <Row label="סיבת אי-השלמה" value={ticket.incomplete_reason} />
         )}
@@ -220,7 +219,7 @@ function TicketBody({
 
       <FormCard
         title="שינוי סטטוס"
-        description="המעברים המותרים נאכפים בשרת. סטטוס שאינו חוקי יידחה עם הסבר."
+        description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
         action={status}
         submitLabel="עדכון"
         onSubmit={submitStatus}
@@ -263,7 +262,7 @@ function TicketBody({
       ) : (
         <FormCard
           title={`שיבוץ טכנאים לביקור ב־${formatIsoDateLong(visit.scheduled_date)}`}
-          description="הרשימה נשלחת במלואה: טכנאי שלא סומן יוסר מהביקור."
+          description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
           action={assign}
           submitLabel="שיבוץ"
           onSubmit={submitAssign}
@@ -291,7 +290,7 @@ function TicketBody({
 
       <FormCard
         title="ביטול הקריאה"
-        description="חלון הביטול ותנאיו נאכפים בשרת."
+        description="אם אי אפשר לבטל את הקריאה, תופיע הודעה שמסבירה למה."
         action={cancel}
         submitLabel="ביטול הקריאה"
         onSubmit={confirmCancel}

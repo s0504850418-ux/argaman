@@ -226,7 +226,7 @@ export default function FieldSosScreen() {
       {actions.arrived.offered ? (
         <Button
           label={busy ? 'מעדכן…' : 'הגעתי לאתר'}
-          onPress={() => act('ההגעה נרשמה לפי שעון השרת.', () => markSosArrived(api, sos.id))}
+          onPress={() => act('ההגעה נרשמה.', () => markSosArrived(api, sos.id))}
           disabled={disabled}
         />
       ) : null}

@@ -102,7 +102,6 @@ function OverageBody({
         <Row label="המשך חירום" value={overage.emergency_proceed ? 'כן' : 'לא'} />
         <Row label="דווחה" value={formatInstant(overage.created_at)} />
         <Row label="סקירת הנהלה" value={formatInstant(overage.management_reviewed_at)} />
-        <Row label="גרסה" value={String(overage.version)} />
         <Row label="השלב הבא" value={overageNextStep(overage)} />
         <Text style={styles.hint}>
           הסכום הוא הערכת הטכנאי כפי שהוצגה ללקוח. המערכת אינה מחשבת אותו מחדש ואינה מחזיקה תעריף

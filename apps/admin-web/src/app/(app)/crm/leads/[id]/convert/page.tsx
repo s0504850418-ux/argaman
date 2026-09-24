@@ -117,7 +117,7 @@ export default async function ConvertLeadPage({
         />
         <BlockedNotice
           title="הליד הזה כבר הומר ללקוח"
-          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. המרה חוזרת לא תיצור לקוח או אתר נוספים — היא תחזיר את אותם רשומות.`}
+          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. לחיצה חוזרת לא תיצור לקוח או אתר נוספים.`}
         />
         <Section title="הרשומות שנוצרו">
           <Card>

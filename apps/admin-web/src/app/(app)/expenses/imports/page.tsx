@@ -178,8 +178,8 @@ export default async function ImportsPage({
         >
           <h2 className="text-sm font-semibold">קובץ הוצאות</h2>
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            הקובץ חייב לכלול עמודות של קטגוריה, תאריך וסכום. תאריך נקרא בתבנית ISO (YYYY-MM-DD) או
-            כתאריך של אקסל; תאריך עם לוכסנים נדחה כדי שלא ייקרא הפוך.
+            הקובץ חייב לכלול עמודות של קטגוריה, תאריך וסכום. התאריך יכול להיות תאריך רגיל של אקסל,
+            או בכתב 2026-09-24. תאריך עם לוכסנים (24/09/2026) יידחה, כדי שלא יתבלבלו יום וחודש.
           </p>
 
           <label className="block text-sm">
