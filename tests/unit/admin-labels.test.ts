@@ -13,6 +13,7 @@ import {
 
 import {
   AUDIT_ACTION_LABELS,
+  AUDIT_ENTITY_LABELS,
   ERROR_LABELS,
   EVENT_TYPE_LABELS,
   EXPENSE_SOURCE_LABELS,
@@ -104,5 +105,29 @@ describe('refusals', () => {
     // was met, not that something went wrong.
     expect(ERROR_LABELS['QUOTE_REQUIRES_MANAGEMENT_APPROVAL']).toContain('אישור הנהלה');
     expect(ERROR_LABELS['PARTIAL_PAYMENT_NOT_SUPPORTED']).toContain('תשלום חלקי');
+  });
+});
+
+describe('the audit log names every kind of record it holds', () => {
+  it('has a Hebrew label for every entityType the server writes', async () => {
+    const { readdir, readFile } = await import('node:fs/promises');
+    const path = await import('node:path');
+    const root = path.resolve(import.meta.dirname, '../../packages/server-core/src');
+    const written = new Set<string>();
+    const walk = async (dir: string): Promise<void> => {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) await walk(full);
+        else if (entry.name.endsWith('.ts')) {
+          for (const match of (await readFile(full, 'utf8')).matchAll(/entityType: '([a-z_]+)'/g)) {
+            written.add(match[1]!);
+          }
+        }
+      }
+    };
+    await walk(root);
+
+    expect(written.size).toBeGreaterThan(10);
+    expect([...written].filter((type) => AUDIT_ENTITY_LABELS[type] === undefined)).toEqual([]);
   });
 });

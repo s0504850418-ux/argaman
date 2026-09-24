@@ -71,3 +71,30 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
   'sos.assigned': 'שיוך טכנאי לקריאת חירום',
 };
+
+/**
+ * The kinds of record the audit log names, in words (owner instruction 7ז,
+ * 2026-09-24). Every `entityType` the server writes; the web holds the same
+ * list, and a test holds it to the server.
+ */
+export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
+  sites: 'אתר',
+  customers: 'לקוח',
+  site_plans: 'מסלול של אתר',
+  plan_templates: 'מסלול במחירון',
+  visits: 'ביקור',
+  tickets: 'קריאה',
+  sos_requests: 'קריאת חירום',
+  time_overages: 'חריגת זמן',
+  quotes: 'הצעת מחיר',
+  leads: 'ליד',
+  lead_import_runs: 'ייבוא לידים',
+  charges: 'חיוב',
+  credit_notes: 'זיכוי',
+  expenses: 'הוצאה',
+  excel_import_batches: 'ייבוא הוצאות',
+  employees: 'עובד',
+  customer_users: 'משתמש לקוח',
+  device_tokens: 'מכשיר',
+  offline_reconciliation_items: 'עבודה שלא סונכרנה',
+};

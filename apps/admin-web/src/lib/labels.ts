@@ -155,6 +155,33 @@ export const EXPENSE_SOURCE_LABELS: Readonly<Record<string, string>> = {
  * still display as its own action rather than blanking the row. Unknown
  * actions fall through to the raw value.
  */
+/**
+ * The kinds of record the audit log names, in words (owner instruction 7ז,
+ * 2026-09-24). Every `entityType` the server writes; a test holds the two
+ * lists together.
+ */
+export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
+  sites: 'אתר',
+  customers: 'לקוח',
+  site_plans: 'מסלול של אתר',
+  plan_templates: 'מסלול במחירון',
+  visits: 'ביקור',
+  tickets: 'קריאה',
+  sos_requests: 'קריאת חירום',
+  time_overages: 'חריגת זמן',
+  quotes: 'הצעת מחיר',
+  leads: 'ליד',
+  lead_import_runs: 'ייבוא לידים',
+  charges: 'חיוב',
+  credit_notes: 'זיכוי',
+  expenses: 'הוצאה',
+  excel_import_batches: 'ייבוא הוצאות',
+  employees: 'עובד',
+  customer_users: 'משתמש לקוח',
+  device_tokens: 'מכשיר',
+  offline_reconciliation_items: 'עבודה שלא סונכרנה',
+};
+
 export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'site.created': 'נוצר אתר',
   'site.updated': 'עודכן אתר',

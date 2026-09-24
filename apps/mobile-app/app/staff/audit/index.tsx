@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { listAuditLog } from '@argaman/api-client';
+import { listAuditLog, listEmployees } from '@argaman/api-client';
 import type { ListAuditParams } from '@argaman/api-client';
 import { isValidIsoDate } from '@argaman/business-rules';
 import {
@@ -13,13 +13,14 @@ import {
   Note,
   Row,
   formatInstant,
+  useAsync,
   useSession,
 } from '@argaman/mobile-core';
 import { labelFor } from '@argaman/shared-types';
 
 import { FilterRow, Heading, OwnerOnly, PagedList, Picker } from '@/components/staff-ui';
-import { AUDIT_ACTION_LABELS } from '@/lib/audit-labels';
-import { PAGE_LIMIT, optional, siteLabel, usePagedList, useSites } from '@/lib/staff';
+import { AUDIT_ACTION_LABELS, AUDIT_ENTITY_LABELS } from '@/lib/audit-labels';
+import { PAGE_LIMIT, siteLabel, usePagedList, useSites } from '@/lib/staff';
 
 /**
  * The audit trail, as the web's `/audit`.
@@ -38,11 +39,17 @@ import { PAGE_LIMIT, optional, siteLabel, usePagedList, useSites } from '@/lib/s
  *
  * The filters are the web's, sent as the same query. The site is chosen from
  * the site list rather than typed as a uuid — the same `site_id` parameter, on
- * a keyboard that has no clipboard of ids to hand.
+ * a keyboard that has no clipboard of ids to hand. The member of staff and the
+ * kind of record are chosen from lists too (owner instruction 7ז, 2026-09-24).
  */
 type AuditFilters = Omit<ListAuditParams, 'cursor' | 'limit'>;
 
 const ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+
+const ENTITY_OPTIONS = Object.entries(AUDIT_ENTITY_LABELS).map(([value, label]) => ({
   value,
   label,
 }));
@@ -58,12 +65,13 @@ export default function StaffAuditScreen() {
 function AuditLog() {
   const { api } = useSession();
   const sites = useSites(api);
+  const loadEmployees = useCallback(() => listEmployees(api), [api]);
+  const employees = useAsync(loadEmployees, [api]);
 
   const [action, setAction] = useState<string | null>(null);
-  const [entityType, setEntityType] = useState('');
-  const [entityId, setEntityId] = useState('');
+  const [entityType, setEntityType] = useState<string | null>(null);
   const [siteId, setSiteId] = useState<string | null>(null);
-  const [actorEmployeeId, setActorEmployeeId] = useState('');
+  const [actorEmployeeId, setActorEmployeeId] = useState<string | null>(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [override, setOverride] = useState(false);
@@ -77,10 +85,9 @@ function AuditLog() {
   const apply = () => {
     setApplied({
       action: action ?? undefined,
-      entity_type: optional(entityType) ?? undefined,
-      entity_id: optional(entityId) ?? undefined,
+      entity_type: entityType ?? undefined,
       site_id: siteId ?? undefined,
-      actor_employee_id: optional(actorEmployeeId) ?? undefined,
+      actor_employee_id: actorEmployeeId ?? undefined,
       from: isValidIsoDate(from) ? from : undefined,
       to: isValidIsoDate(to) ? to : undefined,
       // Sent only when asked for: the server coerces, and any value is true.
@@ -102,8 +109,13 @@ function AuditLog() {
         value={action}
         onChange={setAction}
       />
-      <Field label="סוג הישות (למשל tickets)" value={entityType} onChangeText={setEntityType} />
-      <Field label="מזהה הישות" value={entityId} onChangeText={setEntityId} />
+      <Picker
+        label="סוג הרשומה"
+        emptyLabel="כל הסוגים"
+        options={ENTITY_OPTIONS}
+        value={entityType}
+        onChange={setEntityType}
+      />
       <Picker
         label="אתר"
         emptyLabel="כל האתרים"
@@ -111,7 +123,16 @@ function AuditLog() {
         value={siteId}
         onChange={setSiteId}
       />
-      <Field label="מזהה עובד" value={actorEmployeeId} onChangeText={setActorEmployeeId} />
+      <Picker
+        label="עובד"
+        emptyLabel="כל העובדים"
+        options={(employees.data ?? []).map((employee) => ({
+          value: employee.id,
+          label: employee.full_name,
+        }))}
+        value={actorEmployeeId}
+        onChange={setActorEmployeeId}
+      />
       <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
       <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
       <FilterRow>
@@ -140,7 +161,7 @@ function AuditLog() {
               <Row label="מי" value={entry.actor_name ?? entry.actor_type ?? 'המערכת'} />
               <Row
                 label="על מה"
-                value={`${entry.entity_type}${entry.entity_id === null ? '' : ` · ${entry.entity_id.slice(0, 8)}`}`}
+                value={`${labelFor(AUDIT_ENTITY_LABELS, entry.entity_type)}${entry.entity_id === null ? '' : ` · ${entry.entity_id.slice(0, 8)}`}`}
               />
               <Row label="שינוי" value={changedKeys(entry.previous_value, entry.new_value)} />
               <Row
