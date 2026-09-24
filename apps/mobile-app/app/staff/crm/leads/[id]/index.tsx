@@ -818,8 +818,6 @@ const styles = StyleSheet.create({
 /** The outcome a call entry carries, in words. */
 function callOutcomeLabel(value: unknown): string {
   const outcome =
-    typeof value === 'object' && value !== null && 'outcome' in value
-      ? String((value).outcome)
-      : '';
+    typeof value === 'object' && value !== null && 'outcome' in value ? String(value.outcome) : '';
   return (LEAD_CALL_OUTCOME_LABELS as Readonly<Record<string, string>>)[outcome] ?? 'שיחה';
 }
