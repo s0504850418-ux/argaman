@@ -53,6 +53,11 @@ export const createCreditNoteSchema = z.object({
   related_charge_id: uuidSchema.nullish(),
   amount: moneySchema,
   reason: nonEmptyText(2000, 'סיבת הזיכוי'),
+  /**
+   * The owner's explicit approval of a credit larger than what is left of the
+   * charge it corrects (DECISIONS.md §31). Without it such a credit is refused.
+   */
+  exceeds_charge_approved: z.boolean().nullish(),
   client_change_id: clientChangeIdSchema.nullish(),
 });
 

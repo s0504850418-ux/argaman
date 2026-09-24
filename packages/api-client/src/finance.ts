@@ -54,6 +54,13 @@ export interface ChargeDetail extends ChargeSummary {
   /** At most one: a charge is settled in full or not at all. */
   payments: ChargePayment[];
   credit_notes: ChargeCreditNote[];
+  /**
+   * The credits against this charge, summed, and whether they are more than
+   * the charge's total with VAT (DECISIONS.md §31). Computed by the server so
+   * no screen adds money up. Optional for a server older than the fields.
+   */
+  credited_total?: string;
+  credits_exceed_charge?: boolean;
 }
 
 export interface SiteCharges {
@@ -128,6 +135,11 @@ export interface CreateCreditNoteBody {
   /** Money, as a decimal string, always positive: it is applied as a deduction. */
   amount: string;
   reason: string;
+  /**
+   * The owner's explicit approval of a credit larger than what is left of the
+   * charge (DECISIONS.md §31). Without it the API answers CREDIT_EXCEEDS_CHARGE.
+   */
+  exceeds_charge_approved?: boolean | null;
   client_change_id?: string | null;
 }
 

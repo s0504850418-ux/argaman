@@ -1,4 +1,11 @@
-import { isFullSettlement, outstandingBalance, settlementAmount } from '@argaman/business-rules';
+import {
+  creditCeiling,
+  isFullSettlement,
+  outstandingBalance,
+  settlementAmount,
+  sum,
+  toMoneyString,
+} from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { ChargeStatus, ChargeType, MoneyString, SiteId } from '@argaman/shared-types';
 import {
@@ -224,6 +231,15 @@ export const getSiteChargeRoute: RouteDefinition<never, never> = {
       [charge.id],
     );
 
+    // What is already credited, against the ceiling (DECISIONS.md section 31):
+    // a remainder below zero means the credits are larger than the charge.
+    const ceiling = creditCeiling({
+      charge: { amount: charge.amount, vatAmount: charge.vat_amount, status: charge.status },
+      alreadyCredited: credits.map((note) => note.amount),
+      proposed: '0',
+    });
+    const creditedTotal = toMoneyString(sum(credits.map((note) => note.amount)));
+
     return {
       status: 200,
       body: success(
@@ -240,6 +256,8 @@ export const getSiteChargeRoute: RouteDefinition<never, never> = {
             reason: note.reason,
             issued_at: toIsoString(note.issued_at),
           })),
+          credited_total: creditedTotal,
+          credits_exceed_charge: ceiling.remaining.startsWith('-'),
         },
         meta,
       ),
@@ -375,6 +393,7 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
       throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
     }
 
+    let exceedsCharge = false;
     if (body.related_charge_id != null) {
       const charge = await loadCharge(database, body.related_charge_id);
       if (charge.site_id !== siteId) {
@@ -383,6 +402,34 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
         throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'החיוב המשויך שייך לאתר אחר.', {
           field: 'related_charge_id',
         });
+      }
+
+      /*
+       * The ceiling (DECISIONS.md section 31): a credit is never larger than
+       * what is left of the charge it corrects. Beyond that only the owner
+       * approves, and says so explicitly; the approval is in the audit entry.
+       * Credit notes are owner_admin's alone under the matrix, so the approver
+       * is always the owner — the flag is the act of approving, not a role.
+       */
+      const credited = await database.query<{ amount: string }>(
+        `select amount::text as amount from public.credit_notes where related_charge_id = $1`,
+        [charge.id],
+      );
+      const ceiling = creditCeiling({
+        charge: { amount: charge.amount, vatAmount: charge.vat_amount, status: charge.status },
+        alreadyCredited: credited.map((row) => row.amount),
+        proposed: body.amount,
+      });
+      exceedsCharge = ceiling.exceeds;
+      if (ceiling.exceeds && body.exceeds_charge_approved !== true) {
+        throw new ApiError(
+          API_ERROR_CODES.CREDIT_EXCEEDS_CHARGE,
+          `זיכוי אינו יכול להיות גדול מהחיוב שהוא מתקן. נותר לזכות עד ${ceiling.remaining} ₪ מתוך ${ceiling.chargeTotal} ₪. זיכוי גדול יותר דורש אישור מפורש של בעל העסק.`,
+          {
+            field: 'amount',
+            current: { charge_total: ceiling.chargeTotal, remaining: ceiling.remaining },
+          },
+        );
       }
     }
 
@@ -413,6 +460,9 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
           amount: note.amount,
           reason: note.reason,
           related_charge_id: body.related_charge_id ?? null,
+          // Recorded only when it happened: the owner approved a credit above
+          // what was left of the charge (DECISIONS.md section 31).
+          ...(exceedsCharge ? { exceeds_charge_approved: true } : {}),
         },
       });
 

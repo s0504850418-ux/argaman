@@ -851,6 +851,37 @@ code `packages/server-core/src/sos-reminders.ts`; migration
 
 ---
 
+## 31. A credit is never larger than the charge it corrects
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-24 |
+| **Source** | Owner instruction, 2026-09-24; a 99,999 credit issued on Staging against a charge of a few thousand |
+
+**Decision.** A credit issued against a charge may not be larger than that
+charge. Beyond it, only the owner approves.
+
+**As implemented.** "The charge" is its total with VAT, because that is what
+the customer owes and what a credit is subtracted from in the open balance
+(ERD.md §8). Credits already issued against the same charge count toward it.
+A larger credit is refused with `CREDIT_EXCEEDS_CHARGE` (the answer says how
+much is left) unless the request carries `exceeds_charge_approved: true`. The
+screens show that as the checkbox "אני, בעל העסק, מאשר זיכוי גדול מהחיוב",
+and the approval is written into the credit's audit entry. Credit notes are
+already `owner_admin`'s alone under the matrix, so the approver is always the
+owner. The flag records the act of approving; it does not add a role. The
+charge screen shows the credited total, and warns when the credits are larger
+than the charge. `creditCeiling` in `business-rules/finance.ts`.
+
+**Left as it is, on purpose.** The 99,999 credit on Staging, issued before the
+rule, is the test case for it: its charge now shows the warning, and a new
+credit like it is refused without approval. A credit not tied to a charge (a
+goodwill credit against the site) has nothing to be measured against and is
+not capped. That is a reading of the instruction, noted for the owner.
+
+---
+
 ## Standing technical decisions
 
 These predate the post-freeze list and are load-bearing. Changing one is a

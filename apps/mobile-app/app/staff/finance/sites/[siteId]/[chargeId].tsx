@@ -8,19 +8,22 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
   Field,
   Note,
   Row,
   SectionTitle,
+  formatAmount,
   formatInstant,
   formatIsoDate,
   formatMoney,
+  normaliseAmount,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
 import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS, labelFor } from '@argaman/shared-types';
 
-import { FormCard, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { FilterRow, FormCard, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
 /**
@@ -68,16 +71,17 @@ function ChargeBody({
 
   const pay = useAction();
   const credit = useAction();
-  const [amount, setAmount] = useState(charge.total);
+  const [amount, setAmount] = useState(formatAmount(charge.total));
   const [method, setMethod] = useState('');
   const [payNote, setPayNote] = useState('');
   const [creditAmount, setCreditAmount] = useState('');
   const [reason, setReason] = useState('');
+  const [approveExcess, setApproveExcess] = useState(false);
 
   const submitPayment = () => {
     pay.run(async () => {
       await recordChargePayment(api, charge.id, {
-        amount: amount.trim(),
+        amount: normaliseAmount(amount),
         method: method.trim(),
         note: optional(payNote),
       });
@@ -90,11 +94,13 @@ function ChargeBody({
       await createCreditNote(api, {
         site_id: siteId,
         related_charge_id: charge.id,
-        amount: creditAmount.trim(),
+        amount: normaliseAmount(creditAmount),
         reason: reason.trim(),
+        exceeds_charge_approved: approveExcess,
       });
       setCreditAmount('');
       setReason('');
+      setApproveExcess(false);
       reload();
     }, 'הזיכוי הונפק.');
   };
@@ -147,6 +153,17 @@ function ChargeBody({
       )}
 
       <SectionTitle>זיכויים כנגד החיוב</SectionTitle>
+      {charge.credited_total === undefined ? null : (
+        <Text style={styles.hint}>
+          סה״כ זוכה: {formatMoney(charge.credited_total)} מתוך {formatMoney(charge.total)}
+        </Text>
+      )}
+      {charge.credits_exceed_charge === true ? (
+        <Note>
+          הזיכויים כנגד החיוב הזה גדולים מהחיוב עצמו. מאז 24.09.2026 זיכוי כזה נדחה, אלא אם בעל העסק
+          אישר את החריגה במפורש.
+        </Note>
+      ) : null}
       {charge.credit_notes.length === 0 ? (
         <Text style={styles.hint}>לא הונפקו זיכויים כנגד החיוב הזה.</Text>
       ) : (
@@ -197,7 +214,7 @@ function ChargeBody({
 
       <FormCard
         title="הנפקת זיכוי"
-        description="חיוב אינו נערך ואינו נמחק. טעות או מחווה ללקוח נרשמות כזיכוי, והן מקטינות את היתרה. מספר חיובי בשקלים, למשל 250.00."
+        description="חיוב אינו נערך ואינו נמחק. טעות או מחווה ללקוח נרשמות כזיכוי, והן מקטינות את היתרה. מספר חיובי בשקלים, למשל 250 — ולא יותר מהחיוב."
         action={credit}
         submitLabel="הנפקת זיכוי"
         onSubmit={submitCredit}
@@ -217,6 +234,14 @@ function ChargeBody({
           multiline
           editable={!credit.busy}
         />
+        <FilterRow>
+          <Chip
+            label="אני, בעל העסק, מאשר זיכוי גדול מהחיוב"
+            active={approveExcess}
+            disabled={credit.busy}
+            onPress={() => setApproveExcess((value) => !value)}
+          />
+        </FilterRow>
       </FormCard>
     </ScrollView>
   );

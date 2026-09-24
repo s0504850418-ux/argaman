@@ -5,7 +5,9 @@ import { createCreditNote, getSiteCharge, recordChargePayment } from '@argaman/a
 import type { ChargeCreditNote, ChargePayment } from '@argaman/api-client';
 
 import {
+  Badge,
   Card,
+  CheckboxField,
   DataTable,
   ErrorPanel,
   Field,
@@ -25,8 +27,16 @@ import {
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDate, formatInstant, formatMoney, orDash } from '@/lib/format';
-import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import { formatAmount, formatDate, formatInstant, formatMoney, orDash } from '@/lib/format';
+import {
+  booleanField,
+  moneyField,
+  optionalTextField,
+  runAction,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
 import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +66,7 @@ async function pay(formData: FormData) {
 
   const failure = await runAction(async () => {
     await recordChargePayment(serverApiClient(), chargeId, {
-      amount: textField(formData, 'amount'),
+      amount: moneyField(formData, 'amount'),
       method: textField(formData, 'method'),
       note: optionalTextField(formData, 'note'),
     });
@@ -78,8 +88,9 @@ async function credit(formData: FormData) {
     await createCreditNote(serverApiClient(), {
       site_id: siteId,
       related_charge_id: chargeId,
-      amount: textField(formData, 'amount'),
+      amount: moneyField(formData, 'amount'),
       reason: textField(formData, 'reason'),
+      exceeds_charge_approved: booleanField(formData, 'exceeds_charge_approved'),
     });
   });
 
@@ -183,7 +194,20 @@ export default async function ChargePage({
           />
         </Section>
 
-        <Section title="זיכויים כנגד החיוב">
+        <Section
+          title="זיכויים כנגד החיוב"
+          {...(charge.credited_total === undefined
+            ? {}
+            : {
+                description: `סה״כ זוכה: ${formatMoney(charge.credited_total)} מתוך ${formatMoney(charge.total)}`,
+              })}
+        >
+          {charge.credits_exceed_charge === true && (
+            <p className="mb-2 rounded-md bg-red-50 p-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-300">
+              <Badge label="הזיכויים גדולים מהחיוב" tone="danger" /> סך הזיכויים כנגד החיוב הזה גדול
+              מהחיוב עצמו. מאז 24.09.2026 זיכוי כזה נדחה, אלא אם בעל העסק אישר את החריגה במפורש.
+            </p>
+          )}
           <DataTable
             columns={creditColumns}
             rows={charge.credit_notes}
@@ -206,8 +230,8 @@ export default async function ChargePage({
                   name="amount"
                   label="סכום"
                   required
-                  defaultValue={charge.total}
-                  hint={`הסכום המדויק לתשלום: ${charge.total}`}
+                  defaultValue={formatAmount(charge.total)}
+                  hint={`הסכום המדויק לתשלום: ${formatAmount(charge.total)}`}
                 />
                 <TextField name="method" label="אמצעי תשלום" required placeholder="העברה בנקאית" />
                 <TextAreaField name="note" label="הערה" rows={2} />
@@ -226,9 +250,14 @@ export default async function ChargePage({
                 name="amount"
                 label="סכום הזיכוי"
                 required
-                hint="מספר חיובי בשקלים, למשל 250.00. הוא תמיד מקטין את היתרה."
+                hint="מספר חיובי בשקלים, למשל 250. הוא תמיד מקטין את היתרה, ואינו יכול להיות גדול מהחיוב."
               />
               <TextAreaField name="reason" label="סיבת הזיכוי" required rows={2} />
+              <CheckboxField
+                name="exceeds_charge_approved"
+                value="1"
+                label="אני, בעל העסק, מאשר זיכוי גדול מהחיוב"
+              />
               <SubmitButton label="הנפקת זיכוי" />
             </FormCard>
           </div>

@@ -70,6 +70,28 @@ export function isFullSettlement(charge: ChargeLike, paymentAmount: MoneyString 
 }
 
 /**
+ * The credit ceiling (DECISIONS.md section 31, 2026-09-24).
+ *
+ * A credit may not be larger than the charge it corrects. "The charge" is its
+ * total with VAT — what the customer owes, and what a credit is subtracted
+ * from in the open balance — less every credit already issued against it.
+ * Beyond that only the owner approves, as an explicit act rather than a typo.
+ */
+export function creditCeiling(input: {
+  charge: ChargeLike;
+  alreadyCredited: readonly (MoneyString | string)[];
+  proposed: MoneyString | string;
+}): { exceeds: boolean; remaining: MoneyString; chargeTotal: MoneyString } {
+  const chargeTotal = settlementAmount(input.charge);
+  const remaining = subtract(chargeTotal, sum(input.alreadyCredited));
+  return {
+    exceeds: money(input.proposed).minorUnits > remaining.minorUnits,
+    remaining: toMoneyString(remaining),
+    chargeTotal,
+  };
+}
+
+/**
  * Whether a late SOS arrival earns the customer compensation.
  *
  * The SLA is three hours. From the fourth hour onward the eventual charge is

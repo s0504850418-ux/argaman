@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { MoneyString } from '@argaman/shared-types';
 
 import {
+  creditCeiling,
   grossTotal,
   isCompensationDue,
   isFullSettlement,
@@ -203,5 +204,27 @@ describe('worked time', () => {
 
   it('is zero with no intervals', () => {
     expect(workedMinutes([], new Date())).toBe(0);
+  });
+});
+
+describe('credit ceiling (DECISIONS.md section 31)', () => {
+  const charge = { amount: '1000.00', vatAmount: '180.00', status: 'unpaid' as const };
+
+  it('measures against the total with VAT, less what was already credited', () => {
+    expect(creditCeiling({ charge, alreadyCredited: [], proposed: '1180.00' })).toEqual({
+      exceeds: false,
+      remaining: '1180.00',
+      chargeTotal: '1180.00',
+    });
+    expect(creditCeiling({ charge, alreadyCredited: [], proposed: '1180.01' }).exceeds).toBe(true);
+    expect(
+      creditCeiling({ charge, alreadyCredited: ['1000.00', '100.00'], proposed: '80.01' }),
+    ).toMatchObject({ exceeds: true, remaining: '80.00' });
+  });
+
+  it('reports a negative remainder when earlier credits already exceed the charge', () => {
+    expect(creditCeiling({ charge, alreadyCredited: ['99999.00'], proposed: '0' }).remaining).toBe(
+      '-98819.00',
+    );
   });
 });

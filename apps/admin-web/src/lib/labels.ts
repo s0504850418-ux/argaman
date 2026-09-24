@@ -286,6 +286,8 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   NO_ACTIVE_PLAN: 'לאתר אין מסלול בתוקף.',
   PARTIAL_PAYMENT_NOT_SUPPORTED: 'המערכת אינה תומכת בתשלום חלקי. יש לרשום תשלום מלא.',
   CHARGE_ALREADY_PAID: 'החיוב כבר שולם.',
+  CREDIT_EXCEEDS_CHARGE:
+    'זיכוי אינו יכול להיות גדול מהחיוב שהוא מתקן (כולל זיכויים קודמים). זיכוי גדול יותר דורש סימון "אני, בעל העסק, מאשר חריגה".',
   PAYMENT_RECORDING_OWNER_ADMIN_ONLY: 'רישום תשלום מתבצע על ידי ההנהלה בלבד.',
   IMPORT_VALIDATION_FAILED: 'הקובץ לא עבר בדיקה. תקנו את השורות השגויות והעלו מחדש.',
   IMPORT_BATCH_NOT_CONFIRMABLE: 'לא ניתן לאשר את הייבוא במצב הנוכחי.',

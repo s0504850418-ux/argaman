@@ -367,3 +367,67 @@ describe('issuing a credit note', () => {
     expect(detail.credit_notes?.[0]?.amount).toBe('75.00');
   });
 });
+
+/**
+ * The credit ceiling (DECISIONS.md section 31, 2026-09-24): a credit is never
+ * larger than the charge it corrects — its total with VAT, less what was
+ * already credited against it. Beyond that only the owner approves, and says
+ * so explicitly. Staging keeps a 99,999 credit issued before the rule, on
+ * purpose, as the case the rule exists for.
+ */
+describe('the credit ceiling', () => {
+  async function credit(amount: string, extra: Record<string, unknown> = {}) {
+    return api.post(
+      '/credit-notes',
+      { site_id: siteId, related_charge_id: chargeId, amount, reason: 'תיקון', ...extra },
+      { as: ownerAdmin.authUserId },
+    );
+  }
+
+  it('accepts a credit up to the whole charge with VAT, and refuses a shekel more', async () => {
+    // 2,400 + 432 VAT.
+    expect(errorCode(await credit('2832.01'))).toBe('CREDIT_EXCEEDS_CHARGE');
+    expect(expectData<{ amount: string }>(await credit('2832.00')).amount).toBe('2832.00');
+  });
+
+  it('counts the credits already issued against the charge', async () => {
+    expectData(await credit('2000.00'));
+
+    const refused = await credit('900.00');
+    expect(errorCode(refused)).toBe('CREDIT_EXCEEDS_CHARGE');
+    expect(refused.body).toMatchObject({
+      error: { current: { charge_total: '2832.00', remaining: '832.00' } },
+    });
+    expectData(await credit('832.00'));
+  });
+
+  it("allows more only with the owner's explicit approval, and audits the approval", async () => {
+    const created = expectData<{ id: string; amount: string }>(
+      await credit('99999.00', { exceeds_charge_approved: true }),
+    );
+    expect(created.amount).toBe('99999.00');
+
+    const { rows } = await pool.query<{ approved: string | null }>(
+      `select new_value->>'exceeds_charge_approved' as approved
+         from public.audit_log where entity_id = $1`,
+      [created.id],
+    );
+    expect(rows[0]!.approved).toBe('true');
+
+    const detail = expectData<
+      ChargeRecord & { credited_total: string; credits_exceed_charge: boolean }
+    >(await api.get(`/sites/${siteId}/charges/${chargeId}`, { as: ownerAdmin.authUserId }));
+    expect(detail).toMatchObject({ credited_total: '99999.00', credits_exceed_charge: true });
+  });
+
+  it('does not mark an ordinary credit as an approved excess', async () => {
+    const created = expectData<{ id: string }>(await credit('100.00'));
+
+    const { rows } = await pool.query<{ approved: string | null }>(
+      `select new_value->>'exceeds_charge_approved' as approved
+         from public.audit_log where entity_id = $1`,
+      [created.id],
+    );
+    expect(rows[0]!.approved).toBeNull();
+  });
+});
