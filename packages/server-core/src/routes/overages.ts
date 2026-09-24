@@ -581,11 +581,24 @@ export const listOveragesRoute: RouteDefinition<never, ListOveragesQuery> = {
         ? encodeCursor(toIsoString(last.created_at))
         : null;
 
+    const deciders = context.actor.kind === 'employee' ? await loadDeciders(database, rows) : null;
+
     return {
       status: 200,
       body: {
         success: true,
-        data: { items: rows.map(serialiseOverage) },
+        data: {
+          items: rows.map((row) => ({
+            ...serialiseOverage(row),
+            ...(deciders !== null
+              ? (deciders.get(row.id) ?? {
+                  decided_by_name: null,
+                  decided_by_customer: null,
+                  management_reviewed_by_name: null,
+                })
+              : {}),
+          })),
+        },
         meta: { ...meta, next_cursor: nextCursor },
       },
     };
@@ -656,6 +669,81 @@ const BUSINESS_EVENT_BY_STATUS: Readonly<Record<OverageStatus, BusinessEventType
   rejected: 'overage_customer_decided',
   management_reviewed: 'overage_management_reviewed',
 };
+
+/**
+ * Who approved or rejected each overage, and who reviewed it for management —
+ * the "אושר על ידי" column (owner instruction 7ג, 2026-09-24).
+ *
+ * The latest decision per overage, by name: the office member who recorded a
+ * manual approval, or the customer who approved in the portal. One query for
+ * the page, not one per row. Staff only: a customer's list does not name the
+ * office's people.
+ */
+async function loadDeciders(
+  sql: SqlExecutor,
+  rows: readonly OverageRow[],
+): Promise<
+  Map<
+    string,
+    {
+      decided_by_name: string | null;
+      decided_by_customer: boolean | null;
+      management_reviewed_by_name: string | null;
+    }
+  >
+> {
+  const result = new Map<
+    string,
+    {
+      decided_by_name: string | null;
+      decided_by_customer: boolean | null;
+      management_reviewed_by_name: string | null;
+    }
+  >();
+  if (rows.length === 0) return result;
+
+  const decisions = await sql.query<{
+    time_overage_id: string;
+    name: string | null;
+    by_customer: boolean;
+  }>(
+    `select distinct on (a.time_overage_id)
+            a.time_overage_id,
+            coalesce(e.full_name, cu.full_name) as name,
+            a.approved_by_customer_user_id is not null as by_customer
+       from public.overage_approvals a
+       left join public.employees e on e.id = a.approved_by_employee_id
+       left join public.customer_users cu on cu.id = a.approved_by_customer_user_id
+      where a.time_overage_id = any($1::uuid[])
+      order by a.time_overage_id, a.decided_at desc`,
+    [rows.map((row) => row.id)],
+  );
+  const reviewerIds = rows
+    .map((row) => row.management_reviewed_by_employee_id)
+    .filter((id): id is string => id !== null);
+  const reviewers =
+    reviewerIds.length === 0
+      ? []
+      : await sql.query<{ id: string; full_name: string }>(
+          `select id, full_name from public.employees where id = any($1::uuid[])`,
+          [reviewerIds],
+        );
+  const reviewerName = new Map(reviewers.map((row) => [row.id, row.full_name]));
+  const decisionOf = new Map(decisions.map((row) => [row.time_overage_id, row]));
+
+  for (const row of rows) {
+    const decision = decisionOf.get(row.id);
+    result.set(row.id, {
+      decided_by_name: decision?.name ?? null,
+      decided_by_customer: decision === undefined ? null : decision.by_customer,
+      management_reviewed_by_name:
+        row.management_reviewed_by_employee_id === null
+          ? null
+          : (reviewerName.get(row.management_reviewed_by_employee_id) ?? null),
+    });
+  }
+  return result;
+}
 
 function serialiseOverage(overage: OverageRow) {
   return {

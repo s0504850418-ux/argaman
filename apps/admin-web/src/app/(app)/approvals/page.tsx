@@ -117,6 +117,16 @@ export default async function ApprovalsPage({
         </>
       ),
     },
+    {
+      header: 'אושר על ידי',
+      cell: (overage) => {
+        const name = overage.decided_by_name ?? null;
+        if (name === null) return '—';
+        const decider = overage.decided_by_customer === true ? `${name} (הלקוח, בפורטל)` : name;
+        const reviewer = overage.management_reviewed_by_name ?? null;
+        return reviewer === null ? decider : `${decider} · נבדק: ${reviewer}`;
+      },
+    },
     { header: 'הסיבה', cell: (overage) => orDash(overage.reason) },
     { header: 'דווחה', cell: (overage) => formatInstant(overage.created_at) },
   ];

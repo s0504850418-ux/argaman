@@ -33,6 +33,15 @@ export interface OverageSummary {
   management_reviewed_at: string | null;
   version: number;
   created_at: string;
+  /**
+   * The list only, staff only (2026-09-24): who made the latest decision —
+   * an office member's name, or the customer's — and who reviewed it for
+   * management. Null where nobody has yet. Absent from a customer's list and
+   * from a server older than the fields.
+   */
+  decided_by_name?: string | null;
+  decided_by_customer?: boolean | null;
+  management_reviewed_by_name?: string | null;
 }
 
 /** One decision, with the hourly rate it was made at. */

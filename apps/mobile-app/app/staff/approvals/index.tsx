@@ -94,6 +94,14 @@ function ApprovalsQueue() {
               <Text style={styles.title}>{siteNameFrom(sites.data, overage.site_id)}</Text>
               <Row label="זמן נוסף" value={formatMinutes(overage.estimated_extra_minutes)} />
               <Row label="עלות מוערכת" value={formatMoney(overage.estimated_extra_cost)} />
+              <Row
+                label="אושר על ידי"
+                value={
+                  (overage.decided_by_name ?? null) === null
+                    ? '—'
+                    : `${overage.decided_by_name ?? ''}${overage.decided_by_customer === true ? ' (הלקוח, בפורטל)' : ''}${(overage.management_reviewed_by_name ?? null) === null ? '' : ` · נבדק: ${overage.management_reviewed_by_name ?? ''}`}`
+                }
+              />
               <Row label="הסיבה" value={orDash(overage.reason)} />
               <Row label="דווחה" value={formatInstant(overage.created_at)} />
               {overage.tolerance_applied ? <Badge label="בתוך הסבילות" /> : null}

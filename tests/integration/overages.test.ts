@@ -534,3 +534,64 @@ describe('reading', () => {
     expect(pending.items).toEqual([]);
   });
 });
+
+/**
+ * "אושר על ידי" (owner instruction 7ג, 2026-09-24): the office's list names
+ * who made the decision, and a customer's list names nobody on the staff.
+ */
+describe('who decided, on the list', () => {
+  interface Listed {
+    id: string;
+    decided_by_name?: string | null;
+    decided_by_customer?: boolean | null;
+  }
+
+  async function listedAs(as: string, id: string): Promise<Listed | undefined> {
+    const items = expectData<{ items: Listed[] }>(await api.get('/overages', { as })).items;
+    return items.find((item) => item.id === id);
+  }
+
+  it('names the customer who approved in the portal', async () => {
+    const overage = await raiseOverage(technician.authUserId);
+    await api.post(
+      `/overages/${overage.id}/customer-decision`,
+      { decision: 'approved' },
+      { as: accountOwner.authUserId },
+    );
+
+    expect(await listedAs(officeStaff.authUserId, overage.id)).toMatchObject({
+      decided_by_name: 'primary_account_owner fixture',
+      decided_by_customer: true,
+    });
+  });
+
+  it('names the office member who recorded a manual decision, and nobody before one', async () => {
+    const overage = await raiseOverage(technician.authUserId);
+    expect(await listedAs(ownerAdmin.authUserId, overage.id)).toMatchObject({
+      decided_by_name: null,
+    });
+
+    await api.post(
+      `/overages/${overage.id}/manual-fallback`,
+      { note: 'לא ניתן היה להשיג את הלקוח' },
+      { as: officeStaff.authUserId },
+    );
+    await api.post(
+      `/overages/${overage.id}/manual-approval`,
+      { decision: 'approved', note: 'אישור טלפוני' },
+      { as: officeStaff.authUserId },
+    );
+
+    expect(await listedAs(ownerAdmin.authUserId, overage.id)).toMatchObject({
+      decided_by_name: 'office_staff fixture',
+      decided_by_customer: false,
+    });
+  });
+
+  it("does not name the office's people to a customer", async () => {
+    const overage = await raiseOverage(technician.authUserId);
+    const listed = await listedAs(accountOwner.authUserId, overage.id);
+    expect(listed).toBeDefined();
+    expect(listed).not.toHaveProperty('decided_by_name');
+  });
+});
