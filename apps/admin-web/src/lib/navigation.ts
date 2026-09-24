@@ -60,7 +60,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
        * technician on every action — read, create and both approvals — so the
        * queue behind this link could only ever refuse them.
        */
-      { href: '/approvals', label: 'אישורי חריגה', roles: OFFICE, resource: 'time_overages' },
+      {
+        href: '/approvals',
+        label: 'אישורי חריגת זמן',
+        roles: OFFICE,
+        resource: 'time_overages',
+      },
       { href: '/quotes', label: 'הצעות מחיר', roles: OFFICE },
     ],
   },
