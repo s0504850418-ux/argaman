@@ -40,6 +40,7 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
+import { PhoneLink } from '@/components/phone-link';
 import { FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
@@ -209,7 +210,7 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
           <Card key={user.id}>
             <Text style={styles.title}>{user.full_name}</Text>
             <Row label="תפקיד" value={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} />
-            <Row label="טלפון" value={orDash(user.phone)} />
+            <Row label="טלפון" value={<PhoneLink phone={user.phone} />} />
             <Row label="דואר אלקטרוני" value={orDash(user.email)} />
             <Row label="מצב" value={user.status} />
           </Card>

@@ -1,6 +1,7 @@
 import type {
   DevicePlatform,
   LeadActivityType,
+  LeadCallOutcome,
   LeadSource,
   LeadStage,
 } from '@argaman/shared-types';
@@ -206,6 +207,24 @@ export async function addLeadNote(
   options: RequestOptions = {},
 ): Promise<{ lead_id: string }> {
   const response = await client.post<{ lead_id: string }>(`/leads/${leadId}/notes`, body, options);
+  return response.data;
+}
+
+/**
+ * "תיעוד שיחה": how a call to the lead went, with an optional note. The time
+ * is the server's; nothing is dialled by the system (2026-09-24).
+ */
+export async function logLeadCall(
+  client: ApiClient,
+  leadId: string,
+  body: { outcome: LeadCallOutcome; note?: string | null },
+  options: RequestOptions = {},
+): Promise<{ lead_id: string; outcome: LeadCallOutcome }> {
+  const response = await client.post<{ lead_id: string; outcome: LeadCallOutcome }>(
+    `/leads/${leadId}/calls`,
+    body,
+    options,
+  );
   return response.data;
 }
 

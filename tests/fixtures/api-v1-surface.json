@@ -72,6 +72,7 @@
     "POST /lead-imports/:id/confirm",
     "POST /leads",
     "POST /leads/:id/assign",
+    "POST /leads/:id/calls",
     "POST /leads/:id/convert",
     "POST /leads/:id/follow-up",
     "POST /leads/:id/notes",

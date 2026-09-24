@@ -9,6 +9,7 @@ import {
   deleteLead,
   getLead,
   listEmployees,
+  logLeadCall,
   scheduleLeadFollowUp,
   updateLead,
 } from '@argaman/api-client';
@@ -16,11 +17,13 @@ import type { EmployeeSummary, LeadDetail } from '@argaman/api-client';
 import { nextStagesFrom } from '@argaman/business-rules';
 import {
   LEAD_ACTIVITY_LABELS,
+  LEAD_CALL_OUTCOMES,
+  LEAD_CALL_OUTCOME_LABELS,
   LEAD_SOURCES,
   LEAD_SOURCE_LABELS,
   LEAD_STAGE_LABELS,
 } from '@argaman/shared-types';
-import type { LeadSource, LeadStage } from '@argaman/shared-types';
+import type { LeadCallOutcome, LeadSource, LeadStage } from '@argaman/shared-types';
 
 import {
   ActionRow,
@@ -37,6 +40,7 @@ import {
   FormSuccess,
   InlineForm,
   PageHeader,
+  PhoneLink,
   QuickAction,
   RowLink,
   Section,
@@ -184,6 +188,31 @@ async function addNote(formData: FormData) {
   redirect(withDone(leadHref(id)));
 }
 
+/**
+ * "תיעוד שיחה" (owner instruction 8, 2026-09-24): how the call went, and a
+ * line of note. The button pressed is the outcome; the time is the server's.
+ */
+async function logCall(formData: FormData) {
+  'use server';
+
+  const id = textField(formData, 'lead_id');
+  const outcome = textField(formData, 'outcome');
+
+  const failure = await runAction(async () => {
+    await logLeadCall(serverApiClient(), id, {
+      outcome: (LEAD_CALL_OUTCOMES as readonly string[]).includes(outcome)
+        ? (outcome as LeadCallOutcome)
+        : 'answered',
+      note: optionalTextField(formData, 'note'),
+    });
+  });
+
+  revalidatePath(leadHref(id));
+
+  if (failure !== null) redirect(withError(leadHref(id), failure));
+  redirect(withDone(leadHref(id)));
+}
+
 async function assign(formData: FormData) {
   'use server';
 
@@ -263,10 +292,22 @@ async function remove(formData: FormData) {
   redirect('/crm/leads');
 }
 
+/** The outcome a call entry carries, in words. */
+function callOutcomeLabel(value: unknown): string {
+  const outcome =
+    typeof value === 'object' && value !== null && 'outcome' in value
+      ? String((value as { outcome: unknown }).outcome)
+      : '';
+  return (LEAD_CALL_OUTCOME_LABELS as Readonly<Record<string, string>>)[outcome] ?? 'שיחה';
+}
+
 function timelineEntries(lead: LeadDetail): TimelineEntry[] {
   return lead.activities.map((activity) => ({
     id: activity.id,
-    title: LEAD_ACTIVITY_LABELS[activity.activity_type],
+    title:
+      activity.activity_type === 'call_logged'
+        ? `שיחה · ${callOutcomeLabel(activity.new_value)}`
+        : LEAD_ACTIVITY_LABELS[activity.activity_type],
     detail: describeChange(activity.previous_value, activity.new_value),
     body: activity.body,
     at: formatInstant(activity.occurred_at),
@@ -418,7 +459,7 @@ export default async function LeadPage({
         <div className="mt-4">
           <FieldGrid>
             <Field label="איש קשר" value={lead.contact_name ?? '—'} />
-            <Field label="טלפון" value={lead.phone ?? '—'} />
+            <Field label="טלפון" value={<PhoneLink phone={lead.phone} />} />
             <Field label="דוא״ל" value={lead.email ?? '—'} />
             <Field label="כתובת" value={lead.address ?? '—'} />
             <Field label="אזור" value={lead.service_area ?? '—'} />
@@ -435,6 +476,32 @@ export default async function LeadPage({
           <p className="mt-4 text-sm whitespace-pre-wrap">{lead.notes}</p>
         )}
       </Card>
+
+      <Section
+        title="תיעוד שיחה"
+        description="אחרי שיחה מהנייד: לוחצים על מה שקרה. התאריך והשעה נרשמים לבד, וההערה לא חובה."
+      >
+        <form
+          action={logCall}
+          className="space-y-2 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+        >
+          <input type="hidden" name="lead_id" value={lead.id} />
+          <TextAreaField name="note" label="הערה (לא חובה)" rows={2} />
+          <ActionRow>
+            {LEAD_CALL_OUTCOMES.map((outcome) => (
+              <button
+                key={outcome}
+                type="submit"
+                name="outcome"
+                value={outcome}
+                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {LEAD_CALL_OUTCOME_LABELS[outcome]}
+              </button>
+            ))}
+          </ActionRow>
+        </form>
+      </Section>
 
       {lead.converted_at !== null && (
         <Section title="הליד הזה כבר לקוח">

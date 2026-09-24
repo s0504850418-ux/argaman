@@ -79,6 +79,7 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/sos/:id/assign` (office/management/senior attach a technician to an unassigned or misrouted request — added with the same decision)
 - `POST /api/v1/sos/:id/claim`
 - `POST /api/v1/sos/:id/escalate` (technician-only, per state machine)
+- `POST /api/v1/sos/:id/close` (added 2026-09-24, `DECISIONS.md` §30: closes the call with a **required** `reason`, written to its journal. `owner_admin` on any call not yet closed, including one nobody took; a technician or senior on the call they are working. Records `closed_by_employee_id`.)
 
 ### Overages
 - `POST /api/v1/overages` (technician creates from a ticket/visit/SOS — triggers customer approval request)
@@ -99,6 +100,7 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/leads/:id/assign` (manual assignment; `assigned_employee_id: null` unassigns. Nothing assigns automatically)
 - `POST /api/v1/leads/:id/follow-up` (schedule, change or complete the single next follow-up)
 - `POST /api/v1/leads/:id/notes` (a quick note, appended to the timeline)
+- `POST /api/v1/leads/:id/calls` (added 2026-09-24: "תיעוד שיחה" — `outcome` = `answered` | `no_answer` | `call_back`, optional `note`; the time is the server's. No telephony integration: the business rings from private phones)
 - `POST /api/v1/leads/:id/convert` (**explicit**, idempotent, transaction-safe — creates or reuses the customer, the site and optionally the first customer user)
 - `GET /api/v1/crm/dashboard` (direct aggregates only: new leads, count per stage, won, lost, follow-ups due today, overdue)
 
@@ -131,6 +133,7 @@ to have sent one.
 ### Notifications
 - `GET /api/v1/notifications` (read/unread list, per recipient)
 - `POST /api/v1/notifications/:id/read`
+- `POST /api/v1/notifications/read` (added 2026-09-24: `ids` or `all_unread: true`; only the caller's own in-app deliveries; returns `{ marked }`)
 
 ### Global Search (admin only)
 - `GET /api/v1/search?q=` — returns grouped results by entity type (customer, site, ticket, visit)

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { ApiClientError } from '@argaman/api-client';
 
+import { telephoneHref } from '@/lib/crm';
 import { ERROR_LABELS } from '@/lib/labels';
 
 /**
@@ -877,6 +878,25 @@ export function ContactAction({ href, label }: { href: string | null; label: str
       className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
     >
       {label}
+    </a>
+  );
+}
+
+/**
+ * A telephone number you can press (owner instruction 8, 2026-09-24).
+ *
+ * The business rings from private mobile phones, so a `tel:` link is the
+ * whole integration: on a phone it dials, on a computer it hands the number to
+ * whatever the computer uses. The number is shown as it was typed, left to
+ * right; a value too short to be a number is shown as plain text.
+ */
+export function PhoneLink({ phone }: { phone: string | null | undefined }) {
+  if (phone == null || phone.trim() === '') return <>—</>;
+  const href = telephoneHref(phone);
+  if (href === null) return <>{phone}</>;
+  return (
+    <a href={href} dir="ltr" className="text-violet-700 hover:underline dark:text-violet-400">
+      {phone}
     </a>
   );
 }

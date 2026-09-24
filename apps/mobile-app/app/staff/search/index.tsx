@@ -28,6 +28,7 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
+import { PhoneLink } from '@/components/phone-link';
 import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { orDash } from '@/lib/staff';
 
@@ -134,7 +135,7 @@ function Results({ term }: { term: string }) {
                 <Card key={row.id} onPress={() => router.push(`/staff/crm/leads/${row.id}`)}>
                   <Text style={styles.title}>{row.business_name}</Text>
                   <Row label="איש קשר" value={orDash(row.contact_name)} />
-                  <Row label="טלפון" value={orDash(row.phone)} />
+                  <Row label="טלפון" value={<PhoneLink phone={row.phone} />} />
                   <Row label="שלב" value={labelFor(LEAD_STAGE_LABELS, row.stage)} />
                   <Row label="מקור" value={labelFor(LEAD_SOURCE_LABELS, row.source)} />
                   {row.converted_site_id === null ? (

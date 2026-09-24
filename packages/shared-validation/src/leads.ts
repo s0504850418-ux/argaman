@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { LEAD_SOURCES, LEAD_STAGES } from '@argaman/shared-types';
+import { LEAD_CALL_OUTCOMES, LEAD_SOURCES, LEAD_STAGES } from '@argaman/shared-types';
 
 import {
   clientChangeIdSchema,
@@ -141,6 +141,18 @@ export const addLeadNoteSchema = z.object({
 });
 
 export type AddLeadNoteInput = z.infer<typeof addLeadNoteSchema>;
+
+/**
+ * A telephone call, recorded by the person who made it (2026-09-24). The time
+ * is the server's; the outcome is one of three; the note is optional.
+ */
+export const logLeadCallSchema = z.object({
+  outcome: z.enum(LEAD_CALL_OUTCOMES),
+  note: optionalText(2000),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type LogLeadCallInput = z.infer<typeof logLeadCallSchema>;
 
 /**
  * Turning a won lead into a customer.

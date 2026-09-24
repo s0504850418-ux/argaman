@@ -18,6 +18,7 @@ import type {
 } from '@argaman/shared-types';
 import {
   addLeadNoteSchema,
+  logLeadCallSchema,
   assignLeadSchema,
   changeLeadStageSchema,
   convertLeadSchema,
@@ -28,6 +29,7 @@ import {
 } from '@argaman/shared-validation';
 import type {
   AddLeadNoteInput,
+  LogLeadCallInput,
   AssignLeadInput,
   ChangeLeadStageInput,
   ConvertLeadInput,
@@ -819,6 +821,48 @@ export const addLeadNoteRoute: RouteDefinition<AddLeadNoteInput, never> = {
   },
 };
 
+/**
+ * "תיעוד שיחה": a telephone call to the lead, and how it went (owner
+ * instruction 8, 2026-09-24).
+ *
+ * The business rings from private mobile phones and has no switchboard, so
+ * nothing is dialled or recorded by the system: the person who rang says
+ * answered, no answer or call back, with an optional line of note. The time is
+ * the server's. It is a timeline entry under the same authority as a note,
+ * `lead_activities` (C), and for the same reason as a note it is not copied
+ * into the audit log.
+ */
+export const logLeadCallRoute: RouteDefinition<LogLeadCallInput, never> = {
+  method: 'POST',
+  pattern: '/leads/:id/calls',
+  bodySchema: logLeadCallSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'lead_activities',
+      action: 'create',
+    });
+
+    const lead = await loadLead(database, params['id']!);
+
+    await database.transaction(async (tx) => {
+      await writeLeadActivity(tx, context, {
+        leadId: lead.id,
+        type: 'call_logged',
+        body: body.note,
+        newValue: { outcome: body.outcome },
+      });
+    });
+
+    return {
+      status: 201,
+      body: success({ lead_id: lead.id, outcome: body.outcome }, meta),
+    };
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Conversion
 // ---------------------------------------------------------------------------
@@ -1050,6 +1094,7 @@ export const leadRoutes = [
   assignLeadRoute,
   scheduleFollowUpRoute,
   addLeadNoteRoute,
+  logLeadCallRoute,
   convertLeadRoute,
   deleteLeadRoute,
 ];

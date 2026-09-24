@@ -7,6 +7,7 @@ import {
   DataTable,
   ErrorPanel,
   PageHeader,
+  PhoneLink,
   RowLink,
   Section,
   StatusBadge,
@@ -117,7 +118,7 @@ export default async function SearchPage({
       cell: (row) => <RowLink href={`/crm/leads/${row.id}`} label={row.business_name} />,
     },
     { header: 'איש קשר', cell: (row) => orDash(row.contact_name) },
-    { header: 'טלפון', cell: (row) => orDash(row.phone) },
+    { header: 'טלפון', cell: (row) => <PhoneLink phone={row.phone} /> },
     { header: 'שלב', cell: (row) => labelFor(LEAD_STAGE_LABELS, row.stage) },
     { header: 'מקור', cell: (row) => labelFor(LEAD_SOURCE_LABELS, row.source) },
     {

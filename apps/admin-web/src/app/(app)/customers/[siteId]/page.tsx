@@ -28,6 +28,7 @@ import {
   FormSuccess,
   HiddenField,
   PageHeader,
+  PhoneLink,
   RowLink,
   Section,
   StatusBadge,
@@ -358,7 +359,7 @@ function UsersTable({ users }: { users: CustomerUserSummary[] }) {
   const columns: readonly Column<CustomerUserSummary>[] = [
     { header: 'שם', cell: (user) => user.full_name },
     { header: 'תפקיד', cell: (user) => CUSTOMER_USER_ROLE_LABELS[user.role] },
-    { header: 'טלפון', cell: (user) => orDash(user.phone) },
+    { header: 'טלפון', cell: (user) => <PhoneLink phone={user.phone} /> },
     { header: 'דוא״ל', cell: (user) => orDash(user.email) },
     {
       header: 'מצב',

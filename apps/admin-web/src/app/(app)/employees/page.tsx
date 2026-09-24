@@ -21,6 +21,7 @@ import {
   HiddenField,
   LinkButton,
   PageHeader,
+  PhoneLink,
   QuickAction,
   Section,
   SelectField,
@@ -158,7 +159,7 @@ export default async function EmployeesPage({
       header: 'תפקיד',
       cell: (employee) => EMPLOYEE_ROLE_LABELS[employee.role as EmployeeRole] ?? employee.role,
     },
-    { header: 'טלפון', cell: (employee) => orDash(employee.phone) },
+    { header: 'טלפון', cell: (employee) => <PhoneLink phone={employee.phone} /> },
     { header: 'אזור', cell: (employee) => orDash(employee.territory) },
     ...(mayManage
       ? [

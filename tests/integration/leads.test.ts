@@ -706,3 +706,76 @@ describe('a lead that has closed is owed nothing', () => {
     expect(overdue.items.map((item) => item.id)).toEqual([open.id]);
   });
 });
+
+/**
+ * "תיעוד שיחה" (owner instruction 8, 2026-09-24): the business rings from
+ * private phones with no switchboard, so a call is recorded by hand — how it
+ * went, a line of note, and the server's time.
+ */
+describe('logging a call', () => {
+  interface CallEntry {
+    activity_type: string;
+    body: string | null;
+    new_value: { outcome?: string } | null;
+    occurred_at: string;
+    actor_name: string | null;
+  }
+
+  it('records the outcome, the note and the time, on the timeline', async () => {
+    const lead = await openLead(officeStaff.authUserId);
+
+    for (const [outcome, note] of [
+      ['no_answer', null],
+      ['call_back', 'ביקש שנחזור מחר בבוקר'],
+      ['answered', 'מעוניינים בשירות שבועי'],
+    ] as const) {
+      const response = await api.post(
+        `/leads/${lead.id}/calls`,
+        { outcome, note },
+        { as: officeStaff.authUserId },
+      );
+      expect(response.status).toBe(201);
+    }
+
+    const detail = expectData<{ activities: CallEntry[] }>(
+      await api.get(`/leads/${lead.id}`, { as: officeStaff.authUserId }),
+    );
+    const calls = detail.activities.filter((entry) => entry.activity_type === 'call_logged');
+    expect(calls.map((entry) => entry.new_value?.outcome).sort()).toEqual([
+      'answered',
+      'call_back',
+      'no_answer',
+    ]);
+    expect(calls.find((entry) => entry.new_value?.outcome === 'call_back')?.body).toBe(
+      'ביקש שנחזור מחר בבוקר',
+    );
+    for (const entry of calls) {
+      expect(entry.actor_name).not.toBeNull();
+      expect(Number.isNaN(Date.parse(entry.occurred_at))).toBe(false);
+    }
+  });
+
+  it('accepts only the three outcomes', async () => {
+    const lead = await openLead(officeStaff.authUserId);
+
+    const response = await api.post(
+      `/leads/${lead.id}/calls`,
+      { outcome: 'voicemail' },
+      { as: officeStaff.authUserId },
+    );
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+  });
+
+  it('belongs to the people who work leads, and to nobody in the field', async () => {
+    const lead = await openLead(officeStaff.authUserId);
+
+    for (const actor of [technician, seniorTechnician, accountOwner]) {
+      const response = await api.post(
+        `/leads/${lead.id}/calls`,
+        { outcome: 'answered' },
+        { as: actor.authUserId },
+      );
+      expect(response.status).toBe(403);
+    }
+  });
+});

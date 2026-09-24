@@ -21,6 +21,7 @@ import {
   HiddenField,
   Note,
   PageHeader,
+  PhoneLink,
   Section,
   SubmitButton,
 } from '@/components/ui';
@@ -115,7 +116,9 @@ export default async function PortalTeamMemberPage({
           <FieldGrid>
             <Field label="הרשאה" value={CUSTOMER_USER_ROLE_LABELS[user.role]} />
             {user.email !== null && <Field label="דואר אלקטרוני" value={user.email} />}
-            {user.phone !== null && <Field label="טלפון" value={user.phone} />}
+            {user.phone !== null && (
+              <Field label="טלפון" value={<PhoneLink phone={user.phone} />} />
+            )}
             <Field label="מצב החשבון" value={user.status === 'active' ? 'פעיל' : 'מושבת'} />
           </FieldGrid>
         </Card>

@@ -6,6 +6,7 @@ import type {
   DevicePlatform,
   EmployeeRole,
   LeadActivityType,
+  LeadCallOutcome,
   LeadSource,
   LeadStage,
   OverageStatus,
@@ -187,10 +188,17 @@ export const LEAD_ACTIVITY_LABELS: Readonly<Record<LeadActivityType, string>> = 
   follow_up_changed: 'מועד המעקב שונה',
   follow_up_completed: 'המעקב בוצע',
   note_added: 'הערה',
+  call_logged: 'שיחה',
   quote_linked: 'שויכה הצעת מחיר',
   won: 'נסגר בהצלחה',
   lost: 'נסגר ללא עסקה',
   converted: 'הומר ללקוח',
+};
+
+export const LEAD_CALL_OUTCOME_LABELS: Readonly<Record<LeadCallOutcome, string>> = {
+  answered: 'נענה',
+  no_answer: 'לא נענה',
+  call_back: 'ביקש לחזור אליו',
 };
 
 export const DEVICE_PLATFORM_LABELS: Readonly<Record<DevicePlatform, string>> = {

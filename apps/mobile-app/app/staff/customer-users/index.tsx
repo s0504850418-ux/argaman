@@ -24,6 +24,7 @@ import {
 import { CUSTOMER_USER_ROLES, CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 import type { CustomerUserRole } from '@argaman/shared-types';
 
+import { PhoneLink } from '@/components/phone-link';
 import { FilterRow, FormCard, Heading, OwnerOnly, Picker } from '@/components/staff-ui';
 import { STATUS_LABELS } from '@/lib/customer-users';
 import { optional, orDash, siteLabel, useAction, useSites } from '@/lib/staff';
@@ -166,7 +167,7 @@ function CustomerUserCard({
       <FormCard title={user.full_name} action={update} submitLabel="שמירה" onSubmit={save}>
         <Row label="לקוח" value={user.customer_name} />
         <Row label="תפקיד" value={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} />
-        <Row label="טלפון" value={orDash(user.phone)} />
+        <Row label="טלפון" value={<PhoneLink phone={user.phone} />} />
         <Row label="דוא״ל" value={orDash(user.email)} />
         <Badge label={labelFor(STATUS_LABELS, user.status)} />
         <Row

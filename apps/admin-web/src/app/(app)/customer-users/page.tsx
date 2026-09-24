@@ -22,6 +22,7 @@ import {
   FormSuccess,
   HiddenField,
   PageHeader,
+  PhoneLink,
   QuickAction,
   Section,
   SelectField,
@@ -171,7 +172,7 @@ export default async function CustomerUsersPage({
     { header: 'לקוח', cell: (user) => user.customer_name },
     { header: 'שם', cell: (user) => user.full_name },
     { header: 'תפקיד', cell: (user) => CUSTOMER_USER_ROLE_LABELS[user.role] },
-    { header: 'טלפון', cell: (user) => orDash(user.phone) },
+    { header: 'טלפון', cell: (user) => <PhoneLink phone={user.phone} /> },
     { header: 'דוא״ל', cell: (user) => orDash(user.email) },
     {
       header: 'מצב',

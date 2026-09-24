@@ -234,12 +234,21 @@ export const LEAD_ACTIVITY_TYPES = [
   'follow_up_changed',
   'follow_up_completed',
   'note_added',
+  /** A telephone call, with how it went (2026-09-24). */
+  'call_logged',
   'quote_linked',
   'won',
   'lost',
   'converted',
 ] as const;
 export type LeadActivityType = (typeof LEAD_ACTIVITY_TYPES)[number];
+
+/**
+ * How a call to a lead went (owner instruction 8, 2026-09-24). There is no
+ * switchboard: the person who rang records it by hand, with a line of note.
+ */
+export const LEAD_CALL_OUTCOMES = ['answered', 'no_answer', 'call_back'] as const;
+export type LeadCallOutcome = (typeof LEAD_CALL_OUTCOMES)[number];
 
 /** ERD.md section 14.5 — the push registry. */
 export const DEVICE_PLATFORMS = ['ios', 'android', 'web'] as const;

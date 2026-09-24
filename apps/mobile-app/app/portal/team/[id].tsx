@@ -27,6 +27,8 @@ import {
   toggleSite,
 } from '@argaman/client-core';
 
+import { PhoneLink } from '@/components/phone-link';
+
 /**
  * One colleague, and the branches they may see.
  *
@@ -131,7 +133,9 @@ export default function TeamMemberScreen() {
       <Card>
         <Row label="הרשאה" value={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} />
         {user.email === null ? null : <Row label="דואר אלקטרוני" value={user.email} />}
-        {user.phone === null ? null : <Row label="טלפון" value={user.phone} />}
+        {user.phone === null ? null : (
+          <Row label="טלפון" value={<PhoneLink phone={user.phone} />} />
+        )}
         <Row label="מצב החשבון" value={user.status === 'active' ? 'פעיל' : 'מושבת'} />
       </Card>
 

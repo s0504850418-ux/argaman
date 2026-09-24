@@ -25,6 +25,7 @@ import {
 import { EMPLOYEE_ROLES, EMPLOYEE_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 import type { EmployeeRole } from '@argaman/shared-types';
 
+import { PhoneLink } from '@/components/phone-link';
 import { FilterRow, FormCard, Heading, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
@@ -182,7 +183,7 @@ function EmployeeCard({
   const details = (
     <>
       <Row label="תפקיד" value={labelFor(EMPLOYEE_ROLE_LABELS, employee.role)} />
-      <Row label="טלפון" value={orDash(employee.phone)} />
+      <Row label="טלפון" value={<PhoneLink phone={employee.phone} />} />
       <Row label="אזור" value={orDash(employee.territory)} />
     </>
   );

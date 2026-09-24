@@ -10,6 +10,7 @@ import {
   deleteLead,
   getLead,
   listEmployees,
+  logLeadCall,
   scheduleLeadFollowUp,
   updateLead,
 } from '@argaman/api-client';
@@ -32,13 +33,16 @@ import {
 } from '@argaman/mobile-core';
 import {
   LEAD_ACTIVITY_LABELS,
+  LEAD_CALL_OUTCOMES,
+  LEAD_CALL_OUTCOME_LABELS,
   LEAD_SOURCES,
   LEAD_SOURCE_LABELS,
   LEAD_STAGE_LABELS,
   labelFor,
 } from '@argaman/shared-types';
-import type { LeadSource, LeadStage } from '@argaman/shared-types';
+import type { LeadCallOutcome, LeadSource, LeadStage } from '@argaman/shared-types';
 
+import { PhoneLink } from '@/components/phone-link';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { QUOTE_OUTCOME_LABELS, pricingLabel } from '@/lib/quote-labels';
 import { optional, useAction } from '@/lib/staff';
@@ -123,6 +127,7 @@ function LeadBody({ page, reload }: { page: LeadPage; reload: () => void }) {
       </FilterRow>
 
       <ContactCard lead={lead} />
+      <CallLogCard lead={lead} reload={reload} />
 
       {lead.converted_at === null ? null : (
         <>
@@ -225,7 +230,7 @@ function ContactCard({ lead }: { lead: LeadDetail }) {
         </FilterRow>
       )}
       <Row label="איש קשר" value={lead.contact_name ?? '—'} />
-      <Row label="טלפון" value={lead.phone ?? '—'} />
+      <Row label="טלפון" value={<PhoneLink phone={lead.phone} />} />
       <Row label="דוא״ל" value={lead.email ?? '—'} />
       <Row label="כתובת" value={lead.address ?? '—'} />
       <Row label="אזור" value={lead.service_area ?? '—'} />
@@ -410,6 +415,54 @@ function LoseCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
         <Field label="הסיבה" value={reason} onChangeText={setReason} editable={!action.busy} />
       </FormCard>
     </>
+  );
+}
+
+/**
+ * "תיעוד שיחה" (owner instruction 8, 2026-09-24): after ringing from the
+ * phone, one tap says how it went; the note is optional and the time is the
+ * server's. Nothing is dialled or recorded by the app.
+ */
+function CallLogCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
+  const { api } = useSession();
+  const action = useAction();
+  const [note, setNote] = useState('');
+
+  const log = (outcome: LeadCallOutcome) => {
+    action.run(async () => {
+      await logLeadCall(api, lead.id, { outcome, note: optional(note) });
+      setNote('');
+      reload();
+    }, `נרשם: ${LEAD_CALL_OUTCOME_LABELS[outcome]}.`);
+  };
+
+  return (
+    <Card>
+      <Text style={styles.title}>תיעוד שיחה</Text>
+      <Field
+        label="הערה (לא חובה)"
+        value={note}
+        onChangeText={setNote}
+        multiline
+        editable={!action.busy}
+      />
+      <FilterRow>
+        {LEAD_CALL_OUTCOMES.map((outcome) => (
+          <Chip
+            key={outcome}
+            label={LEAD_CALL_OUTCOME_LABELS[outcome]}
+            active={false}
+            role="button"
+            disabled={action.busy}
+            onPress={() => log(outcome)}
+          />
+        ))}
+      </FilterRow>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+      {action.done === null ? null : <Text style={styles.hint}>{action.done}</Text>}
+    </Card>
   );
 }
 
@@ -651,7 +704,11 @@ function History({ activities }: { activities: LeadActivity[] }) {
         const detail = describeChange(activity.previous_value, activity.new_value);
         return (
           <Card key={activity.id}>
-            <Text style={styles.title}>{LEAD_ACTIVITY_LABELS[activity.activity_type]}</Text>
+            <Text style={styles.title}>
+              {activity.activity_type === 'call_logged'
+                ? `שיחה · ${callOutcomeLabel(activity.new_value)}`
+                : LEAD_ACTIVITY_LABELS[activity.activity_type]}
+            </Text>
             <Text style={styles.hint}>
               {formatInstant(activity.occurred_at)}
               {activity.actor_name === null ? '' : ` · ${activity.actor_name}`}
@@ -757,3 +814,12 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
   done: { fontSize: 14, textAlign: 'right', color: '#166534' },
 });
+
+/** The outcome a call entry carries, in words. */
+function callOutcomeLabel(value: unknown): string {
+  const outcome =
+    typeof value === 'object' && value !== null && 'outcome' in value
+      ? String((value as { outcome: unknown }).outcome)
+      : '';
+  return (LEAD_CALL_OUTCOME_LABELS as Readonly<Record<string, string>>)[outcome] ?? 'שיחה';
+}
