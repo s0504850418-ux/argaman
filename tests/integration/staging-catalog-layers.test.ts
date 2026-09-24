@@ -16,6 +16,13 @@ import { truncateAll } from '../helpers/factories.ts';
  * holds, because the seed never re-runs on a database already in use.
  */
 
+const FROZEN_MIGRATION = path.join(
+  REPO_ROOT,
+  'supabase',
+  'migrations',
+  '20260925100300_staging_frozen_test_site.sql',
+);
+
 const MIGRATION = path.join(
   REPO_ROOT,
   'supabase',
@@ -26,11 +33,13 @@ const MIGRATION = path.join(
 let pool: Pool;
 let seedSql: string;
 let migrationSql: string;
+let frozenSql: string;
 
 beforeAll(async () => {
   pool = createPool(inject('databaseUrl'));
   seedSql = await readFile(SEED_SQL, 'utf8');
   migrationSql = await readFile(MIGRATION, 'utf8');
+  frozenSql = await readFile(FROZEN_MIGRATION, 'utf8');
 });
 
 afterAll(async () => {
@@ -138,6 +147,45 @@ describe('the layers migration, on Staging as the old seed left it', () => {
     const once = await plans();
     await pool.query(migrationSql);
     expect(await plans()).toEqual(once);
+  });
+});
+
+describe('the frozen test site, after the layers migration', () => {
+  beforeEach(stagingAsItWas);
+
+  it('moves to a freeze derived from the real two-visit package, keeping history', async () => {
+    await pool.query(migrationSql);
+    await pool.query(frozenSql);
+
+    const byId = new Map((await plans()).map((row) => [row.id, row]));
+    expect(byId.get('60000000-0000-4000-8000-000000000004')).toMatchObject({
+      price: '850.00',
+      valid_to: '2026-10-01',
+    });
+    expect(byId.get('61000000-0000-4000-8000-000000000004')).toMatchObject({
+      template: 'שירות דו חודשי',
+      price: '800.00',
+      valid_from: '2026-10-01',
+      valid_to: null,
+    });
+
+    const { rows } = await pool.query<{ plan_type: string; min: number; sos: string }>(
+      `select plan_type::text as plan_type, min_visits_guaranteed as min, sos_hourly_rate::text as sos
+         from public.site_plans where id = '61000000-0000-4000-8000-000000000004'`,
+    );
+    expect(rows[0]).toEqual({ plan_type: 'frozen', min: 2, sos: '300.00' });
+
+    // Twice is the same as once.
+    await pool.query(frozenSql);
+    expect((await plans()).filter((row) => row.id.startsWith('61000000')).length).toBe(3);
+  });
+
+  it('changes nothing on a fresh seed', async () => {
+    await truncateAll(pool);
+    await pool.query(seedSql);
+    const before = await plans();
+    await pool.query(frozenSql);
+    expect(await plans()).toEqual(before);
   });
 });
 

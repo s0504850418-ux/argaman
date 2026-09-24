@@ -813,8 +813,11 @@ and points those plans back at them; only the pointer moves. It moves the two
 test sites on 3,200 to the real "שירות שבועי" through a new version from
 2026-10-01, without rewriting history or any charge and without loosening the
 API's downgrade rule. It also marks the seed customers "נתוני בדיקה (seed)".
-The frozen test site (850, derived from the invented 1,700) keeps its terms
-and is reported to the owner.
+The frozen test site (850, derived from the invented 1,700) was moved the same
+way on the owner's instruction (second message, 2026-09-24): migration
+`20260925100300` closes the 850 version on 2026-10-01 and opens a frozen one
+derived from the real "שירות דו חודשי" (2 × 2h, SOS 300) with the confirmed
+freeze defaults: 800, two visits guaranteed. History is untouched.
 
 **The list is managed on screen** (`/plan-templates` on the web, the same on
 the owner's phone): list, add, edit, retire. A site's plan screen offers
