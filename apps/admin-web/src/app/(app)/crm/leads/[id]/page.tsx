@@ -296,7 +296,7 @@ async function remove(formData: FormData) {
 function callOutcomeLabel(value: unknown): string {
   const outcome =
     typeof value === 'object' && value !== null && 'outcome' in value
-      ? String((value as { outcome: unknown }).outcome)
+      ? String((value).outcome)
       : '';
   return (LEAD_CALL_OUTCOME_LABELS as Readonly<Record<string, string>>)[outcome] ?? 'שיחה';
 }
