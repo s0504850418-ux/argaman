@@ -9,7 +9,7 @@ import type { QuoteSource } from '@argaman/shared-types';
 
 import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { QUOTE_SOURCE_LABELS } from '@/lib/quote-labels';
-import { optional, siteLabel, useAction, useSites } from '@/lib/staff';
+import { siteLabel, useAction, useSites } from '@/lib/staff';
 
 /**
  * Opening a quote against a site.
