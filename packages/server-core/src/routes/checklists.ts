@@ -64,6 +64,8 @@ interface InstanceRow {
   visit_id: string;
   template_id: string;
   template_name: string;
+  /** The items as they were when this visit's checklist was opened. */
+  items: { key: string; label: string }[];
   results: Record<string, { result: ChecklistItemResult; note?: string | null }>;
   completed_at: Date | null;
   completed_by_employee_id: string | null;
@@ -88,6 +90,7 @@ function serialiseInstance(row: InstanceRow) {
     visit_id: row.visit_id,
     template_id: row.template_id,
     template_name: row.template_name,
+    items: row.items,
     results: row.results,
     completed_at: row.completed_at === null ? null : toIsoString(row.completed_at),
     completed_by_employee_id: row.completed_by_employee_id,
@@ -96,7 +99,8 @@ function serialiseInstance(row: InstanceRow) {
   };
 }
 
-const INSTANCE_COLUMNS = `i.id, i.visit_id, i.template_id, t.name as template_name, i.results,
+const INSTANCE_COLUMNS = `i.id, i.visit_id, i.template_id, t.name as template_name,
+        coalesce(i.template_items, t.items) as items, i.results,
         i.completed_at, i.completed_by_employee_id, i.version, i.created_at`;
 
 async function loadInstance(sql: SqlExecutor, id: string): Promise<InstanceRow> {
@@ -328,7 +332,7 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
     const templates = await database.query<{
       id: string;
       is_active: boolean;
-      items: { key: string }[];
+      items: { key: string; label: string }[];
     }>(
       `select id, is_active, items from public.maintenance_checklist_templates
         where id = $1 and deleted_at is null`,
@@ -339,18 +343,6 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'רשימת הבדיקה לא נמצאה.');
     }
 
-    const known = new Set(template.items.map((item) => item.key));
-    const unknown = Object.keys(body.results).filter((key) => !known.has(key));
-    if (unknown.length > 0) {
-      // An outcome for an item the template does not have is a client working
-      // from a template that has since changed.
-      throw new ApiError(
-        API_ERROR_CODES.VALIDATION_FAILED,
-        'רשימת הבדיקה כוללת פריט שאינו קיים בתבנית.',
-        { field: 'results' },
-      );
-    }
-
     const existing = await database.query<InstanceRow>(
       `select ${INSTANCE_COLUMNS}
          from public.visit_checklist_instances i
@@ -359,6 +351,23 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
       [visit.id, body.template_id],
     );
     const current = existing[0];
+
+    /*
+     * Checked against the items this visit's checklist was opened with, not
+     * the template as it stands now (found on the simulated work day,
+     * 2026-09-24): a template edited while a visit is open changes the next
+     * visit, never this one. A first write takes today's items and keeps them.
+     */
+    const itemsForVisit = current?.items ?? template.items;
+    const known = new Set(itemsForVisit.map((item) => item.key));
+    const unknown = Object.keys(body.results).filter((key) => !known.has(key));
+    if (unknown.length > 0) {
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'רשימת הבדיקה כוללת פריט שאינו קיים ברשימה של הביקור הזה.',
+        { field: 'results' },
+      );
+    }
 
     if (current === undefined) {
       if (!template.is_active) {
@@ -371,8 +380,9 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
 
       const rows = await database.query<{ id: string }>(
         `insert into public.visit_checklist_instances
-           (visit_id, template_id, results, completed_at, completed_by_employee_id, client_change_id)
-         values ($1, $2, $3::jsonb, $4, $5, $6)
+           (visit_id, template_id, template_items, results, completed_at,
+            completed_by_employee_id, client_change_id)
+         values ($1, $2, $7::jsonb, $3::jsonb, $4, $5, $6)
          returning id`,
         [
           visit.id,
@@ -381,6 +391,7 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
           body.completed ? context.now.toISOString() : null,
           body.completed ? employeeId : null,
           body.client_change_id ?? null,
+          JSON.stringify(template.items),
         ],
       );
 

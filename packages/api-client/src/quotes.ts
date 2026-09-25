@@ -191,6 +191,11 @@ export interface ChecklistInstance {
   visit_id: string;
   template_id: string;
   template_name: string;
+  /**
+   * The items as they were when this visit's checklist was opened. A later
+   * edit of the template never changes them.
+   */
+  items: { key: string; label: string }[];
   /** Keyed by template item key, and partial by design. */
   results: Record<string, ChecklistResultEntry>;
   completed_at: string | null;

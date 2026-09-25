@@ -40,6 +40,7 @@ interface Instance {
   visit_id: string;
   template_id: string;
   template_name: string;
+  items: { key: string; label: string }[];
   results: Record<string, { result: string; note?: string | null }>;
   completed_at: string | null;
   completed_by_employee_id: string | null;
@@ -333,6 +334,58 @@ describe('filling one in', () => {
       { as: technician.authUserId },
     );
     expect(errorCode(started)).toBe('VALIDATION_FAILED');
+  });
+});
+
+describe('a template edited while a visit is open', () => {
+  // Found on the simulated work day, 2026-09-24: the finished visit showed an
+  // item the office added afterwards, unanswered.
+  async function editTemplate(items: { key: string; label: string }[]) {
+    await api.patch(
+      `/checklist-templates/${templateId}`,
+      { items },
+      { as: officeStaff.authUserId },
+    );
+  }
+
+  it('keeps the items the visit was opened with', async () => {
+    await record(technician.authUserId, { results: { filters: { result: 'pass' } } });
+    await editTemplate([...ITEMS, { key: 'extra', label: 'סעיף שנוסף אחר כך' }]);
+
+    const [instance] = await checklists(technician.authUserId);
+    expect(instance!.items).toEqual(ITEMS);
+  });
+
+  it('keeps an answered item that the template has since dropped', async () => {
+    await record(technician.authUserId, { results: { drain: { result: 'fail' } } });
+    await editTemplate(ITEMS.filter((item) => item.key !== 'drain'));
+
+    const [instance] = await checklists(technician.authUserId);
+    expect(instance!.items.map((item) => item.key)).toContain('drain');
+    // A write for it, queued offline before the edit, still lands.
+    const late = await record(technician.authUserId, {
+      results: { drain: { result: 'pass', note: 'תוקן' } },
+      completed: true,
+    });
+    expect(late.status).toBe(200);
+  });
+
+  it('refuses an item added to the template after the visit opened it', async () => {
+    await record(technician.authUserId, { results: { filters: { result: 'pass' } } });
+    await editTemplate([...ITEMS, { key: 'extra', label: 'סעיף שנוסף אחר כך' }]);
+
+    const response = await record(technician.authUserId, {
+      results: { extra: { result: 'pass' } },
+    });
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+  });
+
+  it('gives the next visit the edited template', async () => {
+    await editTemplate([...ITEMS, { key: 'extra', label: 'סעיף שנוסף אחר כך' }]);
+    await record(technician.authUserId, { results: { extra: { result: 'pass' } } });
+
+    const [instance] = await checklists(technician.authUserId);
+    expect(instance!.items.map((item) => item.key)).toContain('extra');
   });
 });
 

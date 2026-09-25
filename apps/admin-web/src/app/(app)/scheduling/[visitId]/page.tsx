@@ -360,18 +360,21 @@ interface ItemRow {
   note: string | null;
 }
 
-/** The template's items, each with what the visit recorded for it, in template order. */
-function itemRows(instance: ChecklistInstance, template: ChecklistTemplate | undefined): ItemRow[] {
+/**
+ * The visit's own items, each with what the visit recorded for it, in order.
+ * The copy taken when the checklist was opened — never the template as edited
+ * since (simulated work day, 2026-09-24).
+ */
+function itemRows(instance: ChecklistInstance): ItemRow[] {
+  const items = instance.items;
   const recorded = Object.keys(instance.results);
-  const keys = template
-    ? [
-        ...template.items.map((item) => item.key),
-        ...recorded.filter((key) => !template.items.some((item) => item.key === key)),
-      ]
-    : recorded;
+  const keys = [
+    ...items.map((item) => item.key),
+    ...recorded.filter((key) => !items.some((item) => item.key === key)),
+  ];
   return keys.map((key) => {
     const entry = instance.results[key];
-    const label = template?.items.find((item) => item.key === key)?.label ?? key;
+    const label = items.find((item) => item.key === key)?.label ?? key;
     return { key, label, result: entry?.result ?? null, note: entry?.note ?? null };
   });
 }
@@ -426,8 +429,7 @@ function ChecklistSection({
       )}
 
       {checklists.map((instance) => {
-        const template = templates.find((candidate) => candidate.id === instance.template_id);
-        const rows = itemRows(instance, template);
+        const rows = itemRows(instance);
         const done = rows.filter((row) => row.result !== null).length;
 
         return (

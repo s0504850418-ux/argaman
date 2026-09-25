@@ -212,7 +212,8 @@ function ChecklistCard({
   onComplete: () => void;
 }) {
   const rows = mergeChecklistRows({
-    items: template.items,
+    // This visit's own copy; the template only for one not yet opened.
+    items: instance?.items ?? template.items,
     serverResults: instance?.results ?? null,
     queued,
   });
