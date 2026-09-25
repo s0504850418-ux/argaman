@@ -11,6 +11,9 @@ import { withIdempotency } from './idempotency.ts';
 import { RateLimitedError, consumeRateLimit, policyFor, subjectOf } from './rate-limit.ts';
 import type { StoragePort } from './storage.ts';
 
+/** Any RFC 4122 layout; the database decides whether the record exists. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * The request pipeline.
  *
@@ -146,6 +149,16 @@ export class Router {
       const match = this.match(request);
       if (match === null) {
         throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הנתיב המבוקש לא נמצא.');
+      }
+
+      /*
+       * Every path parameter on this API is a record's uuid. One that is not
+       * cannot name a record, so it is "not found" — before it reaches a
+       * query, where Postgres would refuse the cast and the caller would get a
+       * 500 for a mistyped link (found on the simulated work day, 2026-09-25).
+       */
+      if (Object.values(match.params).some((value) => !UUID_PATTERN.test(value))) {
+        throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הרשומה המבוקשת לא נמצאה.');
       }
 
       const authUserId = await this.options.authenticate(request.headers);
