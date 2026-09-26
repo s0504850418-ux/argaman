@@ -47,6 +47,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `device_tokens` (manage — register/revoke) | ✔* | ✔* | ✔* | ✔* |
 | `charges` / `payments` (R, VF) | ✔ | ✘ | ✘ | ✘ |
 | `expenses` (R, C, VF) | ✔ | ✘ | ✘ | ✘ |
+| `site_contract_terms` (R, C — a site's agreed terms: service window, night coverage, SOS rate; added 2026-09-27, `DECISIONS.md` §37) | ✔ | ✘ | ✘ | ✘ |
 | `credit_notes` (R, C — issue a compensation/waiver credit) | ✔ | ✘ | ✘ | ✘ |
 | `expenses` import (C) | ✔ | ✘ | ✘ | ✘ |
 | Financial Dashboard (R, VF) | ✔ | ✘ | ✘ | ✘ |

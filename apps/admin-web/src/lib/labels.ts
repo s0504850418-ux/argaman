@@ -90,6 +90,7 @@ export const CHARGE_TYPE_LABELS: Readonly<Record<ChargeType, string>> = {
   sos: 'קריאת חירום',
   overage: 'חריגת זמן',
   quote_work: 'עבודה לפי הצעת מחיר',
+  surcharge: 'תוספת מאושרת',
 };
 
 export const CHARGE_STATUS_LABELS: Readonly<Record<ChargeStatus, string>> = {

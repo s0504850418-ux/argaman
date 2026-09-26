@@ -20,10 +20,11 @@ not necessarily the date it was first spoken.
 
 ## 1. SOS call-out pricing — SUPERSEDED by §32 (2026-09-24)
 
-> **No longer in force.** On 2026-09-24 the owner replaced this rule with §32:
-> the package's figure is a call-out fee that includes the first hour, and
-> every further hour is 300 on every package. The text below is kept as the
-> record of what applied until then.
+> **No longer in force.** On 2026-09-24 the owner replaced this rule with §32,
+> and on 2026-09-27 amended §32: the site's rate is the call-out fee, which
+> includes the first hour, **and** the rate of every hour beyond it, in
+> proportion to the second worked. There is no second, fixed rate. The text
+> below is kept as the record of what applied until 2026-09-24.
 
 | | |
 |---|---|
@@ -102,7 +103,8 @@ somebody.
 ever been defined, so there is nothing to guess from.
 
 **Consequences already built.** Assignment is not a state transition: an
-unassigned request is already `open`, its three-hour clock is already running,
+unassigned request is already `open`, its three-hour commitment is already
+fixed — measured from `sosCommitmentStart` (§38), not from `requested_at` —
 and the broadcast has already reached every senior technician and management.
 
 ---
@@ -861,9 +863,14 @@ arrival is not billed and is reported by the billing run, as before.
 
 **Decision — the reminder ceiling.**
 
-- Reminders go out **only inside the SOS service hours, 07:00–21:00**
-  Jerusalem. Outside them nothing is sent. At 07:00 the schedule carries on
-  with the slot the call is in (one reminder, not the ones it missed).
+- Reminders go out **only inside the site's service window** (§37;
+  amended 2026-09-27). The default window — Sunday to Thursday, 07:00–21:00
+  Jerusalem — is a default, no longer a global constant: a site whose
+  contract gives it night coverage is reminded, and its call escalated, at
+  night as well. Outside the site's window nothing is sent. When the window
+  opens the schedule carries on with the slot the call is in (one reminder,
+  not the ones it missed). Owner, 2026-09-27: "אין טעם בהתחייבות חוזית
+  שהמערכת לא מזכירה עליה."
 - **Three hours after the arrival target** the reminders stop for good. The
   call is marked "דורשת טיפול ידני" (`sos_requests.manual_handling_required_at`),
   its journal says so, and management gets **one** notification. After that
@@ -918,40 +925,68 @@ balance is now negative, so no further credit to it passes.
 
 ---
 
-## 32. SOS pricing: a call-out fee that includes the first hour — replaces §1
+## 32. SOS pricing: one rate for the whole call — replaces §1 (amended 2026-09-27)
 
 | | |
 |---|---|
 | **Type** | BUSINESS |
-| **Recorded** | 2026-09-24 |
-| **Source** | Owner decision, 2026-09-24: "the price list wins over DECISIONS.md §1" |
+| **Recorded** | 2026-09-24; amended 2026-09-27 |
+| **Source** | Owner decision, 2026-09-24: "the price list wins over DECISIONS.md §1"; owner decision, 2026-09-27, part 0.1–0.3 of that day's instruction |
 
-**Decision, expressly cancelling §1.** The SOS figure on a package (400 / 300
-/ 250 / 200 on the four packages of §29) is a **call-out fee, not an hourly
-rate.** It includes the first hour of work. **Every hour beyond the first
-costs 300 ILS, the same on every package.** The owner's examples, on the 300
-package: 20 minutes = 300 · one hour = 300 · two hours = 600.
+**Decision, as amended on 2026-09-27.** The site's SOS rate is used both for
+the call-out fee, which includes the first hour, **and** for every hour beyond
+the first, in proportion to the time worked, to the second. No rounding to the
+hour: half an hour beyond the first is half the rate. The owner's words: "התעריף
+של הסניף משמש גם לדמי הקריאה, שכוללים את השעה הראשונה, וגם לכל שעה שמעבר, לפי
+חלק יחסי מהשנייה הראשונה. לא עיגול לשעה. חצי שעה = חצי תעריף."
 
-**Rationale, as stated.** The business's own price list says so, and the
-price list wins over the earlier reading recorded in §1.
+| Rate | Time on site | Before VAT |
+|---|---|---|
+| 250 | an hour and a half | 375 |
+| 400 | three hours | 1,200 |
+| 200 | three hours | 600 |
+| 300 | half an hour | 300 (the call-out fee covers the first hour) |
+| 300 | an hour and twenty minutes | 400 |
+| agreed 500 on a plan whose rate is 200 | two hours | 1,000 |
 
-**Unchanged.** The fee is read from the plan version in force when the call
-was raised. The time is measured from the technician's arrival to the call's
-resolution. A call with no recorded arrival is not priced and is reported,
+**Rationale, as stated — recorded so this is not reopened.** The price list is
+built so that a more expensive plan buys a cheaper emergency call: 400 on the
+cheapest, 200 on the premium. The rule of 2026-09-24 (every hour beyond the
+first at a fixed 300, on every package) inverted that on long calls — the
+premium customer paid 200 and then 300, more than the rate they were
+promised. If a rate turns out to be below cost, it is corrected in the price
+list. A second rate is not pasted on to correct the first. ("אם תעריף יימצא
+מתחת לעלות, מתקנים אותו במחירון. לא מדביקים תעריף שני שמתקן את הראשון.")
+
+**Which rate.** "התעריף נקרא מתנאי החוזה של הסניף שהיו בתוקף בעת פתיחת הקריאה,
+ואם אין — מגרסת התוכנית שהייתה בתוקף." The rate is read from the site's
+contract terms (§37) in force when the call was opened, and if they set none,
+from the plan version in force then. An empty agreed rate means "the price
+list", never zero.
+
+**The clock.** "הזמן נמדד מהגעת הטכנאי ועד יציאתו מהסניף. סגירת הקריאה היא
+פעולה מנהלית ואינה מחייבת." Time is measured from the technician's arrival to
+their departure from the site, which the technician signs separately (§39).
+Closing the call is an administrative act and is not billed.
+
+**Unchanged.** A call with no recorded arrival is not priced and is reported,
 because nothing invents an arrival, a working time or a charge. A call closed
 administratively without service is never billed (§33). Arithmetic is exact,
-in agorot.
+in agorot: rate × milliseconds ÷ milliseconds-per-hour, rounded half away from
+zero at the last agora.
 
-**Part of an hour beyond the first — the owner's explicit decision (2026-09-24,
-second message).** Proportional, never rounded: an hour and a half on the 300
-package is 300 + 150 = 450. Time beyond the included hour is billed by the
-minute worked (to the agora), and a started hour is not counted as a full one.
+**Replaced on 2026-09-27.** From 2026-09-24 to 2026-09-27 every hour beyond
+the first cost a fixed 300 ILS on every package, and the time ran from arrival
+to the call's closure. The fixed constant is deleted from the code, not left
+unused. Charges issued before 2026-09-27 keep their amounts and descriptions;
+nothing is repriced by the change of rule. The one call that was billed wrongly
+under the old clock is dealt with in §39.
 
 **Consequences.** `sos_hourly_rate` keeps its column name (the API is
-additive only) but means the call-out fee. The screens now say "דמי קריאת
-חירום". `SOS_INCLUDED_MINUTES = 60` and `SOS_EXTRA_HOUR_RATE = '300.00'` live
-in the constants. A charge's description names the fee and the extra time.
-Charges issued before 2026-09-24 keep their amounts; nothing is repriced.
+additive only) and means the plan's SOS rate. `SOS_INCLUDED_MINUTES = 60`
+stays: the call-out fee covers the first hour. The charge's description names
+the rate, where it came from (contract or plan) and the time; its snapshot
+records the same.
 
 ---
 
@@ -1102,6 +1137,149 @@ reason on an SOS call. Each is a money or workflow rule the owner has not yet
 decided (questions 3 and 4 of 2026-09-24). Until then the catalog tells the
 technician what a tier includes and the office what belongs where, and bills
 nothing.
+
+---
+
+## 37. A site's contract terms, and its weekly service window
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-27 |
+| **Source** | Owner decisions, 2026-09-27, parts 0.3 and 0.6 and part B of that day's instruction |
+
+**Where the agreed terms live — a separate table, not a plan version.** "תנאי
+חוזה הם לא מחירון. אם כל הסכם פרטני הופך לגרסת תוכנית, היסטוריית הגרסאות בלתי
+קריאה בתוך חודשיים." A site's contract terms are their own entity,
+`site_contract_terms`, versioned by date exactly as plans are: a change
+inserts a new version and closes the previous one; a version is never edited
+in place, and a database exclusion constraint forbids two versions of one site
+overlapping. Three fields, each of which may be empty:
+
+- **weekly service window** — a schedule, day by day;
+- **night coverage** — the site's window runs through the whole of each of its
+  service days;
+- **agreed SOS rate** — the rate §32 bills by.
+
+**An empty field means the price list, not zero.** No schedule means the
+default window; no agreed rate means the plan's rate; a site with no terms at
+all is served exactly as before.
+
+**Two entities, two permissions.** The office keeps creating plan versions
+(`PERMISSION_MATRIX.md`, `site_plans` (C), unchanged). Contract terms are
+management only — read and written by `owner_admin` alone, in the API and in
+RLS; this is the one matrix row the decision adds.
+
+**The service window is a weekly schedule, day by day.** The default is Sunday
+to Thursday, 07:00–21:00 Jerusalem; Friday and Saturday are closed. **Argaman
+does not work on Friday at all — that is closed and not open to discussion**:
+no schedule may open Friday, and the database refuses one that does. Saturday
+is closed by default and may be opened by a contract. So a night, a Friday and
+a Saturday are one mechanism — the site's window — not three corrections.
+
+**Snapshot semantics, as with plans.** An emergency call records the version of
+the terms in force when it was opened, and the moment its commitment started.
+Changing a site's terms (a new version) does not change a call already opened,
+and never a call already billed.
+
+**Calls are never blocked.** A customer may open an emergency call at any
+hour, on any day. The window decides when the commitment starts (§38), never
+whether the call may be opened.
+
+---
+
+## 38. The arrival commitment starts at one function, and everything reads from it
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-27 |
+| **Source** | Owner decisions, 2026-09-27, parts 0.4 and 0.5 and B.2–B.5 of that day's instruction |
+
+**Decision.** One function, in one place (`sosCommitmentStart`,
+`packages/business-rules/src/service-window.ts`), and everyone who needs the
+commitment reads from it:
+
+    commitment_start(opened_at, site) =
+      opened_at, if it falls inside the site's service window
+      otherwise: the opening of the site's next service window
+
+    arrival commitment = commitment_start + 3 hours
+
+`sos_requests.arrival_target_at` is written from it when the call is opened,
+and `sos_requests.commitment_starts_at` records the start. The reminder
+schedule of §25 runs from the commitment start, and its ceiling (§30) is three
+hours after the arrival commitment. The late-arrival flag is measured against
+the same clock (see the note below).
+
+**The customer sees it before sending.** Opening a call shows the commitment
+computed for that site at that moment — the date and the hour — before the
+call is sent, on the web and on the phone, for the customer and for the office
+opening one on their behalf. Not a message afterwards.
+
+**Night coverage is not a flag on the call.** A night call at a site with night
+coverage is an ordinary call: its commitment runs from the moment it was
+opened, and its rate is its contract's. Were this global, a customer who paid
+for nights would be told "arrival by 10:00 tomorrow" — a breach of contract the
+system would have created by itself.
+
+**Reminders follow the site's window** (§30 as amended): inside it they run on
+the §25 schedule; outside it nothing is sent.
+
+**A note on the late-arrival flag, recorded and not decided here.** The flag
+of `STATE_MACHINES.md` §3 ("from the 4th hour onward") is now measured from
+the commitment start, because the clock it measures is this one. Whether the
+flag should exist at all is the owner's open question: the owner stated on
+2026-09-27 that there is no compensation at all, only that Argaman's manager
+must know of a late arrival, while `PRE_IMPLEMENTATION_CHECKLIST.md` line 33,
+`STATE_MACHINES.md` §3 and the standing rules below still describe a
+compensation recorded as a credit note. Those lines were not updated after the
+owner's decision, and they are left untouched pending the owner's word.
+
+---
+
+## 39. The technician signs departure; a call closed without it waits for management
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-27 |
+| **Source** | Owner instruction, 2026-09-27, part A.3–A.6 |
+
+**What went wrong.** A call was billed 17.7 consecutive hours because the
+technician forgot to close it — on Staging a charge of 6,215.64 with VAT for a
+call nobody worked all night. In Production that is an invoice of thousands
+for two hours of work, and technicians forgetting to close is the default, not
+an edge case.
+
+**Decision.**
+
+- **Departure is its own signature**, separate from closing:
+  `POST /sos/:id/departed` stamps `technician_departed_at` from the server
+  clock, by the technician or senior working the call. Billing runs from
+  arrival to departure (§32).
+- **Closed without a departure: not billed on its own.** A resolved call with
+  an arrival and no departure produces no charge. It waits in the management
+  queue "ממתין להחלטת הנהלה" with the times that were recorded — arrival,
+  closure, how long the call stayed open — and management decides: record the
+  departure time that is billed (between arrival and closure), or waive the
+  charge with a reason. Either decision is recorded on the call with who and
+  when, and is audited. Nothing is billed until one is made.
+- **Open more than six hours** from its commitment start: the call is on the
+  owner's home list the same day, while it is still open — not after it has
+  been billed.
+- **A corrected charge sits beside the wrong one.** `charges` is append-only.
+  When a call's charge was fully offset by a credit and the call is decided
+  again, the new charge names the one it replaces (`replaces_charge_id`); the
+  old charge and its credit stay in history. A replacement is refused while
+  the old charge is not fully credited, so a call is never billed twice.
+
+**Call 1 on Staging** (`61dcfcbe…`, קפה הדגמה — סניף א): charged 5,267.49 +
+948.15 VAT on 2026-09-25 for 17.72 hours, and credited 6,215.64 the same
+minute on the owner's instruction. The charge and the credit stay. Under the
+rules above the call has an arrival and no departure, so it is in the
+management queue with its recorded times; no new charge is made until
+management records the departure that is billed.
 
 ---
 

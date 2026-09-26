@@ -105,6 +105,10 @@ export const SOS_EVENT_TYPES = [
   'manual_handling_required',
   /** Closed without service, with its reason (DECISIONS.md section 33). */
   'closed_without_service',
+  /** The technician signed their departure from the site (DECISIONS.md section 39). */
+  'departed',
+  /** Management decided a call closed with no departure: billed or waived (section 39). */
+  'billing_decided',
 ] as const;
 export type SosEventType = (typeof SOS_EVENT_TYPES)[number];
 
@@ -131,7 +135,12 @@ export type QuoteSource = (typeof QUOTE_SOURCES)[number];
 export const QUOTE_OUTCOMES = ['pending', 'accepted', 'declined'] as const;
 export type QuoteOutcome = (typeof QUOTE_OUTCOMES)[number];
 
-export const CHARGE_TYPES = ['plan_monthly', 'sos', 'overage', 'quote_work'] as const;
+/**
+ * `surcharge` (2026-09-27, DECISIONS.md section 40): a fixed-price addition from
+ * the maintenance catalog, charged separately, only after the customer's
+ * recorded approval.
+ */
+export const CHARGE_TYPES = ['plan_monthly', 'sos', 'overage', 'quote_work', 'surcharge'] as const;
 export type ChargeType = (typeof CHARGE_TYPES)[number];
 
 /** STATE_MACHINES.md §6 — binary only, no `partially_paid` in MVP. */

@@ -18,6 +18,8 @@ import type { CustomerUserRole, EmployeeRole } from './enums.ts';
 export const PERMISSION_RESOURCES = [
   'sites',
   'site_plans',
+  /** A site's agreed terms: service window, night coverage, SOS rate (2026-09-27). */
+  'site_contract_terms',
   'visits',
   'tickets',
   'sos_requests',
@@ -140,6 +142,21 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     action: 'create',
     scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
     note: 'plan change / freeze — always a new version row, never an in-place update',
+  },
+  {
+    resource: 'site_contract_terms',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note:
+      "Added 2026-09-27 on the owner's decision (DECISIONS.md section 37): contract terms are a " +
+      'separate entity from plan versions and are management only. "Two entities, two ' +
+      'permissions" — the office keeps site_plans (C) unchanged.',
+  },
+  {
+    resource: 'site_contract_terms',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'a new version closes the previous one; a version is never edited in place',
   },
   {
     resource: 'visits',
@@ -663,6 +680,12 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
   { resource: 'audit_log', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
   { resource: 'employees', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
   { resource: 'expenses', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
+  {
+    resource: 'site_contract_terms',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'the customer sees the commitment computed from them, not the terms as a record',
+  },
   {
     resource: 'credit_notes',
     action: 'read',

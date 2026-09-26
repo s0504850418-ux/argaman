@@ -168,7 +168,9 @@ General conventions:
 - `assigned_employee_id` FK **NULL** (the regular technician, default routing target). **Amended by the CRM/foundations pass — see §14.4.** Nullable because a site with no visit history has no regular technician to route to. Such a request is created normally and left unassigned, which is what places it in the office/management urgent assignment queue; a technician is attached later by `POST /sos/:id/assign`. The system never guesses one.
 - `status` — see STATE_MACHINES.md
 - `requested_at`
-- `arrival_target_at` (requested_at + 3h business SLA)
+- `arrival_target_at` (commitment start + 3h business SLA). **Amended 2026-09-27 (`DECISIONS.md` §38):** the commitment start is `sosCommitmentStart(opened_at, site)` — the opening time if it falls inside the site's service window, otherwise the opening of the site's next window — and not `requested_at`
+- `commitment_starts_at` (2026-09-27) — the start that function returned, recorded when the call is opened
+- `contract_terms_id` FK NULL → `site_contract_terms` (2026-09-27) — the version of the site's contract terms in force when the call was opened; NULL when the site had none. A snapshot pointer: versions are never edited in place
 - `technician_arrived_at` NULL
 - `escalated_to_employee_id` NULL (senior technician, if escalation occurred)
 
