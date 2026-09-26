@@ -238,6 +238,12 @@ export interface TestApi {
    * is that decision, made observable.
    */
   reports: Record<string, unknown>[];
+  /**
+   * Makes the next database query whose text matches `pattern` throw, as a
+   * driver fault would. The one way to put a genuine unhandled failure in front
+   * of the router now that a malformed path id is refused before any query.
+   */
+  failNextQuery: (pattern: RegExp) => void;
 }
 
 export interface TestApiOptions {
@@ -250,7 +256,25 @@ export interface TestApiOptions {
 }
 
 export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi {
-  const database = pgDatabase(pool);
+  const real = pgDatabase(pool);
+  let failOn: RegExp | null = null;
+  const faulty = <TRow>(text: string, params?: readonly unknown[]): Promise<TRow[]> => {
+    if (failOn?.test(text) === true) {
+      failOn = null;
+      return Promise.reject(new Error('simulated driver fault: connection reset'));
+    }
+    return real.query<TRow>(text, params);
+  };
+  const database: Database = {
+    query: faulty,
+    transaction: (work) =>
+      real.transaction((tx) =>
+        work({
+          query: <TRow>(text: string, params?: readonly unknown[]) =>
+            failOn?.test(text) === true ? faulty<TRow>(text, params) : tx.query<TRow>(text, params),
+        }),
+      ),
+  };
   const storage = recordingStorage();
   const identity = recordingIdentity(pool);
   const logs: Record<string, unknown>[] = [];
@@ -327,6 +351,9 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
   return {
     logs,
     reports,
+    failNextQuery: (pattern) => {
+      failOn = pattern;
+    },
     storage,
     identity,
     client: (as) =>

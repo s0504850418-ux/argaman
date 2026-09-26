@@ -102,12 +102,13 @@ describe('what is reported, and what is only logged', () => {
 
   it('reports a server-side fault, which is the case that means something', async () => {
     /*
-     * A genuine 500: the path parameter reaches the database as a uuid and
-     * PostgreSQL refuses it. Not a business refusal and not a validation
-     * failure — an unhandled condition, which is exactly what an operator
-     * wants in front of them.
+     * A genuine 500: the database fails underneath a read. Not a business
+     * refusal and not a validation failure — an unhandled condition, which is
+     * exactly what an operator wants in front of them. (It used to be a
+     * malformed path id; the router now answers that with 404.)
      */
-    const response = await api.get('/sites/definitely-not-a-uuid', {
+    api.failNextQuery(/from public.sites/);
+    const response = await api.get('/sites', {
       as: officeStaff.authUserId,
     });
 
@@ -117,7 +118,8 @@ describe('what is reported, and what is only logged', () => {
   });
 
   it('gives the report the same request id the caller was given', async () => {
-    const response = await api.get('/sites/definitely-not-a-uuid', {
+    api.failNextQuery(/from public.sites/);
+    const response = await api.get('/sites', {
       as: officeStaff.authUserId,
     });
 
@@ -128,15 +130,16 @@ describe('what is reported, and what is only logged', () => {
   });
 
   it('tells the caller nothing about the cause', async () => {
-    const response = await api.get('/sites/definitely-not-a-uuid', {
+    api.failNextQuery(/from public.sites/);
+    const response = await api.get('/sites', {
       as: officeStaff.authUserId,
     });
 
     const body = response.body as { error: { message: string; code: string } };
     // API_CONTRACTS.md §2 forbids stack traces and internal exceptions in a
     // response body. The detail goes to the log, under the same request id.
-    expect(body.error.message).not.toContain('uuid');
-    expect(body.error.message).not.toContain('invalid input syntax');
+    expect(body.error.message).not.toContain('driver fault');
+    expect(body.error.message).not.toContain('connection reset');
     expect(JSON.stringify(response.body)).not.toContain('stack');
   });
 });
@@ -166,7 +169,9 @@ describe('what never reaches a log or a report', () => {
   });
 
   it('never logs the bearer token the request arrived with', async () => {
-    await api.get('/sites/definitely-not-a-uuid', { as: officeStaff.authUserId });
+    api.failNextQuery(/from public.sites/);
+    await api.get('/sites', { as: officeStaff.authUserId });
+    expect(api.reports).toHaveLength(1);
 
     const everything = JSON.stringify({ logs: api.logs, reports: api.reports });
     // The auth user id is the token in this harness; in production it is a JWT.
@@ -200,9 +205,11 @@ describe('what never reaches a log or a report', () => {
     expect(url).toContain('storage.test/download');
 
     // A failure on the same resource, so the sinks have something in them.
-    await api.get(`/tickets/${ticketId}/attachments/definitely-not-a-uuid/url`, {
+    api.failNextQuery(/ticket_attachments/);
+    await api.get(`/tickets/${ticketId}/attachments/${attachmentId}/url`, {
       as: officeStaff.authUserId,
     });
+    expect(api.reports).toHaveLength(1);
 
     const everything = JSON.stringify({ logs: api.logs, reports: api.reports });
     expect(everything).not.toContain(url);
