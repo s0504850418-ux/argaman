@@ -37,7 +37,7 @@ export default async function PortalSosPage() {
 
   const columns: readonly Column<SosSummary>[] = [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (sos) => <RowLink href={`/portal/sos/${sos.id}`} label={sos.site_name} />,
     },
     { header: 'נפתחה', cell: (sos) => formatInstant(sos.requested_at) },

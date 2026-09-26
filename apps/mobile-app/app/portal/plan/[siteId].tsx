@@ -79,7 +79,7 @@ export default function PlanDetailScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <SectionTitle>המסלול הנוכחי</SectionTitle>
       {current === null ? (
-        <Note>לא הוגדר מסלול לאתר זה. פנו למשרד.</Note>
+        <Note>לא הוגדר מסלול לסניף זה. פנו למשרד.</Note>
       ) : (
         <Card>
           <Badge label={labelFor(PLAN_TYPE_LABELS, current.plan_type)} />

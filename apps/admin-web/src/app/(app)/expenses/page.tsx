@@ -245,7 +245,7 @@ export default async function ExpensesPage({
     <>
       <PageHeader
         title="הוצאות"
-        description="ההוצאות התפעוליות של ארגמן. אינן משויכות לאתר או ללקוח."
+        description="ההוצאות התפעוליות של ארגמן. אינן משויכות לסניף או ללקוח."
       />
 
       <FormError code={params.error} />

@@ -188,12 +188,12 @@ export default async function AuditPage({
         />
         <SelectField
           name="site_id"
-          label="אתר"
+          label="סניף"
           defaultValue={params.site_id ?? ''}
           options={withCurrent(
-            [{ value: '', label: 'כל האתרים' }, ...siteOptions],
+            [{ value: '', label: 'כל הסניפים' }, ...siteOptions],
             params.site_id,
-            'אתר שנבחר מקישור',
+            'סניף שנבחר מקישור',
           )}
         />
         <SelectField

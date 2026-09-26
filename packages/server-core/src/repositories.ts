@@ -148,7 +148,7 @@ export async function loadSite(
 
   const site = rows[0];
   if (site === undefined) {
-    throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'האתר לא נמצא.');
+    throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הסניף לא נמצא.');
   }
   return site;
 }

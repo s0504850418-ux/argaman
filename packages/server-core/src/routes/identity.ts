@@ -225,7 +225,7 @@ export const inviteCustomerUserRoute: RouteDefinition<InviteCustomerUserInput, n
         [siteIds, body.customer_id],
       );
       if (Number(belonging[0]?.count ?? '0') !== siteIds.length) {
-        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'אחד האתרים אינו שייך ללקוח זה.', {
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'אחד הסניפים אינו שייך ללקוח זה.', {
           field: 'site_ids',
         });
       }

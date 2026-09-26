@@ -302,8 +302,8 @@ export default async function SosDetailPage({
               }
             />
             <Field
-              label="האתר"
-              value={<RowLink href={`/customers/${call.site_id}`} label="כרטיס האתר" />}
+              label="הסניף"
+              value={<RowLink href={`/customers/${call.site_id}`} label="כרטיס הסניף" />}
             />
           </FieldGrid>
 
@@ -370,7 +370,7 @@ export default async function SosDetailPage({
                 title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
                 description={
                   call.assigned_employee_id === null
-                    ? 'הקריאה נפתחה בלי טכנאי, כי באתר עוד לא היה ביקור. בחרו מי יוצא.'
+                    ? 'הקריאה נפתחה בלי טכנאי, כי בסניף עוד לא היה ביקור. בחרו מי יוצא.'
                     : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
                 }
                 action={assign}
@@ -410,7 +410,7 @@ export default async function SosDetailPage({
               action={markArrived}
             >
               <HiddenField name="sos_id" value={call.id} />
-              <SubmitButton label="הגעתי לאתר" />
+              <SubmitButton label="הגעתי לסניף" />
             </FormCard>
 
             <FormCard title="הסלמה" description="העברת הקריאה לטכנאי בכיר." action={escalate}>

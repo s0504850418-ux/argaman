@@ -87,7 +87,7 @@ function VisitsBoard() {
     generate.run(async () => {
       const result = await generateVisits(api, { site_id: generateSite });
       state.reload();
-      return `יצירת הביקורים הסתיימה. נוצרו ${String(result.visits_created)} ביקורים ב-${String(result.sites)} אתרים.`;
+      return `יצירת הביקורים הסתיימה. נוצרו ${String(result.visits_created)} ביקורים ב-${String(result.sites)} סניפים.`;
     });
   };
 
@@ -115,8 +115,8 @@ function VisitsBoard() {
       </FilterRow>
 
       <Picker
-        label="אתר"
-        emptyLabel="כל האתרים"
+        label="סניף"
+        emptyLabel="כל הסניפים"
         options={siteOptions}
         value={siteId}
         onChange={setSiteId}
@@ -176,8 +176,8 @@ function GenerationCard({
       onSubmit={onRun}
     >
       <Picker
-        label="אתר"
-        emptyLabel="כל האתרים"
+        label="סניף"
+        emptyLabel="כל הסניפים"
         options={siteOptions}
         value={site}
         onChange={onSite}

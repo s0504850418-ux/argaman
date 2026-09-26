@@ -172,7 +172,7 @@ function TicketBody({
       <Card
         {...(site === null ? {} : { onPress: () => router.push(`/staff/customers/${site.id}`) })}
       >
-        <Row label="אתר" value={site === null ? '—' : siteLabel(site)} />
+        <Row label="סניף" value={site === null ? '—' : siteLabel(site)} />
         <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
         <Row label="נפתחה" value={formatInstant(ticket.created_at)} />
         {ticket.incomplete_reason === null ? null : (
@@ -206,7 +206,7 @@ function TicketBody({
               label="מועד"
               value={`${formatIsoDateLong(visit.scheduled_date)} · ${formatLocalTime(visit.scheduled_start_time)}`}
             />
-            <Row label="אתר" value={`${visit.site_name} · ${visit.site_address}`} />
+            <Row label="סניף" value={`${visit.site_name} · ${visit.site_address}`} />
             <Row label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
             <Row label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
             <Row label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />

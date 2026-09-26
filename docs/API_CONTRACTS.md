@@ -55,6 +55,7 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `GET /api/v1/sites` (admin: all in tenant scope; customer: sites the logged-in customer_user has access to)
 - `GET /api/v1/sites/:id`
 - `PATCH /api/v1/sites/:id` (admin only — opens as Modal per UX decision, not inline)
+- `GET /api/v1/service-areas` (added 2026-09-27 under §7, owner instruction part E: the choices of the "אזור שירות" list — the distinct areas already written on sites and, for a caller who may read leads, on leads; one spelling each, in Hebrew alphabetical order, as `items: [{ name }]`. Read under `sites` (R) with the same scoping as `GET /sites`; a technician is refused. A closed vocabulary, not paged. Every write of `service_area` — `POST /sites`, `PATCH /sites/:id`, `POST /leads`, `PATCH /leads/:id`, `POST /leads/:id/convert` and the lead import — trims it, collapses inner whitespace, and stores the spelling already in use when the value matches an existing area ignoring case and spacing)
 
 ### Plans
 - `GET /api/v1/sites/:id/plan` (current + history — versioned reads)

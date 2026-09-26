@@ -94,7 +94,7 @@ export default async function CustomerPage({
 
     const columns: readonly Column<SiteWithPlan>[] = [
       {
-        header: 'אתר',
+        header: 'סניף',
         cell: (site) => <RowLink href={`/customers/${site.id}`} label={site.name} />,
       },
       {
@@ -135,11 +135,11 @@ export default async function CustomerPage({
           title={customer.name}
           description={
             customer.legal_name === null || customer.legal_name === customer.name
-              ? `${String(customer.site_count)} אתרים`
-              : `${customer.legal_name} · ${String(customer.site_count)} אתרים`
+              ? `${String(customer.site_count)} סניפים`
+              : `${customer.legal_name} · ${String(customer.site_count)} סניפים`
           }
           backHref="/customers"
-          backLabel="חזרה ללקוחות ואתרים"
+          backLabel="חזרה ללקוחות"
           actions={
             <StatusBadge
               status={customer.status}
@@ -161,18 +161,18 @@ export default async function CustomerPage({
         </Card>
 
         <Section
-          title="האתרים של הלקוח"
-          description="כל אתר הוא יחידת העבודה: המסלול, הביקורים, הקריאות והחיובים שייכים לו. הקישורים פותחים את המסכים הקיימים מסוננים לאתר."
+          title="הסניפים של הלקוח"
+          description="כל סניף הוא יחידת העבודה: המסלול, הביקורים, הקריאות והחיובים שייכים לו. הקישורים פותחים את המסכים הקיימים מסוננים לסניף."
         >
           <DataTable
             columns={columns}
             rows={sites}
             rowKey={(site) => site.id}
-            empty="ללקוח זה אין אתרים עדיין."
+            empty="ללקוח זה אין סניפים עדיין."
           />
           {mayEdit && (
             <div className="mt-3">
-              <RowLink href="/customers" label="הוספת אתר ללקוח — בטופס שבמסך לקוחות ואתרים" />
+              <RowLink href="/customers" label="הוספת סניף ללקוח — בטופס שבמסך לקוחות" />
             </div>
           )}
         </Section>
@@ -181,7 +181,7 @@ export default async function CustomerPage({
           <Section title="עריכת פרטי הלקוח">
             <FormCard
               title="שם, שם משפטי והערות"
-              description="שדה ריק נשאר כפי שהוא. שינוי שם אינו נוגע באתרים, במסלולים או בחיובים."
+              description="שדה ריק נשאר כפי שהוא. שינוי שם אינו נוגע בסניפים, במסלולים או בחיובים."
               action={update}
             >
               <HiddenField name="customer_id" value={customer.id} />
@@ -190,6 +190,7 @@ export default async function CustomerPage({
                 name="legal_name"
                 label="שם משפטי"
                 defaultValue={customer.legal_name ?? ''}
+                hint="זה השם שיופיע על החשבונית."
               />
               <TextAreaField
                 name="notes"

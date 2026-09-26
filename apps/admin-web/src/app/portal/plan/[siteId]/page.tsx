@@ -50,7 +50,7 @@ export default async function PortalPlanPage({ params }: { params: Promise<{ sit
   if (!isAccountOwner(customer)) {
     return (
       <>
-        <PageHeader title="מסלול האתר" backHref="/portal/plan" backLabel="חזרה לאתרים" />
+        <PageHeader title="מסלול הסניף" backHref="/portal/plan" backLabel="חזרה לסניפים" />
         <Note>{ACCOUNT_OWNER_ONLY}</Note>
       </>
     );
@@ -87,11 +87,11 @@ export default async function PortalPlanPage({ params }: { params: Promise<{ sit
 
     return (
       <>
-        <PageHeader title="מסלול האתר" backHref="/portal/plan" backLabel="חזרה לאתרים" />
+        <PageHeader title="מסלול הסניף" backHref="/portal/plan" backLabel="חזרה לסניפים" />
 
         <Section title="המסלול הנוכחי">
           {current === null ? (
-            <Note>לא הוגדר מסלול לאתר זה. פנו למשרד.</Note>
+            <Note>לא הוגדר מסלול לסניף זה. פנו למשרד.</Note>
           ) : (
             <Card>
               <div className="mb-3">

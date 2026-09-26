@@ -65,8 +65,8 @@ function PlanTemplates() {
             <TemplateCard onSaved={state.reload} />
 
             <Note>
-              מסלול של אתר נבחר מהמחירון במסך המסלול של האתר. שינוי כאן חל על המסלולים שייבחרו
-              מעכשיו — מסלול שכבר נקבע לאתר, והחיובים שיצאו ממנו, נשארים כפי שסוכמו.
+              מסלול של סניף נבחר מהמחירון במסך המסלול של הסניף. שינוי כאן חל על המסלולים שייבחרו
+              מעכשיו — מסלול שכבר נקבע לסניף, והחיובים שיצאו ממנו, נשארים כפי שסוכמו.
             </Note>
           </>
         )}
@@ -166,7 +166,7 @@ function TemplateCard({ template, onSaved }: { template?: PlanTemplate; onSaved:
       {template === undefined ? null : (
         <FilterRow>
           <Chip
-            label="פעיל — מוצע לאתרים"
+            label="פעיל — מוצע לסניפים"
             active={isActive}
             disabled={action.busy}
             onPress={() => setIsActive((value) => !value)}

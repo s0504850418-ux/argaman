@@ -181,12 +181,12 @@ export default async function CustomerUsersPage({
       ),
     },
     {
-      header: 'אתרים',
+      header: 'סניפים',
       cell: (user) =>
         user.role === 'primary_account_owner'
-          ? 'כל אתרי הלקוח'
+          ? 'כל סניפי הלקוח'
           : user.site_ids.length === 0
-            ? 'אין גישה לאתר'
+            ? 'אין גישה לסניף'
             : user.site_ids.map((id) => siteNames.get(id) ?? id).join(', '),
     },
     {
@@ -215,7 +215,7 @@ export default async function CustomerUsersPage({
                 <HiddenField name="site_access_present" value="1" />
                 <div className="space-y-1">
                   <span className="block text-xs text-neutral-500 dark:text-neutral-400">
-                    אתרים מותרים — סמנו את כל האתרים שהמשתמש יראה
+                    סניפים מותרים — סמנו את כל הסניפים שהמשתמש יראה
                   </span>
                   {customerSites.map((site) => (
                     <label key={site.id} className="flex items-center gap-2 text-sm">
@@ -253,7 +253,7 @@ export default async function CustomerUsersPage({
     <>
       <PageHeader
         title="משתמשי לקוח"
-        description="מי מטעם הלקוחות משתמש במערכת, ולאילו אתרים יש לו גישה."
+        description="מי מטעם הלקוחות משתמש במערכת, ולאילו סניפים יש לו גישה."
       />
 
       <FormError code={params.error} />
@@ -263,10 +263,10 @@ export default async function CustomerUsersPage({
         <div className="min-w-64">
           <SelectField
             name="site_id"
-            label="אתר"
+            label="סניף"
             defaultValue={siteFilter ?? ''}
             options={[
-              { value: '', label: 'כל האתרים' },
+              { value: '', label: 'כל הסניפים' },
               ...sites.map((site) => ({
                 value: site.id,
                 label: `${site.customer_name} · ${site.name}`,
@@ -286,8 +286,8 @@ export default async function CustomerUsersPage({
 
       <Section title="בעל חשבון ראשי">
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          בעל החשבון הראשי רואה את כל אתרי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת אתרים ואי
-          אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות האתרים של עובדי הלקוח מטעמו, באפליקציית
+          בעל החשבון הראשי רואה את כל סניפי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת סניפים ואי
+          אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות הסניפים של עובדי הלקוח מטעמו, באפליקציית
           הלקוח.
         </p>
       </Section>
@@ -321,7 +321,7 @@ export default async function CustomerUsersPage({
             }))}
           />
           <div className="space-y-1">
-            <span className="block text-sm">אתרים — לעובד באתר בלבד</span>
+            <span className="block text-sm">סניפים — לעובד בסניף בלבד</span>
             {sites.map((site) => (
               <CheckboxField
                 key={site.id}

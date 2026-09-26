@@ -193,7 +193,7 @@ export default async function TicketPage({
         <Card>
           <FieldGrid>
             <Field
-              label="אתר"
+              label="סניף"
               value={
                 site === null ? (
                   orDash(null)
@@ -346,7 +346,7 @@ function VisitCard({ visit }: { visit: VisitDetail }) {
           label="מועד"
           value={`${formatDateLong(visit.scheduled_date)} · ${formatTime(visit.scheduled_start_time)}`}
         />
-        <Field label="אתר" value={`${visit.site_name} · ${visit.site_address}`} />
+        <Field label="סניף" value={`${visit.site_name} · ${visit.site_address}`} />
         <Field label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
         <Field
           label="סטטוס"

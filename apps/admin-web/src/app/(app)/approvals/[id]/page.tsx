@@ -187,8 +187,8 @@ export default async function OveragePage({
             <Field label="סקירת הנהלה" value={formatInstant(overage.management_reviewed_at)} />
             <Field label="השלב הבא" value={overageNextStep(overage)} />
             <Field
-              label="האתר"
-              value={<RowLink href={`/customers/${overage.site_id}`} label="כרטיס האתר" />}
+              label="הסניף"
+              value={<RowLink href={`/customers/${overage.site_id}`} label="כרטיס הסניף" />}
             />
             {overage.ticket_id !== null && (
               <Field

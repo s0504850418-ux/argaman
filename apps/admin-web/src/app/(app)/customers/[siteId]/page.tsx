@@ -7,6 +7,7 @@ import {
   getSitePlan,
   listCustomerUsers,
   listInternalNotes,
+  listServiceAreas,
   updateSite,
 } from '@argaman/api-client';
 import type {
@@ -31,6 +32,7 @@ import {
   PhoneLink,
   RowLink,
   Section,
+  ServiceAreaField,
   StatusBadge,
   SubmitButton,
   TextAreaField,
@@ -47,7 +49,14 @@ import {
   formatTime,
   orDash,
 } from '@/lib/format';
-import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import {
+  optionalTextField,
+  runAction,
+  serviceAreaField,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
 import { CUSTOMER_USER_ROLE_LABELS, STATUS_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -98,7 +107,7 @@ async function edit(formData: FormData) {
     await updateSite(serverApiClient(), siteId, {
       name: optionalTextField(formData, 'name'),
       address: optionalTextField(formData, 'address'),
-      service_area: optionalTextField(formData, 'service_area'),
+      service_area: serviceAreaField(formData, 'service_area'),
     });
   });
 
@@ -132,11 +141,12 @@ export default async function SitePage({
      * shown. The site itself is not softened — without it there is no screen,
      * and its refusal is the one the catch below reports.
      */
-    const [site, plan, notes, users] = await Promise.all([
+    const [site, plan, notes, users, areas] = await Promise.all([
       getSite(client, siteId),
       getSitePlan(client, siteId).catch(() => null),
       listInternalNotes(client, siteId).catch(() => null),
       listCustomerUsers(client, { site_id: siteId }).catch(() => null),
+      mayEdit ? listServiceAreas(client).catch(() => []) : Promise.resolve([]),
     ]);
 
     return (
@@ -145,7 +155,7 @@ export default async function SitePage({
           title={site.name}
           description={`${site.customer_name} · ${site.address}`}
           backHref="/customers"
-          backLabel="חזרה לרשימת האתרים"
+          backLabel="חזרה לרשימת הסניפים"
           actions={
             <StatusBadge status={site.status} label={labelFor(STATUS_LABELS, site.status)} />
           }
@@ -157,9 +167,9 @@ export default async function SitePage({
             done === '1'
               ? 'ההערה נשמרה.'
               : saved === '1'
-                ? 'פרטי האתר נשמרו.'
+                ? 'פרטי הסניף נשמרו.'
                 : created === '1'
-                  ? 'הלקוח והאתר נוצרו. אפשר לקבוע מסלול, להוסיף הערות ולהזמין משתמשי לקוח.'
+                  ? 'הלקוח והסניף נוצרו. אפשר לקבוע מסלול, להוסיף הערות ולהזמין משתמשי לקוח.'
                   : undefined
           }
         />
@@ -176,15 +186,15 @@ export default async function SitePage({
             <Field label="אזור שירות" value={orDash(site.service_area)} />
             <Field
               label="כספים"
-              value={<RowLink href={`/finance/sites/${site.id}`} label="חיובים ותשלומים לאתר" />}
+              value={<RowLink href={`/finance/sites/${site.id}`} label="חיובים ותשלומים לסניף" />}
             />
             <Field
               label="לוח ביקורים"
-              value={<RowLink href={`/scheduling?site_id=${site.id}`} label="הביקורים של האתר" />}
+              value={<RowLink href={`/scheduling?site_id=${site.id}`} label="הביקורים של הסניף" />}
             />
             <Field
               label="קריאות"
-              value={<RowLink href={`/tickets?site_id=${site.id}`} label="הקריאות של האתר" />}
+              value={<RowLink href={`/tickets?site_id=${site.id}`} label="הקריאות של הסניף" />}
             />
           </FieldGrid>
         </Card>
@@ -213,7 +223,7 @@ export default async function SitePage({
           )}
         </Section>
 
-        <Section title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את האתר הזה.">
+        <Section title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את הסניף הזה.">
           {users === null ? (
             <Card>
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -226,20 +236,16 @@ export default async function SitePage({
         </Section>
 
         {mayEdit && (
-          <Section title="עריכת פרטי האתר">
+          <Section title="עריכת פרטי הסניף">
             <FormCard
               title="שם, כתובת ואזור שירות"
               description="שדה ריק נשאר כפי שהוא. הסטטוס משתנה רק דרך הקפאה או ביטול, ולא כאן."
               action={edit}
             >
               <HiddenField name="site_id" value={site.id} />
-              <TextField name="name" label="שם האתר" defaultValue={site.name} />
+              <TextField name="name" label="שם הסניף" defaultValue={site.name} />
               <TextField name="address" label="כתובת" defaultValue={site.address} />
-              <TextField
-                name="service_area"
-                label="אזור שירות"
-                defaultValue={site.service_area ?? ''}
-              />
+              <ServiceAreaField name="service_area" areas={areas} current={site.service_area} />
               <SubmitButton label="שמירה" />
             </FormCard>
           </Section>
@@ -257,7 +263,7 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
       <Section title="המסלול">
         <Card>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            לא ניתן לקרוא את המסלול של האתר.
+            לא ניתן לקרוא את המסלול של הסניף.
           </p>
         </Card>
       </Section>
@@ -291,12 +297,12 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
     <>
       <Section
         title="המסלול בתוקף"
-        actions={<RowLink href={`/plans/${siteId}`} label="מסלול האתר, שינוי והקפאה" />}
+        actions={<RowLink href={`/plans/${siteId}`} label="מסלול הסניף, שינוי והקפאה" />}
       >
         {plan.current === null ? (
           <Card>
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              לאתר זה אין מסלול בתוקף. עד שייקבע מסלול לא ייווצרו לו ביקורים ולא יונפק חיוב חודשי.
+              לסניף זה אין מסלול בתוקף. עד שייקבע מסלול לא ייווצרו לו ביקורים ולא יונפק חיוב חודשי.
             </p>
           </Card>
         ) : (
@@ -322,7 +328,7 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
           columns={patternColumns}
           rows={plan.patterns}
           rowKey={(pattern) => pattern.id}
-          empty="לא הוגדרו תבניות ביקור לאתר זה."
+          empty="לא הוגדרו תבניות ביקור לסניף זה."
         />
       </Section>
 
@@ -353,7 +359,7 @@ function NotesTable({ notes }: { notes: InternalNote[] }) {
       columns={columns}
       rows={notes}
       rowKey={(note) => note.id}
-      empty="אין הערות פנימיות לאתר זה."
+      empty="אין הערות פנימיות לסניף זה."
     />
   );
 }
@@ -378,7 +384,7 @@ function UsersTable({ users }: { users: CustomerUserSummary[] }) {
         columns={columns}
         rows={users}
         rowKey={(user) => user.id}
-        empty="לא הוגדרו משתמשי לקוח לאתר זה."
+        empty="לא הוגדרו משתמשי לקוח לסניף זה."
       />
       <div className="mt-3">
         <RowLink href="/customer-users" label="ניהול משתמשי הלקוח" />

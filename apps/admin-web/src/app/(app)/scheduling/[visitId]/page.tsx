@@ -263,8 +263,8 @@ export default async function VisitPage({
               </>
             )}
             <Field
-              label="האתר"
-              value={<RowLink href={`/customers/${visit.site_id}`} label="כרטיס האתר" />}
+              label="הסניף"
+              value={<RowLink href={`/customers/${visit.site_id}`} label="כרטיס הסניף" />}
             />
           </FieldGrid>
         </Card>

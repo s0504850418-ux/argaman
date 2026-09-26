@@ -158,7 +158,7 @@ export default async function SchedulingPage({
     numeric: true,
   };
   const siteColumn: Column<VisitSummary> = {
-    header: 'אתר',
+    header: 'סניף',
     cell: (visit) => <RowLink href={`/scheduling/${visit.id}`} label={visit.site_name} />,
   };
   const addressColumn: Column<VisitSummary> = {
@@ -210,7 +210,7 @@ export default async function SchedulingPage({
       <FormSuccess
         message={
           params.done === '1'
-            ? `יצירת הביקורים הסתיימה. נוצרו ${params.created ?? '0'} ביקורים ב-${params.sites ?? '0'} אתרים.`
+            ? `יצירת הביקורים הסתיימה. נוצרו ${params.created ?? '0'} ביקורים ב-${params.sites ?? '0'} סניפים.`
             : undefined
         }
       />
@@ -221,10 +221,10 @@ export default async function SchedulingPage({
         <div className="min-w-64">
           <SelectField
             name="site_id"
-            label="אתר"
+            label="סניף"
             defaultValue={siteId ?? ''}
             options={[
-              { value: '', label: 'כל האתרים' },
+              { value: '', label: 'כל הסניפים' },
               ...sites.map((site) => ({
                 value: site.id,
                 label: `${site.customer_name} · ${site.name}`,
@@ -260,7 +260,7 @@ export default async function SchedulingPage({
       />
 
       {siteId !== undefined && (
-        <Section title="המסלול של האתר">
+        <Section title="המסלול של הסניף">
           <Card>
             <p className="text-sm">
               <RowLink href={`/plans/${siteId}`} label="צפייה במסלול, שינוי מסלול והקפאה" />
@@ -279,10 +279,10 @@ export default async function SchedulingPage({
             <input type="hidden" name="back" value={here} />
             <SelectField
               name="site_id"
-              label="אתר"
+              label="סניף"
               defaultValue={siteId ?? ''}
               options={[
-                { value: '', label: 'כל האתרים' },
+                { value: '', label: 'כל הסניפים' },
                 ...sites.map((site) => ({
                   value: site.id,
                   label: `${site.customer_name} · ${site.name}`,

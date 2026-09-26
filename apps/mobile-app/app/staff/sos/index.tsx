@@ -68,7 +68,7 @@ function SosBoard() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>
-        יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה מאתר שעדיין לא היה בו ביקור נפתחת בלי טכנאי —
+        יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה מסניף שעדיין לא היה בו ביקור נפתחת בלי טכנאי —
         פתחו אותה ושייכו מי יוצא.
       </Text>
 

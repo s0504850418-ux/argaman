@@ -67,7 +67,7 @@ export default function NewSosScreen() {
     setReference(null);
 
     if (chosen === null) {
-      setError('יש לבחור אתר.');
+      setError('יש לבחור סניף.');
       return;
     }
 
@@ -97,7 +97,7 @@ export default function NewSosScreen() {
       });
   };
 
-  if (sites.loading) return <Loading label="טוען אתרים…" />;
+  if (sites.loading) return <Loading label="טוען סניפים…" />;
 
   if (sites.error !== null) {
     return (
@@ -110,7 +110,7 @@ export default function NewSosScreen() {
   if (available.length === 0) {
     return (
       <View style={styles.padded}>
-        <ErrorPanel message="לא נמצאו אתרים המשויכים לחשבון שלכם. פנו למשרד." />
+        <ErrorPanel message="לא נמצאו סניפים המשויכים לחשבון שלכם. פנו למשרד." />
       </View>
     );
   }
@@ -121,7 +121,7 @@ export default function NewSosScreen() {
 
       {available.length > 1 ? (
         <>
-          <SectionTitle>באיזה אתר</SectionTitle>
+          <SectionTitle>באיזה סניף</SectionTitle>
           <View style={styles.choices}>
             {available.map((site) => (
               <Chip

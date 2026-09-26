@@ -159,7 +159,7 @@ function VisitBody({
             <Row label="סיבת הביטול" value={orDash(visit.cancelled_reason ?? null)} />
           </>
         ) : null}
-        <Text style={styles.hint}>לחיצה פותחת את כרטיס האתר.</Text>
+        <Text style={styles.hint}>לחיצה פותחת את כרטיס הסניף.</Text>
       </Card>
 
       <SectionTitle>העבודה בביקור</SectionTitle>

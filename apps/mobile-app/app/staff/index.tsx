@@ -323,11 +323,7 @@ function OwnerHome() {
       <Button label="חיפוש" tone="secondary" onPress={() => router.push('/staff/search')} />
       <Button label="קריאות" tone="secondary" onPress={() => router.push('/staff/tickets')} />
       <Button label="לוח ביקורים" tone="secondary" onPress={() => router.push('/staff/visits')} />
-      <Button
-        label="לקוחות ואתרים"
-        tone="secondary"
-        onPress={() => router.push('/staff/customers')}
-      />
+      <Button label="לקוחות" tone="secondary" onPress={() => router.push('/staff/customers')} />
       <Button label="כספים" tone="secondary" onPress={() => router.push('/staff/finance')} />
       <Button label="הוצאות" tone="secondary" onPress={() => router.push('/staff/expenses')} />
       <Button label="קריאות חירום" tone="secondary" onPress={() => router.push('/staff/sos')} />
@@ -408,9 +404,9 @@ function BusinessRow({
           onPress={() => router.push('/staff/customers')}
         />
         <Tile
-          label="אתרים פעילים"
+          label="סניפים פעילים"
           value={String(summary.sites.active)}
-          hint="אתרים במצב פעיל"
+          hint="סניפים במצב פעיל"
           onPress={() => router.push('/staff/customers?status=active')}
         />
         {activePlans === null ? null : (
@@ -419,8 +415,8 @@ function BusinessRow({
             value={String(activePlans)}
             hint={
               frozenPlans === 0
-                ? 'מסלולים בתוקף היום על אתרים פעילים'
-                : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על אתרים פעילים`
+                ? 'מסלולים בתוקף היום על סניפים פעילים'
+                : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על סניפים פעילים`
             }
             onPress={() => router.push('/staff/finance')}
           />

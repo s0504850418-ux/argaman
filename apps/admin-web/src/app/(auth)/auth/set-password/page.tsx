@@ -77,7 +77,7 @@ export default async function SetPasswordPage({
         </h1>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
           {flow === 'invite'
-            ? 'הוזמנתם למערכת ארגמן. בחרו סיסמה, ובה תתחברו מעכשיו — באתר ובאפליקציה.'
+            ? 'הוזמנתם למערכת ארגמן. בחרו סיסמה, ובה תתחברו מעכשיו — בדפדפן ובאפליקציה.'
             : 'בחרו סיסמה חדשה לחשבון. הסיסמה הקודמת תפסיק לעבוד.'}
         </p>
         {data.user.email !== undefined && (

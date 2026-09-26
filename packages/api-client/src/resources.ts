@@ -385,3 +385,21 @@ export async function updateSite(
   const response = await client.patch<SiteSummary>(`/sites/${siteId}`, body, options);
   return response.data;
 }
+
+export interface ServiceArea {
+  name: string;
+}
+
+/**
+ * The service areas already in use, one spelling each, in list order: the
+ * choices of the "אזור שירות" list on the site and lead forms. The server
+ * stores a typed area in the spelling already in use when it matches one
+ * ignoring case and spacing.
+ */
+export async function listServiceAreas(
+  client: ApiClient,
+  options: RequestOptions = {},
+): Promise<string[]> {
+  const response = await client.get<{ items: ServiceArea[] }>('/service-areas', options);
+  return response.data.items.map((area) => area.name);
+}

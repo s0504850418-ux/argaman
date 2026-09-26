@@ -40,7 +40,7 @@ test.describe('a customer uses the portal', () => {
 
     // A customer with one site sees it named rather than offered; with several,
     // a select. The suite runs against whichever the Staging account has.
-    const site = page.getByLabel('אתר');
+    const site = page.getByLabel('סניף');
     if ((await site.count()) > 0) await site.selectOption({ index: 0 });
 
     await page.getByLabel('נושא הקריאה').fill(title);

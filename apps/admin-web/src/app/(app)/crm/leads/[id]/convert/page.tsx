@@ -1,7 +1,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { convertLead, getLead, listSites } from '@argaman/api-client';
+import { convertLead, getLead, listServiceAreas, listSites } from '@argaman/api-client';
 import type { LeadDetail, SiteSummary } from '@argaman/api-client';
 
 import {
@@ -16,12 +16,13 @@ import {
   RowLink,
   Section,
   SelectField,
+  ServiceAreaField,
   SubmitButton,
   TextField,
 } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
-import { optionalTextField, runAction, textField, withError } from '@/lib/forms';
+import { optionalTextField, runAction, serviceAreaField, textField, withError } from '@/lib/forms';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,7 +65,7 @@ async function convert(formData: FormData) {
       legal_name: optionalTextField(formData, 'legal_name'),
       site_name: optionalTextField(formData, 'site_name'),
       site_address: textField(formData, 'site_address'),
-      service_area: optionalTextField(formData, 'service_area'),
+      service_area: serviceAreaField(formData, 'service_area'),
       contact_full_name: optionalTextField(formData, 'contact_full_name'),
       contact_phone: optionalTextField(formData, 'contact_phone'),
       contact_email: optionalTextField(formData, 'contact_email'),
@@ -95,14 +96,17 @@ export default async function ConvertLeadPage({
 
   let lead: LeadDetail;
   let sites: SiteSummary[] = [];
+  let areas: string[] = [];
 
   try {
-    const [detail, sitePage] = await Promise.all([
+    const [detail, sitePage, areaList] = await Promise.all([
       getLead(client, id),
       listSites(client, { limit: 200 }).catch(() => null),
+      listServiceAreas(client).catch(() => []),
     ]);
     lead = detail;
     sites = sitePage?.items ?? [];
+    areas = areaList;
   } catch (caught) {
     return <ErrorPanel error={caught} />;
   }
@@ -117,11 +121,11 @@ export default async function ConvertLeadPage({
         />
         <BlockedNotice
           title="הליד הזה כבר הומר ללקוח"
-          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. לחיצה חוזרת לא תיצור לקוח או אתר נוספים.`}
+          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. לחיצה חוזרת לא תיצור לקוח או סניף נוספים.`}
         />
         <Section title="הרשומות שנוצרו">
           <Card>
-            <RowLink href={`/customers/${lead.converted_site_id ?? ''}`} label="כרטיס האתר" />
+            <RowLink href={`/customers/${lead.converted_site_id ?? ''}`} label="כרטיס הסניף" />
           </Card>
         </Section>
       </>
@@ -155,7 +159,7 @@ export default async function ConvertLeadPage({
         title={`המרה ללקוח · ${lead.business_name}`}
         backHref={leadHref(lead.id)}
         backLabel="חזרה לליד"
-        description="בדקו את הפרטים לפני האישור. הפעולה יוצרת לקוח ואתר תפעוליים, והצעות מחיר שאושרו יהפכו לניתנות לחיוב."
+        description="בדקו את הפרטים לפני האישור. הפעולה יוצרת לקוח וסניף תפעוליים, והצעות מחיר שאושרו יהפכו לניתנות לחיוב."
       />
 
       <FormError code={error} />
@@ -172,7 +176,7 @@ export default async function ConvertLeadPage({
           </FieldGrid>
           {lead.quotes.length === 0 ? null : (
             <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
-              לליד הזה {String(lead.quotes.length)} הצעות מחיר. הן ישויכו לאתר שייווצר, ומה שאושר
+              לליד הזה {String(lead.quotes.length)} הצעות מחיר. הן ישויכו לסניף שייווצר, ומה שאושר
               ייכנס להרצת החיובים הבאה.
             </p>
           )}
@@ -182,7 +186,7 @@ export default async function ConvertLeadPage({
       <Section title="הרשומות שייווצרו">
         <FormCard
           title="אישור ההמרה"
-          description="ברירת המחדל לשם הלקוח ולשם האתר היא שם העסק שבליד. כתובת האתר היא השדה שחייב להיות מדויק — טכנאי מגיע לפיה."
+          description="ברירת המחדל לשם הלקוח ולשם הסניף היא שם העסק שבליד. כתובת הסניף היא השדה שחייב להיות מדויק — טכנאי מגיע לפיה."
           action={convert}
         >
           <input type="hidden" name="lead_id" value={lead.id} />
@@ -204,16 +208,11 @@ export default async function ConvertLeadPage({
             defaultValue={lead.business_name}
             hint="רלוונטי רק ליצירת לקוח חדש."
           />
-          <TextField name="legal_name" label="שם משפטי" />
+          <TextField name="legal_name" label="שם משפטי" hint="זה השם שיופיע על החשבונית." />
 
-          <TextField name="site_name" label="שם האתר" defaultValue={lead.business_name} />
-          <TextField
-            name="site_address"
-            label="כתובת האתר"
-            required
-            defaultValue={lead.address ?? ''}
-          />
-          <TextField name="service_area" label="אזור" defaultValue={lead.service_area ?? ''} />
+          <TextField name="site_name" label="שם הסניף" defaultValue={lead.business_name} />
+          <TextField name="site_address" label="כתובת" required defaultValue={lead.address ?? ''} />
+          <ServiceAreaField name="service_area" areas={areas} current={lead.service_area} />
 
           <TextField
             name="contact_full_name"

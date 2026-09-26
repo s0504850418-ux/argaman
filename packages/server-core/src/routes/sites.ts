@@ -8,13 +8,14 @@ import {
 import type { CreateSiteInput, ListSitesQuery, UpdateSiteInput } from '@argaman/shared-validation';
 
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
-import { assertAuthorized } from '../authorization.ts';
+import { assertAuthorized, checkAuthorization } from '../authorization.ts';
 import { createSiteWithCustomer } from '../customer-service.ts';
 import type { SqlExecutor } from '../database.ts';
 import { success } from '../http.ts';
 import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isTechnicianAtSite, loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
+import { canonicalServiceArea, listServiceAreas } from '../service-areas.ts';
 
 /**
  * Sites — one resource, two audiences.
@@ -248,6 +249,8 @@ export const updateSiteRoute: RouteDefinition<UpdateSiteInput, never> = {
     });
 
     const before = await readSite(database, siteId);
+    // One spelling per area (service-areas.ts). Null still means "unchanged".
+    const serviceArea = await canonicalServiceArea(database, body.service_area);
 
     const updated = await database.transaction(async (tx) => {
       await tx.query(
@@ -256,7 +259,7 @@ export const updateSiteRoute: RouteDefinition<UpdateSiteInput, never> = {
                 address = coalesce($3, address),
                 service_area = coalesce($4, service_area)
           where id = $1`,
-        [siteId, body.name, body.address, body.service_area],
+        [siteId, body.name, body.address, serviceArea],
       );
 
       await writeAuditEntry(tx, context, {
@@ -269,7 +272,7 @@ export const updateSiteRoute: RouteDefinition<UpdateSiteInput, never> = {
           address: before.address,
           service_area: before.service_area,
         },
-        newValue: body,
+        newValue: { ...body, service_area: serviceArea },
       });
 
       return readSite(tx, siteId);
@@ -279,4 +282,59 @@ export const updateSiteRoute: RouteDefinition<UpdateSiteInput, never> = {
   },
 };
 
-export const siteRoutes = [listSitesRoute, getSiteRoute, createSiteRoute, updateSiteRoute];
+/**
+ * The service areas already in use, for the "אזור שירות" list on the site
+ * and lead forms (owner instruction, part E, 2026-09-27).
+ *
+ * `sites` (R), read the way `GET /sites` reads: staff see the tenant's
+ * areas, a customer user the areas of the sites their access list allows. A
+ * technician's read is own-scope and there is no one site here to be attached
+ * to, so the check refuses them; no technician screen carries an area. The
+ * areas written on leads are added only for a caller who may read leads.
+ *
+ * One entry per area, spelled the way most records spell it, in Hebrew
+ * alphabetical order. A closed vocabulary rather than a paged list: it grows
+ * with the regions the business serves, not with its traffic.
+ */
+export const listServiceAreasRoute: RouteDefinition<never, never> = {
+  method: 'GET',
+  pattern: '/service-areas',
+  handle: async ({ context, database, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'sites',
+      action: 'read',
+    });
+
+    const includeLeads = checkAuthorization({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'leads',
+      action: 'read',
+    }).allowed;
+
+    const areas = await listServiceAreas(database, {
+      allSites: context.tenant.allSites,
+      siteIds: context.tenant.siteIds,
+      includeLeads,
+    });
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        data: { items: areas.map((name) => ({ name })) },
+        meta: { ...meta, next_cursor: null },
+      },
+    };
+  },
+};
+
+export const siteRoutes = [
+  listSitesRoute,
+  getSiteRoute,
+  createSiteRoute,
+  updateSiteRoute,
+  listServiceAreasRoute,
+];

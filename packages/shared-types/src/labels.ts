@@ -113,7 +113,7 @@ export const EMPLOYEE_ROLE_LABELS: Readonly<Record<EmployeeRole, string>> = {
 
 export const CUSTOMER_USER_ROLE_LABELS: Readonly<Record<CustomerUserRole, string>> = {
   primary_account_owner: 'בעל חשבון',
-  site_employee: 'עובד באתר',
+  site_employee: 'עובד בסניף',
 };
 
 export const SITE_STATUS_LABELS: Readonly<Record<SiteStatus, string>> = {
@@ -155,7 +155,7 @@ export function labelFor(labels: Readonly<Record<string, string>>, value: string
 // ---------------------------------------------------------------------------
 
 export const LEAD_SOURCE_LABELS: Readonly<Record<LeadSource, string>> = {
-  website: 'אתר',
+  website: 'אינטרנט',
   whatsapp: 'וואטסאפ',
   phone: 'טלפון',
   referral: 'המלצה',

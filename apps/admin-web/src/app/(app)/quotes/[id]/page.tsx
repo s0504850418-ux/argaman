@@ -150,8 +150,8 @@ export default async function QuotePage({
             */}
             {quote.site_id !== null ? (
               <Field
-                label="האתר"
-                value={<RowLink href={`/customers/${quote.site_id}`} label="כרטיס האתר" />}
+                label="הסניף"
+                value={<RowLink href={`/customers/${quote.site_id}`} label="כרטיס הסניף" />}
               />
             ) : quote.lead_id !== null ? (
               <Field

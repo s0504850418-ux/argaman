@@ -66,7 +66,7 @@ export default async function PortalHomePage() {
   }
 
   const visitColumns: readonly Column<VisitSummary>[] = [
-    { header: 'אתר', cell: (visit) => visit.site_name },
+    { header: 'סניף', cell: (visit) => visit.site_name },
     { header: 'מועד', cell: (visit) => formatDateLong(visit.scheduled_date) },
     { header: 'שעה', cell: (visit) => formatTime(visit.scheduled_start_time) },
     {

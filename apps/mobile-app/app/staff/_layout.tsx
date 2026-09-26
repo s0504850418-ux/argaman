@@ -26,15 +26,15 @@ export default function StaffLayout() {
         <Stack.Screen name="visits/index" options={{ title: 'לוח ביקורים' }} />
         <Stack.Screen name="visits/[id]" options={{ title: 'ביקור' }} />
 
-        <Stack.Screen name="customers/index" options={{ title: 'לקוחות ואתרים' }} />
-        <Stack.Screen name="customers/[siteId]" options={{ title: 'כרטיס האתר' }} />
+        <Stack.Screen name="customers/index" options={{ title: 'לקוחות' }} />
+        <Stack.Screen name="customers/[siteId]" options={{ title: 'כרטיס הסניף' }} />
         <Stack.Screen name="customers/c/[customerId]" options={{ title: 'כרטיס הלקוח' }} />
-        <Stack.Screen name="plans/[siteId]" options={{ title: 'מסלול האתר' }} />
+        <Stack.Screen name="plans/[siteId]" options={{ title: 'מסלול הסניף' }} />
         <Stack.Screen name="customer-users/index" options={{ title: 'משתמשי לקוח' }} />
         <Stack.Screen name="employees/index" options={{ title: 'צוות' }} />
 
         <Stack.Screen name="finance/index" options={{ title: 'כספים' }} />
-        <Stack.Screen name="finance/sites/[siteId]/index" options={{ title: 'חיובי האתר' }} />
+        <Stack.Screen name="finance/sites/[siteId]/index" options={{ title: 'חיובי הסניף' }} />
         <Stack.Screen name="finance/sites/[siteId]/[chargeId]" options={{ title: 'חיוב' }} />
 
         <Stack.Screen name="expenses/index" options={{ title: 'הוצאות' }} />

@@ -127,7 +127,7 @@ export const EMPLOYEE_ROLE_LABELS: Readonly<Record<EmployeeRole, string>> = {
 
 export const CUSTOMER_USER_ROLE_LABELS: Readonly<Record<CustomerUserRole, string>> = {
   primary_account_owner: 'בעל חשבון ראשי',
-  site_employee: 'עובד באתר',
+  site_employee: 'עובד בסניף',
 };
 
 export const CHECKLIST_RESULT_LABELS: Readonly<Record<ChecklistItemResult, string>> = {
@@ -163,9 +163,9 @@ export const EXPENSE_SOURCE_LABELS: Readonly<Record<string, string>> = {
  * lists together.
  */
 export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
-  sites: 'אתר',
+  sites: 'סניף',
   customers: 'לקוח',
-  site_plans: 'מסלול של אתר',
+  site_plans: 'מסלול של סניף',
   plan_templates: 'מסלול במחירון',
   maintenance_rate_tiers: 'תעריף אחזקה',
   maintenance_catalog_items: 'פריט במחירון האחזקה',
@@ -191,9 +191,9 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
 };
 
 export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
-  'site.created': 'נוצר אתר',
-  'site.updated': 'עודכן אתר',
-  'site.cancelled': 'בוטל אתר',
+  'site.created': 'נוצר סניף',
+  'site.updated': 'עודכן סניף',
+  'site.cancelled': 'בוטל סניף',
   'ticket.created': 'נפתחה קריאה',
   'ticket.status_changed': 'שינוי סטטוס קריאה',
   'ticket.cancelled': 'ביטול קריאה',
@@ -229,7 +229,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'employee.status_changed': 'שינוי מצב עובד',
   'customer_user.disabled': 'השבתת משתמש לקוח',
   'customer_user.enabled': 'הפעלת משתמש לקוח',
-  'customer_user.access_changed': 'שינוי הרשאות אתרים',
+  'customer_user.access_changed': 'שינוי הרשאות סניפים',
   'tenant_boundary.override_used': 'שימוש בגישת-על חריגה',
   'tenant_boundary.override_changed': 'הדלקה או כיבוי של גישת-על חריגה',
   'lead.created': 'נוצר ליד',
@@ -332,7 +332,7 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   PLAN_DOWNGRADE_NOT_PERMITTED: 'לא ניתן להוריד מסלול. שינוי מסלול הוא שדרוג בלבד.',
   PLAN_NOTICE_PERIOD_NOT_MET: 'שינוי מסלול דורש הודעה מראש. בחרו תאריך מאוחר יותר.',
   PLAN_VERSION_OVERLAP: 'קיימת כבר גרסת מסלול בתאריכים האלה.',
-  NO_ACTIVE_PLAN: 'לאתר אין מסלול בתוקף.',
+  NO_ACTIVE_PLAN: 'לסניף אין מסלול בתוקף.',
   PARTIAL_PAYMENT_NOT_SUPPORTED: 'המערכת אינה תומכת בתשלום חלקי. יש לרשום תשלום מלא.',
   CHARGE_ALREADY_PAID: 'החיוב כבר שולם.',
   CREDIT_EXCEEDS_CHARGE:

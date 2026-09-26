@@ -43,6 +43,7 @@ import {
 import type { LeadCallOutcome, LeadSource, LeadStage } from '@argaman/shared-types';
 
 import { PhoneLink } from '@/components/phone-link';
+import { ServiceAreaPicker } from '@/components/service-area-picker';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { QUOTE_OUTCOME_LABELS, pricingLabel } from '@/lib/quote-labels';
 import { optional, useAction } from '@/lib/staff';
@@ -135,10 +136,10 @@ function LeadBody({ page, reload }: { page: LeadPage; reload: () => void }) {
           <Card>
             <Text style={styles.body}>
               הומר ללקוח ב־{formatInstant(lead.converted_at)}. ההיסטוריה נשמרת כאן, והעבודה התפעולית
-              מתנהלת מכרטיס האתר.
+              מתנהלת מכרטיס הסניף.
             </Text>
             <Button
-              label="כרטיס האתר"
+              label="כרטיס הסניף"
               tone="secondary"
               onPress={() => router.push(`/staff/customers/${lead.converted_site_id ?? ''}`)}
             />
@@ -665,11 +666,11 @@ function EditCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
         editable={!action.busy}
       />
       <Field label="כתובת" value={address} onChangeText={setAddress} editable={!action.busy} />
-      <Field
+      <ServiceAreaPicker
         label="אזור"
         value={serviceArea}
-        onChangeText={setServiceArea}
-        editable={!action.busy}
+        onChange={setServiceArea}
+        disabled={action.busy}
       />
       <Text style={styles.label}>מקור</Text>
       <FilterRow>
@@ -763,7 +764,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   next_follow_up_at: 'מועד מעקב',
   lost_reason: 'סיבת סגירה',
   customer_id: 'לקוח',
-  site_id: 'אתר',
+  site_id: 'סניף',
   quote_id: 'הצעת מחיר',
 };
 
@@ -797,7 +798,7 @@ function DeleteSection({ lead }: { lead: LeadDetail }) {
     <>
       <Heading
         title="מחיקה"
-        description="מסירה את הליד ואת ההיסטוריה שלו מהמסכים. ליד שכבר הומר ללקוח אינו ניתן למחיקה — מחיקתו הייתה משאירה אתר שאיש אינו יודע מאיפה הגיע."
+        description="מסירה את הליד ואת ההיסטוריה שלו מהמסכים. ליד שכבר הומר ללקוח אינו ניתן למחיקה — מחיקתו הייתה משאירה סניף שאיש אינו יודע מאיפה הגיע."
       />
       <Button label="מחיקת הליד" tone="danger" onPress={confirmDelete} disabled={remove.busy} />
       <Outcome action={remove} />

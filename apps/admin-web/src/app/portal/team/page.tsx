@@ -48,10 +48,10 @@ export default async function PortalTeamPage() {
 
   const reach = (user: CustomerUserSummary): string =>
     reachesEverySite(user)
-      ? 'כל האתרים של הלקוח'
+      ? 'כל הסניפים של הלקוח'
       : user.site_ids.length === 0
-        ? 'לא הוגדרו אתרים'
-        : user.site_ids.map((id) => names.get(id) ?? 'אתר').join(' · ');
+        ? 'לא הוגדרו סניפים'
+        : user.site_ids.map((id) => names.get(id) ?? 'סניף').join(' · ');
 
   const columns: readonly Column<CustomerUserSummary>[] = [
     {
@@ -65,7 +65,7 @@ export default async function PortalTeamPage() {
     },
     { header: 'דואר אלקטרוני', cell: (user) => orDash(user.email) },
     { header: 'הרשאה', cell: (user) => CUSTOMER_USER_ROLE_LABELS[user.role] },
-    { header: 'אתרים', cell: (user) => reach(user) },
+    { header: 'סניפים', cell: (user) => reach(user) },
     {
       header: 'מצב',
       cell: (user) =>
@@ -90,9 +90,9 @@ export default async function PortalTeamPage() {
 
       <Section title="מה נעשה מכאן ומה לא">
         <Note>
-          מכאן נקבע לאילו אתרים כל עובד נכנס. פתיחת משתמש חדש, איפוס סיסמה, שינוי הרשאה והשבתת חשבון
-          מתבצעים על ידי ארגמן — פנו למשרד. בעל החשבון הראשי רואה את כל האתרים של הלקוח, ולכן אין לו
-          רשימת אתרים שניתן לערוך.
+          מכאן נקבע לאילו סניפים כל עובד נכנס. פתיחת משתמש חדש, איפוס סיסמה, שינוי הרשאה והשבתת
+          חשבון מתבצעים על ידי ארגמן — פנו למשרד. בעל החשבון הראשי רואה את כל הסניפים של הלקוח, ולכן
+          אין לו רשימת סניפים שניתן לערוך.
         </Note>
       </Section>
     </>

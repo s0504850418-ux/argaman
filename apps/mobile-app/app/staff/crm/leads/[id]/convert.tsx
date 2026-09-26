@@ -14,6 +14,7 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 
+import { ServiceAreaPicker } from '@/components/service-area-picker';
 import { FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { optional, useAction, useSites } from '@/lib/staff';
 
@@ -88,11 +89,11 @@ function ConvertBody({ lead, sites }: { lead: LeadDetail; sites: SiteSummary[] }
         <Text style={styles.heading}>המרה ללקוח · {lead.business_name}</Text>
         <Blocked
           title="הליד הזה כבר הומר ללקוח"
-          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. לחיצה חוזרת לא תיצור לקוח או אתר נוספים.`}
+          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. לחיצה חוזרת לא תיצור לקוח או סניף נוספים.`}
         />
         <Heading title="הרשומות שנוצרו" />
         <Button
-          label="כרטיס האתר"
+          label="כרטיס הסניף"
           onPress={() => router.push(`/staff/customers/${lead.converted_site_id ?? ''}`)}
         />
         {back}
@@ -117,7 +118,7 @@ function ConvertBody({ lead, sites }: { lead: LeadDetail; sites: SiteSummary[] }
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>המרה ללקוח · {lead.business_name}</Text>
       <Text style={styles.hint}>
-        בדקו את הפרטים לפני האישור. הפעולה יוצרת לקוח ואתר תפעוליים, והצעות מחיר שאושרו יהפכו
+        בדקו את הפרטים לפני האישור. הפעולה יוצרת לקוח וסניף תפעוליים, והצעות מחיר שאושרו יהפכו
         לניתנות לחיוב.
       </Text>
 
@@ -131,7 +132,7 @@ function ConvertBody({ lead, sites }: { lead: LeadDetail; sites: SiteSummary[] }
         <Row label="אזור" value={lead.service_area ?? '—'} />
         {lead.quotes.length === 0 ? null : (
           <Text style={styles.hint}>
-            לליד הזה {String(lead.quotes.length)} הצעות מחיר. הן ישויכו לאתר שייווצר, ומה שאושר
+            לליד הזה {String(lead.quotes.length)} הצעות מחיר. הן ישויכו לסניף שייווצר, ומה שאושר
             ייכנס להרצת החיובים הבאה.
           </Text>
         )}
@@ -201,7 +202,7 @@ function ConvertForm({ lead, sites }: { lead: LeadDetail; sites: SiteSummary[] }
   return (
     <FormCard
       title="אישור ההמרה"
-      description="ברירת המחדל לשם הלקוח ולשם האתר היא שם העסק שבליד. כתובת האתר היא השדה שחייב להיות מדויק — טכנאי מגיע לפיה."
+      description="ברירת המחדל לשם הלקוח ולשם הסניף היא שם העסק שבליד. כתובת הסניף היא השדה שחייב להיות מדויק — טכנאי מגיע לפיה."
       action={action}
       submitLabel="המרה ללקוח"
       onSubmit={submit}
@@ -227,19 +228,15 @@ function ConvertForm({ lead, sites }: { lead: LeadDetail; sites: SiteSummary[] }
         onChangeText={setLegalName}
         editable={!action.busy}
       />
-      <Field label="שם האתר" value={siteName} onChangeText={setSiteName} editable={!action.busy} />
+      <Text style={styles.hint}>זה השם שיופיע על החשבונית.</Text>
+      <Field label="שם הסניף" value={siteName} onChangeText={setSiteName} editable={!action.busy} />
       <Field
-        label="כתובת האתר"
+        label="כתובת"
         value={siteAddress}
         onChangeText={setSiteAddress}
         editable={!action.busy}
       />
-      <Field
-        label="אזור"
-        value={serviceArea}
-        onChangeText={setServiceArea}
-        editable={!action.busy}
-      />
+      <ServiceAreaPicker value={serviceArea} onChange={setServiceArea} disabled={action.busy} />
       <Field
         label="איש הקשר אצל הלקוח (נשמר להמשך. חשבון המשתמש נוצר בנפרד, במסך ההזמנה.)"
         value={contactName}

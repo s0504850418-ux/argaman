@@ -91,8 +91,8 @@ export default async function NewTicketPage({
       <>
         <PageHeader title="פתיחת קריאה" backHref="/portal/tickets" backLabel="חזרה לקריאות" />
         <BlockedNotice
-          title="לא נמצאו אתרים המשויכים לחשבון שלכם."
-          detail="קריאה נפתחת על אתר, ולחשבון הזה לא משויך אתר. פנו למשרד ארגמן."
+          title="לא נמצאו סניפים המשויכים לחשבון שלכם."
+          detail="קריאה נפתחת על סניף, ולחשבון הזה לא משויך סניף. פנו למשרד ארגמן."
         />
       </>
     );
@@ -108,7 +108,7 @@ export default async function NewTicketPage({
 
       <FormCard
         title="במה מדובר"
-        description="הקריאה תשויך לביקור הקרוב באתר. לתקלה שאינה יכולה להמתין פתחו קריאת חירום."
+        description="הקריאה תשויך לביקור הקרוב בסניף. לתקלה שאינה יכולה להמתין פתחו קריאת חירום."
         action={openTicket}
       >
         <HiddenField name="client_change_id" value={newChangeId()} />
@@ -116,7 +116,7 @@ export default async function NewTicketPage({
         {single === undefined ? (
           <SelectField
             name="site_id"
-            label="אתר"
+            label="סניף"
             required
             options={sites.map((site) => ({ value: site.id, label: site.name }))}
           />

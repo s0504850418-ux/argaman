@@ -75,7 +75,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     items: [
       { href: '/crm', label: 'לידים', roles: OFFICE },
       { href: '/crm/import', label: 'ייבוא לידים', roles: MANAGEMENT },
-      { href: '/customers', label: 'לקוחות ואתרים', roles: OFFICE_AND_SENIOR },
+      { href: '/customers', label: 'לקוחות', roles: OFFICE_AND_SENIOR },
       /*
        * The catalog a site plan is filled in from. Read by the office, which
        * picks from it; edited by management alone (routes/plan-templates.ts).

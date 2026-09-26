@@ -144,7 +144,7 @@ function SosBody({
         <Row label="נסגרה" value={formatInstant(call.resolved_at)} />
         <Row label="פיצוי" value={call.compensation_due ? 'מזכה בפיצוי' : 'לא נדרש'} />
         {call.description === null ? null : <Text style={styles.body}>{call.description}</Text>}
-        <Text style={styles.hint}>לחיצה פותחת את כרטיס האתר.</Text>
+        <Text style={styles.hint}>לחיצה פותחת את כרטיס הסניף.</Text>
       </Card>
 
       {call.status === 'closed_without_service' ? (
@@ -228,7 +228,7 @@ function SosBody({
           title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
           description={
             call.assigned_employee_id === null
-              ? 'הקריאה נפתחה בלי טכנאי, כי באתר עוד לא היה ביקור. בחרו מי יוצא.'
+              ? 'הקריאה נפתחה בלי טכנאי, כי בסניף עוד לא היה ביקור. בחרו מי יוצא.'
               : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
           }
           action={assign}
@@ -282,7 +282,7 @@ function SosBody({
         title="רישום הגעה"
         description="שעת ההגעה נרשמת אוטומטית ברגע הלחיצה, ונמדדת מול יעד שלוש השעות."
         action={arrived}
-        submitLabel="הגעתי לאתר"
+        submitLabel="הגעתי לסניף"
         onSubmit={() => {
           arrived.run(async () => {
             await markSosArrived(api, call.id);

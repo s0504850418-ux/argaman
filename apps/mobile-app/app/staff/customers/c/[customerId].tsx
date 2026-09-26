@@ -85,8 +85,8 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
       <Text style={styles.heading}>{customer.name}</Text>
       <Text style={styles.hint}>
         {customer.legal_name === null || customer.legal_name === customer.name
-          ? `${String(customer.site_count)} אתרים`
-          : `${customer.legal_name} · ${String(customer.site_count)} אתרים`}
+          ? `${String(customer.site_count)} סניפים`
+          : `${customer.legal_name} · ${String(customer.site_count)} סניפים`}
       </Text>
       <Badge label={labelFor(SITE_STATUS_LABELS, customer.status)} />
 
@@ -97,9 +97,9 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
         <Row label="הערות" value={orDash(customer.notes)} />
       </Card>
 
-      <SectionTitle>האתרים של הלקוח</SectionTitle>
+      <SectionTitle>הסניפים של הלקוח</SectionTitle>
       {customer.sites.length === 0 ? (
-        <Text style={styles.hint}>ללקוח זה אין אתרים עדיין.</Text>
+        <Text style={styles.hint}>ללקוח זה אין סניפים עדיין.</Text>
       ) : (
         customer.sites.map((site, index) => {
           const plan = plans[index] ?? null;
@@ -126,14 +126,14 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
         })
       )}
       <Button
-        label="הוספת אתר ללקוח — בטופס שבמסך לקוחות ואתרים"
+        label="הוספת סניף ללקוח — בטופס שבמסך לקוחות"
         tone="secondary"
         onPress={() => router.push('/staff/customers')}
       />
 
       <FormCard
         title="עריכת פרטי הלקוח"
-        description="שדה ריק נשאר כפי שהוא. שינוי שם אינו נוגע באתרים, במסלולים או בחיובים."
+        description="שדה ריק נשאר כפי שהוא. שינוי שם אינו נוגע בסניפים, במסלולים או בחיובים."
         action={edit}
         submitLabel="שמירה"
         onSubmit={save}
@@ -145,6 +145,7 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
           onChangeText={setLegalName}
           editable={!edit.busy}
         />
+        <Text style={styles.hint}>זה השם שיופיע על החשבונית.</Text>
         <Field
           label="הערות"
           value={notes}

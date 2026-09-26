@@ -4,6 +4,7 @@ import type { RequestContext, SiteId } from '@argaman/shared-types';
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
 import type { SqlExecutor } from './database.ts';
 import { ApiError } from './errors.ts';
+import { canonicalServiceArea } from './service-areas.ts';
 
 /**
  * Setting up a customer and a site.
@@ -82,11 +83,14 @@ export async function createSiteWithCustomer(
     });
   }
 
+  // One spelling per area: "ירושלים " is stored as the "ירושלים" already in use.
+  const serviceArea = await canonicalServiceArea(tx, input.serviceArea);
+
   const siteRows = await tx.query<{ id: string }>(
     `insert into public.sites (customer_id, name, address, service_area, status)
      values ($1, $2, $3, $4, 'active')
      returning id`,
-    [customerId, input.siteName, input.address, input.serviceArea],
+    [customerId, input.siteName, input.address, serviceArea],
   );
   const siteId = siteRows[0]!.id;
 

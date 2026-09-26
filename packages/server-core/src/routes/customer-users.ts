@@ -199,7 +199,7 @@ export const updateCustomerUserRoute: RouteDefinition<UpdateCustomerUserInput, n
       // decides, and it is not.
       throw new ApiError(
         API_ERROR_CODES.VALIDATION_FAILED,
-        'בעל החשבון הראשי רואה את כל האתרים של הלקוח; אין להגדיר לו רשימת אתרים.',
+        'בעל החשבון הראשי רואה את כל הסניפים של הלקוח; אין להגדיר לו רשימת סניפים.',
         { field: 'site_ids' },
       );
     }
@@ -213,7 +213,7 @@ export const updateCustomerUserRoute: RouteDefinition<UpdateCustomerUserInput, n
       if (Number(belonging[0]?.count ?? '0') !== new Set(body.site_ids).size) {
         // The database refuses this too. Saying it plainly is the difference
         // between a mistake somebody can correct and one that looks broken.
-        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'אחד האתרים אינו שייך ללקוח זה.', {
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'אחד הסניפים אינו שייך ללקוח זה.', {
           field: 'site_ids',
         });
       }

@@ -62,7 +62,7 @@ function NewSosForm() {
     <ScrollView contentContainerStyle={styles.content}>
       <FormCard
         title="קריאת חירום חדשה"
-        description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של האתר. באתר שטרם היה בו ביקור הקריאה תיפתח ללא טכנאי, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני."
+        description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של הסניף. בסניף שטרם היה בו ביקור הקריאה תיפתח ללא טכנאי, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני."
         action={action}
         submitLabel="פתיחת קריאת חירום"
         onSubmit={submit}
@@ -70,7 +70,7 @@ function NewSosForm() {
         disabled={siteId === null || description.trim() === ''}
       >
         <Picker
-          label="אתר"
+          label="סניף"
           options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
           value={siteId}
           onChange={setSiteId}
@@ -85,7 +85,7 @@ function NewSosForm() {
         />
         <Picker
           label="טכנאי"
-          emptyLabel="הטכנאי הקבוע של האתר"
+          emptyLabel="הטכנאי הקבוע של הסניף"
           options={(technicians.data ?? []).map((technician) => ({
             value: technician.id,
             label: technician.full_name,

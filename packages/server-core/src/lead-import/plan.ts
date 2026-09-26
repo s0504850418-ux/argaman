@@ -2,6 +2,7 @@ import { evaluateLeadStageTransition, isClosedStage } from '@argaman/business-ru
 import type { LeadSource, LeadStage } from '@argaman/shared-types';
 
 import type { SqlExecutor } from '../database.ts';
+import { loadServiceAreaIndex } from '../service-areas.ts';
 import { parseCsv } from '../workbook/csv.ts';
 import { readActivityRows, readLeadRows } from './rows.ts';
 import type { ActivityImportRow, ImportRowError, LeadImportRow } from './rows.ts';
@@ -217,6 +218,10 @@ function detailChanges(existing: ExistingLead, row: LeadImportRow): DetailChange
 
 export async function planLeadImport(sql: SqlExecutor, input: PlanInput): Promise<LeadImportPlan> {
   const leadsRead = readLeadRows(parseCsv(input.leadsCsv));
+  // One spelling per area, as for every other write of it (service-areas.ts).
+  // Settled here rather than at the write, so the preview shows what is stored.
+  const areas = await loadServiceAreaIndex(sql);
+  for (const row of leadsRead.rows) row.serviceArea = areas.resolve(row.serviceArea);
   const activitiesRead =
     input.activitiesCsv === null
       ? { rows: [], errors: [] }

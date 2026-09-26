@@ -76,10 +76,10 @@ export default function TeamScreen() {
         users.map((user) => {
           const everySite = reachesEverySite(user);
           const reach = everySite
-            ? 'כל האתרים של הלקוח'
+            ? 'כל הסניפים של הלקוח'
             : user.site_ids.length === 0
-              ? 'לא הוגדרו אתרים'
-              : user.site_ids.map((id) => names.get(id) ?? 'אתר').join(' · ');
+              ? 'לא הוגדרו סניפים'
+              : user.site_ids.map((id) => names.get(id) ?? 'סניף').join(' · ');
 
           return (
             <Card
@@ -89,7 +89,7 @@ export default function TeamScreen() {
               <Text style={styles.title}>{user.full_name}</Text>
               {user.email === null ? null : <Text style={styles.meta}>{user.email}</Text>}
               <Row label="הרשאה" value={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} />
-              <Row label="אתרים" value={reach} />
+              <Row label="סניפים" value={reach} />
               {user.status === 'active' ? null : <Badge label="מושבת" />}
             </Card>
           );
@@ -98,10 +98,12 @@ export default function TeamScreen() {
 
       <SectionTitle>מה נעשה מכאן ומה לא</SectionTitle>
       <Note>
-        מכאן נקבע לאילו אתרים כל עובד נכנס. פתיחת משתמש חדש, איפוס סיסמה, שינוי הרשאה והשבתת חשבון
+        מכאן נקבע לאילו סניפים כל עובד נכנס. פתיחת משתמש חדש, איפוס סיסמה, שינוי הרשאה והשבתת חשבון
         מתבצעים על ידי ארגמן — פנו למשרד.
       </Note>
-      <Note>בעל החשבון הראשי רואה את כל האתרים של הלקוח, ולכן אין לו רשימת אתרים שניתן לערוך.</Note>
+      <Note>
+        בעל החשבון הראשי רואה את כל הסניפים של הלקוח, ולכן אין לו רשימת סניפים שניתן לערוך.
+      </Note>
     </ScrollView>
   );
 }

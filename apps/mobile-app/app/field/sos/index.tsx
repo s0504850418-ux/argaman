@@ -84,7 +84,7 @@ export default function FieldSosListScreen() {
         <>
           <Section title="ללא טכנאי משויך" items={queues.unassigned} now={now} onOpen={open} />
           <Note>
-            קריאות שנפתחו באתר ללא היסטוריית ביקורים. המשרד משייך אותן; טכנאי בכיר יכול לקחת אחת
+            קריאות שנפתחו בסניף ללא היסטוריית ביקורים. המשרד משייך אותן; טכנאי בכיר יכול לקחת אחת
             ישירות.
           </Note>
         </>

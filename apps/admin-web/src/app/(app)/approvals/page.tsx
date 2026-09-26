@@ -83,7 +83,7 @@ export default async function ApprovalsPage({
 
   const columns: readonly Column<OverageSummary>[] = [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (overage) => (
         <RowLink
           href={`/approvals/${overage.id}`}

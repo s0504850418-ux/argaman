@@ -88,8 +88,8 @@ function TicketsList() {
       </FilterRow>
 
       <Picker
-        label="סינון לפי אתר"
-        emptyLabel="כל האתרים"
+        label="סינון לפי סניף"
+        emptyLabel="כל הסניפים"
         options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
         value={siteId}
         onChange={setSiteId}
@@ -104,7 +104,7 @@ function TicketsList() {
           tickets.map((ticket) => (
             <Card key={ticket.id} onPress={() => router.push(`/staff/tickets/${ticket.id}`)}>
               <Text style={styles.title}>{ticket.title}</Text>
-              <Row label="אתר" value={siteNameFrom(sites.data, ticket.site_id)} />
+              <Row label="סניף" value={siteNameFrom(sites.data, ticket.site_id)} />
               <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
               <Row
                 label="הביקור"

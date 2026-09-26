@@ -174,7 +174,7 @@ export const convertLeadSchema = z.object({
   customer_name: optionalText(200),
   legal_name: optionalText(200),
   site_name: optionalText(200),
-  site_address: nonEmptyText(500, 'כתובת האתר'),
+  site_address: nonEmptyText(500, 'כתובת'),
   service_area: optionalText(200),
   /**
    * The first customer-side user, when there is one to create.

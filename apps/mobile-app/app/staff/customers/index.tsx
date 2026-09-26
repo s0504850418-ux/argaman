@@ -18,6 +18,7 @@ import {
 import { SITE_STATUSES, SITE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 import type { SiteStatus } from '@argaman/shared-types';
 
+import { ServiceAreaPicker } from '@/components/service-area-picker';
 import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { PAGE_LIMIT, optional, orDash, useAction } from '@/lib/staff';
 
@@ -77,7 +78,11 @@ function SitesList() {
         ))}
       </FilterRow>
 
-      <PagedList state={state} empty="אין אתרים שעונים על הסינון הזה." notLoaded="האתרים לא נטענו.">
+      <PagedList
+        state={state}
+        empty="אין סניפים שעונים על הסינון הזה."
+        notLoaded="הסניפים לא נטענו."
+      >
         {(items) =>
           items.map((site) => (
             <Card key={site.id} onPress={() => router.push(`/staff/customers/${site.id}`)}>
@@ -143,13 +148,13 @@ function CreateSiteCard({
         service_area: optional(serviceArea),
       });
       onCreated(created.id);
-    }, 'האתר הוקם.');
+    }, 'הסניף הוקם.');
   };
 
   return (
     <FormCard
-      title="הוספת לקוח ואתר"
-      description="לקוח שלא הגיע דרך ליד. בוחרים לקוח קיים או מזינים שם לקוח חדש, ומוסיפים את האתר הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד."
+      title="הוספת לקוח וסניף"
+      description="לקוח שלא הגיע דרך ליד. בוחרים לקוח קיים או מזינים שם לקוח חדש, ומוסיפים את הסניף הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד."
       action={action}
       submitLabel="הקמה"
       onSubmit={submit}
@@ -177,16 +182,12 @@ function CreateSiteCard({
             onChangeText={setLegalName}
             editable={!action.busy}
           />
+          <Text style={styles.hint}>זה השם שיופיע על החשבונית.</Text>
         </>
       ) : null}
-      <Field label="שם האתר" value={name} onChangeText={setName} editable={!action.busy} />
-      <Field label="כתובת האתר" value={address} onChangeText={setAddress} editable={!action.busy} />
-      <Field
-        label="אזור שירות"
-        value={serviceArea}
-        onChangeText={setServiceArea}
-        editable={!action.busy}
-      />
+      <Field label="שם הסניף" value={name} onChangeText={setName} editable={!action.busy} />
+      <Field label="כתובת" value={address} onChangeText={setAddress} editable={!action.busy} />
+      <ServiceAreaPicker value={serviceArea} onChange={setServiceArea} disabled={action.busy} />
     </FormCard>
   );
 }
@@ -194,4 +195,5 @@ function CreateSiteCard({
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
   title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
+  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
 });

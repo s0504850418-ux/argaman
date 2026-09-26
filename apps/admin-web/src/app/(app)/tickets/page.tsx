@@ -165,7 +165,7 @@ export default async function TicketsPage({
     cell: (ticket) => <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />,
   };
   const siteColumn: Column<TicketSummary> = {
-    header: 'אתר',
+    header: 'סניף',
     cell: (ticket) => orDash(siteNames.get(ticket.site_id)),
   };
   const statusColumn: Column<TicketSummary> = {
@@ -225,15 +225,15 @@ export default async function TicketsPage({
           ) : (
             <FormCard
               title="קריאה חדשה"
-              description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב באתר, או תישאר פתוחה עד שהמשרד ישבץ אותה."
+              description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה."
               action={openTicket}
             >
               <HiddenField name="client_change_id" value={newChangeId()} />
               <SelectField
                 name="site_id"
-                label="אתר"
+                label="סניף"
                 required
-                options={[{ value: '', label: 'בחרו אתר' }, ...siteOptions]}
+                options={[{ value: '', label: 'בחרו סניף' }, ...siteOptions]}
               />
               <TextField
                 name="title"
@@ -271,9 +271,9 @@ export default async function TicketsPage({
           <div className="min-w-64">
             <SelectField
               name="site_id"
-              label="סינון לפי אתר"
+              label="סינון לפי סניף"
               defaultValue={siteId ?? ''}
-              options={[{ value: '', label: 'כל האתרים' }, ...siteOptions]}
+              options={[{ value: '', label: 'כל הסניפים' }, ...siteOptions]}
             />
           </div>
           <SubmitButton label="סינון" />

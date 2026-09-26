@@ -428,7 +428,7 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
       if (charge.site_id !== siteId) {
         // The database refuses this too. Catching it here keeps the message
         // about the site rather than about a trigger.
-        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'החיוב המשויך שייך לאתר אחר.', {
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'החיוב המשויך שייך לסניף אחר.', {
           field: 'related_charge_id',
         });
       }

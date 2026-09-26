@@ -93,7 +93,7 @@ function pageCount<T>(result: ListResult<T>): string {
 }
 
 const VISIT_COLUMNS: readonly Column<VisitSummary>[] = [
-  { header: 'אתר', cell: (visit) => visit.site_name },
+  { header: 'סניף', cell: (visit) => visit.site_name },
   { header: 'כתובת', cell: (visit) => visit.site_address },
   { header: 'שעה', cell: (visit) => formatTime(visit.scheduled_start_time), numeric: true },
   {
@@ -166,7 +166,7 @@ async function OwnerHome() {
 
   const sosColumns: readonly Column<SosSummary>[] = [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (call) => <RowLink href={`/sos/${call.id}`} label={call.site_name} />,
     },
     { header: 'נפתחה', cell: (call) => formatInstant(call.requested_at) },
@@ -294,9 +294,9 @@ function BusinessRow({
           href="/customers"
         />
         <Stat
-          label="אתרים פעילים"
+          label="סניפים פעילים"
           value={String(summary.sites.active)}
-          hint="אתרים במצב פעיל"
+          hint="סניפים במצב פעיל"
           href="/customers?status=active"
         />
         {activePlans !== null && (
@@ -305,8 +305,8 @@ function BusinessRow({
             value={String(activePlans)}
             hint={
               frozenPlans === 0
-                ? 'מסלולים בתוקף היום על אתרים פעילים'
-                : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על אתרים פעילים`
+                ? 'מסלולים בתוקף היום על סניפים פעילים'
+                : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על סניפים פעילים`
             }
             href="/finance#expected"
           />
@@ -508,7 +508,7 @@ async function AttentionBoard({ actor }: { actor: CurrentActor | null }) {
   );
 
   const sosColumns: readonly Column<SosSummary>[] = [
-    { header: 'אתר', cell: (call) => call.site_name },
+    { header: 'סניף', cell: (call) => call.site_name },
     { header: 'נפתחה', cell: (call) => formatInstant(call.requested_at) },
     {
       header: 'יעד הגעה',

@@ -97,7 +97,7 @@ function QuoteBody({ quote, reload }: { quote: QuoteSummary; reload: () => void 
         )
       ) : (
         <Button
-          label="כרטיס האתר"
+          label="כרטיס הסניף"
           tone="secondary"
           onPress={() => router.push(`/staff/customers/${quote.site_id ?? ''}`)}
         />

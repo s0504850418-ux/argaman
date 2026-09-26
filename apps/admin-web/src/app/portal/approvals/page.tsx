@@ -63,7 +63,7 @@ export default async function PortalApprovalsPage() {
 
   const columns = (linked: boolean): readonly Column<OverageSummary>[] => [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (overage) =>
         linked ? (
           <RowLink
@@ -110,7 +110,7 @@ export default async function PortalApprovalsPage() {
           columns={columns(false)}
           rows={settled}
           rowKey={(overage) => overage.id}
-          empty="עדיין לא נרשמו בקשות לתוספת זמן באתרים שלכם."
+          empty="עדיין לא נרשמו בקשות לתוספת זמן בסניפים שלכם."
         />
       </Section>
     </>

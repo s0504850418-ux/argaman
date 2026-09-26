@@ -112,14 +112,14 @@ function Results({ term }: { term: string }) {
                 <Card key={row.id} onPress={() => router.push(`/staff/customers/c/${row.id}`)}>
                   <Text style={styles.title}>{row.name}</Text>
                   <Row label="שם רשמי" value={orDash(row.legal_name)} />
-                  <Row label="אתרים" value={String(row.site_count)} />
+                  <Row label="סניפים" value={String(row.site_count)} />
                   {/* A customer's statuses are a site's, so the one map names both. */}
                   <Badge label={labelFor(SITE_STATUS_LABELS, row.status)} />
                 </Card>
               )}
             </Group>
 
-            <Group title="אתרים" rows={results.sites} empty="אין אתרים שמתאימים לחיפוש.">
+            <Group title="סניפים" rows={results.sites} empty="אין סניפים שמתאימים לחיפוש.">
               {(row) => (
                 <Card key={row.id} onPress={() => router.push(`/staff/customers/${row.id}`)}>
                   <Text style={styles.title}>{row.name}</Text>
@@ -142,7 +142,7 @@ function Results({ term }: { term: string }) {
                     <Row label="הומר" value="—" />
                   ) : (
                     <Chip
-                      label="כרטיס האתר"
+                      label="כרטיס הסניף"
                       active={false}
                       role="button"
                       onPress={() => router.push(`/staff/customers/${row.converted_site_id ?? ''}`)}
@@ -156,7 +156,7 @@ function Results({ term }: { term: string }) {
               {(row) => (
                 <Card key={row.id} onPress={() => router.push(`/staff/tickets/${row.id}`)}>
                   <Text style={styles.title}>{row.title}</Text>
-                  <Row label="אתר" value={row.site_name} />
+                  <Row label="סניף" value={row.site_name} />
                   <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, row.priority)} />
                   <Row label="נפתחה" value={formatInstant(row.created_at)} />
                   <Badge label={labelFor(TICKET_STATUS_LABELS, row.status)} />
@@ -170,7 +170,7 @@ function Results({ term }: { term: string }) {
                   <Text style={styles.title}>
                     {formatIsoDate(row.scheduled_date)} {formatLocalTime(row.scheduled_start_time)}
                   </Text>
-                  <Row label="אתר" value={row.site_name} />
+                  <Row label="סניף" value={row.site_name} />
                   <Badge label={labelFor(VISIT_STATUS_LABELS, row.status)} />
                 </Card>
               )}

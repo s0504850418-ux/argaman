@@ -142,7 +142,7 @@ export default async function ChargePage({
         <PageHeader
           title={labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
           backHref={`/finance/sites/${siteId}`}
-          backLabel="חזרה לחיובי האתר"
+          backLabel="חזרה לחיובי הסניף"
           actions={
             <StatusBadge status={charge.status} label={CHARGE_STATUS_LABELS[charge.status]} />
           }
@@ -169,8 +169,8 @@ export default async function ChargePage({
             <Field label="שולם" value={formatInstant(charge.paid_at)} />
             <Field label="אמצעי תשלום" value={orDash(charge.payment_method)} />
             <Field
-              label="האתר"
-              value={<RowLink href={`/customers/${siteId}`} label="כרטיס האתר" />}
+              label="הסניף"
+              value={<RowLink href={`/customers/${siteId}`} label="כרטיס הסניף" />}
             />
           </FieldGrid>
 

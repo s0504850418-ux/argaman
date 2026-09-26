@@ -138,11 +138,11 @@ export default async function SiteChargesPage({
         title={siteName === '' ? 'חיובים' : `חיובים · ${siteName}`}
         backHref="/finance"
         backLabel="חזרה לכספים"
-        actions={<RowLink href={`/customers/${siteId}`} label="כרטיס האתר" />}
+        actions={<RowLink href={`/customers/${siteId}`} label="כרטיס הסניף" />}
       />
 
       <Stat
-        label="יתרה פתוחה של האתר"
+        label="יתרה פתוחה של הסניף"
         value={formatMoney(charges.outstanding_balance)}
         hint="כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג בעמוד הזה"
       />

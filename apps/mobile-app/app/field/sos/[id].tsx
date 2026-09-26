@@ -189,7 +189,7 @@ export default function FieldSosScreen() {
       )}
 
       {sos.assigned_employee_id === null && sos.status === 'open' ? (
-        <Note>הקריאה נפתחה באתר ללא טכנאי קבוע ועדיין לא שויכה. המשרד משייך אותה.</Note>
+        <Note>הקריאה נפתחה בסניף ללא טכנאי קבוע ועדיין לא שויכה. המשרד משייך אותה.</Note>
       ) : null}
 
       {missedArrivalTarget(sos) ? (
@@ -215,7 +215,7 @@ export default function FieldSosScreen() {
         <Button
           label={busy ? 'מעדכן…' : 'יצאתי לדרך'}
           onPress={() =>
-            act('עודכן: בדרך לאתר.', () =>
+            act('עודכן: בדרך לסניף.', () =>
               updateSosStatus(api, sos.id, { status: 'en_route', expected_version: sos.version }),
             )
           }
@@ -225,7 +225,7 @@ export default function FieldSosScreen() {
 
       {actions.arrived.offered ? (
         <Button
-          label={busy ? 'מעדכן…' : 'הגעתי לאתר'}
+          label={busy ? 'מעדכן…' : 'הגעתי לסניף'}
           onPress={() => act('ההגעה נרשמה.', () => markSosArrived(api, sos.id))}
           disabled={disabled}
         />

@@ -111,8 +111,8 @@ function AuditLog() {
         onChange={setEntityType}
       />
       <Picker
-        label="אתר"
-        emptyLabel="כל האתרים"
+        label="סניף"
+        emptyLabel="כל הסניפים"
         options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
         value={siteId}
         onChange={setSiteId}

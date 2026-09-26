@@ -136,7 +136,7 @@ export default async function SosPage({
 
   const columns: readonly Column<SosSummary>[] = [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (call) => <RowLink href={`/sos/${call.id}`} label={call.site_name} />,
     },
     {
@@ -205,7 +205,7 @@ export default async function SosPage({
     <>
       <PageHeader
         title="קריאות חירום"
-        description="יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה שחלף יעד ההגעה שלה מסומנת באדום. קריאה מאתר שעדיין לא היה בו ביקור נפתחת בלי טכנאי — פתחו אותה ושייכו מי יוצא."
+        description="יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה שחלף יעד ההגעה שלה מסומנת באדום. קריאה מסניף שעדיין לא היה בו ביקור נפתחת בלי טכנאי — פתחו אותה ושייכו מי יוצא."
       />
 
       <FormError code={params.error} />
@@ -224,15 +224,15 @@ export default async function SosPage({
         <Section title="פתיחת קריאת חירום">
           <FormCard
             title="קריאה חדשה"
-            description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של האתר. באתר שטרם היה בו ביקור אין טכנאי קבוע להסיק ממנו — הקריאה תיפתח כרגיל, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני ברשימה 'ממתינות לשיוך'."
+            description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של הסניף. בסניף שטרם היה בו ביקור אין טכנאי קבוע להסיק ממנו — הקריאה תיפתח כרגיל, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני ברשימה 'ממתינות לשיוך'."
             action={open}
           >
             <SelectField
               name="site_id"
-              label="אתר"
+              label="סניף"
               required
               options={[
-                { value: '', label: 'בחרו אתר' },
+                { value: '', label: 'בחרו סניף' },
                 ...sites.map((site) => ({
                   value: site.id,
                   label: `${site.customer_name} · ${site.name}`,
@@ -244,7 +244,7 @@ export default async function SosPage({
               name="assigned_employee_id"
               label="טכנאי"
               options={[
-                { value: '', label: 'הטכנאי הקבוע של האתר' },
+                { value: '', label: 'הטכנאי הקבוע של הסניף' },
                 ...technicians.map((technician) => ({
                   value: technician.id,
                   label: technician.full_name,

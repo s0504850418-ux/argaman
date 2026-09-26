@@ -190,8 +190,8 @@ export default async function PlanTemplatesPage({
       />
 
       <Note>
-        מסלול של אתר נבחר מהמחירון במסך המסלול של האתר. שינוי כאן חל על המסלולים שייבחרו מעכשיו —
-        מסלול שכבר נקבע לאתר, והחיובים שיצאו ממנו, נשארים כפי שסוכמו.
+        מסלול של סניף נבחר מהמחירון במסך המסלול של הסניף. שינוי כאן חל על המסלולים שייבחרו מעכשיו —
+        מסלול שכבר נקבע לסניף, והחיובים שיצאו ממנו, נשארים כפי שסוכמו.
         {mayEdit ? '' : ' עריכת המחירון שמורה להנהלה.'}
       </Note>
 
@@ -206,7 +206,7 @@ export default async function PlanTemplatesPage({
 
           <Section
             title="עריכת מסלולים"
-            description="מסלול שהושבת אינו מוצע יותר לאתרים, ונשאר על האתרים שכבר נבחר להם."
+            description="מסלול שהושבת אינו מוצע יותר לסניפים, ונשאר על הסניפים שכבר נבחר להם."
           >
             <div className="grid gap-3 lg:grid-cols-2">
               {templates.map((template) => (
@@ -216,7 +216,7 @@ export default async function PlanTemplatesPage({
                   <CheckboxField
                     name="is_active"
                     value="1"
-                    label="פעיל — מוצע לאתרים"
+                    label="פעיל — מוצע לסניפים"
                     defaultChecked={template.is_active}
                   />
                   <SubmitButton label="שמירה" />

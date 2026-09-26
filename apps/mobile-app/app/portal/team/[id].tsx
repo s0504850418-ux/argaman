@@ -141,11 +141,11 @@ export default function TeamMemberScreen() {
 
       {reachesEverySite(user) ? (
         <Note>
-          בעל חשבון ראשי נכנס לכל האתרים של הלקוח דרך הלקוח עצמו, ולכן אין לו רשימת אתרים לעריכה.
+          בעל חשבון ראשי נכנס לכל הסניפים של הלקוח דרך הלקוח עצמו, ולכן אין לו רשימת סניפים לעריכה.
         </Note>
       ) : (
         <>
-          <SectionTitle>אתרים מותרים</SectionTitle>
+          <SectionTitle>סניפים מותרים</SectionTitle>
           <View style={styles.choices}>
             {sites.map((site) => (
               <Chip
@@ -160,7 +160,7 @@ export default function TeamMemberScreen() {
           </View>
 
           {selection.length === 0 ? (
-            <Note>ללא אתרים, העובד לא יראה ביקורים או קריאות כלל.</Note>
+            <Note>ללא סניפים, העובד לא יראה ביקורים או קריאות כלל.</Note>
           ) : null}
 
           {error === null ? null : <ErrorPanel message={error} reference={reference} />}

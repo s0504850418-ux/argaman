@@ -1,4 +1,5 @@
 import { ApiClientError } from '@argaman/api-client';
+import { resolveServiceAreaChoice } from '@argaman/client-core';
 
 /**
  * Reading a form, and reporting what the API said about it.
@@ -53,6 +54,14 @@ export function moneyField(formData: FormData, name: string): string {
 export function optionalMoneyField(formData: FormData, name: string): string | null {
   const value = moneyField(formData, name);
   return value === '' ? null : value;
+}
+
+/**
+ * The "אזור שירות" list (`ServiceAreaField`): the chosen area, or the typed
+ * one when "אזור חדש…" was chosen. Null when none.
+ */
+export function serviceAreaField(formData: FormData, name: string): string | null {
+  return resolveServiceAreaChoice(textField(formData, name), textField(formData, `${name}_new`));
 }
 
 /** Every checked value of a repeated field. */

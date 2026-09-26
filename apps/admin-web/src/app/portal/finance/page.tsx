@@ -60,7 +60,7 @@ export default async function PortalFinancePage() {
 
   const columns: readonly Column<SiteBalance>[] = [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (row) => <RowLink href={`/portal/finance/${row.site.id}`} label={row.site.name} />,
     },
     { header: 'כתובת', cell: (row) => row.site.address },
@@ -83,12 +83,12 @@ export default async function PortalFinancePage() {
         columns={columns}
         rows={balances}
         rowKey={(row) => row.site.id}
-        empty="אין אתרים להצגה."
+        empty="אין סניפים להצגה."
       />
 
       {truncated && (
         <Section>
-          <Note>מוצגות היתרות של {String(BALANCE_SITES)} האתרים הראשונים.</Note>
+          <Note>מוצגות היתרות של {String(BALANCE_SITES)} הסניפים הראשונים.</Note>
         </Section>
       )}
     </>

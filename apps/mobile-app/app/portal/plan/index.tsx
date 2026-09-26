@@ -42,7 +42,7 @@ export default function PlanSitesScreen() {
     return (
       <View style={styles.padded}>
         <ErrorPanel
-          message={state.error ?? 'לא ניתן לטעון את האתרים.'}
+          message={state.error ?? 'לא ניתן לטעון את הסניפים.'}
           reference={state.errorReference}
           onRetry={state.reload}
         />
@@ -55,7 +55,7 @@ export default function PlanSitesScreen() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {sites.length === 0 ? (
-        <Empty label="אין אתרים להצגה." />
+        <Empty label="אין סניפים להצגה." />
       ) : (
         sites.map((site) => (
           <Card key={site.id} onPress={() => router.push(`/portal/plan/${site.id}`)}>

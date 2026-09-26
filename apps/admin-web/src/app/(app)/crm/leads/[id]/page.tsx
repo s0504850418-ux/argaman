@@ -9,6 +9,7 @@ import {
   deleteLead,
   getLead,
   listEmployees,
+  listServiceAreas,
   logLeadCall,
   scheduleLeadFollowUp,
   updateLead,
@@ -45,6 +46,7 @@ import {
   RowLink,
   Section,
   SelectField,
+  ServiceAreaField,
   StatusBadge,
   SubmitButton,
   TextAreaField,
@@ -70,6 +72,7 @@ import {
   optionalMoneyField,
   optionalTextField,
   runAction,
+  serviceAreaField,
   textField,
   withDone,
   withError,
@@ -243,7 +246,7 @@ async function editDetails(formData: FormData) {
       phone: optionalTextField(formData, 'phone'),
       email: optionalTextField(formData, 'email'),
       address: optionalTextField(formData, 'address'),
-      service_area: optionalTextField(formData, 'service_area'),
+      service_area: serviceAreaField(formData, 'service_area'),
       source: isSource(source) ? source : 'other',
       notes: optionalTextField(formData, 'notes'),
       expected_version: Number(textField(formData, 'expected_version')),
@@ -352,7 +355,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   next_follow_up_at: 'מועד מעקב',
   lost_reason: 'סיבת סגירה',
   customer_id: 'לקוח',
-  site_id: 'אתר',
+  site_id: 'סניף',
   quote_id: 'הצעת מחיר',
 };
 
@@ -372,14 +375,17 @@ export default async function LeadPage({
 
   let lead: LeadDetail;
   let employees: EmployeeSummary[] = [];
+  let areas: string[] = [];
 
   try {
-    const [detail, staff] = await Promise.all([
+    const [detail, staff, areaList] = await Promise.all([
       getLead(client, id),
       listEmployees(client).catch(() => null),
+      listServiceAreas(client).catch(() => []),
     ]);
     lead = detail;
     employees = staff ?? [];
+    areas = areaList;
   } catch (caught) {
     return <ErrorPanel error={caught} />;
   }
@@ -506,10 +512,10 @@ export default async function LeadPage({
           <Card>
             <p className="text-sm">
               הומר ללקוח ב־{formatInstant(lead.converted_at)}. ההיסטוריה נשמרת כאן, והעבודה התפעולית
-              מתנהלת מכרטיס האתר.
+              מתנהלת מכרטיס הסניף.
             </p>
             <div className="mt-2">
-              <RowLink href={`/customers/${lead.converted_site_id ?? ''}`} label="כרטיס האתר" />
+              <RowLink href={`/customers/${lead.converted_site_id ?? ''}`} label="כרטיס הסניף" />
             </div>
           </Card>
         </Section>
@@ -672,7 +678,12 @@ export default async function LeadPage({
           <TextField name="phone" label="טלפון" defaultValue={lead.phone ?? ''} />
           <TextField name="email" label="דוא״ל" defaultValue={lead.email ?? ''} />
           <TextField name="address" label="כתובת" defaultValue={lead.address ?? ''} />
-          <TextField name="service_area" label="אזור" defaultValue={lead.service_area ?? ''} />
+          <ServiceAreaField
+            name="service_area"
+            label="אזור"
+            areas={areas}
+            current={lead.service_area}
+          />
           <SelectField
             name="source"
             label="מקור"
@@ -691,7 +702,7 @@ export default async function LeadPage({
       {mayDelete && lead.converted_at === null && (
         <Section
           title="מחיקה"
-          description="מסירה את הליד ואת ההיסטוריה שלו מהמסכים. ליד שכבר הומר ללקוח אינו ניתן למחיקה — מחיקתו הייתה משאירה אתר שאיש אינו יודע מאיפה הגיע."
+          description="מסירה את הליד ואת ההיסטוריה שלו מהמסכים. ליד שכבר הומר ללקוח אינו ניתן למחיקה — מחיקתו הייתה משאירה סניף שאיש אינו יודע מאיפה הגיע."
         >
           <QuickAction
             action={remove}

@@ -123,8 +123,8 @@ function FinanceDashboard() {
             </Card>
 
             <Heading
-              title="חובות פתוחים לפי אתר"
-              description="רק אתרים שהונפק להם חיוב מופיעים כאן."
+              title="חובות פתוחים לפי סניף"
+              description="רק סניפים שהונפק להם חיוב מופיעים כאן."
             />
             {dashboard.receivables.by_site.length === 0 ? (
               <Text style={styles.hint}>אין יתרות פתוחות.</Text>
@@ -181,7 +181,7 @@ function FinanceDashboard() {
 
             <Heading
               title="צפי חיובים חודשי"
-              description={`המחיר החודשי של כל מסלול בתוקף נכון ל־${formatIsoDate(dashboard.expected_billing.as_of)}, על אתר פעיל — מה שהרצת החיובים תנפיק בראשון לחודש. לידים והצעות מחיר אינם נספרים.`}
+              description={`המחיר החודשי של כל מסלול בתוקף נכון ל־${formatIsoDate(dashboard.expected_billing.as_of)}, על סניף פעיל — מה שהרצת החיובים תנפיק בראשון לחודש. לידים והצעות מחיר אינם נספרים.`}
             />
             {dashboard.expected_billing.by_site.length === 0 ? (
               <Text style={styles.hint}>אין מסלולים בתוקף.</Text>
@@ -260,8 +260,8 @@ function BillingRunCard({ onDone }: { onDone: () => void }) {
           editable={!action.busy}
         />
         <Picker
-          label="אתר"
-          emptyLabel="כל האתרים"
+          label="סניף"
+          emptyLabel="כל הסניפים"
           options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
           value={siteId}
           onChange={setSiteId}

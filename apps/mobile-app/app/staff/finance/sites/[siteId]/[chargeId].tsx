@@ -128,7 +128,7 @@ function ChargeBody({
       </Card>
 
       <Button
-        label="כרטיס האתר"
+        label="כרטיס הסניף"
         tone="secondary"
         onPress={() => router.push(`/staff/customers/${siteId}`)}
       />

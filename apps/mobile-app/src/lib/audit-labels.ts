@@ -10,9 +10,9 @@
  * actions fall through to the raw value via `labelFor`.
  */
 export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
-  'site.created': 'נוצר אתר',
-  'site.updated': 'עודכן אתר',
-  'site.cancelled': 'בוטל אתר',
+  'site.created': 'נוצר סניף',
+  'site.updated': 'עודכן סניף',
+  'site.cancelled': 'בוטל סניף',
   'ticket.created': 'נפתחה קריאה',
   'ticket.status_changed': 'שינוי סטטוס קריאה',
   'ticket.cancelled': 'ביטול קריאה',
@@ -48,7 +48,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'employee.status_changed': 'שינוי מצב עובד',
   'customer_user.disabled': 'השבתת משתמש לקוח',
   'customer_user.enabled': 'הפעלת משתמש לקוח',
-  'customer_user.access_changed': 'שינוי הרשאות אתרים',
+  'customer_user.access_changed': 'שינוי הרשאות סניפים',
   'tenant_boundary.override_used': 'שימוש בגישת-על חריגה',
   'tenant_boundary.override_changed': 'הדלקה או כיבוי של גישת-על חריגה',
   'lead.created': 'נוצר ליד',
@@ -87,9 +87,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
  * list, and a test holds it to the server.
  */
 export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
-  sites: 'אתר',
+  sites: 'סניף',
   customers: 'לקוח',
-  site_plans: 'מסלול של אתר',
+  site_plans: 'מסלול של סניף',
   plan_templates: 'מסלול במחירון',
   maintenance_rate_tiers: 'תעריף אחזקה',
   maintenance_catalog_items: 'פריט במחירון האחזקה',

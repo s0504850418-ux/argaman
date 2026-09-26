@@ -992,7 +992,7 @@ export const assignSosRoute: RouteDefinition<AssignSosInput, never> = {
       await queueNotifications(tx, {
         businessEventId: eventId,
         title: 'שויכה אליכם קריאת חירום',
-        body: request.description ?? 'נדרש טכנאי באתר',
+        body: request.description ?? 'נדרש טכנאי בסניף',
         recipients: [
           {
             type: 'employee' as const,

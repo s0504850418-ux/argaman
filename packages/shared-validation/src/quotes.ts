@@ -45,7 +45,7 @@ export const createQuoteSchema = z
     client_change_id: clientChangeIdSchema.nullish(),
   })
   .refine((value) => (value.site_id == null) !== (value.lead_id == null), {
-    message: 'יש לשייך את ההצעה לאתר או לליד — לא לשניהם ולא לאף אחד.',
+    message: 'יש לשייך את ההצעה לסניף או לליד — לא לשניהם ולא לאף אחד.',
     path: ['site_id'],
   });
 

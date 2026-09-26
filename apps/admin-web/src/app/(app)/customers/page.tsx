@@ -1,7 +1,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { createSite, listCustomers, listSites } from '@argaman/api-client';
+import { createSite, listCustomers, listServiceAreas, listSites } from '@argaman/api-client';
 import type { CustomerSummary, SiteSummary } from '@argaman/api-client';
 import { SITE_STATUSES } from '@argaman/shared-types';
 import type { SiteStatus } from '@argaman/shared-types';
@@ -16,6 +16,7 @@ import {
   RowLink,
   Section,
   SelectField,
+  ServiceAreaField,
   StatusBadge,
   SubmitButton,
   TextField,
@@ -24,7 +25,7 @@ import type { Column, FilterOption } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { orDash } from '@/lib/format';
-import { optionalTextField, runAction, textField, withError } from '@/lib/forms';
+import { optionalTextField, runAction, serviceAreaField, textField, withError } from '@/lib/forms';
 import { STATUS_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -73,7 +74,7 @@ async function create(formData: FormData) {
       legal_name: optionalTextField(formData, 'legal_name'),
       name: textField(formData, 'name'),
       address: textField(formData, 'address'),
-      service_area: optionalTextField(formData, 'service_area'),
+      service_area: serviceAreaField(formData, 'service_area'),
     });
     siteId = created.id;
   });
@@ -97,16 +98,19 @@ export default async function CustomersPage({
   let sites: SiteSummary[];
   let nextCursor: string | null;
   let customers: CustomerSummary[] = [];
+  let areas: string[] = [];
 
   try {
     const client = serverApiClient();
-    const [page, customerPage] = await Promise.all([
+    const [page, customerPage, areaList] = await Promise.all([
       listSites(client, { status, cursor: params.cursor ?? null, limit: PAGE_SIZE }),
       mayCreate ? listCustomers(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
+      mayCreate ? listServiceAreas(client).catch(() => []) : Promise.resolve([]),
     ]);
     sites = page.items;
     nextCursor = page.meta.next_cursor ?? null;
     customers = customerPage?.items ?? [];
+    areas = areaList;
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
@@ -119,7 +123,7 @@ export default async function CustomersPage({
       ),
     },
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (site) => <RowLink href={`/customers/${site.id}`} label={site.name} />,
     },
     { header: 'כתובת', cell: (site) => site.address },
@@ -144,8 +148,8 @@ export default async function CustomersPage({
   return (
     <>
       <PageHeader
-        title="לקוחות ואתרים"
-        description="כל האתרים בתחום האחריות, לפי שם האתר. שם הלקוח פותח את כרטיס הלקוח עם כל האתרים שלו."
+        title="לקוחות"
+        description="כל הסניפים בתחום האחריות, לפי שם הסניף. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו."
       />
 
       <FormError code={params.error} />
@@ -156,7 +160,7 @@ export default async function CustomersPage({
         columns={columns}
         rows={sites}
         rowKey={(site) => site.id}
-        empty="אין אתרים שעונים על הסינון הזה."
+        empty="אין סניפים שעונים על הסינון הזה."
       />
 
       {(nextCursor !== null || params.cursor !== undefined) && (
@@ -166,7 +170,7 @@ export default async function CustomersPage({
               ? [{ href: customersHref(status), label: 'חזרה לתחילת הרשימה', active: false }]
               : []),
             ...(nextCursor !== null
-              ? [{ href: customersHref(status, nextCursor), label: 'לאתרים הבאים', active: false }]
+              ? [{ href: customersHref(status, nextCursor), label: 'לסניפים הבאים', active: false }]
               : []),
           ]}
         />
@@ -174,10 +178,10 @@ export default async function CustomersPage({
 
       {mayCreate && (
         <Section
-          title="הוספת לקוח ואתר"
-          description="לקוח שלא הגיע דרך ליד. בוחרים לקוח קיים או מזינים שם לקוח חדש, ומוסיפים את האתר הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד."
+          title="הוספת לקוח וסניף"
+          description="לקוח שלא הגיע דרך ליד. בוחרים לקוח קיים או מזינים שם לקוח חדש, ומוסיפים את הסניף הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד."
         >
-          <FormCard title="לקוח ואתר חדשים" action={create}>
+          <FormCard title="לקוח וסניף חדשים" action={create}>
             <SelectField
               name="customer_id"
               label="לקוח קיים"
@@ -187,10 +191,14 @@ export default async function CustomersPage({
               ]}
             />
             <TextField name="customer_name" label="שם הלקוח (ללקוח חדש)" />
-            <TextField name="legal_name" label="שם משפטי (לא חובה)" />
-            <TextField name="name" label="שם האתר" required />
-            <TextField name="address" label="כתובת האתר" required />
-            <TextField name="service_area" label="אזור שירות" />
+            <TextField
+              name="legal_name"
+              label="שם משפטי (לא חובה)"
+              hint="זה השם שיופיע על החשבונית."
+            />
+            <TextField name="name" label="שם הסניף" required />
+            <TextField name="address" label="כתובת" required />
+            <ServiceAreaField name="service_area" areas={areas} />
             <SubmitButton label="הקמה" />
           </FormCard>
         </Section>

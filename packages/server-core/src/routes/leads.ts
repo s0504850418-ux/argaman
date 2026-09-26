@@ -47,6 +47,7 @@ import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { decodeCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
+import { canonicalServiceArea } from '../service-areas.ts';
 
 /**
  * CRM leads.
@@ -277,7 +278,7 @@ export const createLeadRoute: RouteDefinition<CreateLeadInput, never> = {
           body.phone,
           body.email,
           body.address,
-          body.service_area,
+          await canonicalServiceArea(tx, body.service_area),
           body.source,
           body.notes,
           body.assigned_employee_id ?? null,
@@ -538,6 +539,13 @@ export const updateLeadRoute: RouteDefinition<UpdateLeadInput, never> = {
       conflict(lead, context.now);
     }
 
+    // One spelling per area (service-areas.ts), settled before the comparison
+    // so that re-saving "ירושלים " over "ירושלים" is not recorded as a change.
+    const details = {
+      ...body,
+      service_area: await canonicalServiceArea(database, body.service_area),
+    };
+
     // Only the fields that actually moved reach the timeline and the audit
     // log. An edit that changed a telephone number should not read as though
     // somebody rewrote the whole record.
@@ -545,7 +553,7 @@ export const updateLeadRoute: RouteDefinition<UpdateLeadInput, never> = {
     const after: Record<string, unknown> = {};
     for (const field of DETAIL_FIELDS) {
       const previous = lead[field];
-      const next = body[field];
+      const next = details[field];
       if (previous !== next) {
         before[field] = previous;
         after[field] = next;
@@ -566,7 +574,7 @@ export const updateLeadRoute: RouteDefinition<UpdateLeadInput, never> = {
           body.phone,
           body.email,
           body.address,
-          body.service_area,
+          details.service_area,
           body.source,
           body.notes,
           body.expected_version ?? null,

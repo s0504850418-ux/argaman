@@ -66,7 +66,7 @@ function SiteCharges() {
           position, whatever is on screen. */}
       {charges.first === null ? null : (
         <Card>
-          <Row label="יתרה פתוחה של האתר" value={formatMoney(charges.first.outstanding_balance)} />
+          <Row label="יתרה פתוחה של הסניף" value={formatMoney(charges.first.outstanding_balance)} />
           <Text style={styles.hint}>
             כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג במסך הזה
           </Text>
@@ -74,7 +74,7 @@ function SiteCharges() {
       )}
 
       <Button
-        label="כרטיס האתר"
+        label="כרטיס הסניף"
         tone="secondary"
         onPress={() => router.push(`/staff/customers/${siteId}`)}
       />

@@ -50,7 +50,7 @@ function NewTicketForm() {
       priority,
     });
     if (!parsed.success) {
-      setInvalid('בדקו את השדות: אתר, נושא ודחיפות הם חובה.');
+      setInvalid('בדקו את השדות: סניף, נושא ודחיפות הם חובה.');
       return;
     }
     action.run(async () => {
@@ -73,14 +73,14 @@ function NewTicketForm() {
     <ScrollView contentContainerStyle={styles.content}>
       <FormCard
         title="קריאה חדשה"
-        description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב באתר, או תישאר פתוחה עד שהמשרד ישבץ אותה."
+        description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה."
         action={action}
         submitLabel="פתיחת קריאה"
         onSubmit={submit}
         disabled={siteId === null || title.trim() === ''}
       >
         <Picker
-          label="אתר"
+          label="סניף"
           options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
           value={siteId}
           onChange={setSiteId}

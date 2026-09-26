@@ -39,7 +39,7 @@ const EMPLOYEE_ROLES = [
 
 const CUSTOMER_ROLES = [
   { role: 'primary_account_owner', label: 'בעל חשבון' },
-  { role: 'site_employee', label: 'עובד אתר' },
+  { role: 'site_employee', label: 'עובד בסניף' },
 ] as const;
 
 function inviteForm(page: Page) {

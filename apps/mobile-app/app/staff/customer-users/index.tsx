@@ -78,12 +78,12 @@ function CustomerUsersList() {
     <ScrollView contentContainerStyle={styles.content}>
       <Heading
         title="משתמשי לקוח"
-        description="מי מטעם הלקוחות משתמש במערכת, ולאילו אתרים יש לו גישה."
+        description="מי מטעם הלקוחות משתמש במערכת, ולאילו סניפים יש לו גישה."
       />
 
       <Picker
-        label="אתר"
-        emptyLabel="כל האתרים"
+        label="סניף"
+        emptyLabel="כל הסניפים"
         options={siteList.map((site) => ({ value: site.id, label: siteLabel(site) }))}
         value={siteId}
         onChange={setSiteId}
@@ -109,8 +109,9 @@ function CustomerUsersList() {
 
       <Heading title="בעל חשבון ראשי" />
       <Text style={styles.hint}>
-        בעל החשבון הראשי רואה את כל אתרי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת אתרים ואי אפשר
-        להגדיר לו אחת. הוא גם זה שמנהל את הרשאות האתרים של עובדי הלקוח מטעמו, באפליקציית הלקוח.
+        בעל החשבון הראשי רואה את כל סניפי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת סניפים ואי
+        אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות הסניפים של עובדי הלקוח מטעמו, באפליקציית
+        הלקוח.
       </Text>
 
       <Heading
@@ -171,12 +172,12 @@ function CustomerUserCard({
         <Row label="דוא״ל" value={orDash(user.email)} />
         <Badge label={labelFor(STATUS_LABELS, user.status)} />
         <Row
-          label="אתרים"
+          label="סניפים"
           value={
             user.role === 'primary_account_owner'
-              ? 'כל אתרי הלקוח'
+              ? 'כל סניפי הלקוח'
               : user.site_ids.length === 0
-                ? 'אין גישה לאתר'
+                ? 'אין גישה לסניף'
                 : user.site_ids.map(siteName).join(', ')
           }
         />
@@ -199,7 +200,7 @@ function CustomerUserCard({
 
         {isSiteEmployee ? (
           <>
-            <Text style={styles.fieldLabel}>אתרים מותרים — סמנו את כל האתרים שהמשתמש יראה</Text>
+            <Text style={styles.fieldLabel}>סניפים מותרים — סמנו את כל הסניפים שהמשתמש יראה</Text>
             <FilterRow>
               {customerSites.map((site) => (
                 <Chip
@@ -316,7 +317,7 @@ function InviteCard({
           />
         ))}
       </FilterRow>
-      <Text style={styles.fieldLabel}>אתרים — לעובד באתר בלבד</Text>
+      <Text style={styles.fieldLabel}>סניפים — לעובד בסניף בלבד</Text>
       <FilterRow>
         {sites.map((site) => (
           <Chip

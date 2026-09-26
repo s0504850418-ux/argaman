@@ -79,7 +79,7 @@ export default async function PortalTicketsPage({
     <>
       <PageHeader
         title="הקריאות שלי"
-        description="כל הקריאות באתרים שלכם, מהחדשה לישנה."
+        description="כל הקריאות בסניפים שלכם, מהחדשה לישנה."
         actions={<LinkButton href="/portal/tickets/new" label="פתיחת קריאה חדשה" />}
       />
 

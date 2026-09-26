@@ -66,7 +66,7 @@ function NewQuoteForm() {
         disabled={siteId === null || description.trim() === ''}
       >
         <Picker
-          label="אתר"
+          label="סניף"
           options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
           value={siteId}
           onChange={setSiteId}

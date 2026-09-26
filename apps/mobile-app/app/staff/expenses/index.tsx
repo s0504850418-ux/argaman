@@ -101,7 +101,7 @@ function Expenses() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.hint}>ההוצאות התפעוליות של ארגמן. אינן משויכות לאתר או ללקוח.</Text>
+      <Text style={styles.hint}>ההוצאות התפעוליות של ארגמן. אינן משויכות לסניף או ללקוח.</Text>
       <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
       <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
       <Button label="סינון" tone="secondary" onPress={apply} />

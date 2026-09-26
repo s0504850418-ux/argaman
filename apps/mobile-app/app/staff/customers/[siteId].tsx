@@ -41,6 +41,7 @@ import {
 } from '@argaman/shared-types';
 
 import { PhoneLink } from '@/components/phone-link';
+import { ServiceAreaPicker } from '@/components/service-area-picker';
 import { FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
@@ -83,7 +84,7 @@ function SiteDetail() {
   const state = useAsync(load, [api, siteId]);
 
   return (
-    <Loaded state={state} notFound="האתר לא נמצא.">
+    <Loaded state={state} notFound="הסניף לא נמצא.">
       {(page) => <SiteBody page={page} reload={state.reload} />}
     </Loaded>
   );
@@ -117,7 +118,7 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         service_area: optional(serviceArea),
       });
       reload();
-    }, 'פרטי האתר נשמרו.');
+    }, 'פרטי הסניף נשמרו.');
   };
 
   return (
@@ -140,24 +141,24 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         onPress={() => router.push(`/staff/customers/c/${site.customer_id}`)}
       />
       <Button
-        label="חיובים ותשלומים לאתר"
+        label="חיובים ותשלומים לסניף"
         tone="secondary"
         onPress={() => router.push(`/staff/finance/sites/${site.id}`)}
       />
       <Button
-        label="הביקורים של האתר"
+        label="הביקורים של הסניף"
         tone="secondary"
         onPress={() => router.push(`/staff/visits?site_id=${site.id}`)}
       />
       <Button
-        label="הקריאות של האתר"
+        label="הקריאות של הסניף"
         tone="secondary"
         onPress={() => router.push(`/staff/tickets?site_id=${site.id}`)}
       />
 
       <PlanSection plan={plan} />
       <Button
-        label="מסלול האתר, שינוי והקפאה"
+        label="מסלול הסניף, שינוי והקפאה"
         tone="secondary"
         onPress={() => router.push(`/staff/plans/${site.id}`)}
       />
@@ -171,7 +172,7 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
       ) : (
         <>
           {notes.length === 0 ? (
-            <Text style={styles.hint}>אין הערות פנימיות לאתר הזה.</Text>
+            <Text style={styles.hint}>אין הערות פנימיות לסניף הזה.</Text>
           ) : (
             notes.map((note) => (
               <Card key={note.id}>
@@ -200,11 +201,11 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         </>
       )}
 
-      <Heading title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את האתר הזה." />
+      <Heading title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את הסניף הזה." />
       {users === null ? (
         <Note>אין לך הרשאה לראות את משתמשי הלקוח.</Note>
       ) : users.length === 0 ? (
-        <Text style={styles.hint}>אין משתמשי לקוח לאתר הזה.</Text>
+        <Text style={styles.hint}>אין משתמשי לקוח לסניף הזה.</Text>
       ) : (
         users.map((user) => (
           <Card key={user.id}>
@@ -218,24 +219,23 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
       )}
 
       <FormCard
-        title="עריכת פרטי האתר"
+        title="עריכת פרטי הסניף"
         description="שדה ריק נשאר כפי שהוא. הסטטוס משתנה רק דרך הקפאה או ביטול, ולא כאן."
         action={editAction}
         submitLabel="שמירה"
         onSubmit={saveSite}
       >
-        <Field label="שם האתר" value={name} onChangeText={setName} editable={!editAction.busy} />
+        <Field label="שם הסניף" value={name} onChangeText={setName} editable={!editAction.busy} />
         <Field
           label="כתובת"
           value={address}
           onChangeText={setAddress}
           editable={!editAction.busy}
         />
-        <Field
-          label="אזור שירות"
+        <ServiceAreaPicker
           value={serviceArea}
-          onChangeText={setServiceArea}
-          editable={!editAction.busy}
+          onChange={setServiceArea}
+          disabled={editAction.busy}
         />
       </FormCard>
     </ScrollView>
@@ -247,7 +247,7 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
     return (
       <>
         <SectionTitle>המסלול</SectionTitle>
-        <Note>לא ניתן לקרוא את המסלול של האתר.</Note>
+        <Note>לא ניתן לקרוא את המסלול של הסניף.</Note>
       </>
     );
   }
@@ -258,7 +258,7 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
     <>
       <SectionTitle>המסלול</SectionTitle>
       {current === null ? (
-        <Note>לאתר אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה — במסך המסלול, בכפתור שמתחת.</Note>
+        <Note>לסניף אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה — במסך המסלול, בכפתור שמתחת.</Note>
       ) : (
         <Card>
           <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, current.plan_type)} />

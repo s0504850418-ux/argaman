@@ -236,8 +236,8 @@ export default async function PlanPage({
           title={`מסלול · ${site.name}`}
           description={`${site.customer_name} · ${site.address}`}
           backHref={`/customers/${siteId}`}
-          backLabel="חזרה לכרטיס האתר"
-          actions={<RowLink href={`/scheduling?site_id=${siteId}`} label="הביקורים של האתר" />}
+          backLabel="חזרה לכרטיס הסניף"
+          actions={<RowLink href={`/scheduling?site_id=${siteId}`} label="הביקורים של הסניף" />}
         />
 
         <FormError code={error} />
@@ -253,7 +253,7 @@ export default async function PlanPage({
           {current === null ? (
             <Card>
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                לאתר זה אין מסלול בתוקף.
+                לסניף זה אין מסלול בתוקף.
               </p>
             </Card>
           ) : (

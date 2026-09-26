@@ -97,7 +97,7 @@ function PlanDetail() {
   const freeze = useAction();
 
   return (
-    <Loaded state={state} notFound="האתר לא נמצא.">
+    <Loaded state={state} notFound="הסניף לא נמצא.">
       {(page) => <PlanBody page={page} reload={state.reload} change={change} freeze={freeze} />}
     </Loaded>
   );
@@ -140,12 +140,12 @@ function PlanBody({
         {site.customer_name} · {site.address}
       </Text>
       <Button
-        label="חזרה לכרטיס האתר"
+        label="חזרה לכרטיס הסניף"
         tone="secondary"
         onPress={() => router.push(`/staff/customers/${site.id}`)}
       />
       <Button
-        label="הביקורים של האתר"
+        label="הביקורים של הסניף"
         tone="secondary"
         onPress={() => router.push(`/staff/visits?site_id=${site.id}`)}
       />
@@ -153,7 +153,7 @@ function PlanBody({
       <Heading title="המסלול בתוקף" />
       {current === null ? (
         <Card>
-          <Text style={styles.hint}>לאתר זה אין מסלול בתוקף.</Text>
+          <Text style={styles.hint}>לסניף זה אין מסלול בתוקף.</Text>
         </Card>
       ) : (
         <Card>

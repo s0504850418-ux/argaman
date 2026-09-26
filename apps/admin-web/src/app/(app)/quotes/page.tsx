@@ -135,7 +135,7 @@ export default async function QuotesPage({
     {
       // A quote belongs to a site or to a lead that is not a customer yet, so
       // the column names whichever it has rather than assuming a site.
-      header: 'אתר או ליד',
+      header: 'סניף או ליד',
       cell: (quote) => (
         <RowLink
           href={`/quotes/${quote.id}`}
@@ -229,10 +229,10 @@ export default async function QuotesPage({
           >
             <SelectField
               name="site_id"
-              label="אתר"
+              label="סניף"
               required
               options={[
-                { value: '', label: 'בחרו אתר' },
+                { value: '', label: 'בחרו סניף' },
                 ...sites.map((site) => ({
                   value: site.id,
                   label: `${site.customer_name} · ${site.name}`,

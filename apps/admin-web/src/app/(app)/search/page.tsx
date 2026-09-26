@@ -115,7 +115,7 @@ export default async function SearchPage({
   const customerColumns: readonly Column<CustomerHit>[] = [
     { header: 'לקוח', cell: (row) => row.name },
     { header: 'שם רשמי', cell: (row) => orDash(row.legal_name) },
-    { header: 'אתרים', cell: (row) => String(row.site_count), numeric: true },
+    { header: 'סניפים', cell: (row) => String(row.site_count), numeric: true },
     {
       header: 'סטטוס',
       cell: (row) => (
@@ -125,7 +125,7 @@ export default async function SearchPage({
   ];
 
   const siteColumns: readonly Column<SiteHit>[] = [
-    { header: 'אתר', cell: (row) => <RowLink href={`/customers/${row.id}`} label={row.name} /> },
+    { header: 'סניף', cell: (row) => <RowLink href={`/customers/${row.id}`} label={row.name} /> },
     { header: 'לקוח', cell: (row) => row.customer_name },
     { header: 'כתובת', cell: (row) => row.address },
     {
@@ -153,14 +153,14 @@ export default async function SearchPage({
         row.converted_site_id === null ? (
           '—'
         ) : (
-          <RowLink href={`/customers/${row.converted_site_id}`} label="כרטיס האתר" />
+          <RowLink href={`/customers/${row.converted_site_id}`} label="כרטיס הסניף" />
         ),
     },
   ];
 
   const ticketColumns: readonly Column<TicketHit>[] = [
     { header: 'קריאה', cell: (row) => <RowLink href={`/tickets/${row.id}`} label={row.title} /> },
-    { header: 'אתר', cell: (row) => row.site_name },
+    { header: 'סניף', cell: (row) => row.site_name },
     {
       header: 'סטטוס',
       cell: (row) => (
@@ -181,7 +181,7 @@ export default async function SearchPage({
         />
       ),
     },
-    { header: 'אתר', cell: (row) => row.site_name },
+    { header: 'סניף', cell: (row) => row.site_name },
     {
       header: 'סטטוס',
       cell: (row) => (
@@ -210,12 +210,12 @@ export default async function SearchPage({
         />
       </Section>
 
-      <Section title="אתרים">
+      <Section title="סניפים">
         <DataTable
           columns={siteColumns}
           rows={results.sites}
           rowKey={(row) => row.id}
-          empty="אין אתרים שמתאימים לחיפוש."
+          empty="אין סניפים שמתאימים לחיפוש."
         />
       </Section>
 

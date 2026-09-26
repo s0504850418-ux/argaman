@@ -146,7 +146,7 @@ export default async function FinancePage({
 
   const balanceColumns: readonly Column<SiteBalance>[] = [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (row) => <RowLink href={`/finance/sites/${row.site_id}`} label={row.site_name} />,
     },
     {
@@ -178,7 +178,7 @@ export default async function FinancePage({
   const receiptColumns: readonly Column<ReceiptRow>[] = [
     { header: 'התקבל', cell: (row) => formatInstant(row.paid_at) },
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (row) => <RowLink href={`/finance/sites/${row.site_id}`} label={row.site_name} />,
     },
     { header: 'סכום', cell: (row) => formatMoney(row.amount), numeric: true },
@@ -193,7 +193,7 @@ export default async function FinancePage({
 
   const expectedColumns: readonly Column<ExpectedRow>[] = [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (row) => <RowLink href={`/customers/${row.site_id}`} label={row.site_name} />,
     },
     { header: 'סוג המסלול', cell: (row) => (row.plan_type === 'frozen' ? 'מוקפא' : 'רגיל') },
@@ -262,7 +262,7 @@ export default async function FinancePage({
       </CardGrid>
 
       <div id="balances">
-        <Section title="חובות פתוחים לפי אתר" description="רק אתרים שהונפק להם חיוב מופיעים כאן.">
+        <Section title="חובות פתוחים לפי סניף" description="רק סניפים שהונפק להם חיוב מופיעים כאן.">
           <DataTable
             columns={balanceColumns}
             rows={dashboard.receivables.by_site}
@@ -301,7 +301,7 @@ export default async function FinancePage({
       <div id="expected">
         <Section
           title="צפי חיובים חודשי"
-          description={`המחיר החודשי של כל מסלול בתוקף נכון ל־${formatDate(dashboard.expected_billing.as_of)}, על אתר פעיל — מה שהרצת החיובים תנפיק בראשון לחודש. לידים והצעות מחיר אינם נספרים.`}
+          description={`המחיר החודשי של כל מסלול בתוקף נכון ל־${formatDate(dashboard.expected_billing.as_of)}, על סניף פעיל — מה שהרצת החיובים תנפיק בראשון לחודש. לידים והצעות מחיר אינם נספרים.`}
         >
           <DataTable
             columns={expectedColumns}
@@ -336,9 +336,9 @@ export default async function FinancePage({
           />
           <SelectField
             name="site_id"
-            label="אתר"
+            label="סניף"
             options={[
-              { value: '', label: 'כל האתרים' },
+              { value: '', label: 'כל הסניפים' },
               ...sites.map((site) => ({
                 value: site.id,
                 label: `${site.customer_name} · ${site.name}`,

@@ -33,9 +33,9 @@ test.describe('the office works a ticket', () => {
 
     const title = `בדיקה אוטומטית ${String(Date.now())}`;
     await page.getByLabel('נושא הקריאה').fill(title);
-    // Exact, because the list's own filter is labelled "סינון לפי אתר". The
+    // Exact, because the list's own filter is labelled "סינון לפי סניף". The
     // first option is the placeholder.
-    await page.getByLabel('אתר', { exact: true }).selectOption({ index: 1 });
+    await page.getByLabel('סניף', { exact: true }).selectOption({ index: 1 });
     await page.getByRole('button', { name: 'פתיחת קריאה' }).click();
 
     // A server action redirects back to the list on success, newest first.

@@ -59,7 +59,7 @@ export default async function PortalSiteChargesPage({
   if (!isAccountOwner(customer)) {
     return (
       <>
-        <PageHeader title="חיובי האתר" backHref="/portal/finance" backLabel="חזרה ליתרות" />
+        <PageHeader title="חיובי הסניף" backHref="/portal/finance" backLabel="חזרה ליתרות" />
         <Note>{ACCOUNT_OWNER_ONLY}</Note>
       </>
     );
@@ -105,7 +105,7 @@ export default async function PortalSiteChargesPage({
 
   return (
     <>
-      <PageHeader title="חיובי האתר" backHref="/portal/finance" backLabel="חזרה ליתרות" />
+      <PageHeader title="חיובי הסניף" backHref="/portal/finance" backLabel="חזרה ליתרות" />
 
       <CardGrid>
         <Stat

@@ -120,6 +120,10 @@ describe('every list is bounded', () => {
      *   * `/device-tokens` — the handsets one person is signed in on. Bounded
      *     by how many phones somebody carries, and scoped to the caller, so it
      *     cannot grow with the business at all.
+     *   * `/service-areas` — the regions the business serves, one spelling
+     *     each, for the "אזור שירות" list (owner instruction, part E). Grows
+     *     with the map, not with traffic, and a list with its last area cut
+     *     off would send the next person to type it again.
      *
      * None is tenant-scoped in a way that grows with traffic, and none is
      * truncated: a cap would make the last template silently invisible, which
@@ -143,6 +147,7 @@ describe('every list is bounded', () => {
       '/plan-templates',
       '/maintenance-catalog',
       '/device-tokens',
+      '/service-areas',
     ]);
 
     const unbounded = allRoutes

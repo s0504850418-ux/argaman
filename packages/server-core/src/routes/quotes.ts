@@ -251,7 +251,7 @@ async function assertLeadIsOpen(sql: SqlExecutor, leadId: string): Promise<void>
   if (lead.converted_at !== null) {
     throw new ApiError(
       API_ERROR_CODES.CONFLICT,
-      'הליד כבר הומר ללקוח. פתחו את ההצעה על האתר שנוצר.',
+      'הליד כבר הומר ללקוח. פתחו את ההצעה על הסניף שנוצר.',
       { field: 'lead_id' },
     );
   }

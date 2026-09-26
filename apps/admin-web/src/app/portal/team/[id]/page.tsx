@@ -123,16 +123,16 @@ export default async function PortalTeamMemberPage({
           </FieldGrid>
         </Card>
 
-        <Section title="אתרים מותרים">
+        <Section title="סניפים מותרים">
           {reachesEverySite(user) ? (
             <Note>
-              בעל חשבון ראשי נכנס לכל האתרים של הלקוח דרך הלקוח עצמו, ולכן אין לו רשימת אתרים
+              בעל חשבון ראשי נכנס לכל הסניפים של הלקוח דרך הלקוח עצמו, ולכן אין לו רשימת סניפים
               לעריכה.
             </Note>
           ) : (
             <FormCard
-              title="לאילו אתרים העובד נכנס"
-              description="ללא אתרים, העובד לא יראה ביקורים או קריאות כלל."
+              title="לאילו סניפים העובד נכנס"
+              description="ללא סניפים, העובד לא יראה ביקורים או קריאות כלל."
               action={saveAccess}
             >
               <HiddenField name="user_id" value={user.id} />

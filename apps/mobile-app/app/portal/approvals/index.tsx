@@ -101,7 +101,7 @@ export default function ApprovalsScreen() {
       key={overage.id}
       {...(pressable ? { onPress: () => router.push(`/portal/approvals/${overage.id}`) } : {})}
     >
-      <Text style={styles.title}>{names.get(overage.site_id) ?? 'אתר'}</Text>
+      <Text style={styles.title}>{names.get(overage.site_id) ?? 'סניף'}</Text>
       <Row label="תוספת זמן" value={formatMinutes(overage.estimated_extra_minutes)} />
       <Row label="עלות מוערכת" value={formatMoney(overage.estimated_extra_cost)} />
       <Row label="נפתחה" value={formatInstant(overage.created_at)} />
@@ -120,7 +120,7 @@ export default function ApprovalsScreen() {
 
       <SectionTitle>בקשות קודמות</SectionTitle>
       {settled.length === 0 ? (
-        <Note>עדיין לא נרשמו בקשות לתוספת זמן באתרים שלכם.</Note>
+        <Note>עדיין לא נרשמו בקשות לתוספת זמן בסניפים שלכם.</Note>
       ) : (
         <>
           {/*

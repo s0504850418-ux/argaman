@@ -28,6 +28,7 @@
     "GET /quotes",
     "GET /quotes/:id",
     "GET /search",
+    "GET /service-areas",
     "GET /sites",
     "GET /sites/:id",
     "GET /sites/:id/charges",

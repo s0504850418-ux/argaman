@@ -96,8 +96,8 @@ export default async function NewSosPage({
           backLabel="חזרה לקריאות החירום"
         />
         <BlockedNotice
-          title="לא נמצאו אתרים המשויכים לחשבון שלכם."
-          detail="קריאת חירום נפתחת על אתר, ולחשבון הזה לא משויך אתר. פנו למשרד ארגמן."
+          title="לא נמצאו סניפים המשויכים לחשבון שלכם."
+          detail="קריאת חירום נפתחת על סניף, ולחשבון הזה לא משויך סניף. פנו למשרד ארגמן."
         />
       </>
     );
@@ -125,7 +125,7 @@ export default async function NewSosPage({
         {single === undefined ? (
           <SelectField
             name="site_id"
-            label="באיזה אתר"
+            label="באיזה סניף"
             required
             options={sites.map((site) => ({ value: site.id, label: site.name }))}
           />

@@ -110,7 +110,7 @@ function OverageBody({
       </Card>
 
       <Button
-        label="כרטיס האתר"
+        label="כרטיס הסניף"
         tone="secondary"
         onPress={() => router.push(`/staff/customers/${overage.site_id}`)}
       />

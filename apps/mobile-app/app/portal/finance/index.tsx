@@ -85,7 +85,7 @@ export default function FinanceScreen() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {balances.length === 0 ? (
-        <Empty label="אין אתרים להצגה." />
+        <Empty label="אין סניפים להצגה." />
       ) : (
         balances.map(({ site, balance }) => (
           <Card key={site.id} onPress={() => router.push(`/portal/finance/${site.id}`)}>
@@ -99,7 +99,7 @@ export default function FinanceScreen() {
         ))
       )}
 
-      {truncated ? <Note>מוצגות היתרות של {String(BALANCE_SITES)} האתרים הראשונים.</Note> : null}
+      {truncated ? <Note>מוצגות היתרות של {String(BALANCE_SITES)} הסניפים הראשונים.</Note> : null}
 
       <Note>
         היתרה כוללת מע״מ ומקזזת זיכויים שניתנו. תשלום נרשם על ידי ההנהלה, ולכן אינו מתבצע

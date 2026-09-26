@@ -39,7 +39,7 @@ export default async function PortalPlanSitesPage() {
 
   const columns: readonly Column<SiteSummary>[] = [
     {
-      header: 'אתר',
+      header: 'סניף',
       cell: (site) => <RowLink href={`/portal/plan/${site.id}`} label={site.name} />,
     },
     { header: 'כתובת', cell: (site) => site.address },
@@ -47,13 +47,13 @@ export default async function PortalPlanSitesPage() {
 
   return (
     <>
-      <PageHeader title="המסלול שלי" description="המסלול הוא לכל אתר בנפרד." />
+      <PageHeader title="המסלול שלי" description="המסלול הוא לכל סניף בנפרד." />
 
       <DataTable
         columns={columns}
         rows={sites}
         rowKey={(site) => site.id}
-        empty="אין אתרים להצגה."
+        empty="אין סניפים להצגה."
       />
 
       <Section>

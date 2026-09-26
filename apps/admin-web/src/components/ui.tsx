@@ -3,6 +3,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
 import { ApiClientError } from '@argaman/api-client';
+import { NEW_SERVICE_AREA, SERVICE_AREA_LABELS, serviceAreaChoices } from '@argaman/client-core';
 
 import { telephoneHref } from '@/lib/crm';
 import { ERROR_LABELS } from '@/lib/labels';
@@ -644,8 +645,8 @@ export function SelectField({
       <span className="mb-1 block">{label}</span>
       {/*
        * Named by its label alone. Wrapped in the label and unnamed, a select
-       * takes its selected option into its name ("אתר בחרו אתר"), so neither a
-       * screen reader nor getByLabel('אתר', { exact: true }) finds it by label.
+       * takes its selected option into its name ("סניף בחרו סניף"), so neither a
+       * screen reader nor getByLabel('סניף', { exact: true }) finds it by label.
        */}
       <select
         name={name}
@@ -661,6 +662,55 @@ export function SelectField({
         ))}
       </select>
     </label>
+  );
+}
+
+/**
+ * "אזור שירות": one of the areas already in use, or a new one.
+ *
+ * Owner instruction, part E (2026-09-27): a list rather than a text box, so
+ * the person sees "ירושלים" before typing "י-ם". Choosing "אזור חדש…" opens
+ * the text field for a new area, in CSS alone — the wrapper `:has()` the
+ * checked option — because nothing on this interface runs in the browser.
+ * `new-area` in the class below is `NEW_SERVICE_AREA` (client-core), written
+ * out because the stylesheet is generated from this file's text. The server
+ * action reads both fields through `serviceAreaField` (lib/forms.ts), and the
+ * API stores the spelling already in use.
+ */
+export function ServiceAreaField({
+  name,
+  label = 'אזור שירות',
+  areas,
+  current,
+}: {
+  name: string;
+  label?: string;
+  /** From `GET /service-areas`; empty when it could not be read. */
+  areas: readonly string[];
+  /** The record's own area, preselected. */
+  current?: string | null;
+}) {
+  const { options, selected } = serviceAreaChoices(areas, current);
+  return (
+    <div className="group space-y-3">
+      <SelectField
+        name={name}
+        label={label}
+        defaultValue={selected}
+        options={[
+          { value: '', label: SERVICE_AREA_LABELS.none },
+          ...options.map((area) => ({ value: area, label: area })),
+          { value: NEW_SERVICE_AREA, label: SERVICE_AREA_LABELS.new },
+        ]}
+      />
+      <div className="hidden group-has-[option[value=new-area]:checked]:block">
+        <TextField
+          name={`${name}_new`}
+          label={SERVICE_AREA_LABELS.typed}
+          hint="רק לאזור שאינו ברשימה."
+        />
+      </div>
+    </div>
   );
 }
 

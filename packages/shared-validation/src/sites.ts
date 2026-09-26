@@ -39,8 +39,8 @@ export const createSiteSchema = z
     customer_id: uuidSchema.nullish(),
     customer_name: optionalText(200),
     legal_name: optionalText(200),
-    name: nonEmptyText(200, 'שם האתר'),
-    address: nonEmptyText(500, 'כתובת האתר'),
+    name: nonEmptyText(200, 'שם הסניף'),
+    address: nonEmptyText(500, 'כתובת'),
     service_area: optionalText(200),
     client_change_id: clientChangeIdSchema.nullish(),
   })
