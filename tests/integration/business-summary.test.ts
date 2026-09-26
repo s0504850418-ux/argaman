@@ -196,6 +196,12 @@ describe('today', () => {
 
     expect(data.visits_today).toEqual({ scheduled: 0, in_progress: 0, completed: 0, cancelled: 0 });
     expect(data.tickets_open).toEqual({ open: 0, assigned_to_visit: 0, in_progress: 0 });
-    expect(data.sos_open).toEqual({ count: 0, oldest: null });
+    expect(data.sos_open).toEqual({
+      count: 0,
+      oldest: null,
+      long_open_hours: 6,
+      long_open: [],
+      awaiting_billing_decision: 0,
+    });
   });
 });

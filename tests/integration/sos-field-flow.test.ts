@@ -9,6 +9,7 @@ import {
   getSos,
   listSos,
   markSosArrived,
+  markSosDeparted,
   runBilling,
   updateSosStatus,
 } from '@argaman/api-client';
@@ -87,6 +88,7 @@ type SosState =
   | 'open_unassigned'
   | 'claimed'
   | 'en_route'
+  | 'on_site'
   | 'escalated'
   | 'claimed_by_senior'
   | 'resolved';
@@ -126,6 +128,14 @@ async function sosIn(state: SosState): Promise<string> {
       escalatedTo: null,
       status: 'en_route',
       stamps: ['claimed_at', 'en_route_at'],
+    },
+    // Arrived and not yet signed out: where the departure signature belongs.
+    on_site: {
+      assigned: t,
+      claimed: t,
+      escalatedTo: null,
+      status: 'en_route',
+      stamps: ['claimed_at', 'en_route_at', 'technician_arrived_at'],
     },
     escalated: {
       assigned: t,
@@ -177,6 +187,8 @@ async function perform(who: Person, action: SosFieldAction, sosId: string): Prom
       return updateSosStatus(client, sosId, { status: 'en_route' });
     case 'arrived':
       return markSosArrived(client, sosId);
+    case 'departed':
+      return markSosDeparted(client, sosId);
     case 'resolve':
       return updateSosStatus(client, sosId, { status: 'resolved' });
     case 'escalate':
@@ -234,11 +246,19 @@ describe('what the phone offers is what the server allows', () => {
       'open_unassigned',
       'claimed',
       'en_route',
+      'on_site',
       'escalated',
       'claimed_by_senior',
       'resolved',
     ];
-    const actions: SosFieldAction[] = ['claim', 'en_route', 'arrived', 'resolve', 'escalate'];
+    const actions: SosFieldAction[] = [
+      'claim',
+      'en_route',
+      'arrived',
+      'departed',
+      'resolve',
+      'escalate',
+    ];
     const people = () => [technician, colleague, senior, officeStaff, ownerAdmin];
     const mismatches: string[] = [];
 
@@ -253,10 +273,11 @@ describe('what the phone offers is what the server allows', () => {
 
           // Anything offered must be accepted.
           if (offered && !allowed) mismatches.push(`offered but refused: ${label}`);
-          // Any state change the server accepts must be offered. Arrival is the
-          // one deliberate difference: the server stamps it for anyone routed
-          // to the call, the phone offers it only once the call is taken.
-          if (allowed && !offered && action !== 'arrived') {
+          // Any state change the server accepts must be offered. Arrival and
+          // departure are the deliberate difference: the server stamps them
+          // for anyone routed to the call (a senior on any call), the phone
+          // offers them only to the person working it.
+          if (allowed && !offered && action !== 'arrived' && action !== 'departed') {
             mismatches.push(`allowed but not offered: ${label}`);
           }
         }
@@ -307,9 +328,15 @@ describe('a technician works an emergency from the phone', () => {
     // Escalation is no longer possible once on the way (claimed -> escalated only).
     expect(sosFieldActions(arrived, actorOf(technician)).escalate.offered).toBe(false);
 
+    // The departure is its own signature, before closing (DECISIONS.md section 39).
+    expect(sosFieldActions(arrived, actorOf(technician)).departed.offered).toBe(true);
+    const departed = await markSosDeparted(as(technician), raised.id);
+    expect(departed.technician_departed_at).not.toBeNull();
+    expect(sosFieldActions(departed, actorOf(technician)).departed.offered).toBe(false);
+
     const resolved = await updateSosStatus(as(technician), raised.id, {
       status: 'resolved',
-      expected_version: arrived.version,
+      expected_version: departed.version,
     });
     expect(resolved.status).toBe('resolved');
     expect(
@@ -321,7 +348,7 @@ describe('a technician works an emergency from the phone', () => {
     // (DECISIONS.md section 32).
     await pool.query(
       `update public.sos_requests
-          set technician_arrived_at = resolved_at - interval '45 minutes'
+          set technician_arrived_at = technician_departed_at - interval '45 minutes'
         where id = $1`,
       [raised.id],
     );

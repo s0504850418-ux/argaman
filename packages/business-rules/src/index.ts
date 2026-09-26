@@ -8,6 +8,7 @@ export * from './overage.ts';
 export * from './plans.ts';
 export * from './rule-result.ts';
 export * from './scheduling.ts';
+export * from './service-window.ts';
 export * from './sos-pricing.ts';
 export * from './state-machines.ts';
 export * from './time.ts';

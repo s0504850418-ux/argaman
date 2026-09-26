@@ -106,8 +106,20 @@ describe('the field SOS list', () => {
 describe('what the SOS screens say', () => {
   it('warns before closing a call with no recorded arrival that it will not be billed', () => {
     expect(resolveConfirmation(sos())).toContain('אינה מחויבת');
+    // Arrived but not signed out: not billed on its own, it goes to management
+    // (DECISIONS.md section 39).
+    const noDeparture = resolveConfirmation(
+      sos({ technician_arrived_at: '2026-09-15T09:00:00.000Z', technician_departed_at: null }),
+    );
+    expect(noDeparture).toContain('לא נרשמה יציאה');
+    expect(noDeparture).toContain('להחלטת הנהלה');
     expect(
-      resolveConfirmation(sos({ technician_arrived_at: '2026-09-15T09:00:00.000Z' })),
+      resolveConfirmation(
+        sos({
+          technician_arrived_at: '2026-09-15T09:00:00.000Z',
+          technician_departed_at: '2026-09-15T10:00:00.000Z',
+        }),
+      ),
     ).not.toContain('אינה מחויבת');
   });
 

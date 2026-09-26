@@ -1,6 +1,8 @@
 import { businessDate } from '@argaman/business-rules';
+import { SOS_LONG_OPEN_HOURS } from '@argaman/shared-types';
 
 import { assertAuthorized } from '../authorization.ts';
+import { SOS_LIVE_CHARGE_EXISTS_SQL } from '../billing-service.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -30,6 +32,16 @@ interface CountRow {
   active_customers: string;
   active_sites: string;
   open_sos: string;
+  awaiting_billing_decision: string;
+}
+
+interface LongOpenSosRow {
+  id: string;
+  site_id: string;
+  site_name: string;
+  status: string;
+  commitment_starts_at: Date;
+  technician_arrived_at: Date | null;
 }
 
 interface StatusCountRow {
@@ -81,7 +93,30 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
          (select count(*) from public.sites
            where status = 'active' and deleted_at is null)::text as active_sites,
          (select count(*) from public.sos_requests
-           where status not in ('resolved', 'closed_without_service') and deleted_at is null)::text as open_sos`,
+           where status not in ('resolved', 'closed_without_service') and deleted_at is null)::text as open_sos,
+         -- Closed with an arrival and no departure, not yet decided, no live
+         -- charge (DECISIONS.md section 39): billed only after a decision.
+         (select count(*) from public.sos_requests s
+           where s.status = 'resolved' and s.deleted_at is null
+             and s.technician_arrived_at is not null
+             and s.technician_departed_at is null
+             and s.billing_waived_at is null
+             and not ${SOS_LIVE_CHARGE_EXISTS_SQL})::text as awaiting_billing_decision`,
+    );
+
+    // Still open six hours after the commitment started (DECISIONS.md
+    // section 39): on the owner's list the same day, while it is open — not
+    // after it has been billed. A forgotten closing is the usual cause.
+    const longOpen = await database.query<LongOpenSosRow>(
+      `select s.id, s.site_id, si.name as site_name, s.status::text as status,
+              s.commitment_starts_at, s.technician_arrived_at
+         from public.sos_requests s
+         join public.sites si on si.id = s.site_id
+        where s.status not in ('resolved', 'closed_without_service') and s.deleted_at is null
+          and s.commitment_starts_at <= $1::timestamptz - make_interval(hours => $2::int)
+        order by s.commitment_starts_at asc, s.id asc
+        limit 20`,
+      [context.now.toISOString(), SOS_LONG_OPEN_HOURS],
     );
 
     // Today by the business calendar: a visit is scheduled on a date, not at
@@ -137,6 +172,18 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
                     requested_at: oldest.requested_at.toISOString(),
                     arrival_target_at: oldest.arrival_target_at.toISOString(),
                   },
+            /** Open more than SOS_LONG_OPEN_HOURS after the commitment started. */
+            long_open_hours: SOS_LONG_OPEN_HOURS,
+            long_open: longOpen.map((row) => ({
+              id: row.id,
+              site_id: row.site_id,
+              site_name: row.site_name,
+              status: row.status,
+              commitment_starts_at: row.commitment_starts_at.toISOString(),
+              technician_arrived_at:
+                row.technician_arrived_at === null ? null : row.technician_arrived_at.toISOString(),
+            })),
+            awaiting_billing_decision: Number(counts?.awaiting_billing_decision ?? '0'),
           },
         },
         meta,

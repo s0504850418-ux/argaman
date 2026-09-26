@@ -75,9 +75,16 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/tickets/:id/attachments`
 - `POST /api/v1/tickets/:id/cancel` (customer self-cancel — server enforces the 1-day/16:00 cutoff, returns `error.code = CANCELLATION_WINDOW_CLOSED` if past it)
 
+### Contract terms
+- `GET /api/v1/sites/:id/contract-terms` · `POST /api/v1/sites/:id/contract-terms` (added 2026-09-27, `DECISIONS.md` §37: a site's weekly service window, night coverage and agreed SOS rate, versioned by date — a new version closes the one in force and is never edited in place; an empty field means the price list or the default window, never zero; Friday is refused. `site_contract_terms` (R, C), owner_admin only, in the API and RLS)
+
 ### SOS
 - `POST /api/v1/sos` (creation triggers the broadcast notification fan-out — WhatsApp + Push + In-App to technician, senior, management). A site with no visit history produces an **unassigned** request rather than a refusal, per the frozen decision recorded in `STATE_MACHINES.md` §3.
 - `POST /api/v1/sos/:id/assign` (office/management/senior attach a technician to an unassigned or misrouted request — added with the same decision)
+- `GET /api/v1/sos/arrival-commitment?site_id` (added 2026-09-27, `DECISIONS.md` §38: the commitment a call opened **now** at that site would get — `commitment_starts_at`, `arrival_target_at`, `opened_inside_window` and the site's weekly window — shown before the call is sent. Authorized as opening a call: `sos_requests` (C) for the customer on a site they reach, (create_on_behalf) for staff. Never returns the agreed rate)
+- `POST /api/v1/sos` also records `commitment_starts_at` (from `sosCommitmentStart`: the opening time inside the site's service window, otherwise its next opening), `contract_terms_id` (the terms version in force) and an optional `sos_trigger_reason_id` from the catalog's list; a call is never refused for the hour it is opened at
+- `POST /api/v1/sos/:id/departed` (added 2026-09-27, `DECISIONS.md` §39: the technician signs their departure from the site, separately from closing; server clock; once; only while the call is open and after an arrival. Same authority as arrival. The call is billed from arrival to departure)
+- `POST /api/v1/sos/:id/billing-decision` (added 2026-09-27, `DECISIONS.md` §39: management decides a call closed with an arrival and no departure — `{decision: 'bill', departed_at, reason}` records the departure that is billed, between arrival and closing, and issues the charge at once; `{decision: 'waive', reason}` records that it is not billed. `charges` (C), owner_admin only. When the call's earlier charge was fully credited, the new charge carries `replaces_charge_id`; refused while a charge is live. `GET /sos?awaiting_billing_decision=true` is the queue)
 - `POST /api/v1/sos/:id/claim`
 - `POST /api/v1/sos/:id/escalate` (technician-only, per state machine)
 - `POST /api/v1/sos/:id/close` (added 2026-09-24, `DECISIONS.md` §30: closes the call with a **required** `reason`, written to its journal. `owner_admin` on any call not yet closed, including one nobody took; a technician or senior on the call they are working. Records `closed_by_employee_id`.)

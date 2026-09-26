@@ -15,11 +15,7 @@ import type {
   TicketStatus,
   VisitStatus,
 } from '@argaman/shared-types';
-import {
-  SOS_ARRIVAL_SLA_HOURS,
-  SOS_EXTRA_HOUR_RATE,
-  SOS_HOURLY_RATE_OPTIONS,
-} from '@argaman/shared-types';
+import { SOS_ARRIVAL_SLA_HOURS, SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 /**
  * Every enumerated value, in Hebrew, in one place.
@@ -178,6 +174,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   visits: 'ביקור',
   tickets: 'קריאה',
   sos_requests: 'קריאת חירום',
+  site_contract_terms: 'תנאי חוזה',
   time_overages: 'חריגת זמן',
   quotes: 'הצעת מחיר',
   leads: 'ליד',
@@ -255,6 +252,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'customer_user.invited': 'הזמנת משתמש לקוח',
   'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
   'sos.assigned': 'שיוך טכנאי לקריאת חירום',
+  'sos.departed': 'רישום יציאת טכנאי מקריאת חירום',
+  'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
+  'contract_terms.created': 'גרסה חדשה של תנאי חוזה',
 };
 
 /** The event a notification was raised for. Free text for the same reason. */
@@ -276,6 +276,8 @@ export const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
   sos_closed_without_service: 'קריאת חירום נסגרה מנהלית ללא ביצוע',
   sos_reminder_due: 'תזכורת לקריאת חירום',
   sos_manual_handling_required: 'קריאת חירום דורשת טיפול ידני',
+  sos_departed: 'טכנאי יצא מקריאת חירום',
+  sos_billing_decided: 'החלטת הנהלה על חיוב קריאת חירום',
   overage_approval_needed: 'חריגה ממתינה לאישור',
   overage_customer_decided: 'הלקוח החליט על חריגה',
   overage_management_reviewed: 'חריגה נסקרה בהנהלה',
@@ -360,11 +362,12 @@ function spokenRates(): string {
  * standing after the code changed (QA finding M2).
  */
 export const SOS_BILLING_EXPLANATION =
-  'קריאות חירום שטופלו מחויבות בהרצה זו לפי המסלול שהיה בתוקף ביום פתיחת הקריאה. ' +
-  `דמי הקריאה של המסלול (${spokenRates()} ₪) כוללים את שעת העבודה הראשונה, ` +
-  `וכל שעה נוספת היא ${SOS_EXTRA_HOUR_RATE.replace('.00', '')} ₪ בכל המסלולים — חלק משעה לפי הזמן בפועל. ` +
-  'הזמן נמדד מהגעת הטכנאי לאתר ועד סגירת הקריאה. ' +
-  'קריאה שלא נרשמו לה הגעה או סגירה, קריאה שנסגרה מנהלית ללא ביצוע, או מסלול בלי דמי קריאה — אינן מחויבות, והשתיים הראשונות מופיעות ברשימת הבעיות של ההרצה. ' +
+  'קריאות חירום שטופלו מחויבות בהרצה זו. ' +
+  'התעריף נקרא מתנאי החוזה של הסניף שהיו בתוקף בעת פתיחת הקריאה, ואם אין — מהמסלול שהיה בתוקף ביום פתיחת הקריאה. ' +
+  `התעריף (במסלולים: ${spokenRates()} ₪) הוא גם דמי הקריאה, הכוללים את שעת העבודה הראשונה, וגם המחיר של כל שעה נוספת — לפי הזמן בפועל, עד השנייה. ` +
+  'הזמן נמדד מהגעת הטכנאי ועד יציאתו מהסניף; סגירת הקריאה היא פעולה מנהלית ואינה מחייבת. ' +
+  'קריאה שנסגרה בלי חתימת יציאה אינה מחויבת לבד: היא ממתינה להחלטת הנהלה עם הזמנים שנרשמו. ' +
+  'קריאה שלא נרשמה לה הגעה, או שאין לה תעריף, אינה מחויבת ומופיעה ברשימת הבעיות של ההרצה; קריאה שנסגרה מנהלית ללא ביצוע אינה מחויבת לעולם. ' +
   `הגעה אחרי יעד ${String(SOS_ARRIVAL_SLA_HOURS)} השעות מסומנת על החיוב; הפיצוי, אם בכלל, נקבע על ידי ההנהלה כזיכוי.`;
 
 /** Looks a label up without letting a missing one blank the screen. */

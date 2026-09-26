@@ -4,6 +4,7 @@ import { attachmentRoutes } from './attachments.ts';
 import { billingRoutes } from './billing.ts';
 import { businessSummaryRoutes } from './business-summary.ts';
 import { checklistRoutes } from './checklists.ts';
+import { contractTermsRoutes } from './contract-terms.ts';
 import { crmDashboardRoutes } from './crm-dashboard.ts';
 import { customerUserRoutes } from './customer-users.ts';
 import { customerRoutes } from './customers.ts';
@@ -35,6 +36,7 @@ import { visitRoutes } from './visits.ts';
 export * from './attachments.ts';
 export * from './billing.ts';
 export * from './checklists.ts';
+export * from './contract-terms.ts';
 export * from './crm-dashboard.ts';
 export * from './customer-users.ts';
 export * from './customers.ts';
@@ -72,6 +74,8 @@ export const allRoutes = [
   ...planTemplateRoutes,
   ...maintenanceCatalogRoutes,
   ...schedulingRoutes,
+  // Before sosRoutes: /sos/arrival-commitment must not be read as /sos/:id.
+  ...contractTermsRoutes,
   ...sosRoutes,
   ...overageRoutes,
   ...quoteRoutes,

@@ -6,9 +6,10 @@ import {
   describeSosDuration,
   sosBillableDuration,
   sosCallOutPrice,
+  sosRateFor,
 } from '@argaman/business-rules';
 import type { BillingPeriod } from '@argaman/business-rules';
-import { SOS_EXTRA_HOUR_RATE, asBranded } from '@argaman/shared-types';
+import { asBranded } from '@argaman/shared-types';
 import type {
   ChargeType,
   IsoDate,
@@ -18,6 +19,7 @@ import type {
 } from '@argaman/shared-types';
 
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
+import { loadContractTerms } from './contract-terms.ts';
 import type { SqlExecutor } from './database.ts';
 import { recordBusinessEvent } from './events.ts';
 
@@ -51,18 +53,31 @@ import { recordBusinessEvent } from './events.ts';
  */
 
 /*
- * SOS call-outs are billed at the package's own hourly rate, in proportion to
- * the time the technician was on site.
+ * SOS calls (DECISIONS.md section 32 as amended 2026-09-27): one rate for the
+ * whole call — the call-out fee, which covers the first hour, and the rate of
+ * every hour after it, by the second. The rate is the site's contract terms'
+ * agreed rate in force when the call was opened, and only when they set none,
+ * the plan version's rate in force then. The time runs from arrival to
+ * departure (section 39); closing is administrative and never billed.
  *
- * The rate is a term of the customer's plan — three are in use, 400, 300 and
- * 200 — so it is read from the plan version in force when the call-out was
- * raised, and frozen into the charge snapshot beside every other term. There
- * is no rounding up and no minimum: half an hour is half the rate.
- *
- * A package with no SOS rate set is reported rather than priced. That is a
- * package whose emergency terms nobody has filled in, not a free call-out, and
- * the office sees it waiting alongside a call-out with no recorded arrival.
+ * A call with no rate is reported rather than priced: terms nobody has filled
+ * in, not a free call. A call closed without a departure is not billed on its
+ * own; it waits for management, and the run says so.
  */
+
+/**
+ * SQL, for a query that names the call `s`: whether the call has a live
+ * charge — the last of its chain (not replaced by another) and not fully
+ * offset by credits. A call with only fully credited charges may be billed
+ * again, by a charge that names the one it replaces (section 39).
+ */
+export const SOS_LIVE_CHARGE_EXISTS_SQL = `exists (
+  select 1 from public.charges c
+   where c.charge_type = 'sos' and c.source_id = s.id
+     and not exists (select 1 from public.charges r where r.replaces_charge_id = c.id)
+     and coalesce((select sum(cn.amount) from public.credit_notes cn where cn.related_charge_id = c.id), 0)
+         < c.amount + c.vat_amount
+)`;
 
 export interface ChargeIssued {
   chargeId: string;
@@ -158,6 +173,10 @@ interface InsertChargeInput {
   period: BillingPeriod | null;
   /** The SOS late-arrival flag. Only an SOS charge carries one. */
   compensationDue?: boolean;
+  /** Frozen with the source: what explains the price (an SOS call's rate and its origin). */
+  details?: Record<string, unknown>;
+  /** The fully credited charge this one corrects (DECISIONS.md section 39). */
+  replacesChargeId?: string | null;
 }
 
 /**
@@ -182,17 +201,19 @@ async function insertCharge(
       id: input.sourceId,
       description: input.description,
       ...(input.compensationDue === undefined ? {} : { compensation_due: input.compensationDue }),
+      ...(input.details === undefined ? {} : { details: input.details }),
     },
     amounts,
     period: input.period,
+    replacesChargeId: input.replacesChargeId ?? null,
   });
 
   const rows = await sql.query<{ id: string }>(
     `insert into public.charges
        (site_id, charge_type, source_id, amount, vat_amount, plan_snapshot, description,
-        billing_period_start, billing_period_end)
+        billing_period_start, billing_period_end, replaces_charge_id)
      values ($1, $2::public.charge_type, $3, $4::numeric, $5::numeric, $6::jsonb, $7,
-             $8::date, $9::date)
+             $8::date, $9::date, $10)
      on conflict do nothing
      returning id`,
     [
@@ -205,6 +226,7 @@ async function insertCharge(
       input.description,
       input.period?.start ?? null,
       input.period?.end ?? null,
+      input.replacesChargeId ?? null,
     ],
   );
 
@@ -221,6 +243,7 @@ async function insertCharge(
       source_id: input.sourceId,
       amount: amounts.amount,
       vat_amount: amounts.vatAmount,
+      ...(input.replacesChargeId == null ? {} : { replaces_charge_id: input.replacesChargeId }),
     },
   });
 
@@ -441,19 +464,168 @@ async function billQuotes(
   }
 }
 
+interface SosCallForBilling {
+  id: string;
+  site_id: string;
+  status: string;
+  requested_at: Date;
+  technician_arrived_at: Date | null;
+  technician_departed_at: Date | null;
+  departure_source: 'technician' | 'management' | null;
+  resolved_at: Date | null;
+  compensation_due: boolean;
+  contract_terms_id: string | null;
+  billing_waived_at: Date | null;
+}
+
+const SOS_CALL_COLUMNS = `s.id, s.site_id, s.status::text as status, s.requested_at,
+        s.technician_arrived_at, s.technician_departed_at, s.departure_source, s.resolved_at,
+        s.compensation_due, s.contract_terms_id, s.billing_waived_at`;
+
+export type IssueSosChargeResult =
+  | { ok: true; issued: ChargeIssued; replacesChargeId: string | null }
+  | { ok: false; reason: string; alreadyBilled?: boolean; nothingToBill?: boolean };
+
 /**
- * Resolved emergency call-outs.
+ * Prices and issues the charge for one resolved emergency call.
  *
- * Priced from the confirmed rate, from the time the technician was on site —
- * arrival to resolution. Billing from `requested_at` instead would charge the
- * customer for the travel their three-hour arrival commitment already covers.
+ * The one SOS pricing path: the billing run uses it, and so does management's
+ * decision on a call closed without a departure (DECISIONS.md section 39).
  *
- * Two things are never guessed. A call-out with no recorded arrival cannot be
- * priced at all, and one whose billable time is a partial hour beyond the
- * first has no rounding rule; both are reported with their reason and left
- * unbilled. A late arrival is not discounted here either — compensation is a
- * credit note decided per incident by `owner_admin` (ERD.md section 8), and
- * inventing a percentage would be exactly the guess that rule exists to avoid.
+ *   * the time is arrival to departure — never to the closing of the call;
+ *   * the rate is `sosRateFor`: the contract terms the call was opened under
+ *     (`sos_requests.contract_terms_id`, a snapshot), and only when they set
+ *     no rate, the plan version in force on the day it was opened;
+ *   * a call whose earlier charges were all fully credited is billed by a
+ *     charge that names the one it replaces; a call with a live charge is not
+ *     billed again.
+ */
+export async function issueSosCharge(
+  sql: SqlExecutor,
+  context: RequestContext,
+  sosId: string,
+): Promise<IssueSosChargeResult> {
+  const rows = await sql.query<SosCallForBilling>(
+    `select ${SOS_CALL_COLUMNS} from public.sos_requests s where s.id = $1 and s.deleted_at is null`,
+    [sosId],
+  );
+  const call = rows[0];
+  if (call === undefined) return { ok: false, reason: 'קריאת החירום לא נמצאה.' };
+  if (call.status !== 'resolved') {
+    return {
+      ok: false,
+      reason: 'רק קריאה שטופלה מחויבת. קריאה שנסגרה ללא ביצוע אינה מחויבת לעולם.',
+    };
+  }
+  if (call.billing_waived_at !== null) {
+    return { ok: false, reason: 'ההנהלה החליטה שהקריאה אינה מחויבת.' };
+  }
+  if (call.technician_arrived_at === null) {
+    return {
+      ok: false,
+      reason: 'לא נרשמה הגעה לקריאת החירום, ולכן לא ניתן לחשב את החיוב.',
+    };
+  }
+
+  const duration = sosBillableDuration({
+    arrivedAt: call.technician_arrived_at,
+    departedAt: call.technician_departed_at,
+  });
+  if (duration === null) {
+    return {
+      ok: false,
+      reason:
+        'הקריאה נסגרה בלי חתימת יציאה, ולכן אינה מחויבת לבד. היא ממתינה להחלטת הנהלה עם הזמנים שנרשמו.',
+    };
+  }
+
+  /*
+   * The terms as they stood **when the call was opened**: the contract version
+   * the call recorded, and the plan version in force on that business day. A
+   * change of either afterwards does not reprice it, and a catch-up run months
+   * later reaches the same figure.
+   */
+  const plan = await planInForce(sql, call.site_id, businessDate(call.requested_at));
+  const terms = await loadContractTerms(sql, call.contract_terms_id);
+  // The order the owner decided: the contract's agreed rate, then the plan's.
+  const rate = sosRateFor({
+    contractRate: terms?.agreed_sos_rate ?? null,
+    planRate: plan?.sos_hourly_rate ?? null,
+  });
+
+  const price = sosCallOutPrice({ durationMs: duration, rate: rate?.rate ?? null });
+  if (!price.ok) return { ok: false, reason: price.message };
+  if (!isBillableAmount(price.amount)) {
+    // A contract may legitimately include emergency calls at no charge.
+    return { ok: false, reason: 'סכום החיוב הוא אפס; לא הופק חיוב.', nothingToBill: true };
+  }
+
+  const chain = await sql.query<{ id: string; fully_credited: boolean }>(
+    `select c.id,
+            coalesce((select sum(cn.amount) from public.credit_notes cn where cn.related_charge_id = c.id), 0)
+              >= c.amount + c.vat_amount as fully_credited
+       from public.charges c
+      where c.charge_type = 'sos' and c.source_id = $1
+        and not exists (select 1 from public.charges r where r.replaces_charge_id = c.id)
+      order by c.created_at desc
+      limit 1`,
+    [call.id],
+  );
+  const previous = chain[0];
+  if (previous !== undefined && !previous.fully_credited) {
+    return { ok: false, reason: 'לקריאה כבר קיים חיוב.', alreadyBilled: true };
+  }
+  const replacesChargeId = previous?.id ?? null;
+
+  const sourceLabel = rate!.source === 'contract' ? 'לפי תנאי החוזה של הסניף' : 'לפי המסלול';
+  const description = [
+    `קריאת חירום — ${describeSosDuration(price.durationMs)} מהגעה ליציאה`,
+    `: תעריף ${price.rate} ${sourceLabel}, כולל שעה ראשונה`,
+    price.extraMs === 0
+      ? ''
+      : `, ועוד ${describeSosDuration(price.extraMs)} × ${price.rate} לשעה = ${price.extraAmount}`,
+    call.departure_source === 'management' ? '. מועד היציאה נקבע בהחלטת הנהלה' : '',
+    replacesChargeId === null ? '' : '. מחליף חיוב קודם שזוכה במלואו',
+  ].join('');
+
+  const issued = await insertCharge(sql, context, {
+    siteId: call.site_id,
+    chargeType: 'sos',
+    sourceId: call.id,
+    netAmount: price.amount,
+    description,
+    plan,
+    period: null,
+    // The late-arrival flag travels with the charge it flags: a flag, never a
+    // discount (ERD.md section 8).
+    compensationDue: call.compensation_due,
+    details: {
+      rate: price.rate,
+      rate_source: rate!.source,
+      contract_terms_id: terms?.id ?? null,
+      duration_ms: price.durationMs,
+      extra_ms: price.extraMs,
+      extra_amount: price.extraAmount,
+      arrived_at: call.technician_arrived_at.toISOString(),
+      departed_at: call.technician_departed_at!.toISOString(),
+      departure_source: call.departure_source,
+    },
+    replacesChargeId,
+  });
+
+  if (issued === null) return { ok: false, reason: 'לקריאה כבר קיים חיוב.', alreadyBilled: true };
+  return { ok: true, issued, replacesChargeId };
+}
+
+/**
+ * Resolved emergency calls not yet billed.
+ *
+ * Each is priced by `issueSosCharge`. What cannot be billed is reported with
+ * its reason: a call with no arrival, a call with no rate, and a call closed
+ * without a departure, which waits for management (DECISIONS.md section 39).
+ * A call management decided not to bill is skipped, decided. A late arrival
+ * is not discounted here — compensation is a credit note decided per incident
+ * by `owner_admin` (ERD.md section 8).
  */
 async function billSosCallOuts(
   sql: SqlExecutor,
@@ -461,19 +633,12 @@ async function billSosCallOuts(
   siteFilter: string | null,
   outcome: BillingRunOutcome,
 ): Promise<void> {
-  const requests = await sql.query<{
-    id: string;
-    site_id: string;
-    requested_at: Date;
-    technician_arrived_at: Date | null;
-    resolved_at: Date | null;
-    compensation_due: boolean;
-  }>(
-    `select s.id, s.site_id, s.requested_at, s.technician_arrived_at, s.resolved_at,
-            s.compensation_due
+  const requests = await sql.query<{ id: string }>(
+    `select s.id
        from public.sos_requests s
       where s.status = 'resolved'
         and s.deleted_at is null
+        and s.billing_waived_at is null
         and ($1::uuid is null or s.site_id = $1::uuid)
         and not exists (
           select 1 from public.charges c
@@ -484,66 +649,17 @@ async function billSosCallOuts(
   );
 
   for (const request of requests) {
-    const duration = sosBillableDuration({
-      arrivedAt: request.technician_arrived_at,
-      resolvedAt: request.resolved_at,
-    });
-
-    if (duration === null) {
-      outcome.problems.push({
-        chargeType: 'sos',
-        sourceId: request.id,
-        reason: 'לא נרשם מועד הגעה או סיום לקריאת החירום, ולכן לא ניתן לחשב את החיוב.',
-      });
-      continue;
-    }
-
-    /*
-     * The package as it stood **when the call-out happened**.
-     *
-     * `requested_at` rather than `resolved_at`: an emergency raised on the
-     * thirtieth and resolved on the second belongs to the terms the customer
-     * had when they rang, and a plan change landing between the two must not
-     * reprice it. A catch-up run months later reaches the same figure for the
-     * same reason — the version is looked up by date, not by "now".
-     */
-    const plan = await planInForce(sql, request.site_id, businessDate(request.requested_at));
-
-    const price = sosCallOutPrice({
-      durationMs: duration,
-      callOutFee: plan?.sos_hourly_rate ?? null,
-    });
-
-    if (!price.ok) {
-      outcome.problems.push({ chargeType: 'sos', sourceId: request.id, reason: price.message });
-      continue;
-    }
-
-    if (!isBillableAmount(price.amount)) {
-      // A package may legitimately include emergency call-outs at no charge.
+    const result = await issueSosCharge(sql, context, request.id);
+    if (result.ok) {
+      outcome.issued.push(result.issued);
+    } else if (result.alreadyBilled === true) {
+      outcome.skipped += 1;
+    } else if (result.nothingToBill === true) {
       // Nothing to invoice, and an invoice for zero is noise a customer reads.
       continue;
+    } else {
+      outcome.problems.push({ chargeType: 'sos', sourceId: request.id, reason: result.reason });
     }
-
-    const issued = await insertCharge(sql, context, {
-      siteId: request.site_id,
-      chargeType: 'sos',
-      sourceId: request.id,
-      netAmount: price.amount,
-      description:
-        price.extraMs === 0
-          ? `קריאת חירום — ${describeSosDuration(price.durationMs)}, דמי קריאה ${price.callOutFee} (כולל שעת עבודה ראשונה)`
-          : `קריאת חירום — ${describeSosDuration(price.durationMs)}: דמי קריאה ${price.callOutFee} (כולל שעה ראשונה) ועוד ${describeSosDuration(price.extraMs)} × ${SOS_EXTRA_HOUR_RATE} לשעה = ${price.extraAmount}`,
-      plan,
-      period: null,
-      // The late-arrival flag travels with the charge it flags. A flag and
-      // never a discount: the compensation is a credit note owner_admin
-      // decides per incident, and this is what tells them one is waiting.
-      compensationDue: request.compensation_due,
-    });
-
-    if (issued === null) outcome.skipped += 1;
-    else outcome.issued.push(issued);
   }
 }
 

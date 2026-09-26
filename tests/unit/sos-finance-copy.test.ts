@@ -36,36 +36,49 @@ describe('what the finance screen says about SOS billing', () => {
     expect(SOS_BILLING_EXPLANATION).toContain('קריאות חירום שטופלו מחויבות בהרצה זו');
   });
 
-  it('names the package fees in use, and that the fee includes the first hour', () => {
+  it('names the plan rates in use, and that the rate includes the first hour', () => {
     for (const fee of SOS_HOURLY_RATE_OPTIONS) {
       expect(SOS_BILLING_EXPLANATION).toContain(String(Number(fee)));
     }
-    expect(SOS_BILLING_EXPLANATION).toContain('דמי הקריאה של המסלול (400, 300, 250 או 200 ₪)');
-    expect(SOS_BILLING_EXPLANATION).toContain('כוללים את שעת העבודה הראשונה');
+    expect(SOS_BILLING_EXPLANATION).toContain('במסלולים: 400, 300, 250 או 200 ₪');
+    expect(SOS_BILLING_EXPLANATION).toContain('הכוללים את שעת העבודה הראשונה');
   });
 
-  it('says the plan version is the one in force when the call was raised', () => {
-    expect(SOS_BILLING_EXPLANATION).toContain('המסלול שהיה בתוקף ביום פתיחת הקריאה');
+  it('says the contract terms come first, then the plan in force when the call was opened', () => {
+    expect(SOS_BILLING_EXPLANATION).toContain(
+      'התעריף נקרא מתנאי החוזה של הסניף שהיו בתוקף בעת פתיחת הקריאה, ואם אין — מהמסלול',
+    );
   });
 
-  it('says every further hour is 300 on every package — and the arithmetic agrees', () => {
-    expect(SOS_BILLING_EXPLANATION).toContain('כל שעה נוספת היא 300 ₪ בכל המסלולים');
+  it('says one rate prices every hour — and the arithmetic agrees', () => {
+    expect(SOS_BILLING_EXPLANATION).toContain('וגם המחיר של כל שעה נוספת');
+    expect(SOS_BILLING_EXPLANATION).not.toMatch(/300 ₪ בכל המסלולים/);
     for (const fee of SOS_HOURLY_RATE_OPTIONS) {
-      expect(sosCallOutPrice({ durationMs: 30 * 60_000, callOutFee: fee })).toMatchObject({
+      expect(sosCallOutPrice({ durationMs: 30 * 60_000, rate: fee })).toMatchObject({
         ok: true,
         amount: fee,
       });
-      expect(sosCallOutPrice({ durationMs: 150 * 60_000, callOutFee: fee })).toMatchObject({
+      // Two and a half hours: the rate, plus one and a half times the same rate.
+      const rateAgorot = BigInt(fee.replace('.', ''));
+      const extra = (rateAgorot * 3n) / 2n;
+      const extraAmount = `${String(extra / 100n)}.${String(extra % 100n).padStart(2, '0')}`;
+      expect(sosCallOutPrice({ durationMs: 150 * 60_000, rate: fee })).toMatchObject({
         ok: true,
-        extraAmount: '450.00',
+        extraAmount,
       });
     }
   });
 
+  it('says the clock runs to the departure, and a call with none waits for management', () => {
+    expect(SOS_BILLING_EXPLANATION).toContain('מהגעת הטכנאי ועד יציאתו מהסניף');
+    expect(SOS_BILLING_EXPLANATION).toContain('סגירת הקריאה היא פעולה מנהלית ואינה מחייבת');
+    expect(SOS_BILLING_EXPLANATION).toContain('ממתינה להחלטת הנהלה');
+  });
+
   it('says what is reported instead of billed, and how late arrival is handled', () => {
-    expect(sosCallOutPrice({ durationMs: 60_000, callOutFee: null })).toMatchObject({ ok: false });
+    expect(sosCallOutPrice({ durationMs: 60_000, rate: null })).toMatchObject({ ok: false });
     expect(SOS_BILLING_EXPLANATION).toContain('נסגרה מנהלית ללא ביצוע');
-    expect(SOS_BILLING_EXPLANATION).toContain('מופיעות ברשימת הבעיות של ההרצה');
+    expect(SOS_BILLING_EXPLANATION).toContain('ומופיעה ברשימת הבעיות של ההרצה');
     expect(SOS_BILLING_EXPLANATION).toContain(`יעד ${String(SOS_ARRIVAL_SLA_HOURS)} השעות`);
   });
 

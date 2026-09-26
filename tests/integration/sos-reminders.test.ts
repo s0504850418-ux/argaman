@@ -47,14 +47,24 @@ const minutesAgo = (base: Date, minutes: number) => new Date(base.getTime() - mi
  */
 const NOW = new Date('2026-09-23T09:00:00Z');
 
-async function requestWaitingFor(minutes: number, now: Date): Promise<string> {
+async function requestWaitingFor(
+  minutes: number,
+  now: Date,
+  options: { commitmentStartsAt?: Date; contractTermsId?: string } = {},
+): Promise<string> {
   const id = await createSosRequest(pool, siteId, technician.employeeId);
-  // The arrival target follows the request, as the route sets it.
+  const requestedAt = minutesAgo(now, minutes);
+  // A call opened inside the window starts its commitment when it is opened;
+  // the arrival target is three hours after the start, as the route sets it
+  // through sosCommitmentStart (DECISIONS.md section 38).
+  const start = options.commitmentStartsAt ?? requestedAt;
   await pool.query(
     `update public.sos_requests
-        set requested_at = $2::timestamptz, arrival_target_at = $2::timestamptz + interval '3 hours'
+        set requested_at = $2::timestamptz, commitment_starts_at = $3::timestamptz,
+            arrival_target_at = $3::timestamptz + interval '3 hours',
+            contract_terms_id = $4
       where id = $1`,
-    [id, minutesAgo(now, minutes).toISOString()],
+    [id, requestedAt.toISOString(), start.toISOString(), options.contractTermsId ?? null],
   );
   return id;
 }
@@ -253,23 +263,54 @@ describe('the ceiling', () => {
     return rows;
   }
 
-  it('sends nothing at 05:50 or at 21:00 Jerusalem, and resumes at 07:00', async () => {
-    const early = new Date('2026-09-23T02:50:00Z'); // 05:50 in Jerusalem (UTC+3)
-    const sosId = await requestWaitingFor(12, early);
+  it("sends nothing outside the site's window; a call opened at 05:38 starts its clock at 07:00", async () => {
+    const early = new Date('2026-09-23T02:50:00Z'); // 05:50 in Jerusalem (UTC+3), a Wednesday
+    const seven = new Date('2026-09-23T04:00:00Z');
+    // Opened at 05:38: outside the default window, so its commitment starts at 07:00.
+    const sosId = await requestWaitingFor(12, early, { commitmentStartsAt: seven });
 
     const night = await sweepSosReminders(database, { now: early });
-    expect(night).toMatchObject({ within_service_hours: false, reminders_sent: 0 });
+    expect(night).toMatchObject({
+      within_service_hours: false,
+      reminders_sent: 0,
+      outside_window: 1,
+    });
+
+    // 07:00: the clock has only just started.
+    expect(await sweepSosReminders(database, { now: seven })).toMatchObject({ reminders_sent: 0 });
+
+    // 07:05: minute five of the commitment, not minute 87 of the call.
+    const five = await sweepSosReminders(database, { now: new Date(seven.getTime() + 5 * 60_000) });
+    expect(five).toMatchObject({ within_service_hours: true, reminders_sent: 1 });
+    expect((await reminderRows(sosId)).map((row) => row.detail)).toEqual(['דקה 5']);
 
     const closing = await sweepSosReminders(database, {
       now: new Date('2026-09-23T18:00:00Z'), // 21:00 — the window has closed
     });
     expect(closing).toMatchObject({ within_service_hours: false, reminders_sent: 0 });
-    expect(await reminderRows(sosId)).toEqual([]);
+  });
 
-    // 07:00: one reminder, the slot the call is in — not the ones it missed.
-    const morning = await sweepSosReminders(database, { now: new Date('2026-09-23T04:00:00Z') });
-    expect(morning).toMatchObject({ within_service_hours: true, reminders_sent: 1 });
-    expect((await reminderRows(sosId)).map((row) => row.detail)).toEqual(['דקה 80']);
+  it('is silent on Friday at a site with the default window, even past the ceiling', async () => {
+    // Opened Thursday 20:30 in Jerusalem, inside the window; nobody took it.
+    const thursday = new Date('2026-09-24T17:30:00Z');
+    const friday = new Date('2026-09-25T07:00:00Z'); // Friday 10:00
+    const sosId = await requestWaitingFor(0, thursday);
+    const summary = await sweepSosReminders(database, { now: friday });
+    expect(summary).toMatchObject({ reminders_sent: 0, marked_manual: 0, outside_window: 1 });
+    expect(await manualMark(sosId)).toBeNull();
+  });
+
+  it('reminds a site with night coverage at night: its commitment holds at night too', async () => {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.site_contract_terms (site_id, night_coverage, valid_from, created_by_employee_id)
+       values ($1, true, '2026-01-01', $2) returning id`,
+      [siteId, owner.employeeId],
+    );
+    const night = new Date('2026-09-23T20:05:00Z'); // Wednesday 23:05 in Jerusalem
+    const sosId = await requestWaitingFor(5, night, { contractTermsId: rows[0]!.id });
+    const summary = await sweepSosReminders(database, { now: night });
+    expect(summary).toMatchObject({ reminders_sent: 1, outside_window: 0 });
+    expect((await reminderRows(sosId)).map((row) => row.detail)).toEqual(['דקה 5']);
   });
 
   it('three hours after the arrival target: stops, marks the call, tells management once', async () => {

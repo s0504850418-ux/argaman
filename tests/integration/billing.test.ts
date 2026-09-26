@@ -361,86 +361,145 @@ describe('quotes', () => {
 });
 
 describe('SOS', () => {
-  /** A resolved call-out that ran for exactly `minutes` on site. */
-  const resolvedCallOut = async (minutes: number, compensationDue = false): Promise<string> => {
+  /**
+   * A resolved call that ran for exactly `minutes` from arrival to departure,
+   * and was closed ten hours after the technician left — so a test that
+   * passes proves the departure, not the closing, is what is billed
+   * (DECISIONS.md sections 32 and 39).
+   */
+  const resolvedCallOut = async (
+    minutes: number,
+    compensationDue = false,
+    contractTermsId: string | null = null,
+  ): Promise<string> => {
     const { rows } = await pool.query<{ id: string }>(
       `insert into public.sos_requests
          (site_id, assigned_employee_id, claimed_by_employee_id, arrival_target_at,
-          created_by_employee_id, status, claimed_at, technician_arrived_at, resolved_at,
-          compensation_due)
+          created_by_employee_id, status, claimed_at, technician_arrived_at,
+          technician_departed_at, departure_source, departure_recorded_by_employee_id,
+          resolved_at, compensation_due, contract_terms_id)
        values ($1, $2, $2, now() + interval '3 hours', $3, 'resolved', now(),
-               now() - ($4 || ' minutes')::interval, now(), $5)
+               now() - interval '10 hours' - ($4 || ' seconds')::interval,
+               now() - interval '10 hours', 'technician', $2,
+               now(), $5, $6)
        returning id`,
-      [siteId, technician.employeeId, ownerAdmin.employeeId, String(minutes), compensationDue],
+      [
+        siteId,
+        technician.employeeId,
+        ownerAdmin.employeeId,
+        String(Math.round(minutes * 60)),
+        compensationDue,
+        contractTermsId,
+      ],
     );
     return rows[0]!.id;
   };
 
-  it("bills the package's call-out fee, which includes the first hour", async () => {
-    /*
-     * DECISIONS.md section 32 (2026-09-24, replacing section 1): the package's
-     * SOS figure is a call-out fee covering the first hour of work. The
-     * owner's own examples on the 300 package: 20 minutes and an hour are both
-     * 300.
-     */
-    await pool.query(`update public.site_plans set sos_hourly_rate = '300.00' where id = $1`, [
+  const setPlanRate = (rate: string | null) =>
+    pool.query(`update public.site_plans set sos_hourly_rate = $2 where id = $1`, [
       sitePlanId,
+      rate,
     ]);
-    const short = await resolvedCallOut(20);
-    const hour = await resolvedCallOut(60);
 
-    const result = await run(ownerAdmin.authUserId);
-    const bySource = new Map(result.issued.map((charge) => [charge.source_id, charge.amount]));
+  const contractTerms = async (
+    agreedRate: string | null,
+    validFrom = '2026-01-01',
+  ): Promise<string> => {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.site_contract_terms
+         (site_id, agreed_sos_rate, valid_from, created_by_employee_id)
+       values ($1, $2, $3::date, $4) returning id`,
+      [siteId, agreedRate, validFrom, ownerAdmin.employeeId],
+    );
+    return rows[0]!.id;
+  };
 
-    expect(bySource.get(short)).toBe('300.00');
-    expect(bySource.get(hour)).toBe('300.00');
+  it("bills the owner's acceptance rows through the billing run, before VAT", async () => {
+    // DECISIONS.md section 32 as amended 2026-09-27: one rate for the whole call.
+    const cases: [string, number, string][] = [
+      ['250.00', 90, '375.00'],
+      ['400.00', 180, '1200.00'],
+      ['200.00', 180, '600.00'],
+      ['300.00', 30, '300.00'],
+      ['300.00', 80, '400.00'],
+    ];
+    for (const [rate, minutes, expected] of cases) {
+      await setPlanRate(rate);
+      const id = await resolvedCallOut(minutes);
+      const result = await run(ownerAdmin.authUserId);
+      expect(
+        result.issued.find((charge) => charge.source_id === id)?.amount,
+        `${rate} × ${String(minutes)} min`,
+      ).toBe(expected);
+    }
   });
 
-  it('adds 300 for every hour beyond the first, whatever the package', async () => {
-    // The owner's third example: two hours on the 300 package are 600.
-    await pool.query(`update public.site_plans set sos_hourly_rate = '300.00' where id = $1`, [
-      sitePlanId,
-    ]);
-    const twoHours = await resolvedCallOut(120);
-    const result = await run(ownerAdmin.authUserId);
-    expect(result.issued.find((charge) => charge.source_id === twoHours)?.amount).toBe('600.00');
-  });
+  it("reads the contract's agreed rate before the plan's: 500 on a 200 plan, two hours, is 1,000", async () => {
+    await setPlanRate('200.00');
+    const termsId = await contractTerms('500.00');
+    const id = await resolvedCallOut(120, false, termsId);
 
-  it('adds the same 300 an hour on a dearer package', async () => {
-    await pool.query(`update public.site_plans set sos_hourly_rate = '400.00' where id = $1`, [
-      sitePlanId,
-    ]);
-    const id = await resolvedCallOut(180);
     const result = await run(ownerAdmin.authUserId);
     expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('1000.00');
+
+    const { rows } = await pool.query<{
+      plan_snapshot: { source: { details: Record<string, unknown> } };
+      description: string;
+    }>(
+      `select plan_snapshot, description from public.charges
+        where charge_type = 'sos' and source_id = $1`,
+      [id],
+    );
+    expect(rows[0]!.plan_snapshot.source.details).toMatchObject({
+      rate: '500.00',
+      rate_source: 'contract',
+      contract_terms_id: termsId,
+      departure_source: 'technician',
+    });
+    expect(rows[0]!.description).toContain('תעריף 500.00 לפי תנאי החוזה של הסניף');
   });
 
-  it('prices the part-hour beyond the first by the time worked, and says so on the charge', async () => {
-    await pool.query(`update public.site_plans set sos_hourly_rate = '400.00' where id = $1`, [
-      sitePlanId,
-    ]);
+  it("uses the plan's rate when the contract leaves the rate empty — empty is the price list, not zero", async () => {
+    await setPlanRate('250.00');
+    const termsId = await contractTerms(null);
+    const id = await resolvedCallOut(90, false, termsId);
+    const result = await run(ownerAdmin.authUserId);
+    expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('375.00');
+  });
+
+  it('bills by the terms the call was opened under, not terms agreed afterwards', async () => {
+    await setPlanRate('200.00');
+    const first = await contractTerms('500.00', '2026-01-01');
+    const id = await resolvedCallOut(60, false, first);
+    // New terms from today: they must not reach back into the call.
+    await pool.query(
+      `update public.site_contract_terms set valid_to = '2026-03-10' where id = $1`,
+      [first],
+    );
+    await contractTerms('900.00', '2026-03-10');
+
+    const result = await run(ownerAdmin.authUserId);
+    expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('500.00');
+  });
+
+  it('prices by the second and says on the charge what it did', async () => {
+    await setPlanRate('400.00');
     const id = await resolvedCallOut(90 + 40 / 60);
 
     const result = await run(ownerAdmin.authUserId);
-    // 400 + 300 × (30 min 40 s) / 60 min = 400 + 153.33.
-    expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('553.33');
+    // 400 + 400 × (30 min 40 s) / 60 min = 400 + 204.44.
+    expect(result.issued.find((charge) => charge.source_id === id)?.amount).toBe('604.44');
 
     const { rows } = await pool.query<{ description: string }>(
       `select description from public.charges where charge_type = 'sos' and source_id = $1`,
       [id],
     );
     expect(rows[0]!.description).toBe(
-      'קריאת חירום — 90 דקות ו־40 שניות: דמי קריאה 400.00 (כולל שעה ראשונה) ועוד 30 דקות ו־40 שניות × 300.00 לשעה = 153.33',
+      'קריאת חירום — 90 דקות ו־40 שניות מהגעה ליציאה: תעריף 400.00 לפי המסלול, כולל שעה ראשונה, ועוד 30 דקות ו־40 שניות × 400.00 לשעה = 204.44',
     );
   });
 
-  it('bills at the package rate in force when the call-out was raised', async () => {
-    /*
-     * Historical correctness, which is the reason the rate lives on the
-     * versioned plan rather than in a settings table. The site was on the 200
-     * package in February and moved to the 400 package in March; a February
-     * call-out billed afterwards still costs the 200 fee.
-     */
+  it('bills at the plan rate in force when the call was opened', async () => {
     await pool.query(
       `update public.site_plans set sos_hourly_rate = '200.00', valid_to = '2026-03-01'
         where id = $1`,
@@ -454,40 +513,42 @@ describe('SOS', () => {
     const { rows } = await pool.query<{ id: string }>(
       `insert into public.sos_requests
          (site_id, assigned_employee_id, claimed_by_employee_id, requested_at, arrival_target_at,
-          created_by_employee_id, status, claimed_at, technician_arrived_at, resolved_at)
+          created_by_employee_id, status, claimed_at, technician_arrived_at,
+          technician_departed_at, departure_source, departure_recorded_by_employee_id, resolved_at)
        values ($1, $2, $2, '2026-02-20T08:00:00Z', '2026-02-20T11:00:00Z', $3, 'resolved',
-               '2026-02-20T09:00:00Z', '2026-02-20T09:00:00Z', '2026-02-20T10:00:00Z')
+               '2026-02-20T09:00:00Z', '2026-02-20T09:00:00Z',
+               '2026-02-20T10:00:00Z', 'technician', $2, '2026-02-20T10:00:00Z')
        returning id`,
       [siteId, technician.employeeId, ownerAdmin.employeeId],
     );
 
     const result = await run(ownerAdmin.authUserId);
-    const sos = result.issued.find((charge) => charge.source_id === rows[0]!.id);
-
-    expect(sos?.amount).toBe('200.00');
+    expect(result.issued.find((charge) => charge.source_id === rows[0]!.id)?.amount).toBe('200.00');
   });
 
-  it('freezes the rate it used into the charge snapshot', async () => {
-    await pool.query(`update public.site_plans set sos_hourly_rate = '300.00' where id = $1`, [
-      sitePlanId,
-    ]);
+  it('freezes the plan it used into the charge snapshot', async () => {
+    await setPlanRate('300.00');
     const id = await resolvedCallOut(60);
 
     await run(ownerAdmin.authUserId);
 
-    const { rows } = await pool.query<{ plan_snapshot: { plan: { sos_hourly_rate: string } } }>(
-      `select plan_snapshot from public.charges where charge_type = 'sos' and source_id = $1`,
-      [id],
-    );
-    // A price change next month cannot alter an invoice already sent, and the
-    // rate that produced it reads back without re-deriving anything.
+    const { rows } = await pool.query<{
+      plan_snapshot: {
+        plan: { sos_hourly_rate: string };
+        source: { details: Record<string, unknown> };
+      };
+    }>(`select plan_snapshot from public.charges where charge_type = 'sos' and source_id = $1`, [
+      id,
+    ]);
     expect(rows[0]!.plan_snapshot.plan.sos_hourly_rate).toBe('300.00');
+    expect(rows[0]!.plan_snapshot.source.details).toMatchObject({
+      rate: '300.00',
+      rate_source: 'plan',
+    });
   });
 
-  it('reports a package with no emergency rate rather than pricing one', async () => {
-    await pool.query(`update public.site_plans set sos_hourly_rate = null where id = $1`, [
-      sitePlanId,
-    ]);
+  it('reports a call with no rate anywhere rather than pricing one', async () => {
+    await setPlanRate(null);
     const id = await resolvedCallOut(90);
 
     const result = await run(ownerAdmin.authUserId);
@@ -496,7 +557,7 @@ describe('SOS', () => {
     expect(result.problems.map((problem) => problem.source_id)).toContain(id);
   });
 
-  it('reports a call-out with no recorded arrival rather than treating it as free', async () => {
+  it('reports a call with no recorded arrival rather than treating it as free', async () => {
     const { rows } = await pool.query<{ id: string }>(
       `insert into public.sos_requests
          (site_id, assigned_employee_id, claimed_by_employee_id, arrival_target_at,
@@ -512,7 +573,50 @@ describe('SOS', () => {
     expect(result.problems.map((problem) => problem.source_id)).toContain(rows[0]!.id);
   });
 
-  it('bills a call-out once, however often the run repeats', async () => {
+  it('does not bill a call closed without a departure: it waits for management', async () => {
+    // The Staging case: arrived, forgot to sign out, closed seventeen hours later.
+    await setPlanRate('250.00');
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.sos_requests
+         (site_id, assigned_employee_id, claimed_by_employee_id, arrival_target_at,
+          created_by_employee_id, status, claimed_at, technician_arrived_at, resolved_at)
+       values ($1, $2, $2, now() + interval '3 hours', $3, 'resolved', now(),
+               now() - interval '1063 minutes', now())
+       returning id`,
+      [siteId, technician.employeeId, ownerAdmin.employeeId],
+    );
+    const id = rows[0]!.id;
+
+    const result = await run(ownerAdmin.authUserId);
+
+    expect(result.issued.filter((charge) => charge.source_id === id)).toEqual([]);
+    const problem = result.problems.find((entry) => entry.source_id === id);
+    expect(problem?.reason).toContain('ממתינה להחלטת הנהלה');
+    const { rows: charges } = await pool.query(
+      `select id from public.charges where charge_type = 'sos' and source_id = $1`,
+      [id],
+    );
+    expect(charges).toEqual([]);
+  });
+
+  it('skips, without a problem, a call management decided not to bill', async () => {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.sos_requests
+         (site_id, assigned_employee_id, claimed_by_employee_id, arrival_target_at,
+          created_by_employee_id, status, claimed_at, technician_arrived_at, resolved_at,
+          billing_waived_at, billing_waived_by_employee_id, billing_waive_reason)
+       values ($1, $2, $2, now() + interval '3 hours', $3, 'resolved', now(),
+               now() - interval '2 hours', now(), now(), $3, 'ביקור הדגמה')
+       returning id`,
+      [siteId, technician.employeeId, ownerAdmin.employeeId],
+    );
+    const result = await run(ownerAdmin.authUserId);
+    expect(result.issued.filter((charge) => charge.source_id === rows[0]!.id)).toEqual([]);
+    expect(result.problems.map((problem) => problem.source_id)).not.toContain(rows[0]!.id);
+  });
+
+  it('bills a call once, however often the run repeats', async () => {
+    await setPlanRate('400.00');
     await resolvedCallOut(60);
 
     await run(ownerAdmin.authUserId);
@@ -520,18 +624,11 @@ describe('SOS', () => {
 
     const charges = (await chargesFor(siteId)).filter((charge) => charge.charge_type === 'sos');
     expect(charges).toHaveLength(1);
-    // A rerun must not change the figure either, not only the count.
     expect(charges[0]?.amount).toBe('400.00');
   });
 
   it('carries the late-arrival flag onto the charge, and never an amount', async () => {
-    /*
-     * STATE_MACHINES.md section 3: arriving from the fourth hour onward
-     * "triggers an automatic compensation flag on the eventual charges
-     * record". The charge is that record, so the flag travels with it — as a
-     * flag. What it is worth is an owner_admin judgement recorded as a credit
-     * note, and the charge is still the full price until one is issued.
-     */
+    await setPlanRate('400.00');
     const late = await resolvedCallOut(60, true);
     const onTime = await resolvedCallOut(60, false);
 

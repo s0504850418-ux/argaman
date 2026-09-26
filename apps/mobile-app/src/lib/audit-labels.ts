@@ -72,6 +72,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'customer_user.invited': 'הזמנת משתמש לקוח',
   'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
   'sos.assigned': 'שיוך טכנאי לקריאת חירום',
+  'sos.departed': 'רישום יציאת טכנאי מקריאת חירום',
+  'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
+  'contract_terms.created': 'גרסה חדשה של תנאי חוזה',
 };
 
 /**
@@ -91,6 +94,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   visits: 'ביקור',
   tickets: 'קריאה',
   sos_requests: 'קריאת חירום',
+  site_contract_terms: 'תנאי חוזה',
   time_overages: 'חריגת זמן',
   quotes: 'הצעת מחיר',
   leads: 'ליד',

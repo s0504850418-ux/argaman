@@ -31,6 +31,19 @@ export interface BusinessSummary {
       requested_at: string;
       arrival_target_at: string;
     } | null;
+    /** The threshold, in hours from the commitment start (DECISIONS.md §39). */
+    long_open_hours?: number;
+    /** Calls still open that many hours after their commitment started. */
+    long_open?: {
+      id: string;
+      site_id: string;
+      site_name: string;
+      status: string;
+      commitment_starts_at: string;
+      technician_arrived_at: string | null;
+    }[];
+    /** Closed with an arrival and no departure, waiting for management. */
+    awaiting_billing_decision?: number;
   };
 }
 

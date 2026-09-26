@@ -1,8 +1,4 @@
-import {
-  evaluateSosTransition,
-  isCompensationDue,
-  sosArrivalTarget,
-} from '@argaman/business-rules';
+import { evaluateSosTransition, isCompensationDue } from '@argaman/business-rules';
 import type { TransitionActor } from '@argaman/business-rules';
 import {
   API_ERROR_CODES,
@@ -22,15 +18,18 @@ import {
   claimSosSchema,
   closeSosSchema,
   createSosSchema,
+  decideSosBillingSchema,
   escalateSosSchema,
   listSosQuerySchema,
   markSosArrivedSchema,
+  markSosDepartedSchema,
   updateSosStatusSchema,
 } from '@argaman/shared-validation';
 import type {
   AssignSosInput,
   CloseSosInput,
   CreateSosInput,
+  DecideSosBillingInput,
   EscalateSosInput,
   ListSosQuery,
   UpdateSosStatusInput,
@@ -39,6 +38,8 @@ import type { z } from 'zod';
 
 import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry, writeSosEscalationEvent } from '../audit.ts';
+import { issueSosCharge, SOS_LIVE_CHARGE_EXISTS_SQL } from '../billing-service.ts';
+import { sosCommitmentForSite } from '../contract-terms.ts';
 import type { Database, SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
@@ -54,8 +55,11 @@ import type { RouteDefinition } from '../router.ts';
  * the code below.
  *
  * The clock is the server's. A three-hour arrival commitment measured from a
- * time the caller supplied would not be a commitment, so `requested_at` and
- * `arrival_target_at` are both set here and neither is in any request body.
+ * time the caller supplied would not be a commitment, so `requested_at`,
+ * `commitment_starts_at` and `arrival_target_at` are all set here and none is
+ * in any request body. The commitment starts at `sosCommitmentStart`
+ * (DECISIONS.md section 38): the opening time inside the site's service
+ * window, otherwise the window's next opening.
  *
  * Escalation is technician-initiated only. Never automatic, never by
  * management — STATE_MACHINES.md section 3 is explicit, and the shared
@@ -92,6 +96,24 @@ interface SosRow {
   closed_at: Date | null;
   closure_reason: string | null;
   arrival_target_missed: boolean | null;
+  /** DECISIONS.md section 38: when the three hours started. */
+  commitment_starts_at: Date;
+  /** The contract terms version in force when the call was opened, if any. */
+  contract_terms_id: string | null;
+  /** DECISIONS.md section 39: the departure the call is billed to, and who recorded it. */
+  technician_departed_at: Date | null;
+  departure_source: 'technician' | 'management' | null;
+  departure_recorded_by_employee_id: string | null;
+  departure_recorded_by_name: string | null;
+  billing_waived_at: Date | null;
+  billing_waived_by_employee_id: string | null;
+  billing_waive_reason: string | null;
+  sos_trigger_reason_id: string | null;
+  sos_trigger_reason_name: string | null;
+  /** The call's live charge (the last of its chain), if one exists. */
+  charge_id: string | null;
+  /** True when every charge the call has is fully offset by credits. */
+  charge_fully_credited: boolean | null;
   version: number;
 }
 
@@ -101,7 +123,23 @@ const SOS_COLUMNS = `s.id, s.site_id, si.name as site_name, s.assigned_employee_
         s.technician_arrived_at, s.escalated_at, s.resolved_at, s.compensation_due,
         s.manual_handling_required_at, s.closed_by_employee_id,
         (select e.full_name from public.employees e where e.id = s.closed_by_employee_id) as closed_by_name,
-        s.closed_at, s.closure_reason, s.arrival_target_missed, s.version`;
+        s.closed_at, s.closure_reason, s.arrival_target_missed,
+        s.commitment_starts_at, s.contract_terms_id, s.technician_departed_at,
+        s.departure_source, s.departure_recorded_by_employee_id,
+        (select e.full_name from public.employees e where e.id = s.departure_recorded_by_employee_id) as departure_recorded_by_name,
+        s.billing_waived_at, s.billing_waived_by_employee_id, s.billing_waive_reason,
+        s.sos_trigger_reason_id,
+        (select r.name from public.sos_trigger_reasons r where r.id = s.sos_trigger_reason_id) as sos_trigger_reason_name,
+        (select c.id from public.charges c
+          where c.charge_type = 'sos' and c.source_id = s.id
+            and not exists (select 1 from public.charges r where r.replaces_charge_id = c.id)
+          order by c.created_at desc limit 1) as charge_id,
+        (select bool_and(
+                  coalesce((select sum(cn.amount) from public.credit_notes cn
+                             where cn.related_charge_id = c.id), 0) >= c.amount + c.vat_amount)
+           from public.charges c
+          where c.charge_type = 'sos' and c.source_id = s.id) as charge_fully_credited,
+        s.version`;
 
 async function loadSos(sql: SqlExecutor, id: string): Promise<SosRow> {
   const rows = await sql.query<SosRow>(
@@ -264,15 +302,33 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
      */
     const assignedEmployeeId = requested ?? (await findRegularTechnician(database, siteId));
 
+    // A call is never refused for the hour it is opened at (DECISIONS.md
+    // section 37). The window decides when the three hours start, through the
+    // one function every consumer reads (section 38).
     const requestedAt = context.now;
-    const arrivalTarget = sosArrivalTarget(requestedAt);
+    const { terms, commitment } = await sosCommitmentForSite(database, siteId, requestedAt);
+    const arrivalTarget = commitment.arrivalTarget;
+
+    if (body.sos_trigger_reason_id != null) {
+      const reasons = await database.query<{ id: string }>(
+        `select id from public.sos_trigger_reasons where id = $1 and is_active`,
+        [body.sos_trigger_reason_id],
+      );
+      if (reasons[0] === undefined) {
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'סיבת הקריאה אינה ברשימה.', {
+          field: 'sos_trigger_reason_id',
+        });
+      }
+    }
 
     const created = await database.transaction(async (tx) => {
       const rows = await tx.query<{ id: string }>(
         `insert into public.sos_requests
            (site_id, assigned_employee_id, description, requested_at, arrival_target_at,
-            created_by_customer_user_id, created_by_employee_id, client_change_id)
-         values ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7, $8)
+            created_by_customer_user_id, created_by_employee_id, client_change_id,
+            commitment_starts_at, contract_terms_id, sos_trigger_reason_id)
+         values ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7, $8,
+                 $9::timestamptz, $10, $11)
          returning id`,
         [
           siteId,
@@ -283,6 +339,9 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
           context.actor.kind === 'customer_user' ? context.actor.customerUserId : null,
           context.actor.kind === 'employee' ? context.actor.employeeId : null,
           body.client_change_id ?? null,
+          commitment.commitmentStart.toISOString(),
+          terms?.id ?? null,
+          body.sos_trigger_reason_id ?? null,
         ],
       );
 
@@ -293,7 +352,9 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
         eventType: 'created',
         previousState: null,
         newState: 'open',
-        detail: `יעד הגעה: ${String(SOS_ARRIVAL_SLA_HOURS)} שעות`,
+        detail: commitment.openedInsideWindow
+          ? `יעד הגעה: ${String(SOS_ARRIVAL_SLA_HOURS)} שעות`
+          : `נפתחה מחוץ לחלון השירות של הסניף. יעד הגעה: ${String(SOS_ARRIVAL_SLA_HOURS)} שעות מפתיחת החלון הבא.`,
       });
 
       await writeAuditEntry(tx, context, {
@@ -303,7 +364,9 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
         siteId,
         newValue: {
           assigned_employee_id: assignedEmployeeId,
+          commitment_starts_at: commitment.commitmentStart.toISOString(),
           arrival_target_at: arrivalTarget.toISOString(),
+          contract_terms_id: terms?.id ?? null,
         },
       });
 
@@ -573,8 +636,10 @@ export const markSosArrivedRoute: RouteDefinition<z.infer<typeof markSosArrivedS
       return { status: 200, body: success(serialiseSos(request), meta) };
     }
 
+    // Measured on the commitment clock (DECISIONS.md section 38), the same
+    // one the arrival target was set from.
     const compensationDue = isCompensationDue({
-      requestedAt: request.requested_at,
+      commitmentStartsAt: request.commitment_starts_at,
       technicianArrivedAt: context.now,
       now: context.now,
     });
@@ -646,6 +711,18 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
             or s.escalated_to_employee_id = $6::uuid
           )
           and ($7::timestamptz is null or s.requested_at < $7::timestamptz)
+          -- Closed with an arrival and no departure, not yet decided by
+          -- management (DECISIONS.md section 39), and with no live charge.
+          and (
+            $10::boolean is not true
+            or (
+              s.status = 'resolved'
+              and s.technician_arrived_at is not null
+              and s.technician_departed_at is null
+              and s.billing_waived_at is null
+              and not ${SOS_LIVE_CHARGE_EXISTS_SQL}
+            )
+          )
         order by s.requested_at desc, s.id desc
         limit $8`,
       [
@@ -658,6 +735,7 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
         decodeSingleCursor(query.cursor),
         query.limit,
         query.unassigned ?? null,
+        query.awaiting_billing_decision ?? null,
       ],
     );
 
@@ -671,7 +749,11 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
       status: 200,
       body: {
         success: true,
-        data: { items: rows.map(serialiseSos) },
+        data: {
+          items: rows.map((row) =>
+            serialiseSos(row, context.actor.kind === 'employee' ? 'staff' : 'customer'),
+          ),
+        },
         meta: { ...meta, next_cursor: nextCursor },
       },
     };
@@ -728,7 +810,7 @@ export const getSosRoute: RouteDefinition<never, never> = {
       status: 200,
       body: success(
         {
-          ...serialiseSos(request),
+          ...serialiseSos(request, context.actor.kind === 'employee' ? 'staff' : 'customer'),
           events: events.map((event) => ({
             event_type: event.event_type,
             previous_state: event.previous_state,
@@ -761,7 +843,20 @@ const SOS_BUSINESS_EVENT_BY_STATUS: Readonly<Record<SosStatus, BusinessEventType
   closed_without_service: 'sos_closed_without_service',
 };
 
-function serialiseSos(request: SosRow) {
+/**
+ * Where a call stands with billing (DECISIONS.md section 39). Only a resolved
+ * call is billed at all; a call closed without service never is.
+ */
+function billingStatusOf(request: SosRow): string {
+  if (request.status !== 'resolved') return 'not_applicable';
+  if (request.billing_waived_at !== null) return 'waived';
+  if (request.technician_arrived_at === null) return 'no_arrival';
+  if (request.charge_id !== null && request.charge_fully_credited !== true) return 'charged';
+  if (request.technician_departed_at === null) return 'awaiting_management_decision';
+  return request.charge_id === null ? 'billable' : 'charged';
+}
+
+function serialiseSos(request: SosRow, audience: 'staff' | 'customer' = 'staff') {
   return {
     id: request.id,
     site_id: request.site_id,
@@ -789,6 +884,19 @@ function serialiseSos(request: SosRow) {
     closed_at: request.closed_at === null ? null : toIsoString(request.closed_at),
     closure_reason: request.closure_reason,
     arrival_target_missed: request.arrival_target_missed,
+    commitment_starts_at: toIsoString(request.commitment_starts_at),
+    technician_departed_at:
+      request.technician_departed_at === null ? null : toIsoString(request.technician_departed_at),
+    departure_source: request.departure_source,
+    departure_recorded_by_name: request.departure_recorded_by_name,
+    sos_trigger_reason_id: request.sos_trigger_reason_id,
+    sos_trigger_reason_name: request.sos_trigger_reason_name,
+    billing_status: billingStatusOf(request),
+    billing_waived_at:
+      request.billing_waived_at === null ? null : toIsoString(request.billing_waived_at),
+    // Management's own words on why a call was not billed stay with the staff.
+    billing_waive_reason: audience === 'staff' ? request.billing_waive_reason : null,
+    charge_id: audience === 'staff' ? request.charge_id : null,
     version: request.version,
   };
 }
@@ -931,6 +1039,251 @@ export const closeSosRoute: RouteDefinition<CloseSosInput, never> = {
     ),
 };
 
+/**
+ * The technician is leaving the site (DECISIONS.md section 39, 2026-09-27).
+ *
+ * Its own signature, separate from closing: the call is billed from arrival
+ * to departure, and closing is an administrative act. Stamped from the server
+ * clock by whoever is working the call — the same authority as arrival.
+ *
+ * Only while the call is open. Once it is closed, a departure signed "now"
+ * would bill every hour since the closing; a call closed without one goes to
+ * management instead, with the times that were recorded.
+ */
+export const markSosDepartedRoute: RouteDefinition<z.infer<typeof markSosDepartedSchema>, never> = {
+  method: 'POST',
+  pattern: '/sos/:id/departed',
+  bodySchema: markSosDepartedSchema,
+  idempotent: true,
+  handle: async ({ context, database, params, meta }) => {
+    const request = await loadSos(database, params['id']!);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'sos_requests',
+      action: 'claim',
+      siteId: asBranded<SiteId>(request.site_id),
+      ownership: { isOwnRecord: isHandler(context, request) },
+    });
+
+    if (request.technician_departed_at !== null) {
+      // Departure happens once; a replayed sync must not move it.
+      return { status: 200, body: success(serialiseSos(request), meta) };
+    }
+    if (isSosClosed(request.status)) {
+      throw new ApiError(
+        API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+        'הקריאה כבר נסגרה. מועד היציאה של קריאה סגורה נקבע בהחלטת הנהלה.',
+      );
+    }
+    if (request.technician_arrived_at === null) {
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'לא נרשמה הגעה לקריאה. יש לרשום הגעה לפני יציאה.',
+      );
+    }
+    const employeeId = context.actor.kind === 'employee' ? context.actor.employeeId : null;
+
+    const updated = await database.transaction(async (tx) => {
+      await tx.query(
+        `update public.sos_requests
+            set technician_departed_at = $2::timestamptz,
+                departure_source = 'technician',
+                departure_recorded_by_employee_id = $3
+          where id = $1 and technician_departed_at is null`,
+        [request.id, context.now.toISOString(), employeeId],
+      );
+
+      await writeSosEscalationEvent(tx, context, {
+        sosRequestId: request.id,
+        eventType: 'departed',
+        previousState: request.status,
+        newState: request.status,
+        detail: 'הטכנאי יצא מהסניף',
+      });
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.SOS_DEPARTED,
+        entityType: 'sos_requests',
+        entityId: request.id,
+        siteId: asBranded<SiteId>(request.site_id),
+        previousValue: { technician_departed_at: null },
+        newValue: {
+          technician_departed_at: context.now.toISOString(),
+          departure_source: 'technician',
+        },
+      });
+
+      await recordBusinessEvent(tx, {
+        type: 'sos_departed',
+        relatedEntityType: 'sos_requests',
+        relatedEntityId: request.id,
+        siteId: asBranded<SiteId>(request.site_id),
+        payload: { departed_at: context.now.toISOString() },
+      });
+
+      return loadSos(tx, request.id);
+    });
+
+    return { status: 200, body: success(serialiseSos(updated), meta) };
+  },
+};
+
+/**
+ * Management decides a call that was closed with an arrival and no departure
+ * (DECISIONS.md section 39). Nothing is billed for such a call until this
+ * decision is made.
+ *
+ *   * `bill` — records the departure that is billed, between the arrival and
+ *     the closing, and issues the charge at once, at the call's rate. When the
+ *     call's earlier charge was fully offset by a credit (call 1 on Staging),
+ *     the new charge names the one it replaces; the old charge and its credit
+ *     stay in history.
+ *   * `waive` — records that the call is not billed, and why.
+ *
+ * Billing authority: `charges` (C), which is owner_admin's alone. The reason
+ * is required and becomes the journal line.
+ */
+export const decideSosBillingRoute: RouteDefinition<DecideSosBillingInput, never> = {
+  method: 'POST',
+  pattern: '/sos/:id/billing-decision',
+  bodySchema: decideSosBillingSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const request = await loadSos(database, params['id']!);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'charges',
+      action: 'create',
+      siteId: asBranded<SiteId>(request.site_id),
+    });
+    const employeeId = context.actor.kind === 'employee' ? context.actor.employeeId : null;
+
+    if (
+      request.status !== 'resolved' ||
+      request.technician_arrived_at === null ||
+      request.technician_departed_at !== null ||
+      request.billing_waived_at !== null
+    ) {
+      throw new ApiError(
+        API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+        'הקריאה אינה ממתינה להחלטת הנהלה: רק קריאה שנסגרה עם הגעה ובלי חתימת יציאה, שטרם הוחלט עליה.',
+      );
+    }
+
+    const result = await database.transaction(async (tx) => {
+      // Lock the call, then look for a live charge under the lock, so two
+      // decisions sent at once are decided one after the other.
+      await tx.query(`select id from public.sos_requests where id = $1 for update`, [request.id]);
+      const live = await tx.query<{ live: boolean }>(
+        `select ${SOS_LIVE_CHARGE_EXISTS_SQL} as live from public.sos_requests s where s.id = $1`,
+        [request.id],
+      );
+      if (live[0]?.live === true) {
+        throw new ApiError(
+          API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+          'לקריאה כבר קיים חיוב שלא זוכה במלואו. תיקון חיוב קיים נעשה בזיכוי.',
+        );
+      }
+
+      if (body.decision === 'bill') {
+        const departedAt = new Date(body.departed_at);
+        const arrivedAt = request.technician_arrived_at!;
+        const closedAt = request.resolved_at!;
+        if (
+          departedAt.getTime() < arrivedAt.getTime() ||
+          departedAt.getTime() > closedAt.getTime()
+        ) {
+          throw new ApiError(
+            API_ERROR_CODES.VALIDATION_FAILED,
+            'מועד היציאה חייב להיות בין ההגעה לבין סגירת הקריאה.',
+            { field: 'departed_at' },
+          );
+        }
+        await tx.query(
+          `update public.sos_requests
+              set technician_departed_at = $2::timestamptz,
+                  departure_source = 'management',
+                  departure_recorded_by_employee_id = $3
+            where id = $1 and technician_departed_at is null`,
+          [request.id, departedAt.toISOString(), employeeId],
+        );
+      } else {
+        await tx.query(
+          `update public.sos_requests
+              set billing_waived_at = now(),
+                  billing_waived_by_employee_id = $2,
+                  billing_waive_reason = $3
+            where id = $1 and billing_waived_at is null`,
+          [request.id, employeeId, body.reason],
+        );
+      }
+
+      await writeSosEscalationEvent(tx, context, {
+        sosRequestId: request.id,
+        eventType: 'billing_decided',
+        previousState: request.status,
+        newState: request.status,
+        detail:
+          body.decision === 'bill'
+            ? `החלטת הנהלה: חיוב עד יציאה ב-${body.departed_at}. ${body.reason}`
+            : `החלטת הנהלה: ללא חיוב. ${body.reason}`,
+      });
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.SOS_BILLING_DECIDED,
+        entityType: 'sos_requests',
+        entityId: request.id,
+        siteId: asBranded<SiteId>(request.site_id),
+        previousValue: { technician_departed_at: null, billing_waived_at: null },
+        newValue:
+          body.decision === 'bill'
+            ? { decision: 'bill', technician_departed_at: body.departed_at, reason: body.reason }
+            : { decision: 'waive', reason: body.reason },
+      });
+
+      await recordBusinessEvent(tx, {
+        type: 'sos_billing_decided',
+        relatedEntityType: 'sos_requests',
+        relatedEntityId: request.id,
+        siteId: asBranded<SiteId>(request.site_id),
+        payload: { decision: body.decision },
+      });
+
+      const charge =
+        body.decision === 'bill' ? await issueSosCharge(tx, context, request.id) : null;
+
+      return { request: await loadSos(tx, request.id), charge };
+    });
+
+    return {
+      status: 200,
+      body: success(
+        {
+          ...serialiseSos(result.request),
+          issued_charge:
+            result.charge === null
+              ? null
+              : result.charge.ok
+                ? {
+                    id: result.charge.issued.chargeId,
+                    amount: result.charge.issued.amount,
+                    vat_amount: result.charge.issued.vatAmount,
+                    replaces_charge_id: result.charge.replacesChargeId,
+                  }
+                : null,
+          billing_problem:
+            result.charge !== null && !result.charge.ok ? result.charge.reason : null,
+        },
+        meta,
+      ),
+    };
+  },
+};
+
 export const sosRoutes = [
   createSosRoute,
   listSosRoute,
@@ -939,6 +1292,8 @@ export const sosRoutes = [
   escalateSosRoute,
   assignSosRoute,
   markSosArrivedRoute,
+  markSosDepartedRoute,
+  decideSosBillingRoute,
   updateSosStatusRoute,
   closeSosRoute,
 ];

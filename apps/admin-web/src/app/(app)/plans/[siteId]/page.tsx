@@ -9,7 +9,7 @@ import {
   listPlanTemplates,
 } from '@argaman/api-client';
 import type { PlanTemplate, SitePlan } from '@argaman/api-client';
-import { SOS_EXTRA_HOUR_RATE, SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
+import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 import {
   Card,
@@ -345,7 +345,7 @@ export default async function PlanPage({
                   name="sos_hourly_rate"
                   label="דמי קריאת חירום"
                   defaultValue={formatAmount(current?.sos_hourly_rate)}
-                  hint={`דמי הקריאה כוללים את שעת העבודה הראשונה; כל שעה נוספת ${SOS_EXTRA_HOUR_RATE.replace('.00', '')} ₪, בכל המסלולים. דמי הקריאה במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. אם השדה ריק, קריאת חירום באתר הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
+                  hint={`תעריף קריאת החירום הוא גם דמי הקריאה, הכוללים את שעת העבודה הראשונה, וגם המחיר של כל שעה נוספת — לפי הזמן בפועל. התעריפים במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. תעריף מוסכם בתנאי החוזה של הסניף גובר על תעריף המסלול. אם אין תעריף לא כאן ולא בחוזה, קריאת חירום בסניף הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
                 />
                 <TextField
                   name="min_visits_guaranteed"

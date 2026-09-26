@@ -1,10 +1,8 @@
-import { toBusinessLocal } from '@argaman/business-rules';
-import {
-  SOS_REMINDER_CEILING_HOURS_AFTER_TARGET,
-  SOS_SERVICE_HOURS_END_LOCAL_HOUR,
-  SOS_SERVICE_HOURS_START_LOCAL_HOUR,
-} from '@argaman/shared-types';
+import { DEFAULT_SERVICE_WINDOW, withinServiceWindow } from '@argaman/business-rules';
+import type { ServiceWindow } from '@argaman/business-rules';
+import { SOS_REMINDER_CEILING_HOURS_AFTER_TARGET } from '@argaman/shared-types';
 
+import { loadContractTerms, windowOfTerms } from './contract-terms.ts';
 import type { Database, SqlExecutor } from './database.ts';
 import { queueNotifications, recordBusinessEvent } from './events.ts';
 
@@ -24,13 +22,22 @@ import { queueNotifications, recordBusinessEvent } from './events.ts';
  * escalated is waiting again, for a senior this time, so its clock restarts
  * at the escalation and the same schedule runs until a senior claims it.
  *
- * **The ceiling** (DECISIONS.md section 30, 2026-09-24). One call sent over
- * two hundred reminders to eight people across twenty hours, at 05:50 among
- * other times. So:
+ * **The ceiling** (DECISIONS.md section 30, 2026-09-24, amended 2026-09-27).
+ * One call sent over two hundred reminders to eight people across twenty
+ * hours, at 05:50 among other times. So:
  *
- *   * nothing is sent outside the SOS service hours, 07:00–21:00 Jerusalem.
- *     The schedule is not paused: at 07:00 the sweep sends the slot the call
- *     is in, exactly as a late sweep does, and carries on;
+ *   * nothing is sent outside **the site's service window** (section 37): by
+ *     default Sunday to Thursday, 07:00-21:00 Jerusalem; a site whose
+ *     contract gives it night coverage is reminded at night too, because a
+ *     contractual commitment the system does not remind anyone about is
+ *     worth nothing. The window is the one the call was opened under
+ *     (`contract_terms_id`). The schedule is not paused: when the window
+ *     opens the sweep sends the slot the call is in, exactly as a late sweep
+ *     does, and carries on;
+ *   * the schedule runs from the call's **commitment start**
+ *     (`sosCommitmentStart`, section 38), not from the moment it was opened:
+ *     a call opened at 05:40 at a site whose window opens at 07:00 gets its
+ *     first reminder at 07:05;
  *   * three hours after the arrival target a call stops being reminded about.
  *     It is marked `manual_handling_required_at`, its journal says so, and
  *     management gets **one** notification. The mark is set by the first
@@ -63,6 +70,8 @@ interface WaitingRequest {
   assigned_employee_id: string | null;
   description: string | null;
   requested_at: Date;
+  commitment_starts_at: Date;
+  contract_terms_id: string | null;
   arrival_target_at: Date;
   escalated_at: Date | null;
 }
@@ -72,8 +81,10 @@ export interface SosReminderSummary extends Record<string, unknown> {
   waiting: number;
   reminders_sent: number;
   recipients: number;
-  /** False when the sweep ran outside the SOS service hours and sent nothing. */
+  /** Whether the default window (Sunday-Thursday 07:00-21:00) is open now. Informational. */
   within_service_hours: boolean;
+  /** Waiting calls left silent on this sweep because their site's window is closed. */
+  outside_window: number;
   /** Calls that passed the ceiling on this sweep and were handed to management. */
   marked_manual: number;
 }
@@ -83,12 +94,6 @@ export function reminderSlot(waitingSince: Date, now: Date): number | null {
   const minutes = Math.floor((now.getTime() - waitingSince.getTime()) / 60_000);
   if (minutes < SOS_REMINDER_INTERVAL_MINUTES) return null;
   return Math.floor(minutes / SOS_REMINDER_INTERVAL_MINUTES) * SOS_REMINDER_INTERVAL_MINUTES;
-}
-
-/** 07:00 up to, not including, 21:00 on the Jerusalem wall clock. */
-export function withinSosServiceHours(now: Date): boolean {
-  const { hour } = toBusinessLocal(now);
-  return hour >= SOS_SERVICE_HOURS_START_LOCAL_HOUR && hour < SOS_SERVICE_HOURS_END_LOCAL_HOUR;
 }
 
 /** The moment reminders stop for good: the arrival target plus the ceiling. */
@@ -188,7 +193,8 @@ export async function sweepSosReminders(
 
   const waiting = await database.query<WaitingRequest & { manual: boolean }>(
     `select s.id, s.site_id, si.name as site_name, s.status::text as status,
-            s.assigned_employee_id, s.description, s.requested_at, s.arrival_target_at,
+            s.assigned_employee_id, s.description, s.requested_at, s.commitment_starts_at,
+            s.contract_terms_id, s.arrival_target_at,
             s.escalated_at, s.manual_handling_required_at is not null as manual
        from public.sos_requests s
        join public.sites si on si.id = s.site_id
@@ -200,26 +206,45 @@ export async function sweepSosReminders(
     waiting: waiting.length,
     reminders_sent: 0,
     recipients: 0,
-    within_service_hours: withinSosServiceHours(now),
+    within_service_hours: withinServiceWindow(now, DEFAULT_SERVICE_WINDOW),
+    outside_window: 0,
     marked_manual: 0,
   };
 
-  // Outside service hours nothing at all is sent — no reminder, no hand-over.
-  if (!summary.within_service_hours) return summary;
+  // The window each call was opened under, read once per terms version.
+  const windows = new Map<string, ServiceWindow>();
+  const windowOf = async (termsId: string | null): Promise<ServiceWindow> => {
+    if (termsId === null) return windowOfTerms(null);
+    const cached = windows.get(termsId);
+    if (cached !== undefined) return cached;
+    const window = windowOfTerms(await loadContractTerms(database, termsId));
+    windows.set(termsId, window);
+    return window;
+  };
 
   for (const request of waiting) {
     // Handed over already: silence, for good.
     if (request.manual) continue;
+
+    // Outside the site's window nothing is sent for it — no reminder, no
+    // hand-over. The hand-over waits for the window too, so it never lands
+    // at night on a site that has no night coverage.
+    if (!withinServiceWindow(now, await windowOf(request.contract_terms_id))) {
+      summary.outside_window += 1;
+      continue;
+    }
 
     if (now.getTime() >= reminderCeiling(request.arrival_target_at).getTime()) {
       if (await handOverToManagement(database, request, now)) summary.marked_manual += 1;
       continue;
     }
 
+    // An escalated call is waiting again, for a senior, from the escalation;
+    // otherwise the clock is the commitment start (DECISIONS.md section 38).
     const since =
       request.status === 'escalated' && request.escalated_at !== null
         ? request.escalated_at
-        : request.requested_at;
+        : request.commitment_starts_at;
     const slot = reminderSlot(since, now);
     if (slot === null) continue;
 

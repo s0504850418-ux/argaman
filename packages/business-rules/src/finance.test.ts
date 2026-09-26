@@ -7,13 +7,12 @@ import {
   grossTotal,
   isCompensationDue,
   isFullSettlement,
-  isPastArrivalSla,
   outstandingBalance,
   settlementAmount,
-  sosArrivalTarget,
   vatFor,
 } from './finance.ts';
 import { assessOverage, impliedHourlyRate, workedMinutes } from './overage.ts';
+import { DEFAULT_SERVICE_WINDOW, sosArrivalCommitment } from './service-window.ts';
 
 describe('VAT', () => {
   it('computes 18% and adds it to the net', () => {
@@ -93,23 +92,18 @@ describe('payment settlement', () => {
 describe('SOS arrival SLA', () => {
   const requestedAt = new Date('2026-03-10T06:00:00Z');
 
-  it('targets arrival three hours after the request', () => {
-    expect(sosArrivalTarget(requestedAt).toISOString()).toBe('2026-03-10T09:00:00.000Z');
-  });
-
-  it('is not past the SLA before three hours have elapsed', () => {
-    expect(isPastArrivalSla({ requestedAt, now: new Date('2026-03-10T08:30:00Z') })).toBe(false);
-  });
-
-  it('is past the SLA after three hours', () => {
-    expect(isPastArrivalSla({ requestedAt, now: new Date('2026-03-10T09:30:00Z') })).toBe(true);
+  it('targets arrival three hours after a request opened inside the window', () => {
+    // A Tuesday, 08:00 in Jerusalem: inside the default window.
+    expect(
+      sosArrivalCommitment(requestedAt, DEFAULT_SERVICE_WINDOW).arrivalTarget.toISOString(),
+    ).toBe('2026-03-10T09:00:00.000Z');
   });
 
   it('owes no compensation for a late arrival still inside the fourth hour', () => {
     // Past the SLA but before the fourth hour: late, not yet compensated.
     expect(
       isCompensationDue({
-        requestedAt,
+        commitmentStartsAt: requestedAt,
         technicianArrivedAt: new Date('2026-03-10T09:30:00Z'),
         now: new Date('2026-03-10T09:30:00Z'),
       }),
@@ -119,7 +113,7 @@ describe('SOS arrival SLA', () => {
   it('owes compensation from the fourth hour onward', () => {
     expect(
       isCompensationDue({
-        requestedAt,
+        commitmentStartsAt: requestedAt,
         technicianArrivedAt: new Date('2026-03-10T10:00:00Z'),
         now: new Date('2026-03-10T10:00:00Z'),
       }),
@@ -129,7 +123,7 @@ describe('SOS arrival SLA', () => {
   it('counts a technician who has not arrived yet against the clock', () => {
     expect(
       isCompensationDue({
-        requestedAt,
+        commitmentStartsAt: requestedAt,
         technicianArrivedAt: null,
         now: new Date('2026-03-10T11:00:00Z'),
       }),

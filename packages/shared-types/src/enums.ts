@@ -202,6 +202,10 @@ export const BUSINESS_EVENT_TYPES = [
   'sos_reminder_due',
   'sos_manual_handling_required',
   'sos_closed_without_service',
+  /** The technician signed their departure (DECISIONS.md section 39). */
+  'sos_departed',
+  /** Management decided a call closed with no departure (section 39). */
+  'sos_billing_decided',
   'overage_approval_needed',
   'overage_customer_decided',
   'overage_management_reviewed',

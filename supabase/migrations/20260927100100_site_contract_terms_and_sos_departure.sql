@@ -179,6 +179,28 @@ alter table public.sos_requests
 -- Every call so far had its arrival target measured from requested_at.
 update public.sos_requests set commitment_starts_at = requested_at where commitment_starts_at is null;
 
+/*
+ * A row written without a commitment start (a seed, a fixture, a direct SQL
+ * insert) gets the only clock it can have: its request time. The API always
+ * sets it from sosCommitmentStart (DECISIONS.md section 38), so this default
+ * never overrides the site's window for a call opened through the service.
+ */
+create or replace function public.sos_requests_default_commitment_start()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.commitment_starts_at is null then
+    new.commitment_starts_at := new.requested_at;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger sos_requests_default_commitment_start
+  before insert on public.sos_requests
+  for each row execute function public.sos_requests_default_commitment_start();
+
 alter table public.sos_requests
   alter column commitment_starts_at set not null,
   add constraint sos_requests_commitment_not_before_request check (

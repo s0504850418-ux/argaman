@@ -1,8 +1,4 @@
-import {
-  SOS_ARRIVAL_SLA_HOURS,
-  SOS_LATE_ARRIVAL_COMPENSATION_FROM_HOUR,
-  VAT_RATE,
-} from '@argaman/shared-types';
+import { SOS_LATE_ARRIVAL_COMPENSATION_FROM_HOUR, VAT_RATE } from '@argaman/shared-types';
 import type { MoneyString } from '@argaman/shared-types';
 
 import { add, money, multiplyByRatio, subtract, sum, toMoneyString } from './money.ts';
@@ -101,19 +97,16 @@ export function creditCeiling(input: {
  * would put a number in front of a customer that nobody chose.
  */
 export function isCompensationDue(input: {
-  requestedAt: Date;
+  /**
+   * The call's commitment start (`sosCommitmentStart`, DECISIONS.md section
+   * 38) — the clock the SLA runs on. A call opened at night at a site with no
+   * night coverage is not "late" for the hours before its window opened.
+   */
+  commitmentStartsAt: Date;
   technicianArrivedAt: Date | null;
   now: Date;
 }): boolean {
   const arrival = input.technicianArrivedAt ?? input.now;
-  const elapsedHours = (arrival.getTime() - input.requestedAt.getTime()) / 3_600_000;
+  const elapsedHours = (arrival.getTime() - input.commitmentStartsAt.getTime()) / 3_600_000;
   return elapsedHours >= SOS_LATE_ARRIVAL_COMPENSATION_FROM_HOUR;
-}
-
-export function sosArrivalTarget(requestedAt: Date): Date {
-  return new Date(requestedAt.getTime() + SOS_ARRIVAL_SLA_HOURS * 3_600_000);
-}
-
-export function isPastArrivalSla(input: { requestedAt: Date; now: Date }): boolean {
-  return input.now.getTime() > sosArrivalTarget(input.requestedAt).getTime();
 }

@@ -50,8 +50,39 @@ export interface SosSummary {
   closed_at?: string | null;
   closure_reason?: string | null;
   arrival_target_missed?: boolean | null;
+  /**
+   * When the three hours started (DECISIONS.md §38): the opening time inside
+   * the site's service window, otherwise the window's next opening.
+   */
+  commitment_starts_at?: string;
+  /** The departure the call is billed to (DECISIONS.md §39), and who recorded it. */
+  technician_departed_at?: string | null;
+  departure_source?: 'technician' | 'management' | null;
+  departure_recorded_by_name?: string | null;
+  /** What the emergency is, from the catalog's closed list. */
+  sos_trigger_reason_id?: string | null;
+  sos_trigger_reason_name?: string | null;
+  /**
+   * Where the call stands with billing: not_applicable (not resolved) ·
+   * no_arrival · awaiting_management_decision (closed with no departure) ·
+   * billable · charged · waived.
+   */
+  billing_status?: SosBillingStatus;
+  billing_waived_at?: string | null;
+  /** Staff only; null for a customer. */
+  billing_waive_reason?: string | null;
+  /** Staff only: the call's live charge, if any. */
+  charge_id?: string | null;
   version: number;
 }
+
+export type SosBillingStatus =
+  | 'not_applicable'
+  | 'no_arrival'
+  | 'awaiting_management_decision'
+  | 'billable'
+  | 'charged'
+  | 'waived';
 
 /** One line of the escalation journal. */
 export interface SosEvent {
@@ -83,6 +114,11 @@ export interface ListSosParams {
    * true, for the same reason as `open_only`.
    */
   unassigned?: true | undefined;
+  /**
+   * Closed with an arrival and no departure, waiting for management
+   * (DECISIONS.md §39). Sent only when true.
+   */
+  awaiting_billing_decision?: true | undefined;
   cursor?: string | null | undefined;
   limit?: number | undefined;
 }
@@ -113,6 +149,8 @@ export interface CreateSosBody {
   description: string;
   /** Left out, the server routes to the site's regular technician. */
   assigned_employee_id?: string | null;
+  /** What the emergency is, from the catalog's list. Optional. */
+  sos_trigger_reason_id?: string | null;
   client_change_id?: string | null;
 }
 
@@ -213,5 +251,146 @@ export async function markSosArrived(
   options: RequestOptions = {},
 ): Promise<SosSummary> {
   const response = await client.post<SosSummary>(`/sos/${sosId}/arrived`, body, options);
+  return response.data;
+}
+
+/**
+ * The technician is leaving the site (DECISIONS.md §39). Its own signature,
+ * separate from closing the call: the call is billed from arrival to
+ * departure. Only while the call is open.
+ */
+export async function markSosDeparted(
+  client: ApiClient,
+  sosId: string,
+  body: { client_change_id?: string | null } = {},
+  options: RequestOptions = {},
+): Promise<SosSummary> {
+  const response = await client.post<SosSummary>(`/sos/${sosId}/departed`, body, options);
+  return response.data;
+}
+
+export type DecideSosBillingBody =
+  | { decision: 'bill'; departed_at: string; reason: string; client_change_id?: string | null }
+  | { decision: 'waive'; reason: string; client_change_id?: string | null };
+
+export interface SosBillingDecisionResult extends SosSummary {
+  issued_charge: {
+    id: string;
+    amount: string;
+    vat_amount: string;
+    replaces_charge_id: string | null;
+  } | null;
+  billing_problem: string | null;
+}
+
+/**
+ * Management decides a call closed with an arrival and no departure: record
+ * the departure that is billed (the charge is issued at once), or waive it.
+ * Owner only.
+ */
+export async function decideSosBilling(
+  client: ApiClient,
+  sosId: string,
+  body: DecideSosBillingBody,
+  options: RequestOptions = {},
+): Promise<SosBillingDecisionResult> {
+  const response = await client.post<SosBillingDecisionResult>(
+    `/sos/${sosId}/billing-decision`,
+    body,
+    options,
+  );
+  return response.data;
+}
+
+export interface ServiceDay {
+  open: string;
+  close: string;
+}
+
+/** Seven entries by weekday, 0 = Sunday; null is a closed day. */
+export type ServiceSchedule = (ServiceDay | null)[];
+
+export interface SosArrivalCommitment {
+  site_id: string;
+  opened_at: string;
+  /** When the three hours start. */
+  commitment_starts_at: string;
+  /** The arrival commitment. */
+  arrival_target_at: string;
+  /** False when the call would wait for the site's window to open. */
+  opened_inside_window: boolean;
+  window: { source: 'default' | 'contract'; night_coverage: boolean; schedule: ServiceSchedule };
+}
+
+/**
+ * The commitment a call opened now would get at this site — shown before the
+ * call is sent (DECISIONS.md §38).
+ */
+export async function getSosArrivalCommitment(
+  client: ApiClient,
+  siteId: string,
+  options: RequestOptions = {},
+): Promise<SosArrivalCommitment> {
+  const response = await client.get<SosArrivalCommitment>('/sos/arrival-commitment', {
+    ...options,
+    query: { site_id: siteId },
+  });
+  return response.data;
+}
+
+export interface ContractTerms {
+  id: string;
+  site_id: string;
+  /** Null: the default window, Sunday to Thursday 07:00-21:00. */
+  service_schedule: ServiceSchedule | null;
+  night_coverage: boolean;
+  /** Null: the plan's SOS rate applies. */
+  agreed_sos_rate: string | null;
+  notes: string | null;
+  valid_from: string;
+  valid_to: string | null;
+  change_reason: string | null;
+  created_by_employee_id: string;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export interface SiteContractTerms {
+  site_id: string;
+  current: ContractTerms | null;
+  versions: ContractTerms[];
+}
+
+/** A site's contract terms, the version in force and every version. Owner only. */
+export async function getSiteContractTerms(
+  client: ApiClient,
+  siteId: string,
+  options: RequestOptions = {},
+): Promise<SiteContractTerms> {
+  const response = await client.get<SiteContractTerms>(`/sites/${siteId}/contract-terms`, options);
+  return response.data;
+}
+
+export interface CreateContractTermsBody {
+  service_schedule: ServiceSchedule | null;
+  night_coverage: boolean;
+  agreed_sos_rate: string | null;
+  notes?: string | null;
+  valid_from: string;
+  change_reason?: string | null;
+}
+
+/** A new version of a site's terms; it closes the one in force. Owner only. */
+export async function createSiteContractTerms(
+  client: ApiClient,
+  siteId: string,
+  body: CreateContractTermsBody,
+  options: RequestOptions = {},
+): Promise<ContractTerms> {
+  const response = await client.post<ContractTerms>(
+    `/sites/${siteId}/contract-terms`,
+    body,
+    options,
+  );
   return response.data;
 }

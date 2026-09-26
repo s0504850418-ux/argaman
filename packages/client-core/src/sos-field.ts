@@ -21,7 +21,7 @@ import type { EmployeeRole, SosStatus } from '@argaman/shared-types';
  * believing nobody had taken the call.
  */
 
-export type SosFieldAction = 'claim' | 'en_route' | 'arrived' | 'resolve' | 'escalate';
+export type SosFieldAction = 'claim' | 'en_route' | 'arrived' | 'departed' | 'resolve' | 'escalate';
 
 export interface SosActionGate {
   offered: boolean;
@@ -99,11 +99,25 @@ export function sosFieldActions(sos: SosSummary, actor: CurrentActor | null): So
       offered: false,
       reason: 'טיפול בקריאת חירום בשטח מתבצע על ידי טכנאים.',
     };
-    return { claim: none, en_route: none, arrived: none, resolve: none, escalate: none };
+    return {
+      claim: none,
+      en_route: none,
+      arrived: none,
+      departed: none,
+      resolve: none,
+      escalate: none,
+    };
   }
 
   if (isSosClosed(sos.status)) {
-    return { claim: CLOSED, en_route: CLOSED, arrived: CLOSED, resolve: CLOSED, escalate: CLOSED };
+    return {
+      claim: CLOSED,
+      en_route: CLOSED,
+      arrived: CLOSED,
+      departed: CLOSED,
+      resolve: CLOSED,
+      escalate: CLOSED,
+    };
   }
 
   /*
@@ -119,10 +133,26 @@ export function sosFieldActions(sos: SosSummary, actor: CurrentActor | null): So
         ? { offered: true, reason: null }
         : { offered: false, reason: 'רישום הגעה אפשרי לאחר לקיחת הקריאה, על ידי המטפל בה.' };
 
+  /*
+   * Departure (DECISIONS.md section 39): its own signature, separate from
+   * closing, because the call is billed from arrival to departure. Offered to
+   * the person working the call once the arrival is recorded, and only while
+   * the call is open — a closed call's departure is management's decision.
+   */
+  const departed: SosActionGate =
+    sos.technician_departed_at != null
+      ? { offered: false, reason: 'היציאה כבר נרשמה.' }
+      : sos.technician_arrived_at === null
+        ? { offered: false, reason: 'רישום יציאה אפשרי לאחר רישום ההגעה.' }
+        : isCurrentSosHandler(sos, employeeId)
+          ? { offered: true, reason: null }
+          : { offered: false, reason: 'רישום יציאה על ידי המטפל בקריאה.' };
+
   return {
     claim: transition(sos, role, employeeId, 'claimed'),
     en_route: transition(sos, role, employeeId, 'en_route'),
     arrived,
+    departed,
     resolve: transition(sos, role, employeeId, 'resolved'),
     escalate: transition(sos, role, employeeId, 'escalated'),
   };
@@ -181,8 +211,16 @@ export function minutesToArrivalTarget(
 }
 
 /** The confirmation a technician reads before closing a call with no arrival recorded. */
-export function resolveConfirmation(sos: Pick<SosSummary, 'technician_arrived_at'>): string {
-  return sos.technician_arrived_at === null
-    ? 'לא נרשמה הגעה לאתר. קריאה שנסגרת ללא מועד הגעה אינה מחויבת, ומדווחת למשרד לבירור. לסגור בכל זאת?'
-    : 'לסמן את קריאת החירום כמטופלת? לא ניתן לפתוח אותה מחדש.';
+export function resolveConfirmation(
+  sos: Pick<SosSummary, 'technician_arrived_at' | 'technician_departed_at'>,
+): string {
+  if (sos.technician_arrived_at === null) {
+    return 'לא נרשמה הגעה לסניף. קריאה שנסגרת ללא מועד הגעה אינה מחויבת, ומדווחת למשרד לבירור. לסגור בכל זאת?';
+  }
+  if (sos.technician_departed_at == null) {
+    // DECISIONS.md section 39: the departure is what is billed; a call closed
+    // without one waits for management instead of being billed.
+    return 'לא נרשמה יציאה מהסניף. קריאה שנסגרת בלי חתימת יציאה אינה מחויבת לבד — היא עוברת להחלטת הנהלה עם הזמנים שנרשמו. מומלץ לרשום יציאה לפני הסגירה. לסגור בכל זאת?';
+  }
+  return 'לסמן את קריאת החירום כמטופלת? לא ניתן לפתוח אותה מחדש.';
 }

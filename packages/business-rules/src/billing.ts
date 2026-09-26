@@ -132,8 +132,16 @@ export interface ChargeSnapshotInput {
      * the flag is what tells them this charge is waiting on one.
      */
     compensation_due?: boolean;
+    /**
+     * What else explains this source's price, frozen with it: for an SOS call
+     * the rate, where it came from (contract or plan), the contract terms
+     * version, and who recorded the departure (DECISIONS.md sections 32, 39).
+     */
+    details?: Record<string, unknown>;
   };
   amounts: ChargeAmounts;
+  /** The fully credited charge this one corrects (DECISIONS.md section 39). */
+  replacesChargeId?: string | null;
   period?: BillingPeriod | null;
 }
 
@@ -149,7 +157,9 @@ export function buildChargeSnapshot(input: ChargeSnapshotInput): Record<string, 
       ...(input.source.compensation_due === undefined
         ? {}
         : { compensation_due: input.source.compensation_due }),
+      ...(input.source.details === undefined ? {} : { details: input.source.details }),
     },
+    ...(input.replacesChargeId == null ? {} : { replaces_charge_id: input.replacesChargeId }),
     amount: input.amounts.amount,
     vat_amount: input.amounts.vatAmount,
     billing_period:

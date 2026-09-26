@@ -32,6 +32,12 @@ export const createSosSchema = z.object({
    * technician.
    */
   assigned_employee_id: uuidSchema.nullish(),
+  /**
+   * What the emergency is, from the catalog's closed list (2026-09-27,
+   * DECISIONS.md section 40). Optional: a caller who cannot name it still
+   * gets through.
+   */
+  sos_trigger_reason_id: uuidSchema.nullish(),
   client_change_id: clientChangeIdSchema.nullish(),
 });
 
@@ -71,6 +77,11 @@ export const listSosQuerySchema = paginationSchema.extend({
   open_only: z.coerce.boolean().nullish(),
   /** Requests with no technician routed to them: the urgent assignment queue. */
   unassigned: z.coerce.boolean().nullish(),
+  /**
+   * Closed with an arrival and no departure, waiting for management to record
+   * the departure that is billed or waive the charge (DECISIONS.md section 39).
+   */
+  awaiting_billing_decision: z.coerce.boolean().nullish(),
 });
 
 export type ListSosQuery = z.infer<typeof listSosQuerySchema>;
@@ -110,3 +121,36 @@ export const closeSosSchema = z.object({
 });
 
 export type CloseSosInput = z.infer<typeof closeSosSchema>;
+
+/**
+ * The technician is leaving the site (2026-09-27, DECISIONS.md section 39).
+ *
+ * Its own act, separate from closing the call: the time is billed from
+ * arrival to departure, and closing is administrative. Stamped from the
+ * server clock, like arrival.
+ */
+export const markSosDepartedSchema = z.object({
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+/**
+ * Management decides a call closed with an arrival and no departure
+ * (DECISIONS.md section 39): record the departure that is billed, or waive the
+ * charge. Either way the reason is required and goes to the call's journal.
+ */
+export const decideSosBillingSchema = z.discriminatedUnion('decision', [
+  z.object({
+    decision: z.literal('bill'),
+    /** The departure that is billed: between the arrival and the closing of the call. */
+    departed_at: z.iso.datetime({ offset: true, message: 'מועד היציאה אינו תקין.' }),
+    reason: nonEmptyText(2000, 'הסיבה'),
+    client_change_id: clientChangeIdSchema.nullish(),
+  }),
+  z.object({
+    decision: z.literal('waive'),
+    reason: nonEmptyText(2000, 'סיבת הוויתור'),
+    client_change_id: clientChangeIdSchema.nullish(),
+  }),
+]);
+
+export type DecideSosBillingInput = z.infer<typeof decideSosBillingSchema>;

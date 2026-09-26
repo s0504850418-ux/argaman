@@ -8,7 +8,11 @@
 /** Doc 2 section 7 — storage is UTC, business display is Jerusalem. */
 export const BUSINESS_TIMEZONE = 'Asia/Jerusalem';
 
-/** Doc 2 section 7 — Sunday through Thursday, 07:00 to 21:00 local. */
+/**
+ * Doc 2 section 7 — Sunday through Thursday, 07:00 to 21:00 local. Since
+ * 2026-09-27 this is also the **default** SOS service window of a site
+ * (DECISIONS.md section 37); a site's contract terms may replace it.
+ */
 export const BUSINESS_DAYS = [0, 1, 2, 3, 4] as const;
 export const BUSINESS_HOURS_START_LOCAL = '07:00';
 export const BUSINESS_HOURS_END_LOCAL = '21:00';
@@ -19,7 +23,12 @@ export const BUSINESS_HOURS_END_LOCAL = '21:00';
  */
 export const OVERAGE_TOLERANCE_MINUTES = 20;
 
-/** SOS arrival SLA, measured from `requested_at`. */
+/**
+ * SOS arrival SLA, measured from the commitment start — `sosCommitmentStart`
+ * (DECISIONS.md section 38): the opening time if it falls inside the site's
+ * service window, otherwise the opening of its next window. Never from
+ * `requested_at` alone.
+ */
 export const SOS_ARRIVAL_SLA_HOURS = 3;
 
 /**
@@ -30,12 +39,12 @@ export const SOS_ARRIVAL_SLA_HOURS = 3;
 export const SOS_LATE_ARRIVAL_COMPENSATION_FROM_HOUR = 4;
 
 /**
- * SOS service hours, Jerusalem wall clock: 07:00 up to 21:00 (DECISIONS.md
- * section 30). Reminders are sent only inside them; outside, nothing is sent
- * and the schedule resumes at 07:00.
+ * An emergency call still open this many hours after its commitment started
+ * goes on the owner's home list the same day (DECISIONS.md section 39) — while
+ * it is open, not after it has been billed. A technician who forgets to close
+ * a call is the default, not an edge case.
  */
-export const SOS_SERVICE_HOURS_START_LOCAL_HOUR = 7;
-export const SOS_SERVICE_HOURS_END_LOCAL_HOUR = 21;
+export const SOS_LONG_OPEN_HOURS = 6;
 
 /**
  * Reminders stop for good this many hours after the arrival target. The call
@@ -127,21 +136,22 @@ export const MONEY_PRECISION = 12;
 export const DEFAULT_CURRENCY = 'ILS';
 
 /**
- * SOS pricing (DECISIONS.md section 32, 2026-09-24, replacing section 1): the
- * package's figure is a call-out fee that includes the first hour of work;
- * every hour beyond it costs this, on every package.
+ * SOS pricing (DECISIONS.md section 32, as amended 2026-09-27): the site's rate
+ * is the call-out fee, which covers this many minutes of work, and the rate of
+ * every hour beyond them, in proportion to the second. There is one rate per
+ * call and no fixed second one.
  */
 export const SOS_INCLUDED_MINUTES = 60;
-export const SOS_EXTRA_HOUR_RATE = '300.00';
 
 /**
- * The packages' SOS call-out fees in use today, as choices rather than as a
- * rule. (The name says "hourly" because the column it fills does; since
- * section 32 the figure is a call-out fee including the first hour.)
+ * The packages' SOS rates in use today, as choices rather than as a rule.
+ * (The name says "hourly" because the column it fills does; since section 32
+ * the figure is the call-out fee including the first hour and the rate of
+ * every hour after it.)
  *
- * An emergency call-out costs the fee the customer's **package** sets, which
- * covers the first hour; see `SOS_EXTRA_HOUR_RATE` for the rest. The fee
- * therefore lives on the plan
+ * An emergency call costs the rate of the site's contract terms, or when they
+ * set none, of the customer's **package**. The plan's rate therefore lives on
+ * the plan
  * (`site_plans.sos_hourly_rate`, snapshotted from `plan_templates`), where it
  * is versioned alongside every other term, and not here.
  *
