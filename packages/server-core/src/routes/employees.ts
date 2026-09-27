@@ -212,6 +212,18 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
           previousValue: { role: employee.role },
           newValue: { role: body.role },
         });
+
+        /*
+         * Immediate, not from the next request (owner decision, night round
+         * 2026-09-28; release gates item 6 left this open). A role change
+         * otherwise took effect only when the person's token was next
+         * refreshed, so a session already open kept working — under the
+         * permissions of a role that no longer applies — for up to its
+         * lifetime. Ending every session here is the same mechanism a
+         * disablement uses just below, and forces a fresh sign-in that picks
+         * up the new role at once.
+         */
+        await revokeAllSessions(tx, employee.auth_user_id);
       }
 
       if (body.status != null && body.status !== employee.status) {

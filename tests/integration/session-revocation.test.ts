@@ -380,9 +380,21 @@ describe('disabling an account', () => {
 });
 
 describe('a role change', () => {
-  it('holds the previously issued token to the new role on its very next request', async () => {
-    const officeBrowser = await signedInDevice(officeStaff.authUserId);
-    expect((await api.get('/employees', { as: officeBrowser.token })).status).toBe(200);
+  it('ends every session at once, not merely the reach of the next request (owner decision, 2026-09-28)', async () => {
+    /*
+     * Before this decision, a role change took effect on the next request
+     * without ending the session itself: the token still worked, just under
+     * the new (or no longer held) permissions, until it next expired or was
+     * refreshed — up to its full lifetime on a still-open app. The owner's
+     * decision, release gates item 6, is that a role change disconnects
+     * immediately, exactly like a disablement: every session ends at once,
+     * and the person must sign in again to continue at all — under the new
+     * role from that first request.
+     */
+    const phone = await signedInDevice(officeStaff.authUserId);
+    const browser = await signedInDevice(officeStaff.authUserId);
+    expectUnexpired(phone);
+    expect((await api.get('/employees', { as: phone.token })).status).toBe(200);
 
     const changed = await api.patch(
       `/employees/${officeStaff.employeeId}`,
@@ -391,13 +403,34 @@ describe('a role change', () => {
     );
     expect(changed.status).toBe(200);
 
-    // The token carries no role — only who is calling — so the role is read
-    // again on every request and the old one's reach ends immediately.
-    const refused = await api.get('/employees', { as: officeBrowser.token });
-    expect(refused.status).toBe(403);
-    expect(errorCode(refused)).toBe('ROLE_NOT_PERMITTED');
-    const now = expectData<{ actor_type: string; role: string }>(await me(officeBrowser.token));
+    expectUnexpired(phone);
+    const refused = await me(phone.token);
+    expect(refused.status).toBe(401);
+    expect(errorCode(refused)).toBe('UNAUTHENTICATED');
+    expect((await me(browser.token)).status).toBe(401);
+
+    const { rows } = await pool.query(`select 1 from auth.sessions where user_id = $1`, [
+      officeStaff.authUserId,
+    ]);
+    expect(rows).toHaveLength(0);
+
+    // Signing in again is what gets them back, already under the new role.
+    const fresh = await signedInDevice(officeStaff.authUserId);
+    const now = expectData<{ role: string }>(await me(fresh.token));
     expect(now.role).toBe('technician');
+  });
+
+  it('does not revoke a session when the request changes nothing about the role', async () => {
+    const browser = await signedInDevice(officeStaff.authUserId);
+
+    const unchanged = await api.patch(
+      `/employees/${officeStaff.employeeId}`,
+      { role: 'office_staff' },
+      { as: ownerAdmin.authUserId },
+    );
+    expect(unchanged.status).toBe(200);
+
+    expect((await me(browser.token)).status).toBe(200);
   });
 });
 
