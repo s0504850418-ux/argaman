@@ -32,14 +32,18 @@ interface Template {
   is_active: boolean;
 }
 
+interface SitePlanVersionRead {
+  based_on_template_id: string | null;
+  visits_per_month: number;
+  hours_per_visit: string;
+  monthly_price: string;
+  sos_hourly_rate: string | null;
+}
+
 interface SitePlanRead {
-  current: {
-    based_on_template_id: string | null;
-    visits_per_month: number;
-    hours_per_visit: string;
-    monthly_price: string;
-    sos_hourly_rate: string | null;
-  } | null;
+  current: SitePlanVersionRead | null;
+  /** The next version to take effect, when one is scheduled (the version-in-effect rule). */
+  upcoming: SitePlanVersionRead | null;
 }
 
 const WEEKLY = {
@@ -195,7 +199,10 @@ describe('editing a package', () => {
     const plan = expectData<SitePlanRead>(
       await api.get(`/sites/${siteId}/plan`, { as: owner.authUserId }),
     );
-    expect(plan.current).toMatchObject({
+    // The version starts in 40 days, so it is the upcoming one, not the one in
+    // effect today (valid_from <= today < valid_to); what matters here is that
+    // it kept its own terms when the package changed.
+    expect(plan.upcoming).toMatchObject({
       based_on_template_id: id,
       monthly_price: '2400.00',
       sos_hourly_rate: '250.00',
