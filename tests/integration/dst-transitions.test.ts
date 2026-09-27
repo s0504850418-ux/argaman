@@ -23,11 +23,11 @@ import {
  * The pure half is `tests/unit/dst-transitions.test.ts`. This half is what
  * only a database can get wrong: a date boundary drawn in SQL. Staging's
  * sessions run in UTC (`show timezone` is `UTC`, and pg_cron's timezone is
- * GMT — read 2026-09-27), while the embedded test server takes this machine's
- * timezone, which is Jerusalem. A query that leans on the session's timezone
- * therefore passes here and is wrong on Staging, between 00:00 and 03:00
- * Israel time. So every request in this file runs through a pool whose
- * sessions are pinned to UTC, the way the deployed function's are.
+ * GMT — read 2026-09-27), while a local test server may default to the
+ * machine's own timezone. A query that leans on the session's timezone can
+ * then pass here and be wrong on Staging, between 00:00 and 03:00 Israel
+ * time. So every request in this file runs through a pool whose sessions are
+ * pinned to UTC, the way Staging's are.
  *
  *   * Fall back: 2026-10-25 02:00 summer time becomes 01:00 winter time
  *     (the instant 2026-10-24T23:00:00Z); 01:00-01:59 happens twice.
