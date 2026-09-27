@@ -208,15 +208,21 @@ export class SyncEngine {
 
       try {
         const outcome = await this.send(item);
-        await this.store.removeChange(item.id);
-        if (outcome.replayed) report.alreadyApplied += 1;
-        else report.applied += 1;
 
         // §4.4. Later changes for this entity were made on top of this one, so
         // their base moves to the version this call produced. Without it every
         // second change in a sequence would conflict with the device's own
         // first.
+        //
+        // Before this change leaves the queue, not after: an app killed between
+        // the two writes then relaunches with this change still queued, which
+        // replays harmlessly under its idempotency key. The other order left the
+        // next change on the old base with nothing to move it, and it came back
+        // as a conflict with the technician's own work (§7, app closed mid-sync).
         await this.rebase(items, item, outcome.version);
+        await this.store.removeChange(item.id);
+        if (outcome.replayed) report.alreadyApplied += 1;
+        else report.applied += 1;
       } catch (thrown: unknown) {
         const stop = await this.handleFailure(item, thrown, now, report);
         blocked.add(key);
