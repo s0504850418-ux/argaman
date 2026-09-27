@@ -132,6 +132,9 @@ describe('every list is bounded', () => {
      */
     const ANSWERS_WITH_ONE_OBJECT = new Set([
       '/me',
+      // The caller's own second-factor status (Doc 2 §19.2): counts and at
+      // most a handful of factors, never a list that grows with the business.
+      '/me/mfa',
       '/financial-dashboard',
       '/expenses/totals',
       // Aggregate counts, not a list. Its size is the number of pipeline

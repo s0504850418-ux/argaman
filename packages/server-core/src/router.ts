@@ -1,5 +1,10 @@
 import { API_ERROR_CODES } from '@argaman/shared-types';
-import type { RequestContext, ResponseMeta } from '@argaman/shared-types';
+import type {
+  AuthAssuranceLevel,
+  MfaRole,
+  RequestContext,
+  ResponseMeta,
+} from '@argaman/shared-types';
 import { type z } from 'zod';
 
 import type { Database } from './database.ts';
@@ -8,6 +13,7 @@ import { ApiError } from './errors.ts';
 import { redact, success, toErrorResponse } from './http.ts';
 import type { IdentityPort } from './identity.ts';
 import { withIdempotency } from './idempotency.ts';
+import type { MfaRouteAccess } from './mfa.ts';
 import { RateLimitedError, consumeRateLimit, policyFor, subjectOf } from './rate-limit.ts';
 import type { VerifiedCaller } from './session.ts';
 import type { StoragePort } from './storage.ts';
@@ -98,6 +104,8 @@ export interface RouteDefinition<TBody = unknown, TQuery = unknown> {
    * Set on anything that creates a financial or business-critical record.
    */
   idempotent?: boolean;
+  /** How the route stands toward the second-factor rule (mfa.ts). Absent is the ordinary rule. */
+  mfa?: MfaRouteAccess;
   handle: (args: HandlerArguments<TBody, TQuery>) => Promise<RouteResponse>;
 }
 
@@ -113,6 +121,15 @@ export interface RouterOptions {
    * next call rather than when its token expires.
    */
   authenticate: (headers: Headers) => Promise<VerifiedCaller | null>;
+  /**
+   * The assurance level of the token `authenticate` has just verified (`aal`
+   * claim; mfa.ts). Called only after it succeeded, on the same headers.
+   * Absent, every request is `aal1` — which fails closed: an owner with a
+   * factor is asked for it rather than let through.
+   */
+  assurance?: (headers: Headers) => Promise<AuthAssuranceLevel>;
+  /** Roles this deployment requires to enrol a second factor (`mfaRequiredRolesFor`). */
+  mfaRequiredRoles?: readonly MfaRole[];
   newRequestId: () => string;
   /** Structured logging sink. Never receives a raw body for an auth endpoint. */
   log?: (entry: Record<string, unknown>) => void;
@@ -187,6 +204,11 @@ export class Router {
         requestId,
         idempotencyKey: idempotencyKey === '' ? null : idempotencyKey,
         ...(this.options.now ? { now: this.options.now() } : {}),
+        mfa: {
+          assurance: (await this.options.assurance?.(request.headers)) ?? 'aal1',
+          requiredRoles: this.options.mfaRequiredRoles ?? [],
+          access: definition.mfa,
+        },
       });
 
       /*

@@ -254,6 +254,11 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'offline_work.resolved': 'טיפול בעבודה שלא סונכרנה',
   'customer_user.invited': 'הזמנת משתמש לקוח',
   'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
+  'mfa.recovery_codes_generated': 'הונפקו קודי שחזור לאימות הדו-שלבי',
+  'mfa.recovery_code_used': 'שימוש בקוד שחזור — האימות הדו-שלבי הוסר',
+  'mfa.recovery_code_rejected': 'ניסיון כושל בקוד שחזור',
+  'mfa.factor_removed': 'הסרת אימות דו-שלבי',
+  'mfa.reset': 'איפוס אימות דו-שלבי לעובד',
   'sos.assigned': 'שיוך טכנאי לקריאת חירום',
   'sos.departed': 'רישום יציאת טכנאי מקריאת חירום',
   'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
@@ -317,6 +322,9 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   INVALID_STATUS_TRANSITION: 'לא ניתן לבצע את המעבר הזה.',
   MISSING_IDEMPOTENCY_KEY: 'הבקשה נשלחה ללא מפתח ייחודיות.',
   INTERNAL_ERROR: 'אירעה שגיאה. נסו שוב.',
+  // The second factor (Doc 2 §19.2): a session that has not answered it yet.
+  MFA_REQUIRED: 'נדרש קוד אימות מאפליקציית האימות. היכנסו שוב למערכת.',
+  MFA_ENROLLMENT_REQUIRED: 'יש להגדיר אימות דו-שלבי לחשבון לפני שממשיכים.',
   IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD: 'הבקשה נשלחה שוב עם תוכן שונה. רעננו ונסו שוב.',
 
   // Business refusals a person will actually meet. Each one is a rule

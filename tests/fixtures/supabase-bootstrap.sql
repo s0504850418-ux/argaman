@@ -161,6 +161,34 @@ create table if not exists auth.sessions (
 
 create index if not exists sessions_user_id_idx on auth.sessions (user_id);
 
+-- Supabase Auth's second factors (Doc 2 §19.2). The server reads this table to
+-- decide whether a management session at aal1 must answer a factor
+-- (packages/server-core/src/mfa.ts). Modelled with Supabase's own enum types
+-- and values, as seen on Staging on 2026-09-27, and with the non-credential
+-- columns only: the application never selects `secret`, so a fixture that
+-- has none cannot hide a query that would.
+do $$
+begin
+  if to_regtype('auth.factor_type') is null then
+    create type auth.factor_type as enum ('totp', 'webauthn', 'phone', 'recovery_code');
+  end if;
+  if to_regtype('auth.factor_status') is null then
+    create type auth.factor_status as enum ('unverified', 'verified');
+  end if;
+end
+$$;
+
+create table if not exists auth.mfa_factors (
+  id uuid primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  friendly_name text,
+  factor_type auth.factor_type not null,
+  status auth.factor_status not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists mfa_factors_user_id_idx on auth.mfa_factors (user_id);
+
 -- ---------------------------------------------------------------------------
 -- Claim helpers, matching Supabase's definitions.
 --

@@ -6,10 +6,13 @@ import {
   JOB_NAMES,
   Router,
   allRoutes,
+  assuranceFromAccessToken,
+  bearerTokenOf,
   corsHeadersFor,
   dispatchNotifications,
   expoPushAdapter,
   inAppAdapter,
+  mfaRequiredRolesFor,
   parseAllowedOrigins,
   rollVisitWindow,
   runMaintenance,
@@ -257,6 +260,43 @@ async function authenticate(headers: Headers): Promise<VerifiedCaller | null> {
 }
 
 /**
+ * The second factor's level, from the token `authenticate` has just had
+ * verified (Doc 2 §19.2; packages/server-core/src/mfa.ts).
+ *
+ * The router calls this only after `authenticate` succeeded on the same
+ * headers, so the token it decodes is one Supabase Auth has accepted this
+ * request; the `aal` claim is as trustworthy as the user id beside it.
+ * Anything unreadable is `aal1`, which asks for the factor rather than
+ * skipping it.
+ */
+function assurance(headers: Headers): Promise<'aal1' | 'aal2'> {
+  const token = bearerTokenOf(headers);
+  return Promise.resolve(token === null ? 'aal1' : assuranceFromAccessToken(token));
+}
+
+/**
+ * Which roles must enrol a second factor here: `ARGAMAN_MFA_REQUIRED_ROLES`,
+ * or by default management in production and nobody elsewhere. An owner who
+ * has enrolled is held to the factor in every environment; this only decides
+ * whether having none is allowed. Said once at start-up, with any entry that
+ * is not an MFA role named rather than silently ignored.
+ */
+const MFA_REQUIRED = mfaRequiredRolesFor({
+  environment: Deno.env.get('ARGAMAN_ENV'),
+  configured: Deno.env.get('ARGAMAN_MFA_REQUIRED_ROLES'),
+});
+console.log(
+  JSON.stringify({
+    level: MFA_REQUIRED.ignored.length > 0 ? 'error' : 'info',
+    at: 'startup',
+    message: 'second-factor enrolment policy',
+    mfa_required_roles: MFA_REQUIRED.roles,
+    source: MFA_REQUIRED.source,
+    ...(MFA_REQUIRED.ignored.length > 0 ? { ignored_entries: MFA_REQUIRED.ignored } : {}),
+  }),
+);
+
+/**
  * Error reporting, when this environment has somewhere to report to.
  *
  * The DSN is a credential and lives in the project's own secrets, per
@@ -315,6 +355,8 @@ const router = new Router({
   storage,
   identity,
   authenticate,
+  assurance,
+  mfaRequiredRoles: MFA_REQUIRED.roles,
   newRequestId: () => crypto.randomUUID(),
   log: (entry) => {
     // Structured, single-line, and already redacted by the router. Supabase

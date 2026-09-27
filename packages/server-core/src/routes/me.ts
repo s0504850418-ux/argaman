@@ -37,8 +37,19 @@ interface CustomerRow {
 export const getMeRoute: RouteDefinition<never, never> = {
   method: 'GET',
   pattern: '/me',
+  // Reachable before the second factor is answered or enrolled: who is
+  // signed in, and what they must do next, is how a client knows to ask for
+  // the code (routes/mfa.ts). It reveals nothing the person does not know.
+  mfa: 'challenge',
   handle: async ({ context, database, meta }) => {
     const { actor, tenant } = context;
+    // Additive (API_CONTRACTS.md §7): the second-factor step the server
+    // resolved for this request (mfa.ts). `applies` is false for every role
+    // but management.
+    const mfa = {
+      applies: context.mfa?.applies ?? false,
+      step: context.mfa?.step ?? ('none' as const),
+    };
 
     if (actor.kind === 'employee') {
       return {
@@ -59,6 +70,7 @@ export const getMeRoute: RouteDefinition<never, never> = {
             site_ids: tenant.siteIds,
             // The "הצג נתוני הדגמה" switch (DECISIONS.md section 42).
             show_demo_data: context.showDemoData !== false,
+            mfa,
           },
           meta,
         ),
@@ -82,6 +94,7 @@ export const getMeRoute: RouteDefinition<never, never> = {
           customer_name: rows[0]?.customer_name ?? null,
           all_sites: tenant.allSites,
           site_ids: tenant.siteIds,
+          mfa,
         },
         meta,
       ),

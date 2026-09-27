@@ -12,6 +12,15 @@ export const API_ERROR_CODES = {
   SESSION_EXPIRED: 'SESSION_EXPIRED',
   ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
 
+  // --- second factor (Doc 2 §19.2) -----------------------------------------
+  /**
+   * The session is at the first assurance level and the account has a second
+   * factor whose code has not been answered yet.
+   */
+  MFA_REQUIRED: 'MFA_REQUIRED',
+  /** The role must enrol a second factor before it may do anything else. */
+  MFA_ENROLLMENT_REQUIRED: 'MFA_ENROLLMENT_REQUIRED',
+
   // --- authorization -------------------------------------------------------
   FORBIDDEN: 'FORBIDDEN',
   CROSS_TENANT_ACCESS_DENIED: 'CROSS_TENANT_ACCESS_DENIED',
@@ -91,6 +100,9 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   INVALID_CREDENTIALS: 401,
   SESSION_EXPIRED: 401,
   ACCOUNT_DISABLED: 403,
+
+  MFA_REQUIRED: 403,
+  MFA_ENROLLMENT_REQUIRED: 403,
 
   FORBIDDEN: 403,
   CROSS_TENANT_ACCESS_DENIED: 403,

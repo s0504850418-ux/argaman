@@ -65,6 +65,16 @@ export const AUDIT_ACTIONS = {
   OFFLINE_WORK_RESOLVED: 'offline_work.resolved',
   CUSTOMER_USER_INVITED: 'customer_user.invited',
   PASSWORD_RESET_SENT: 'identity.password_reset_sent',
+  /** A new set of one-time recovery codes for the second factor; the old set is void (Doc 2 §19.2). */
+  MFA_RECOVERY_CODES_GENERATED: 'mfa.recovery_codes_generated',
+  /** A recovery code accepted: used up, and the account's factors removed. */
+  MFA_RECOVERY_CODE_USED: 'mfa.recovery_code_used',
+  /** A recovery code refused. Written even though the request fails. */
+  MFA_RECOVERY_CODE_REJECTED: 'mfa.recovery_code_rejected',
+  /** A person removing their own second factor. */
+  MFA_FACTOR_REMOVED: 'mfa.factor_removed',
+  /** Management resetting somebody's second factor, for a person locked out. */
+  MFA_RESET: 'mfa.reset',
   SOS_ASSIGNED: 'sos.assigned',
   SOS_DEPARTED: 'sos.departed',
   SOS_BILLING_DECIDED: 'sos.billing_decided',

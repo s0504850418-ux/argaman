@@ -31,11 +31,30 @@
  *     `session_not_found` once the token's session has ended and a 403
  *     `user_banned` for a banned user (`requireAuthentication` /
  *     `maybeLoadUserOrSession`, v2.197.0). This is the call the web proxy and
- *     the Edge Function make on every request.
+ *     the Edge Function make on every request. The user object carries its
+ *     `factors`, which is what supabase-js lists factors and computes the next
+ *     level from. A password sign-in opens a session at `aal1` whatever
+ *     factors the account holds.
+ *   * The second factor (Doc 2 §19.2), TOTP only, as Supabase Auth documents
+ *     it: `POST /factors` enrols an unverified factor and returns its secret,
+ *     `otpauth://` URI and QR code once; `POST /factors/:id/challenge` opens a
+ *     five-minute challenge; `POST /factors/:id/verify` checks the code with
+ *     RFC 6238 (one step of drift either way), marks the factor verified and
+ *     answers with the same session raised to `aal2` — the access token's
+ *     `aal` and `amr` claims say so, and a refresh keeps it;
+ *     `DELETE /factors/:id` unenrols, refusing a verified factor from an `aal1`
+ *     session (`insufficient_aal`). A wrong code is `mfa_verification_failed`,
+ *     a used or stale challenge `mfa_challenge_expired`.
+ *   * The admin half, with the service role key: `GET` and `DELETE
+ *     /admin/users/:id/factors[/:factorId]`, what the Edge Function's identity
+ *     adapter calls to remove a factor.
  *
  * Session ids are uuids, as Supabase's are, so a test can copy the live ones
  * into a real `auth.sessions` table (`sessionRows`) and let the API's own
- * session check read them.
+ * session check read them. Factors can be mirrored into a database through a
+ * `FactorSink`, the way Supabase Auth keeps them in `auth.mfa_factors` beside
+ * the application's own tables, so a test can run the API's gate against what
+ * this server did.
  *
  * What it is not: the real server. Everything a test proves with it is what
  * *our code and supabase-js* do given those documented answers. Whether the
@@ -48,7 +67,7 @@
  * 503 instead, the auth server's own retryable failure.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import { createClient } from '@supabase/supabase-js';
 
@@ -60,6 +79,8 @@ import {
 } from '../../packages/mobile-core/src/auth-restore.ts';
 import type { KeyValueStore } from '../../packages/mobile-core/src/chunked-storage.ts';
 
+import { base32Encode, verifyTotp } from './totp.ts';
+
 export interface FakeUser {
   id: string;
   email: string;
@@ -70,6 +91,29 @@ interface ServerSession {
   userId: string;
   refreshToken: string;
   revoked: boolean;
+  /** The authenticator assurance level: `aal2` once a factor was verified in this session. */
+  aal: 'aal1' | 'aal2';
+}
+
+/** A second factor as the fake holds it. The secret stays inside the fake, as it stays in Supabase. */
+export interface FakeFactor {
+  id: string;
+  userId: string;
+  friendlyName: string;
+  factorType: 'totp';
+  status: 'unverified' | 'verified';
+  secret: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Where factor changes are mirrored — a test database's `auth.mfa_factors`,
+ * as Supabase Auth writes them. Never given the secret.
+ */
+export interface FactorSink {
+  save: (factor: Omit<FakeFactor, 'secret'>) => Promise<void>;
+  remove: (factorId: string) => Promise<void>;
 }
 
 export interface StoredSessionJson {
@@ -89,6 +133,8 @@ export interface RecordedRequest {
 
 export const FAKE_SUPABASE_URL = 'https://argaman-test.supabase.co';
 export const FAKE_ANON_KEY = 'anon-key-for-tests-only';
+/** What the admin endpoints accept as the service role key. Not a real key of anything. */
+export const FAKE_SERVICE_ROLE_KEY = 'service-role-key-for-tests-only';
 export const FAKE_STORAGE_KEY = authStorageKeyFor(FAKE_SUPABASE_URL);
 
 type ClientOptions = NonNullable<Parameters<typeof createClient>[2]>;
@@ -135,12 +181,33 @@ function base64url(value: string): string {
   return Buffer.from(value, 'utf8').toString('base64url');
 }
 
-function jwtFor(userId: string, sessionId: string, exp: number): string {
+function jwtFor(userId: string, sessionId: string, exp: number, aal: 'aal1' | 'aal2'): string {
   const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const now = Math.floor(Date.now() / 1000);
+  const amr =
+    aal === 'aal2'
+      ? [
+          { method: 'totp', timestamp: now },
+          { method: 'password', timestamp: now },
+        ]
+      : [{ method: 'password', timestamp: now }];
   const payload = base64url(
-    JSON.stringify({ sub: userId, session_id: sessionId, exp, role: 'authenticated' }),
+    JSON.stringify({ sub: userId, session_id: sessionId, exp, role: 'authenticated', aal, amr }),
   );
   return `${header}.${payload}.unsigned`;
+}
+
+/**
+ * A plain supabase-js client over the fake — what the web application's
+ * server or a script holds: no storage, no refresh ticker. With the service
+ * role key it is the Edge Function's admin client.
+ */
+export function plainSupabaseClient(server: FakeGoTrue, key: string = FAKE_ANON_KEY) {
+  return createClient(FAKE_SUPABASE_URL, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: server.fetch },
+    realtime: { transport: UNUSED_REALTIME_TRANSPORT },
+  });
 }
 
 function sessionIdFromJwt(jwt: string): string | null {
@@ -191,6 +258,21 @@ export class FakeGoTrue {
   /** Every reset request, as the mail server would have seen it. */
   readonly recoveries: { email: string; redirectTo: string | null; authCode: string | null }[] = [];
   private counter = 0;
+  private readonly factors = new Map<string, FakeFactor>();
+  private readonly challenges = new Map<
+    string,
+    { factorId: string; expiresAt: number; used: boolean }
+  >();
+  private readonly factorSink: FactorSink | null;
+
+  constructor(options: { factorSink?: FactorSink } = {}) {
+    this.factorSink = options.factorSink ?? null;
+  }
+
+  /** The factors an account holds, secrets included — what the phone's authenticator app knows. */
+  factorsOf(userId: string): FakeFactor[] {
+    return [...this.factors.values()].filter((factor) => factor.userId === userId);
+  }
 
   /** An account that exists, with a password (or none yet, as after an invitation). */
   registerUser(user: FakeUser, password: string | null = null): void {
@@ -259,7 +341,10 @@ export class FakeGoTrue {
     );
   }
 
-  readonly fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  readonly fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> =>
+    this.handle(input, init);
+
+  private async handle(input: string | URL | Request, init?: RequestInit): Promise<Response> {
     const url = new URL(
       typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
     );
@@ -281,6 +366,37 @@ export class FakeGoTrue {
     const raw = typeof init?.body === 'string' ? init.body : '{}';
     const bearer = new Headers(init?.headers).get('Authorization') ?? '';
     const jwt = bearer.replace(/^Bearer\s+/i, '');
+
+    const factorPath = /^\/auth\/v1\/factors\/([^/]+)(\/challenge|\/verify)?$/.exec(url.pathname);
+    const adminFactorPath = /^\/auth\/v1\/admin\/users\/([^/]+)\/factors(?:\/([^/]+))?$/.exec(
+      url.pathname,
+    );
+
+    if (adminFactorPath !== null) {
+      if (jwt !== FAKE_SERVICE_ROLE_KEY) {
+        return json(403, { code: 'not_admin', msg: 'User not allowed' });
+      }
+      return this.adminFactors(method, adminFactorPath[1]!, adminFactorPath[2] ?? null);
+    }
+
+    if (method === 'POST' && url.pathname === '/auth/v1/factors') {
+      const body = JSON.parse(raw) as {
+        factor_type?: string;
+        friendly_name?: string;
+        issuer?: string;
+      };
+      return this.enroll(jwt, body);
+    }
+    if (factorPath !== null && method === 'POST' && factorPath[2] === '/challenge') {
+      return this.challenge(jwt, factorPath[1]!);
+    }
+    if (factorPath !== null && method === 'POST' && factorPath[2] === '/verify') {
+      const body = JSON.parse(raw) as { challenge_id?: string; code?: string };
+      return this.verifyFactor(jwt, factorPath[1]!, body.challenge_id ?? '', body.code ?? '');
+    }
+    if (factorPath !== null && method === 'DELETE' && factorPath[2] === undefined) {
+      return this.unenroll(jwt, factorPath[1]!);
+    }
 
     if (method === 'POST' && url.pathname === '/auth/v1/token') {
       if (url.searchParams.get('grant_type') === 'password') {
@@ -325,7 +441,158 @@ export class FakeGoTrue {
     }
 
     return Promise.resolve(json(404, { msg: `not modelled: ${method} ${url.pathname}` }));
-  };
+  }
+
+  // ------------------------------------------------------------------------
+  // The second factor
+  // ------------------------------------------------------------------------
+
+  private liveSession(jwt: string): ServerSession | null {
+    const sessionId = sessionIdFromJwt(jwt);
+    const session = sessionId === null ? undefined : this.sessions.get(sessionId);
+    return session === undefined || session.revoked ? null : session;
+  }
+
+  private async enroll(
+    jwt: string,
+    body: { factor_type?: string; friendly_name?: string; issuer?: string },
+  ): Promise<Response> {
+    const session = this.liveSession(jwt);
+    if (session === null) return json(401, { code: 'session_not_found', msg: 'Session not found' });
+    if (body.factor_type !== 'totp') {
+      return json(422, { code: 'mfa_factor_type_not_supported', msg: 'Only TOTP is modelled' });
+    }
+    const friendlyName = body.friendly_name ?? '';
+    if (
+      friendlyName !== '' &&
+      this.factorsOf(session.userId).some((factor) => factor.friendlyName === friendlyName)
+    ) {
+      return json(422, {
+        code: 'mfa_factor_name_conflict',
+        msg: `A factor with the friendly name "${friendlyName}" for this user already exists`,
+      });
+    }
+
+    const user = this.users.get(session.userId)!;
+    const secret = base32Encode(randomBytes(20));
+    const now = new Date().toISOString();
+    const factor: FakeFactor = {
+      id: randomUUID(),
+      userId: session.userId,
+      friendlyName,
+      factorType: 'totp',
+      status: 'unverified',
+      secret,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.factors.set(factor.id, factor);
+    await this.factorSink?.save(withoutSecret(factor));
+
+    const issuer = body.issuer ?? 'argaman-test';
+    const uri =
+      `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(user.email)}` +
+      `?secret=${secret}&issuer=${encodeURIComponent(issuer)}`;
+    return json(200, {
+      id: factor.id,
+      type: 'totp',
+      friendly_name: friendlyName,
+      // Supabase answers with the SVG markup; supabase-js turns it into a data URL.
+      totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg"></svg>', secret, uri },
+    });
+  }
+
+  private challenge(jwt: string, factorId: string): Response {
+    const session = this.liveSession(jwt);
+    if (session === null) return json(401, { code: 'session_not_found', msg: 'Session not found' });
+    const factor = this.factors.get(factorId);
+    if (factor?.userId !== session.userId) {
+      return json(404, { code: 'mfa_factor_not_found', msg: 'Factor not found' });
+    }
+    const id = randomUUID();
+    const expiresAt = Math.floor(Date.now() / 1000) + 300;
+    this.challenges.set(id, { factorId, expiresAt, used: false });
+    return json(200, { id, type: 'totp', expires_at: expiresAt });
+  }
+
+  private async verifyFactor(
+    jwt: string,
+    factorId: string,
+    challengeId: string,
+    code: string,
+  ): Promise<Response> {
+    const session = this.liveSession(jwt);
+    if (session === null) return json(401, { code: 'session_not_found', msg: 'Session not found' });
+    const factor = this.factors.get(factorId);
+    if (factor?.userId !== session.userId) {
+      return json(404, { code: 'mfa_factor_not_found', msg: 'Factor not found' });
+    }
+    const challenge = this.challenges.get(challengeId);
+    if (
+      challenge === undefined ||
+      challenge.used ||
+      challenge.factorId !== factorId ||
+      challenge.expiresAt < Math.floor(Date.now() / 1000)
+    ) {
+      return json(422, {
+        code: 'mfa_challenge_expired',
+        msg: 'MFA challenge has expired, verify against another challenge or create a new challenge.',
+      });
+    }
+    if (!verifyTotp(factor.secret, code)) {
+      return json(422, { code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' });
+    }
+
+    challenge.used = true;
+    if (factor.status !== 'verified') {
+      factor.status = 'verified';
+      factor.updatedAt = new Date().toISOString();
+      await this.factorSink?.save(withoutSecret(factor));
+    }
+    // The same session, at the second level, with a rotated refresh token.
+    session.aal = 'aal2';
+    this.counter += 1;
+    session.refreshToken = `refresh-${String(this.counter)}-${session.userId}`;
+    return json(200, this.sessionJson(session, 3600));
+  }
+
+  private async unenroll(jwt: string, factorId: string): Promise<Response> {
+    const session = this.liveSession(jwt);
+    if (session === null) return json(401, { code: 'session_not_found', msg: 'Session not found' });
+    const factor = this.factors.get(factorId);
+    if (factor?.userId !== session.userId) {
+      return json(404, { code: 'mfa_factor_not_found', msg: 'Factor not found' });
+    }
+    if (factor.status === 'verified' && session.aal !== 'aal2') {
+      return json(403, {
+        code: 'insufficient_aal',
+        msg: 'AAL2 required to unenroll verified factor',
+      });
+    }
+    this.factors.delete(factorId);
+    await this.factorSink?.remove(factorId);
+    return json(200, { id: factorId });
+  }
+
+  private async adminFactors(
+    method: string,
+    userId: string,
+    factorId: string | null,
+  ): Promise<Response> {
+    if (method === 'GET' && factorId === null) {
+      return json(200, this.factorsOf(userId).map(factorJson));
+    }
+    if (method === 'DELETE' && factorId !== null) {
+      const factor = this.factors.get(factorId);
+      if (factor?.userId !== userId) {
+        return json(404, { code: 'mfa_factor_not_found', msg: 'Factor not found' });
+      }
+      this.factors.delete(factorId);
+      await this.factorSink?.remove(factorId);
+      return json(200, factorJson(factor));
+    }
+    return json(404, { msg: `not modelled: ${method} admin factors` });
+  }
 
   private openSession(userId: string): ServerSession {
     this.counter += 1;
@@ -334,6 +601,7 @@ export class FakeGoTrue {
       userId,
       refreshToken: `refresh-${String(this.counter)}-${userId}`,
       revoked: false,
+      aal: 'aal1',
     };
     this.sessions.set(session.id, session);
     return session;
@@ -364,6 +632,10 @@ export class FakeGoTrue {
         msg: 'Invalid login credentials',
       });
     }
+    if (this.bannedUsers.has(user.id)) {
+      return json(400, { code: 400, error_code: 'user_banned', msg: 'User is banned' });
+    }
+    // A password alone is the first level, whatever factors the account has.
     return json(200, this.sessionJson(this.openSession(user.id), 3600));
   }
 
@@ -499,24 +771,48 @@ export class FakeGoTrue {
     return new Response(null, { status: 204 });
   }
 
+  private userJson(userId: string): Record<string, unknown> {
+    const user = this.users.get(userId)!;
+    const factors = this.factorsOf(userId);
+    return {
+      id: user.id,
+      aud: 'authenticated',
+      role: 'authenticated',
+      email: user.email,
+      app_metadata: {},
+      user_metadata: {},
+      created_at: '2026-09-01T00:00:00Z',
+      // Supabase omits the key for an account with no factor.
+      ...(factors.length > 0 ? { factors: factors.map(factorJson) } : {}),
+    };
+  }
+
   private sessionJson(session: ServerSession, expiresInSeconds: number): StoredSessionJson {
-    const user = this.users.get(session.userId)!;
     const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
     return {
-      access_token: jwtFor(session.userId, session.id, expiresAt),
+      access_token: jwtFor(session.userId, session.id, expiresAt, session.aal),
       token_type: 'bearer',
       expires_in: expiresInSeconds,
       expires_at: expiresAt,
       refresh_token: session.refreshToken,
-      user: {
-        id: user.id,
-        aud: 'authenticated',
-        role: 'authenticated',
-        email: user.email,
-        app_metadata: {},
-        user_metadata: {},
-        created_at: '2026-09-01T00:00:00Z',
-      },
+      user: this.userJson(session.userId),
     };
   }
+}
+
+function withoutSecret(factor: FakeFactor): Omit<FakeFactor, 'secret'> {
+  const { secret: _secret, ...rest } = factor;
+  return rest;
+}
+
+/** A factor as Supabase Auth's JSON has it: never the secret. */
+function factorJson(factor: FakeFactor): Record<string, unknown> {
+  return {
+    id: factor.id,
+    friendly_name: factor.friendlyName,
+    factor_type: factor.factorType,
+    status: factor.status,
+    created_at: factor.createdAt,
+    updated_at: factor.updatedAt,
+  };
 }

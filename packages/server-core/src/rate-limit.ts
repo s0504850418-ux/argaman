@@ -171,6 +171,19 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
     windowSeconds: HOUR,
   },
 
+  // --- the second factor (Doc 2 §19.2) ---------------------------------------
+  // Redeeming a recovery code is the one place a guess is worth something: a
+  // code removes the account's factor. Six tries in fifteen minutes is room
+  // for a person mistyping from a sheet of paper and nothing like room for a
+  // search of a 60-bit space. Every refusal inside the allowance is also
+  // audited (routes/mfa.ts).
+  'POST /me/mfa/recovery': { bucket: 'mfa.recovery', limit: 6, windowSeconds: 15 * MINUTE },
+  // Managing the factor itself: new codes, removing a factor, resetting
+  // somebody else's. Rare by nature; each one is audited.
+  'POST /me/mfa/recovery-codes': { bucket: 'mfa.manage', limit: 10, windowSeconds: HOUR },
+  'DELETE /me/mfa/factors/:id': { bucket: 'mfa.manage', limit: 10, windowSeconds: HOUR },
+  'POST /employees/:id/mfa/reset': { bucket: 'mfa.manage', limit: 10, windowSeconds: HOUR },
+
   // --- CRM -------------------------------------------------------------------
   // A lead is a record somebody has to read later, and a conversion creates a
   // customer and a site. Both are idempotent per key, so these are load
