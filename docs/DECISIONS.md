@@ -1247,15 +1247,15 @@ system would have created by itself.
 **Reminders follow the site's window** (§30 as amended): inside it they run on
 the §25 schedule; outside it nothing is sent.
 
-**A note on the late-arrival flag, recorded and not decided here.** The flag
-of `STATE_MACHINES.md` §3 ("from the 4th hour onward") is now measured from
-the commitment start, because the clock it measures is this one. Whether the
-flag should exist at all is the owner's open question: the owner stated on
-2026-09-27 that there is no compensation at all, only that Argaman's manager
-must know of a late arrival, while `PRE_IMPLEMENTATION_CHECKLIST.md` line 33,
-`STATE_MACHINES.md` §3 and the standing rules below still describe a
-compensation recorded as a credit note. Those lines were not updated after the
-owner's decision, and they are left untouched pending the owner's word.
+**The late-arrival flag: no compensation, management is told.** The flag of
+`STATE_MACHINES.md` §3 ("from the 4th hour onward") is measured from the
+commitment start, because the clock it measures is this one. The owner's
+decision: there is no compensation at all for a late arrival; Argaman's
+manager must know of it. The flag (`compensation_due`, which keeps its name)
+is that report, on the call and on its charge; it never reduces the charge and
+never calls for a credit note. The decision had not been written down;
+`PRE_IMPLEMENTATION_CHECKLIST.md` line 33, `STATE_MACHINES.md` §3 and the
+standing rules below record it since 2026-09-27.
 
 ---
 
@@ -1650,8 +1650,8 @@ the freeze defaults · hours do not roll over · both cancellation windows ·
 the twenty-minute overage tolerance · the two-stage overage approval with a
 management review gate · no partial payments, a charge is binary unpaid or paid
 · payment recording restricted to `owner_admin` · preventive checklists ·
-assets deferred · SOS late-arrival compensation recorded as a credit note, which
-never reduces the original charge.
+assets deferred · an SOS late arrival earns no compensation: it is flagged so
+that management is told, and the flag never reduces the charge (§38).
 
 Source: `PRE_IMPLEMENTATION_CHECKLIST.md`, `STATE_MACHINES.md`, `ERD.md`, and
 `PRODUCTION_READINESS.md` §2.
