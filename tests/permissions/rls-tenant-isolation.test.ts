@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { Pool, PoolClient } from 'pg';
 
 import { createPool } from '../helpers/database.ts';
+import { sessionClaimFor } from '../helpers/rls.ts';
 import {
   addAfterPhoto,
   assignVisit,
@@ -402,11 +403,23 @@ async function asClient<T>(
   const client = await pool.connect();
   try {
     await client.query('begin');
+    // A signed-in identity holds a live session, as a real token does
+    // (tests/helpers/rls.ts): the attacks below are about the tenant, not
+    // about a signed-out token, which reads nothing anyway.
+    const sessionId =
+      identity.authUserId === null
+        ? null
+        : await sessionClaimFor(client, identity.authUserId, 'live', 'aal1');
     await client.query(`set local role ${identity.role}`);
     await client.query(`select set_config('request.jwt.claims', $1, true)`, [
       identity.authUserId === null
         ? ''
-        : JSON.stringify({ sub: identity.authUserId, role: identity.role }),
+        : JSON.stringify({
+            sub: identity.authUserId,
+            role: identity.role,
+            aal: 'aal1',
+            session_id: sessionId,
+          }),
     ]);
     return await run(client);
   } finally {
@@ -588,7 +601,7 @@ describe('the catalogue', () => {
     expect(rows.map((row) => row.relname)).toEqual([]);
   });
 
-  it('writes no policy for anon or PUBLIC, and no policy that is not a read', async () => {
+  it('writes no policy for anon or PUBLIC, and no permissive policy that is not a read', async () => {
     const { rows } = await pool.query<{
       tablename: string;
       policyname: string;
@@ -596,8 +609,11 @@ describe('the catalogue', () => {
       cmd: string;
     }>(
       `select tablename, policyname, roles::text as roles, cmd from pg_policies
+      -- A restrictive policy only ever narrows (20260927495000's live-session rule
+      -- is one, for all commands); a permissive one other than a read would widen.
         where schemaname = 'public'
-          and (roles && array['anon', 'public']::name[] or cmd <> 'SELECT')`,
+          and (roles && array['anon', 'public']::name[]
+               or (cmd <> 'SELECT' and permissive = 'PERMISSIVE'))`,
     );
     expect(rows).toEqual([]);
   });

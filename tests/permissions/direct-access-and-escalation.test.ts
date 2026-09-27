@@ -10,7 +10,7 @@ import { changedTables, createIsolatedApi } from '../helpers/isolated-api.ts';
 import type { IsolatedApi, IsolatedRequest } from '../helpers/isolated-api.ts';
 import { buildPermissionWorld } from '../helpers/permission-fixture.ts';
 import type { PermissionWorld } from '../helpers/permission-fixture.ts';
-import { asAuthUser } from '../helpers/rls.ts';
+import { asAuthUser, sessionClaimFor } from '../helpers/rls.ts';
 
 /**
  * Direct access and privilege escalation, refused by the server
@@ -740,9 +740,13 @@ describe('a token that says more than the account', () => {
       const client = await pool.connect();
       try {
         await client.query('begin');
+        // With a live session behind the token (tests/helpers/rls.ts): what is
+        // tested is the claims, not a signed-out token, which reads nothing.
+        const sub = typeof claims['sub'] === 'string' ? claims['sub'] : null;
+        const sessionId = sub === null ? null : await sessionClaimFor(client, sub, 'live', 'aal1');
         await client.query('set local role authenticated');
         await client.query(`select set_config('request.jwt.claims', $1, true)`, [
-          JSON.stringify(claims),
+          JSON.stringify({ ...claims, ...(sessionId === null ? {} : { session_id: sessionId }) }),
         ]);
         const { rows } = await client.query<{ id: string }>(
           `select id from public.${table} where id = any($1::uuid[])`,
