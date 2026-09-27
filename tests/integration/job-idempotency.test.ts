@@ -802,6 +802,11 @@ describe('which writes carry a key', () => {
       'POST /device-tokens/revoke': 'stamps revoked_at once; a second call finds it revoked',
       'POST /notifications/:id/read': 'keeps the first read time; a repeat changes nothing',
       'POST /notifications/read': 'marks unread ones read; a repeat finds none unread',
+      // B3 (routes/mfa.ts): a stored replay would keep a second, plain-text
+      // copy of the recovery codes in idempotency_keys.
+      'POST /me/mfa/recovery-codes':
+        'shows ten codes once and voids any earlier set; a stored replay would copy the codes into idempotency_keys in plain text',
+      'POST /me/mfa/recovery': 'spends one recovery code; a repeat finds the code spent',
     };
 
     const unkeyed = allRoutes

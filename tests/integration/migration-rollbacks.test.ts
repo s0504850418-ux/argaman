@@ -380,7 +380,12 @@ describe('the down scripts on a Staging-like database', () => {
 
   it('refuse, changing nothing, where the data would make the rollback unsafe: a test SOS call, an unspent recovery code, two charges on one start', async () => {
     const url = await scratch();
-    const { migrations } = await build(url, { stagingLike: true });
+    // Built up to the sink: past it stands 20260927495000, a forward-fix-only
+    // barrier, and on a database that has it the check reaches nothing.
+    const { migrations } = await build(url, {
+      stagingLike: true,
+      migrations: upTo('20260927490000'),
+    });
     const real = await writeRealBusiness(url);
 
     await withClient(url, async (client) => {
