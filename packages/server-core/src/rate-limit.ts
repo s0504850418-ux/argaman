@@ -126,6 +126,24 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
   'POST /tickets/:id/attachments': { bucket: 'uploads.create', limit: 120, windowSeconds: HOUR },
   'POST /expenses/import': { bucket: 'uploads.import', limit: 20, windowSeconds: HOUR },
   'POST /expenses/import/:id/parse': { bucket: 'uploads.import', limit: 60, windowSeconds: HOUR },
+  /*
+   * The expense import's last two steps (release gates, item 22). Both read
+   * the whole workbook again, and the confirmation writes every row, so they
+   * are limited like the lead import's two steps: an allowance of their own,
+   * apart from the upload's, and a confirmation ceiling above the preview's so
+   * a person who previewed a stubborn file many times can still confirm the
+   * one they finally got right.
+   */
+  'POST /expenses/import/:id/preview': {
+    bucket: 'uploads.import.review',
+    limit: 60,
+    windowSeconds: HOUR,
+  },
+  'POST /expenses/import/:id/confirm': {
+    bucket: 'uploads.import.review',
+    limit: 90,
+    windowSeconds: HOUR,
+  },
 
   // --- reads that are expensive to serve ------------------------------------
   // The one limited read. Search scans four tables per term, and a script
