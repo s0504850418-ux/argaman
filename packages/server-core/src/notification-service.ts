@@ -4,10 +4,13 @@ import {
   leaseUntil,
   planRetry,
 } from '@argaman/business-rules';
+import { NOTIFICATION_CHANNELS } from '@argaman/shared-types';
 import type { BusinessEventType, NotificationChannel } from '@argaman/shared-types';
 
 import type { Database } from './database.ts';
 import { activeDeviceTokensFor } from './device-tokens.ts';
+import { notificationSinkAdapter } from './notifications/sink.ts';
+import type { NotificationDeliveryMode } from './notifications/sink.ts';
 
 /**
  * Sending what the business already decided to send.
@@ -139,12 +142,16 @@ export class NoRegisteredDeviceError extends Error {
 
 export interface DispatchOptions {
   adapters: NotificationAdapters;
+  /** `live` when left out: the behaviour before the switch existed. */
+  mode?: NotificationDeliveryMode;
   now?: Date;
   /** How many deliveries one run claims. */
   batchSize?: number;
 }
 
 export interface DispatchSummary {
+  /** The environment switch this run obeyed. */
+  mode: NotificationDeliveryMode;
   attempted: number;
   sent: number;
   failed: number;
@@ -152,6 +159,8 @@ export interface DispatchSummary {
   exhausted: number;
   /** Claimed but not attempted, because the channel looked to be down. */
   released: number;
+  /** Of `sent`, how many went to the sink rather than to a provider. */
+  sunk: number;
   /** Waiting deliveries on channels this deployment has no adapter for. */
   unconfigured: Partial<Record<NotificationChannel, number>>;
 }
@@ -173,6 +182,8 @@ interface ClaimedRow {
   phone: string | null;
   email: string | null;
   previous_retry_at: Date | null;
+  /** The delivery belongs to a test SOS call: the sink, on every channel. */
+  test_mode: boolean;
 }
 
 /**
@@ -216,18 +227,24 @@ async function sendWithTimeout(
  * `next_retry_at`, which already means "not before this time" — so a claimed
  * row is invisible to every other worker without a status the schema does not
  * have.
+ *
+ * `routable` says whether an ordinary delivery on these channels has
+ * somewhere to go this run. A test call's delivery always does — the sink —
+ * so it is claimed on every channel, including one with no adapter.
  */
 async function claimDue(
   database: Database,
   channels: readonly NotificationChannel[],
   now: Date,
   batchSize: number,
+  routable: boolean,
 ): Promise<ClaimedRow[]> {
   return database.query<ClaimedRow>(
     `with due as (
        select id, next_retry_at
          from public.notification_deliveries
         where channel = any($1::public.notification_channel[])
+          and ($5::boolean or test_mode)
           and ((status = 'pending' and (next_retry_at is null or next_retry_at <= $2::timestamptz))
             or (status = 'failed' and next_retry_at is not null and next_retry_at <= $2::timestamptz))
         order by created_at
@@ -239,7 +256,8 @@ async function claimDue(
           set next_retry_at = $3::timestamptz
         where d.id in (select id from due)
         returning d.id, d.channel, d.business_event_id, d.title, d.body, d.retry_count,
-                  d.recipient_type, d.recipient_employee_id, d.recipient_customer_user_id
+                  d.recipient_type, d.recipient_employee_id, d.recipient_customer_user_id,
+                  d.test_mode
      )
      select c.id, c.channel::text as channel, e.event_type::text as event_type,
             c.title, c.body, c.retry_count, c.recipient_type::text as recipient_type,
@@ -247,14 +265,15 @@ async function claimDue(
             coalesce(emp.full_name, cu.full_name) as full_name,
             coalesce(emp.phone, cu.phone) as phone,
             coalesce(cu.email, au.email) as email,
-            due.next_retry_at as previous_retry_at
+            due.next_retry_at as previous_retry_at,
+            c.test_mode
        from claimed c
        join due on due.id = c.id
        join public.business_events e on e.id = c.business_event_id
        left join public.employees emp on emp.id = c.recipient_employee_id
        left join public.customer_users cu on cu.id = c.recipient_customer_user_id
        left join auth.users au on au.id = emp.auth_user_id`,
-    [channels, now.toISOString(), leaseUntil(now).toISOString(), batchSize],
+    [channels, now.toISOString(), leaseUntil(now).toISOString(), batchSize, routable],
   );
 }
 
@@ -262,10 +281,12 @@ async function countUnconfigured(
   database: Database,
   channels: readonly NotificationChannel[],
 ): Promise<Partial<Record<NotificationChannel, number>>> {
+  // A test call's delivery is never unconfigured: it goes to the sink.
   const rows = await database.query<{ channel: NotificationChannel; count: string }>(
     `select channel::text as channel, count(*)::text as count
        from public.notification_deliveries
       where channel <> all($1::public.notification_channel[])
+        and not test_mode
         and (status = 'pending' or (status = 'failed' and next_retry_at is not null))
       group by channel`,
     [channels],
@@ -284,6 +305,12 @@ async function countUnconfigured(
  * a lie, and burning a retry on it would exhaust the attempts of a message
  * that could still be sent once the channel is configured. They are counted
  * and reported instead.
+ *
+ * Two things send to the sink instead of an adapter (release gates item 25):
+ * the `sink` mode, for every external channel, and a test SOS call, for every
+ * channel of every one of its deliveries. Either way the delivery goes
+ * through the same claim, lease, attempt and status as a live one — the path
+ * is exercised whole — and the only thing missing is the provider.
  */
 export async function dispatchNotifications(
   database: Database,
@@ -291,18 +318,36 @@ export async function dispatchNotifications(
 ): Promise<DispatchSummary> {
   const now = options.now ?? new Date();
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
-  const channels = Object.keys(options.adapters) as NotificationChannel[];
+  const mode = options.mode ?? 'live';
+
+  /*
+   * Where an ordinary delivery on each channel goes this run. In sink mode
+   * every external channel has somewhere to go — the sink — adapter or not,
+   * and the adapter it does have is never called. In-app keeps its adapter.
+   */
+  const sinkForEnvironment = notificationSinkAdapter(database, 'environment');
+  const sinkForTestCall = notificationSinkAdapter(database, 'test_call');
+  const routeOf = (
+    channel: NotificationChannel,
+  ): { adapter: NotificationChannelAdapter; sunk: boolean } | undefined => {
+    if (mode === 'sink' && channel !== 'in_app') return { adapter: sinkForEnvironment, sunk: true };
+    const adapter = options.adapters[channel];
+    return adapter === undefined ? undefined : { adapter, sunk: false };
+  };
+  const routableChannels = NOTIFICATION_CHANNELS.filter(
+    (channel) => routeOf(channel) !== undefined,
+  );
 
   const summary: DispatchSummary = {
+    mode,
     attempted: 0,
     sent: 0,
     failed: 0,
     exhausted: 0,
     released: 0,
-    unconfigured: await countUnconfigured(database, channels),
+    sunk: 0,
+    unconfigured: await countUnconfigured(database, routableChannels),
   };
-
-  if (channels.length === 0) return summary;
 
   /*
    * One batch per channel, not one batch shared.
@@ -314,19 +359,27 @@ export async function dispatchNotifications(
    * released, and in-app deliveries starved behind a channel that had
    * nothing to do with them. A channel now claims its own batch; a broken
    * one exhausts its own retries and touches nothing else.
+   *
+   * Every channel is visited: one with no route this run still carries the
+   * deliveries of a test call, and those go to the sink.
    */
   const claimed: ClaimedRow[] = [];
-  for (const channel of channels) {
-    claimed.push(...(await claimDue(database, [channel], now, batchSize)));
+  for (const channel of NOTIFICATION_CHANNELS) {
+    claimed.push(
+      ...(await claimDue(database, [channel], now, batchSize, routeOf(channel) !== undefined)),
+    );
   }
-  const consecutiveFailures = new Map<NotificationChannel, number>();
+  // Counted per destination: a sink that failed says nothing about a provider.
+  const consecutiveFailures = new Map<string, number>();
 
   for (const row of claimed) {
-    const adapter = options.adapters[row.channel];
+    const route = row.test_mode ? { adapter: sinkForTestCall, sunk: true } : routeOf(row.channel);
+    const adapter = route?.adapter;
+    const failureKey = `${route?.sunk === true ? 'sink' : 'provider'}:${row.channel}`;
 
     if (
       adapter === undefined ||
-      (consecutiveFailures.get(row.channel) ?? 0) >= CHANNEL_FAILURE_CUTOFF
+      (consecutiveFailures.get(failureKey) ?? 0) >= CHANNEL_FAILURE_CUTOFF
     ) {
       // The channel looks to be down. Give the row back at the time it would
       // have been due anyway, so the next run finds it rather than the lease
@@ -381,8 +434,9 @@ export async function dispatchNotifications(
         [row.id, status, now.toISOString(), result.providerMessageId ?? null],
       );
 
-      consecutiveFailures.set(row.channel, 0);
+      consecutiveFailures.set(failureKey, 0);
       summary.sent += 1;
+      if (route?.sunk === true) summary.sunk += 1;
     } catch (error) {
       const plan = planRetry(row.retry_count, now);
 
@@ -394,7 +448,7 @@ export async function dispatchNotifications(
         [row.id, plan.retryCount, failureReasonOf(error), plan.nextRetryAt?.toISOString() ?? null],
       );
 
-      consecutiveFailures.set(row.channel, (consecutiveFailures.get(row.channel) ?? 0) + 1);
+      consecutiveFailures.set(failureKey, (consecutiveFailures.get(failureKey) ?? 0) + 1);
       summary.failed += 1;
       if (plan.exhausted) summary.exhausted += 1;
     }

@@ -14,6 +14,7 @@ import {
   inAppAdapter,
   mfaRequiredRolesFor,
   parseAllowedOrigins,
+  parseNotificationDeliveryMode,
   rollVisitWindow,
   runMaintenance,
   sessionIdOfVerifiedToken,
@@ -384,11 +385,33 @@ for (const route of allRoutes) router.register(route);
  *
  * Adding a channel is adding one entry here. Nothing in the worker, the
  * schema or the business operations changes.
+ *
+ * NOTIFICATION_DELIVERY_MODE=sink (release gates item 25) sends every external
+ * channel to the sink instead: what would have been sent is recorded in
+ * `notification_sink` and nobody's phone or mailbox is touched. For Staging and
+ * QA. Unset or `live` is the behaviour above; any other value fails closed to
+ * `sink`. In sink mode the push adapter is not even constructed, so the
+ * dispatcher's routing is not the only thing standing between a test and a
+ * real handset.
  */
-const notificationAdapters: NotificationAdapters = {
-  in_app: inAppAdapter,
-  push: expoPushAdapter({ accessToken: Deno.env.get('EXPO_PUSH_ACCESS_TOKEN') ?? null }),
-};
+const DELIVERY_MODE = parseNotificationDeliveryMode(Deno.env.get('NOTIFICATION_DELIVERY_MODE'));
+if (!DELIVERY_MODE.recognised) {
+  console.warn(
+    JSON.stringify({
+      level: 'warn',
+      at: 'startup',
+      message: 'NOTIFICATION_DELIVERY_MODE is neither "live" nor "sink"; delivering to the sink.',
+    }),
+  );
+}
+
+const notificationAdapters: NotificationAdapters =
+  DELIVERY_MODE.mode === 'sink'
+    ? { in_app: inAppAdapter }
+    : {
+        in_app: inAppAdapter,
+        push: expoPushAdapter({ accessToken: Deno.env.get('EXPO_PUSH_ACCESS_TOKEN') ?? null }),
+      };
 
 /**
  * The delivery job (Doc 2 section 11: sending notifications and retries).
@@ -556,6 +579,7 @@ async function handle(request: Request): Promise<Response> {
           storage: 'configured',
           error_reporting: reportError === null ? 'not_configured' : 'configured',
           notification_channels: Object.keys(notificationAdapters),
+          notification_delivery_mode: DELIVERY_MODE.mode,
           environment: ENVIRONMENT,
           release: RELEASE,
         },
@@ -609,7 +633,10 @@ async function handle(request: Request): Promise<Response> {
           database,
           { jobName: JOB_NAMES.NOTIFICATION_DISPATCH, now },
           async () => ({
-            ...(await dispatchNotifications(database, { adapters: notificationAdapters })),
+            ...(await dispatchNotifications(database, {
+              adapters: notificationAdapters,
+              mode: DELIVERY_MODE.mode,
+            })),
           }),
         ),
       });

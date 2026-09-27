@@ -73,6 +73,12 @@ export interface SosSummary {
   billing_waive_reason?: string | null;
   /** Staff only: the call's live charge, if any. */
   charge_id?: string | null;
+  /**
+   * A test call, "קריאת בדיקה" (release gates item 25): every notification of
+   * it went to the sink, none to a person. Optional for a server older than
+   * the field, which had no test calls.
+   */
+  test_mode?: boolean;
   version: number;
 }
 
@@ -151,6 +157,11 @@ export interface CreateSosBody {
   assigned_employee_id?: string | null;
   /** What the emergency is, from the catalog's list. Optional. */
   sos_trigger_reason_id?: string | null;
+  /**
+   * Opens a test call: the whole path runs, and every notification goes to
+   * the sink. Office and management only; a customer sending it is refused.
+   */
+  test_mode?: boolean;
   client_change_id?: string | null;
 }
 
@@ -407,4 +418,47 @@ export async function createSiteContractTerms(
     options,
   );
   return response.data;
+}
+
+/** One delivery routed to the sink instead of a provider (release gates item 25). */
+export interface NotificationSinkEntry {
+  id: string;
+  notification_delivery_id: string;
+  event_type: string;
+  related_entity_type: string;
+  related_entity_id: string;
+  channel: string;
+  recipient_type: 'employee' | 'customer_user';
+  recipient_employee_id: string | null;
+  recipient_customer_user_id: string | null;
+  recipient_name: string | null;
+  title: string;
+  body: string;
+  attempt: number;
+  /** Push only: how many registered devices it would have reached. */
+  device_count: number;
+  /** `environment`: the deployment runs in sink mode; `test_call`: a test SOS call. */
+  reason: 'environment' | 'test_call';
+  recorded_at: string;
+}
+
+export interface ListNotificationSinkParams {
+  /** One record: a test call, a ticket. */
+  related_entity_id?: string | undefined;
+  reason?: 'environment' | 'test_call' | undefined;
+  cursor?: string | null | undefined;
+  limit?: number | undefined;
+}
+
+/** What would have been sent, newest first. Owner only. */
+export async function listNotificationSink(
+  client: ApiClient,
+  params: ListNotificationSinkParams = {},
+  options: RequestOptions = {},
+): Promise<ListResult<NotificationSinkEntry>> {
+  const response = await client.get<{ items: NotificationSinkEntry[] }>('/notification-sink', {
+    ...options,
+    query: { ...params },
+  });
+  return { items: response.data.items, meta: response.meta };
 }

@@ -38,6 +38,16 @@ export const createSosSchema = z.object({
    * gets through.
    */
   sos_trigger_reason_id: uuidSchema.nullish(),
+  /**
+   * A test call, "קריאת בדיקה" (release gates item 25, 2026-09-27).
+   *
+   * The call runs the whole path — broadcast, reminders, claim, arrival,
+   * departure — and every one of its notifications goes to the sink rather
+   * than to a person. Staff who may open a call on a customer's behalf only;
+   * a customer sending it is refused, not ignored, so a portal that offered
+   * it by mistake finds out at once. Fixed when the call is opened.
+   */
+  test_mode: z.boolean().optional(),
   client_change_id: clientChangeIdSchema.nullish(),
 });
 

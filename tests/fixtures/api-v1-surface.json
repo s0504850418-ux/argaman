@@ -23,6 +23,7 @@
     "GET /maintenance-catalog",
     "GET /me",
     "GET /me/mfa",
+    "GET /notification-sink",
     "GET /notifications",
     "GET /offline-reconciliation",
     "GET /overages",
