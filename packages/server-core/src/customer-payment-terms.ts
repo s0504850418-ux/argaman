@@ -124,7 +124,8 @@ export async function paymentTermsForCharge(
     [siteId],
   );
   const customerId = rows[0]?.customer_id;
-  if (customerId === undefined) return { terms: DEFAULT_PAYMENT_TERMS, issueDate, source: 'default' };
+  if (customerId === undefined)
+    return { terms: DEFAULT_PAYMENT_TERMS, issueDate, source: 'default' };
   const row = await paymentTermsInForce(sql, customerId, issueDate);
   return { terms: termsOf(row), issueDate, source: row === null ? 'default' : 'customer' };
 }

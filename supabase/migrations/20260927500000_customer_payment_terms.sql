@@ -163,7 +163,12 @@ update public.charges
  where due_date is null;
 
 alter table public.charges
-  alter column due_date set not null;
+  alter column due_date set not null,
+  -- insertCharge() (billing-service.ts) always computes a real value before
+  -- this default would ever apply; it exists so a charge inserted by any
+  -- other path (a fixture, a future job) still gets the same 30-day
+  -- placeholder rather than failing not-null.
+  alter column due_date set default (now() + interval '30 days')::date;
 
 create index charges_due_date_idx on public.charges (due_date) where status = 'unpaid';
 

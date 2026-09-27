@@ -14,11 +14,14 @@ const iso = (value: string): IsoDate => value as IsoDate;
 
 describe('computeChargeDueDate', () => {
   it('per_charge: adds the net days to the charge date', () => {
-    const terms: PerChargePaymentTerms = { billing_method: 'per_charge', due_days_after_charge: 15 };
+    const terms: PerChargePaymentTerms = {
+      billing_method: 'per_charge',
+      due_days_after_charge: 15,
+    };
     expect(computeChargeDueDate(iso('2026-09-10'), terms)).toBe('2026-09-25');
   });
 
-  it('default placeholder terms match today\'s 30-day behaviour', () => {
+  it("default placeholder terms match today's 30-day behaviour", () => {
     expect(computeChargeDueDate(iso('2026-09-10'), DEFAULT_PAYMENT_TERMS)).toBe('2026-10-10');
   });
 
@@ -73,7 +76,10 @@ describe('computeChargeDueDate', () => {
 
 describe('computeLateFee', () => {
   it('is null when the customer has no late-fee percent', () => {
-    const terms: PerChargePaymentTerms = { billing_method: 'per_charge', due_days_after_charge: 30 };
+    const terms: PerChargePaymentTerms = {
+      billing_method: 'per_charge',
+      due_days_after_charge: 30,
+    };
     expect(computeLateFee(1000, terms)).toBeNull();
   });
 
@@ -90,7 +96,10 @@ describe('computeLateFee', () => {
 
 describe('isOverCreditLimit', () => {
   it('is false when the customer has no credit limit', () => {
-    const terms: PerChargePaymentTerms = { billing_method: 'per_charge', due_days_after_charge: 30 };
+    const terms: PerChargePaymentTerms = {
+      billing_method: 'per_charge',
+      due_days_after_charge: 30,
+    };
     expect(isOverCreditLimit(1_000_000, terms)).toBe(false);
   });
 

@@ -80,9 +80,11 @@ export function computeChargeDueDate(chargeIssueDate: IsoDate, terms: PaymentTer
     return addDaysToIsoDate(chargeIssueDate, terms.due_days_after_charge);
   }
   const invoiceDate = nextOccurrenceOfDayOfMonth(chargeIssueDate, terms.invoice_day_of_month);
-  const [dueYear, dueMonth] = addMonthsToIsoDate(invoiceDate, 1)
-    .split('-')
-    .map(Number) as [number, number, number];
+  const [dueYear, dueMonth] = addMonthsToIsoDate(invoiceDate, 1).split('-').map(Number) as [
+    number,
+    number,
+    number,
+  ];
   return dateAtDayOfMonth(dueYear, dueMonth, terms.due_day_of_month);
 }
 

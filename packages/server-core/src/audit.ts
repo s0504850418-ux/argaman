@@ -69,6 +69,7 @@ export const AUDIT_ACTIONS = {
   SOS_DEPARTED: 'sos.departed',
   SOS_BILLING_DECIDED: 'sos.billing_decided',
   CONTRACT_TERMS_CREATED: 'contract_terms.created',
+  CUSTOMER_PAYMENT_TERMS_CREATED: 'customer_payment_terms.created',
   TICKET_TIER_SET: 'ticket.tier_set',
   SURCHARGE_REQUESTED: 'surcharge.requested',
   SURCHARGE_DECIDED: 'surcharge.decided',

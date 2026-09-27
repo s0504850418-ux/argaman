@@ -362,6 +362,72 @@ export async function updateCustomer(
   return response.data;
 }
 
+export interface CustomerPaymentTerms {
+  id: string;
+  customer_id: string;
+  billing_method: 'monthly' | 'per_charge';
+  invoice_day_of_month: number | null;
+  due_day_of_month: number | null;
+  due_days_after_charge: number | null;
+  /** Display only — never auto-charged. */
+  late_fee_percent: string | null;
+  /** Flag only — never auto-enforced. */
+  credit_limit: string | null;
+  notes: string | null;
+  valid_from: string;
+  valid_to: string | null;
+  change_reason: string | null;
+  created_by_employee_id: string;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export interface CustomerPaymentTermsHistory {
+  customer_id: string;
+  current: CustomerPaymentTerms | null;
+  versions: CustomerPaymentTerms[];
+}
+
+/** A customer's payment terms, the version in force and every version. Owner only. */
+export async function getCustomerPaymentTerms(
+  client: ApiClient,
+  customerId: string,
+  options: RequestOptions = {},
+): Promise<CustomerPaymentTermsHistory> {
+  const response = await client.get<CustomerPaymentTermsHistory>(
+    `/customers/${customerId}/payment-terms`,
+    options,
+  );
+  return response.data;
+}
+
+export interface CreateCustomerPaymentTermsBody {
+  billing_method: 'monthly' | 'per_charge';
+  invoice_day_of_month: number | null;
+  due_day_of_month: number | null;
+  due_days_after_charge: number | null;
+  late_fee_percent?: string | null;
+  credit_limit?: string | null;
+  notes?: string | null;
+  valid_from: string;
+  change_reason?: string | null;
+}
+
+/** A new version of a customer's payment terms; it closes the one in force. Owner only. */
+export async function createCustomerPaymentTerms(
+  client: ApiClient,
+  customerId: string,
+  body: CreateCustomerPaymentTermsBody,
+  options: RequestOptions = {},
+): Promise<CustomerPaymentTerms> {
+  const response = await client.post<CustomerPaymentTerms>(
+    `/customers/${customerId}/payment-terms`,
+    body,
+    options,
+  );
+  return response.data;
+}
+
 export interface CreateSiteBody {
   /** Reuse an existing customer, or describe a new one below. */
   customer_id?: string | null;

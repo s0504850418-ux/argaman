@@ -38,6 +38,7 @@ const MIGRATION = path.join(
 const LOCAL_LOGINS = path.join(REPO_ROOT, 'scripts', 'local-logins.mjs');
 const CONSTRAINT = 'site_plans_no_overlapping_versions';
 const LATER_CONSTRAINT = 'site_contract_terms_no_overlapping_versions';
+const LATEST_CONSTRAINT = 'customer_payment_terms_no_overlapping_versions';
 const CONSTRAINT_DEFINITION =
   /^EXCLUDE USING gist \(site_id WITH =, daterange\(valid_from, valid_to, '\[\)'(::text)?\) WITH &&\)$/;
 const CONSTRAINT_BODY =
@@ -107,8 +108,12 @@ async function constraintOpclassSchemas(
  */
 async function putBtreeGistBackInPublic(client: Client): Promise<void> {
   // Exclusion constraints added after that migration (2026-09-27: a site's
-  // contract terms, DECISIONS.md section 37) did not exist when it ran, so the
-  // state it ran against has only the plans' constraint on btree_gist.
+  // contract terms, DECISIONS.md section 37, and a customer's payment terms)
+  // did not exist when it ran, so the state it ran against has only the
+  // plans' constraint on btree_gist.
+  await client.query(
+    `alter table public.customer_payment_terms drop constraint if exists ${LATEST_CONSTRAINT}`,
+  );
   await client.query(
     `alter table public.site_contract_terms drop constraint if exists ${LATER_CONSTRAINT}`,
   );
@@ -167,11 +172,15 @@ describe('the migration that recreates btree_gist in extensions', () => {
       expect(await extensionSchema(client, 'btree_gist')).toBe('extensions');
       expect(await constraintDefinition(client)).toMatch(CONSTRAINT_DEFINITION);
 
-      // The later constraint builds on the relocated extension, as the
-      // migration that added it does on every environment.
+      // The later constraints build on the relocated extension, as the
+      // migrations that added them do on every environment.
       await client.query(
         `alter table public.site_contract_terms add constraint ${LATER_CONSTRAINT}
            exclude using gist (site_id with =, daterange(valid_from, valid_to, '[)') with &&)`,
+      );
+      await client.query(
+        `alter table public.customer_payment_terms add constraint ${LATEST_CONSTRAINT}
+           exclude using gist (customer_id with =, daterange(valid_from, valid_to, '[)') with &&)`,
       );
     } finally {
       await client.end();
@@ -193,6 +202,27 @@ describe('the migration that recreates btree_gist in extensions', () => {
         client,
         'public.site_contract_terms',
         LATER_CONSTRAINT,
+      );
+      expect(schemas).toContain('extensions');
+      expect(schemas).not.toContain('public');
+    } finally {
+      await client.end();
+    }
+  }, 180_000);
+
+  it('builds the payment terms constraint on btree_gist in extensions, on a database made fresh from every migration', async () => {
+    // customer_payment_terms (20260927500000) is the third exclusion
+    // constraint on btree_gist, same reasoning as site_contract_terms above.
+    const name = await freshDatabase();
+    await applySchema(onSameServer(name), inject('databaseProvisioning'));
+    const client = new Client({ connectionString: onSameServer(name) });
+    await client.connect();
+    try {
+      expect(await extensionSchema(client, 'btree_gist')).toBe('extensions');
+      const schemas = await constraintOpclassSchemas(
+        client,
+        'public.customer_payment_terms',
+        LATEST_CONSTRAINT,
       );
       expect(schemas).toContain('extensions');
       expect(schemas).not.toContain('public');

@@ -40,7 +40,7 @@ const empty = (): OwnerAttention => ({
   overages_awaiting_review: { count: 0, items: [] },
   unassigned_visits_tomorrow: { date: '2026-09-28', count: 0, items: [] },
   unbilled_work: { count: 0, items: [] },
-  late_customers: { after_days: 30, count: 0, items: [] },
+  late_customers: { count: 0, items: [] },
   overdue_leads: { count: 0, items: [] },
 });
 
@@ -107,7 +107,6 @@ const full = (): OwnerAttention => ({
     ],
   },
   late_customers: {
-    after_days: 30,
     count: 1,
     items: [
       {
@@ -115,6 +114,7 @@ const full = (): OwnerAttention => ({
         customer_name: 'רשת קפה',
         overdue_amount: '1180.00',
         oldest_charge_at: '2026-08-01T09:00:00Z',
+        oldest_charge_due_at: '2026-08-31T09:00:00Z',
         charge_count: 1,
       },
     ],
@@ -210,7 +210,7 @@ describe('the rows of "what needs me now"', () => {
     const late = rows.find((row) => row.key === 'late-cust-1')!;
     expect(late.label).toBe('רשת קפה');
     expect(late.detail).toContain('m:1180.00 כולל מע״מ');
-    expect(late.detail).toContain('30 יום ומעלה');
+    expect(late.detail).toContain('חיוב אחד עבר את מועד התשלום (d:2026-08-31)');
   });
 
   it('end a long kind with one row that opens its full list', () => {
