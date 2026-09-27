@@ -78,6 +78,11 @@ describe('supabase/rollbacks', () => {
       expect(['reversible', 'forward-fix-only'], rollback.filename).toContain(header.policy);
       if (header.policy === 'forward-fix-only') {
         expect(header.reason, rollback.filename).toBeTruthy();
+        // Run by mistake, it says why and changes nothing.
+        expect(rollback.sql, rollback.filename).toMatch(/raise exception/i);
+        expect(rollback.sql, rollback.filename).not.toMatch(
+          /^\s*(drop|alter|delete|update|insert|truncate)\b/im,
+        );
       }
       for (const column of header.losesColumns) {
         expect(column, rollback.filename).toMatch(/^[a-z_]+\.[a-z_0-9]+\.[a-z_0-9]+$/);

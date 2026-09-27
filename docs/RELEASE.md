@@ -227,13 +227,99 @@ Before removing anything from `v1`:
 |---|---|---|
 | Edge Functions | Re-run the Production workflow against the previous tag | Minutes |
 | Admin web | Same, or Vercel's own instant rollback | Minutes |
-| Database migration | **Forward-fix.** Write a corrective migration. A down-migration may destroy rows that arrived after the change | Minutes to hours |
+| Database migration | **Forward-fix by default.** Write a corrective migration. From `20260927300000` on, a migration marked reversible may instead be undone by its down script (§3.8) | Minutes to hours |
 | Mobile, JavaScript only | `eas update --branch production --message "revert"` republishes the previous bundle | Under an hour |
 | Mobile, native or a bad build | Halt the staged rollout, then build and submit a **higher** build number containing the older code | Hours to days, store review |
 
 The asymmetry is the point: the backend rolls back in minutes and the apps do
 not. That is why the backend deploys first, why `v1` never breaks, and why a
 mobile release goes out to 10% before it goes to everybody.
+
+### 3.8 Database migrations: forward-fix, and the down scripts
+
+Doc 2 section 19.19 asks for a forward-fix / rollback strategy. It is this.
+
+**Forward-fix stays the default.** A migration that went wrong is corrected by
+a new migration. A down-migration may destroy rows that arrived after the
+change, and on a database people are writing to that is usually worse than the
+fault.
+
+**Every migration from `20260927300000` on has a down script** at
+`supabase/rollbacks/<version>_<name>.down.sql` — never under
+`supabase/migrations/`, where the CLI would apply it. It opens with a header
+the tests read:
+
+```
+-- rollback-of: <the migration's file name>
+-- policy: reversible | forward-fix-only
+-- reason: <required for forward-fix-only>
+-- loses-column: <schema.table.column whose values do not come back>
+-- loses-rows-where: <boolean column; rows where it is true are removed>
+-- refuses-when: <the condition under which it raises and changes nothing>
+```
+
+Which migrations are reversible, and which are forward-fix only:
+
+- **Reversible** — additive structure (a table, a column, a function, a
+  trigger, a policy, a view, an index): the down script drops it and loses only
+  what lived in it, which the header names. A guarded data load that marks its
+  rows (the demonstration month) is reversible too: the down script deletes
+  exactly the marked rows.
+- **Forward-fix only** — the down file exists, says so, gives the reason, and
+  only raises that reason if someone runs it: a migration that drops or renames a column or a table, rewrites
+  values in place without keeping the old ones, deletes rows, narrows a type,
+  adds an enum label (PostgreSQL cannot remove one), changes anything in
+  `auth`, `storage` or an extension (Supabase does not let `postgres` own
+  them), or writes into an append-only table (`audit_log`, `business_events`,
+  `payments`, the status histories) — its down script would have to rewrite
+  history.
+- **Reversible, but not on every database** — a down script that would have to
+  delete history refuses (`refuses-when`) and changes nothing. On that
+  database the migration is forward-fix only.
+- **Before the cutoff** (everything up to `20260927200200`): forward-fix only
+  by policy. No down scripts are written for them retroactively.
+
+| Migration | Policy | Declared loss | Refuses when |
+|---|---|---|---|
+| `20260927300000_demo_data_flag` | reversible | each employee's "show demo data" switch (back to on) | any row is still marked `is_demo` |
+| `20260927300100_demo_month_on_staging` | reversible | every `is_demo` row, including rows made later from a demonstration parent; applying the migration again reloads the month as first loaded | a row outside the demonstration data references one — true on Staging on 2026-09-27 (20 `audit_log`, 20 `business_events`, one ticket photograph), so there it is forward-fix only and the month is set aside with the switch |
+
+**How it is proven.** `tests/unit/migration-rollbacks.test.ts`: every migration
+from the cutoff has a down script (the release-gates round's other branches are
+listed in `AWAITING_DOWN_SCRIPT` in `scripts/db-rollback/rollback-check.mjs`
+until integration), the headers are complete, nothing sits under
+`supabase/migrations`, the text fits WIN1255.
+`tests/integration/migration-rollbacks.test.ts`: on a fresh database the newest
+reversible migrations go down and up and the schema, the privileges and every
+row come back identical; on a Staging-like database the rows that are not
+demonstration data survive each down script unchanged and only the declared
+losses occur; where history points into the month, both down scripts refuse
+and nothing changes. The restore drill (`docs/OPERATIONS.md` section 2.5) runs
+the same down/up check on a restored copy of Staging every week.
+
+**Running a down script on a hosted project.** Rarely, deliberately, in this
+order:
+
+1. Take a copy first: the restore drill, or `pg_dump` of `public` and
+   `supabase_migrations`.
+2. Run the check on a copy of that project, never on the project:
+   `node scripts/db-rollback/rollback-check.mjs <local copy url>` (it refuses
+   any host but this machine).
+3. Put the previous release of the Edge Functions and the web app back first —
+   the code that does not read what the down script removes. For a rollback
+   the code goes back before the database, the reverse of a deploy.
+4. `psql "<database url>" -v ON_ERROR_STOP=1 --single-transaction -f
+   supabase/rollbacks/<file>`, newest migration first, one at a time. Each
+   script removes its own row from `supabase_migrations.schema_migrations`.
+5. Revert the migration file from the branch in the same change, or the next
+   `supabase db push` applies it again.
+6. Record what was run, when, by whom, and what the header said was lost.
+
+Who: on Production the owner, or someone the owner names for that one
+operation (`docs/OPERATIONS.md` section 3.2); on Staging whoever deploys.
+
+**For every new migration:** its down script in the same commit — reversible,
+or forward-fix-only with its reason.
 
 ---
 
@@ -244,6 +330,11 @@ mobile release goes out to 10% before it goes to everybody.
 - [ ] Maestro flows run on a real device, all three.
 - [ ] `api-v1-surface.json` unchanged, or changed only by additions.
 - [ ] No migration removes or renames anything an installed app reads.
+- [ ] Every migration since `20260927300000` has its down script (§3.8), and
+      `AWAITING_DOWN_SCRIPT` in `scripts/db-rollback/rollback-check.mjs` is
+      empty.
+- [ ] The latest restore drill passed (`staging_e2e.reports`, kind
+      `restore-drill`; `docs/OPERATIONS.md` section 2.5).
 - [ ] Version and both build numbers bumped in `apps/mobile-app/app.json`.
 - [ ] Owner has reviewed the build.
 - [ ] Backend deployed before the apps.
