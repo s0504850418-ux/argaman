@@ -142,6 +142,8 @@ interface TenantView {
   quoteStandardId: string;
   quoteNonStandardId: string;
   chargeUnpaidId: string;
+  /** Untouched by the credit-notes fixture, so a full-settlement payment against it always matches its own face value (PAYMENT_EXCEEDS_BALANCE, night round 2026-09-28). */
+  chargeForPaymentId: string;
   chargePaidId: string;
   /** Open, on no visit yet: inside every cancellation window. */
   cancellableTicketId: string;
@@ -1160,7 +1162,7 @@ const CASES: readonly RouteCase[] = [
     guards: [E('payments', 'record_payment')],
     allow: OWNER,
     build: ({ t }) => ({
-      path: `/charges/${t.chargeUnpaidId}/payment`,
+      path: `/charges/${t.chargeForPaymentId}/payment`,
       body: { amount: '590.00', method: 'bank_transfer' },
     }),
   },
@@ -1602,6 +1604,18 @@ async function viewOf(
     [fixture.siteId, fixture.sitePlanId],
   );
 
+  // Its own charge, not the one the credit-notes fixture below credits: a
+  // real full-settlement payment must match the customer's open balance
+  // exactly, and chargeUnpaidId no longer does once that credit lands.
+  const chargeForPaymentId = await one(
+    `insert into public.charges (site_id, charge_type, source_id, amount, vat_amount,
+                                 plan_snapshot, billing_period_start, billing_period_end)
+     values ($1, 'plan_monthly', $2, 500, 90, '{"monthly_price": "500.00"}'::jsonb,
+             '2026-03-01', '2026-03-28')
+     returning id`,
+    [fixture.siteId, fixture.sitePlanId],
+  );
+
   const quoteNonStandardId = await one(
     `insert into public.quotes (site_id, source, description, is_standard, created_by_employee_id)
      values ($1, 'customer_requested', 'עבודה חריגה', false, $2) returning id`,
@@ -1641,6 +1655,7 @@ async function viewOf(
     quoteStandardId: fixture.quoteId,
     quoteNonStandardId,
     chargeUnpaidId,
+    chargeForPaymentId,
     chargePaidId: fixture.chargeId,
     surchargeApplicationId,
     siteEmployeeUserId: fixture.siteEmployee.customerUserId,
@@ -1881,6 +1896,7 @@ async function buildWorld(): Promise<World> {
     view.quoteStandardId,
     view.quoteNonStandardId,
     view.chargeUnpaidId,
+    view.chargeForPaymentId,
     view.chargePaidId,
     view.surchargeApplicationId,
     view.siteEmployeeUserId,

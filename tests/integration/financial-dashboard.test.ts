@@ -203,22 +203,27 @@ describe('receivables: the debts and the credits apart', () => {
   }
 
   it('one site in credit and one owing: the owed total is what the owing one owes', async () => {
-    // Alpha: charged 3,200 + 576 VAT, credited 1,000 (inside §31's ceilings),
-    // then paid in full — there are no partial payments, so the payment is
-    // the whole 3,776, and the credit is left over: a balance of -1,000.
-    const alphaCharge = await addCharge(siteA, planA, { amount: '3200.00', vat: '576.00' });
-    const credit = await api.post(
-      '/credit-notes',
-      { site_id: siteA, related_charge_id: alphaCharge, amount: '1000.00', reason: 'פיצוי' },
-      { as: ownerAdmin.authUserId },
+    /*
+     * Alpha: charged 3,200 + 576 VAT, paid in full, credited 1,000 after the
+     * fact — a balance of -1,000. This shape is now historical rather than
+     * reachable through the live API: PAYMENT_EXCEEDS_BALANCE (night round
+     * 2026-09-28) refuses a full-settlement payment once a credit has
+     * already reduced what is owed, which is exactly how this data arose on
+     * Staging (DECISIONS.md §31, "left as it is on purpose"). Built directly
+     * here, the way that customer's history exists today, so this test keeps
+     * covering the dashboard's split display rather than the payment route
+     * (which has its own tests in finance.test.ts).
+     */
+    const alphaCharge = await addCharge(siteA, planA, {
+      amount: '3200.00',
+      vat: '576.00',
+      status: 'paid',
+    });
+    await pool.query(
+      `insert into public.credit_notes (site_id, related_charge_id, amount, reason, issued_by_employee_id)
+       values ($1, $2, 1000.00, 'פיצוי', $3)`,
+      [siteA, alphaCharge, ownerAdmin.employeeId],
     );
-    expect(credit.status).toBe(201);
-    const paid = await api.post(
-      `/charges/${alphaCharge}/payment`,
-      { amount: '3776.00', method: 'העברה בנקאית' },
-      { as: ownerAdmin.authUserId },
-    );
-    expect(paid.status).toBe(201);
     // Beta owes 1,000 + 180 VAT.
     await addCharge(siteB, planB, { amount: '1000.00', vat: '180.00' });
 
