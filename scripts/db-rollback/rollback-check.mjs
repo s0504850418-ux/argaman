@@ -71,9 +71,7 @@ export const ROLLBACK_CUTOFF_VERSION = '20260927300000';
  * reach below it; the integration test then checks the migrations before it
  * (checkablePrefix).
  */
-export const AWAITING_DOWN_SCRIPT = {
-  20260927460000: 'release-gates agent D2 (health, retries, secrets, load)',
-};
+export const AWAITING_DOWN_SCRIPT = {};
 
 /**
  * The migrations up to, not including, the first one still awaiting its

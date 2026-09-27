@@ -283,7 +283,11 @@ A forward-fix-only migration is also a **barrier**: down scripts run newest
 first, so nothing older than it can be rolled back while it stands. Since
 `20260927410000`, the demonstration flag and month can no longer be rolled back
 on a database that has the later migrations; their down scripts remain for a
-database that stops before the barrier.
+database that stops before the barrier. Since `20260927495000` — the newest
+migration, and a security control — nothing at all can be rolled back on a
+database that has it: the down/up check answers `nothing-to-check` there, and
+the reversible scripts below it (`20260927430000` to `20260927490000`) are
+proven on a database built up to `20260927490000`.
 
 | Migration | Policy | Declared loss | Refuses when |
 |---|---|---|---|
@@ -293,7 +297,11 @@ database that stops before the barrier.
 | `20260927410000_client_roles_least_privilege` | **forward-fix only** | — | always: undoing it re-grants TRUNCATE, REFERENCES, TRIGGER and MAINTAIN to the client roles, EXECUTE on the helpers to `anon`, and UPDATE / DELETE / TRUNCATE on `audit_log` to the service role — a security regression, for privileges nothing used |
 | `20260927430000_mfa_recovery_codes` | reversible | the table `mfa_recovery_codes` (spent codes only, because of the refusal) | any code is unspent: it is an enrolled person's only way back in after losing the authenticator |
 | `20260927440000_charges_one_plan_charge_per_month` | reversible | no row; the guarantee goes back to one plan charge per site per *start date*, so a second charge for the same month starting on another day is accepted again | two plan charges of one site share a start (the older key cannot be built) |
+| `20260927460000_sos_reminder_one_per_slot` | reversible | no row; the guarantee goes back to the reminder sweep's lock on the call row, which the code keeps | never |
+| `20260927460100_health_check_indexes_and_monitor_key` | reversible | no row (two indexes). The Vault key `argaman_monitor_key` stays: Vault is an extension's schema; left alone it unlocks only `/health/deep`, and the migration applied again finds it | never |
+| `20260927460200_list_order_indexes` | reversible | no row (six indexes); the lists slow to the speeds in PERFORMANCE.md §9 before the migration | never |
 | `20260927490000_notification_sink_and_sos_test_mode` | reversible | the table `notification_sink` (what would have been sent) | any SOS call or delivery is marked `test_mode`: without the column a test call reads as a real emergency and its deliveries reach real people |
+| `20260927495000_data_plane_live_session_and_mfa` | **forward-fix only** | — | always: dropping `live_session_required` lets a signed-out or revoked token keep reading through PostgREST, and a management password without its second factor read the whole tenant — a security regression, while the migration changed nobody's reach. A fault in it is fixed by correcting `auth_session_live_and_assured()` in a new migration |
 
 **How it is proven.** `tests/unit/migration-rollbacks.test.ts`: every migration
 from the cutoff has a down script (a branch still being integrated is listed in

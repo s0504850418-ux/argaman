@@ -236,7 +236,7 @@ describe('the down/up check on a fresh database', () => {
 
   it('stops at every forward-fix-only migration, whose down script refuses and changes nothing', async () => {
     expect(forwardFixOnly.map((rollback) => rollback.version)).toEqual(
-      expect.arrayContaining(['20260927400000', '20260927410000']),
+      expect.arrayContaining(['20260927400000', '20260927410000', '20260927495000']),
     );
     const url = await scratch();
     const { migrations } = await build(url, { stagingLike: false });
@@ -255,15 +255,25 @@ describe('the down/up check on a fresh database', () => {
       expect((await dataFingerprint(client, ['public'])).hash).toBe(dataBefore.hash);
 
       // On the whole checkout the check goes down to the newest barrier and
-      // no further.
+      // no further. When the newest migration is itself the barrier (since
+      // 20260927495000, a security control) there is nothing above it to
+      // take down, and the check says so rather than touching anything.
+      const barriers = new Set(forwardFixOnly.map((rollback) => rollback.version));
+      const newestBarrier = [...migrations]
+        .reverse()
+        .find((migration) => barriers.has(migration.version))!.version!;
+      const above = migrations
+        .filter((migration) => migration.version! > newestBarrier)
+        .map((migration) => migration.version)
+        .reverse();
       const result = await downUpCheck(client, { migrations });
-      expect(result.status, JSON.stringify(result)).toBe('passed');
-      expect(result.versions).toEqual(
-        runs
-          .at(-1)!
-          .map((migration) => migration.version)
-          .reverse(),
-      );
+      if (above.length === 0) {
+        expect(result.status, JSON.stringify(result)).toBe('nothing-to-check');
+        expect(result.stoppedAt!.version).toBe(newestBarrier);
+      } else {
+        expect(result.status, JSON.stringify(result)).toBe('passed');
+        expect(result.versions).toEqual(above);
+      }
       expect(result.stoppedAt!.reason).toMatch(/^forward-fix only: /);
     });
   }, 240_000);

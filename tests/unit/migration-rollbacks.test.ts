@@ -223,7 +223,24 @@ describe('the rollback plan', () => {
   it('reaches this checkout past the cutoff, up to the first migration still awaiting its down script', () => {
     const prefix = checkablePrefix(migrations);
     const plan = rollbackPlan({ migrations: prefix, rollbacks });
-    expect(plan.run.length).toBeGreaterThanOrEqual(1);
-    expect(plan.run.at(-1)!.migration.version! >= ROLLBACK_CUTOFF_VERSION).toBe(true);
+    if (plan.run.length > 0) {
+      expect(plan.run.at(-1)!.migration.version! >= ROLLBACK_CUTOFF_VERSION).toBe(true);
+    } else {
+      // The newest migration is itself a barrier - since 20260927495000, a
+      // security control whose down script refuses (docs/RELEASE.md section
+      // 3.8). Nothing can be rolled back on a database that has it; the plan
+      // must say so rather than stop anywhere else.
+      expect(plan.stoppedAt?.version).toBe(prefix.at(-1)?.version);
+      expect(plan.stoppedAt?.reason).toMatch(/^forward-fix only: /);
+    }
+    // Either way, reversible down scripts past the cutoff exist for the
+    // integration suite to take down and up, each run on a database built to
+    // its newest migration.
+    const reversible = rollbacks.filter(
+      (rollback) =>
+        rollback.header.policy === 'reversible' &&
+        (rollback.version ?? '') >= ROLLBACK_CUTOFF_VERSION,
+    );
+    expect(reversible.length).toBeGreaterThanOrEqual(1);
   });
 });
