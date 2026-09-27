@@ -306,6 +306,29 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
       context.actor.kind === 'employee' ? (body.assigned_employee_id ?? null) : null;
 
     /*
+     * And the member of staff who names one names somebody who can go.
+     *
+     * POST /sos/:id/assign has always refused anybody but an active technician
+     * or senior technician; opening the call with the same field did not ask
+     * (found 2026-09-27, release gates item 5), so an emergency could be routed
+     * to a disabled account — reminded, and never answered — or to the office.
+     * The same question, in the same words.
+     */
+    if (requested !== null) {
+      const technicians = await database.query<{ id: string }>(
+        `select id from public.employees
+          where id = $1 and status = 'active' and deleted_at is null
+            and role in ('technician', 'senior_technician')`,
+        [requested],
+      );
+      if (technicians[0] === undefined) {
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'יש לבחור טכנאי פעיל.', {
+          field: 'assigned_employee_id',
+        });
+      }
+    }
+
+    /*
      * A site with no visit history has no regular technician.
      *
      * Frozen decision: **do not guess one.** The request is created exactly as
