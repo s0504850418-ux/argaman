@@ -11,6 +11,12 @@ import { navigationFor } from '@/lib/navigation';
  * The staff shell's menu: the search box, the links the role may reach, and
  * the way out. Rendered twice per screen — in the sidebar and in the phone
  * menu — and defined once, here.
+ *
+ * The links sit under the seven category headings (owner instruction,
+ * 2026-09-27, evening). A heading is itself a link, to where
+ * `categoryHref` sends it, and its items are always listed under it — even
+ * the one whose screen the heading opens — so nothing left the menu when the
+ * headings became links.
  */
 export function StaffNavLinks({ employee }: { employee: CurrentEmployee | null }) {
   // Offered only to a role the matrix lets search (F-03): a box that answers
@@ -33,10 +39,13 @@ export function StaffNavLinks({ employee }: { employee: CurrentEmployee | null }
       )}
 
       {navigationFor(employee?.role).map((group) => (
-        <div key={group.title} className="mb-4">
-          <div className="mb-1 px-3 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+        <div key={group.key} className="mb-4">
+          <Link
+            href={group.href}
+            className="mb-1 block px-3 text-xs font-medium text-neutral-500 dark:text-neutral-400"
+          >
             {group.title}
-          </div>
+          </Link>
           <ul className="space-y-0.5">
             {group.items.map((item) => (
               <li key={item.href}>

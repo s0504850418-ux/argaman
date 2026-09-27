@@ -7,7 +7,6 @@ import type { TechnicianDay } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import {
   Badge,
-  Button,
   Card,
   Empty,
   ErrorPanel,
@@ -22,7 +21,9 @@ import {
 } from '@argaman/mobile-core';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
+import { CategoryMenu } from '@/components/category-menu';
 import { SyncBanner } from '@/components/sync-banner';
+import { fieldMenu } from '@/lib/navigation';
 import { useOffline } from '@/lib/offline';
 
 /**
@@ -202,13 +203,10 @@ export default function DayViewScreen() {
         </ScrollView>
       )}
 
-      <Button label="קריאות חירום" tone="danger" onPress={() => router.push('/field/sos')} />
-      <Button
-        label="מה נכלל — מחירון אחזקה"
-        tone="secondary"
-        onPress={() => router.push('/field/catalog')}
-      />
-      <Button label="מצב סנכרון" tone="secondary" onPress={() => router.push('/field/sync')} />
+      {/* The three buttons the day screen had, under their categories (owner
+          instruction, 2026-09-27, evening): emergencies under "עבודה", the
+          catalog under "כספים", the sync state under "מערכת". */}
+      <CategoryMenu surface="field" sections={fieldMenu()} />
     </View>
   );
 }

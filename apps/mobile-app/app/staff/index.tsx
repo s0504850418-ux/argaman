@@ -7,18 +7,12 @@ import {
   getFinancialDashboard,
   getTechnicianHourCost,
   listNotifications,
-  listOverages,
-  listQuotes,
-  listSos,
-  listVisits,
 } from '@argaman/api-client';
 import type {
   BusinessSummary,
   FinancialDashboard,
-  ListResult,
-  SosSummary,
+  OwnerAttention,
   TechnicianHourCost,
-  VisitSummary,
 } from '@argaman/api-client';
 import { businessDate, businessMonthBounds } from '@argaman/business-rules';
 import {
@@ -27,18 +21,19 @@ import {
   hourCostHeadline,
   hourCostInsufficientReasons,
   hourCostOverrideHint,
+  ownerAttentionRows,
+  PHONE_ATTENTION_PATHS,
 } from '@argaman/client-core';
+import type { AttentionFormat } from '@argaman/client-core';
 import {
-  Badge,
   Button,
-  Card,
   ErrorPanel,
   Loading,
   Note,
-  Row,
   SectionTitle,
   formatInstant,
   formatMinutes,
+  formatIsoDate,
   formatIsoDateLong,
   formatLocalTime,
   formatMoney,
@@ -46,24 +41,22 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import {
-  EMPLOYEE_ROLE_LABELS,
-  SOS_STATUS_LABELS,
-  VISIT_STATUS_LABELS,
-  labelFor,
-} from '@argaman/shared-types';
+import { EMPLOYEE_ROLE_LABELS } from '@argaman/shared-types';
 
+import { CategoryMenu } from '@/components/category-menu';
 import { DemoDataSwitch } from '@/components/demo-data-switch';
 import { Heading, Tile, TileRow } from '@/components/staff-ui';
-import { PAGE_LIMIT, pageCount } from '@/lib/staff';
+import { OWNER_SEARCH, inboxLabel, staffMenuFor } from '@/lib/navigation';
 
 /**
  * The staff home: the owner's summary, or the office's pointer to the web.
  *
  * The owner's half is the mirror of the web landing (DECISIONS.md section
- * 18): the business, today, this month and its cash flow, the cumulative
- * position, the technician hour cost — the same tiles from the same
- * endpoints, each opening the full screen behind it. Every number is one the
+ * 18), in the owner's three layers (2026-09-27, evening): what needs me now,
+ * a list of records each opening the one it names; the money this month with
+ * the position beneath it; the business at a glance — then the cash flow and
+ * the technician hour cost — the same tiles from the same endpoints, each
+ * opening the full screen behind it, and the menu under its seven categories. Every number is one the
  * API computes or the length of a list it returns; nothing is derived,
  * forecast or compared with a target on the phone (sections 28 and 41). Each
  * read fails on its own: one row missing is a fault in one place, and it
@@ -105,10 +98,15 @@ function useSignOutPrompt() {
   };
 }
 
-/** The office: who is signed in, the inbox, and where the rest of the work lives. */
+/**
+ * The office: who is signed in, the inbox, and where the rest of the work lives.
+ *
+ * The office's buttons stand under their category headings (owner
+ * instruction, 2026-09-27, evening) — expenses under "כספים", the inbox under
+ * "מערכת" — and are the two it had; the rest of the screen is as it was.
+ */
 function OfficeHome() {
   const { api, actor } = useSession();
-  const router = useRouter();
   const confirmSignOut = useSignOutPrompt();
   const employee = actor?.actor_type === 'employee' ? actor : null;
 
@@ -128,20 +126,25 @@ function OfficeHome() {
         זמינים כרגע ההודעות ורישום הוצאות.
       </Note>
 
-      {state.loading ? (
-        <Loading />
-      ) : state.error !== null ? (
-        <ErrorPanel message={state.error} reference={state.errorReference} onRetry={state.reload} />
-      ) : (
-        <Button
-          label={unread > 0 ? `הודעות (${String(unread)})` : 'הודעות'}
-          onPress={() => router.push('/staff/notifications')}
-        />
-      )}
-
-      {employee?.role === 'office_staff' ? (
-        <Button label="הוצאות" tone="secondary" onPress={() => router.push('/staff/expenses')} />
-      ) : null}
+      {/* Expenses for the office role alone, as before (staffMenuFor). While
+          the inbox is read, its loading and its failure stand where its
+          button will be. */}
+      <CategoryMenu
+        surface="staff"
+        sections={staffMenuFor(employee?.role ?? null)}
+        labels={{ '/staff/notifications': inboxLabel(unread) }}
+        inPlaceOf={{
+          '/staff/notifications': state.loading ? (
+            <Loading />
+          ) : state.error !== null ? (
+            <ErrorPanel
+              message={state.error}
+              reference={state.errorReference}
+              onRetry={state.reload}
+            />
+          ) : null,
+        }}
+      />
 
       <DemoDataSwitch onChanged={state.reload} />
 
@@ -168,13 +171,21 @@ interface OwnerDashboard {
   month: { from: string; to: string };
   summary: SoftRead<BusinessSummary>;
   finance: SoftRead<FinancialDashboard>;
-  visits: SoftRead<ListResult<VisitSummary>>;
-  sos: SoftRead<ListResult<SosSummary>>;
-  overages: SoftRead<ListResult<unknown>>;
-  quotes: SoftRead<ListResult<unknown>>;
   hourCost: SoftRead<TechnicianHourCost>;
   unread: number;
 }
+
+/**
+ * The rows of "what needs me now" come from client-core (`ownerAttentionRows`),
+ * the same rows the web shows; the phone gives them its own addresses and
+ * formatting.
+ */
+const ATTENTION_FORMAT: AttentionFormat = {
+  instant: formatInstant,
+  money: formatMoney,
+  date: formatIsoDate,
+  time: formatLocalTime,
+};
 
 function OwnerHome() {
   const { api, actor } = useSession();
@@ -186,13 +197,9 @@ function OwnerHome() {
     const today = businessDate(now);
     // The month turns over at midnight in Jerusalem, not in UTC.
     const month = businessMonthBounds(now);
-    const [summary, finance, visits, sos, overages, quotes, inbox, hourCost] = await Promise.all([
+    const [summary, finance, inbox, hourCost] = await Promise.all([
       softRead(() => getBusinessSummary(api)),
       softRead(() => getFinancialDashboard(api, { from: month.from, to: month.to })),
-      softRead(() => listVisits(api, { from: today, to: today, limit: PAGE_LIMIT })),
-      softRead(() => listSos(api, { open_only: true, limit: PAGE_LIMIT })),
-      softRead(() => listOverages(api, { pending_only: true, limit: PAGE_LIMIT })),
-      softRead(() => listQuotes(api, { pending_only: true, limit: PAGE_LIMIT })),
       softRead(() => listNotifications(api, { limit: 1 })),
       softRead(() => getTechnicianHourCost(api, { month: month.from.slice(0, 7) })),
     ]);
@@ -201,10 +208,6 @@ function OwnerHome() {
       month,
       summary,
       finance,
-      visits,
-      sos,
-      overages,
-      quotes,
       hourCost,
       unread: inbox.value?.unread_count ?? 0,
     };
@@ -229,16 +232,6 @@ function OwnerHome() {
   const summary = data.summary.value;
   const finance = data.finance.value;
 
-  const now = Date.now();
-  const isOverdue = (call: { arrival_target_at: string }): boolean =>
-    new Date(call.arrival_target_at).getTime() < now;
-  const oldestCalls = [...(data.sos.value?.items ?? [])]
-    .sort((left, right) => left.requested_at.localeCompare(right.requested_at))
-    .slice(0, 8);
-  const todayVisits = [...(data.visits.value?.items ?? [])].sort((left, right) =>
-    left.scheduled_start_time.localeCompare(right.scheduled_start_time),
-  );
-
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.greeting}>שלום {actor?.full_name ?? ''}</Text>
@@ -248,7 +241,7 @@ function OwnerHome() {
       </Text>
 
       <Button
-        label={data.unread > 0 ? `הודעות (${String(data.unread)})` : 'הודעות'}
+        label={inboxLabel(data.unread)}
         tone="secondary"
         onPress={() => router.push('/staff/notifications')}
       />
@@ -261,51 +254,41 @@ function OwnerHome() {
         />
       ) : null}
 
-      {summary === null ? (
-        data.summary.error === null ? null : (
-          <Note>המספרים לא נטענו. {data.summary.error}</Note>
-        )
-      ) : (
-        <>
-          {/* Open six hours past the commitment start: on the list the same day (§39). */}
-          {(summary.sos_open.long_open ?? []).length === 0 ? null : (
-            <>
-              <Heading
-                title={`קריאות חירום פתוחות מעל ${String(summary.sos_open.long_open_hours ?? 6)} שעות`}
-                description="עדיין פתוחות, שש שעות ומעלה מתחילת ההתחייבות. לבדוק עכשיו — לפני שהן נסגרות ומגיעות לחיוב."
-              />
-              {(summary.sos_open.long_open ?? []).map((call) => (
-                <Tile
-                  key={call.id}
-                  label={call.site_name}
-                  value={formatInstant(call.commitment_starts_at)}
-                  hint={
-                    call.technician_arrived_at === null
-                      ? 'ההתחייבות התחילה · טרם נרשמה הגעה'
-                      : `ההתחייבות התחילה · הגעה ${formatInstant(call.technician_arrived_at)}`
-                  }
-                  danger
-                  onPress={() => router.push(`/staff/sos/${call.id}`)}
-                />
-              ))}
-            </>
-          )}
-          <BusinessRow summary={summary} finance={finance} />
-          <TodayRow summary={summary} today={data.today} isOverdue={isOverdue} />
-        </>
+      {/* 1 — what needs me now. */}
+      {summary?.attention !== undefined ? (
+        <NeedsMeNow
+          attention={summary.attention}
+          longOpenHours={summary.sos_open.long_open_hours ?? 6}
+        />
+      ) : data.summary.error === null ? null : (
+        <Note>מה שממתין לך לא נטען. {data.summary.error}</Note>
       )}
 
+      {/* 2 — the money this month, and the position beneath it. */}
       {finance === null ? (
         data.finance.error === null ? null : (
           <Note>נתוני הכספים לא נטענו. {data.finance.error}</Note>
         )
       ) : (
-        <>
-          <MonthRow finance={finance} month={data.month} />
-          <CashFlowRow finance={finance} month={data.month} />
-          <PositionRow finance={finance} />
-        </>
+        <MoneyThisMonth finance={finance} month={data.month} />
       )}
+
+      {/* 3 — the business at a glance. */}
+      {summary === null ? (
+        data.summary.error === null ? null : (
+          <Note>המספרים לא נטענו. {data.summary.error}</Note>
+        )
+      ) : (
+        <BusinessAtAGlance summary={summary} finance={finance} today={data.today} />
+      )}
+
+      {/*
+       * Below the three layers, unchanged: the month's cash flow and the
+       * technician hour cost, which DECISIONS.md §28 and §41.9 place on the
+       * owner's home, and the tier gap, which §40 puts on the owner's home
+       * list. The frozen documents keep them here until they say otherwise.
+       */}
+      {finance === null ? null : <CashFlowRow finance={finance} month={data.month} />}
 
       {data.hourCost.value === null ? (
         data.hourCost.error === null ? null : (
@@ -313,47 +296,6 @@ function OwnerHome() {
         )
       ) : (
         <HourCostRow hourCost={data.hourCost.value} />
-      )}
-
-      {data.overages.value === null && data.quotes.value === null && summary === null ? null : (
-        <>
-          <SectionTitle>ממתין להחלטה</SectionTitle>
-          <TileRow>
-            {summary === null ? null : (
-              <Tile
-                label="קריאות חירום בלי חתימת יציאה"
-                value={String(summary.sos_open.awaiting_billing_decision ?? 0)}
-                hint="לא יחויבו עד שתקבעו מועד יציאה או תוותרו"
-                danger={(summary.sos_open.awaiting_billing_decision ?? 0) > 0}
-                onPress={() => router.push('/staff/sos')}
-              />
-            )}
-            {summary === null ? null : (
-              <Tile
-                label="פער מעל 50% מהדרג"
-                value={String((summary.tickets_tier_gap ?? []).length)}
-                hint="קריאות שנסגרו החודש, רחוק מהערכת הדרג"
-                onPress={() => router.push('/staff/tickets')}
-              />
-            )}
-            {data.overages.value === null ? null : (
-              <Tile
-                label="חריגות זמן ממתינות"
-                value={pageCount(data.overages.value.items, data.overages.value.meta.next_cursor)}
-                hint="ממתינות לאישור הלקוח או לאישור ידני"
-                onPress={() => router.push('/staff/approvals')}
-              />
-            )}
-            {data.quotes.value === null ? null : (
-              <Tile
-                label="הצעות מחיר ממתינות"
-                value={pageCount(data.quotes.value.items, data.quotes.value.meta.next_cursor)}
-                hint="טרם נרשמה תוצאה"
-                onPress={() => router.push('/staff/quotes')}
-              />
-            )}
-          </TileRow>
-        </>
       )}
 
       {summary === null || (summary.tickets_tier_gap ?? []).length === 0 ? null : (
@@ -374,214 +316,69 @@ function OwnerHome() {
         </>
       )}
 
-      {data.visits.value === null ? null : (
-        <>
-          <Heading title="ביקורי היום" description="לפי שעת ההתחלה המתוכננת." />
-          {todayVisits.length === 0 ? (
-            <Text style={styles.hint}>ביקורים שנקבעו להיום יופיעו כאן.</Text>
-          ) : (
-            todayVisits.map((visit) => (
-              <Card key={visit.id} onPress={() => router.push(`/staff/visits/${visit.id}`)}>
-                <Text style={styles.title}>{visit.site_name}</Text>
-                <Text style={styles.hint}>{visit.site_address}</Text>
-                <Row label="שעה" value={formatLocalTime(visit.scheduled_start_time)} />
-                <Badge label={labelFor(VISIT_STATUS_LABELS, visit.status)} />
-              </Card>
-            ))
-          )}
-        </>
-      )}
-
-      {data.sos.value === null ? null : (
-        <>
-          <Heading title="קריאות חירום ממתינות" description="הוותיקה ביותר למעלה." />
-          {oldestCalls.length === 0 ? (
-            <Text style={styles.hint}>קריאות חירום שטרם נסגרו יופיעו כאן.</Text>
-          ) : (
-            oldestCalls.map((call) => (
-              <Card key={call.id} onPress={() => router.push(`/staff/sos/${call.id}`)}>
-                <Text style={styles.title}>{call.site_name}</Text>
-                <Row label="נפתחה" value={formatInstant(call.requested_at)} />
-                <Row label="יעד הגעה" value={formatInstant(call.arrival_target_at)} />
-                {isOverdue(call) ? <Badge label="חלף היעד" /> : null}
-                <Badge label={labelFor(SOS_STATUS_LABELS, call.status)} />
-              </Card>
-            ))
-          )}
-        </>
-      )}
-
+      {/* The menu, under the seven categories (owner instruction, 2026-09-27, evening). */}
       <SectionTitle>כל האזורים</SectionTitle>
-      <Button label="חיפוש" tone="secondary" onPress={() => router.push('/staff/search')} />
-      <Button label="קריאות" tone="secondary" onPress={() => router.push('/staff/tickets')} />
-      <Button label="לוח ביקורים" tone="secondary" onPress={() => router.push('/staff/visits')} />
-      <Button label="לקוחות" tone="secondary" onPress={() => router.push('/staff/customers')} />
-      <Button label="כספים" tone="secondary" onPress={() => router.push('/staff/finance')} />
-      <Button label="הוצאות" tone="secondary" onPress={() => router.push('/staff/expenses')} />
-      <Button label="קריאות חירום" tone="secondary" onPress={() => router.push('/staff/sos')} />
-      <Button label="הצעות מחיר" tone="secondary" onPress={() => router.push('/staff/quotes')} />
       <Button
-        label="אישורי חריגת זמן"
+        label={OWNER_SEARCH.label}
         tone="secondary"
-        onPress={() => router.push('/staff/approvals')}
+        onPress={() => router.push(OWNER_SEARCH.href)}
       />
-      <Button label="לידים" tone="secondary" onPress={() => router.push('/staff/crm')} />
-      <Button
-        label="ייבוא לידים"
-        tone="secondary"
-        onPress={() => router.push('/staff/crm/import')}
-      />
-      <Button
-        label="מחירון מסלולים"
-        tone="secondary"
-        onPress={() => router.push('/staff/plan-templates')}
-      />
-      <Button
-        label="מחירון אחזקה"
-        tone="secondary"
-        onPress={() => router.push('/staff/maintenance-catalog')}
-      />
-      <Button
-        label="משתמשי לקוח"
-        tone="secondary"
-        onPress={() => router.push('/staff/customer-users')}
-      />
-      <Button
-        label="ייבוא הוצאות"
-        tone="secondary"
-        onPress={() => router.push('/staff/expenses/imports')}
-      />
-      <Button
-        label="רשימות בדיקה"
-        tone="secondary"
-        onPress={() => router.push('/staff/checklists')}
-      />
-      <Button label="צוות" tone="secondary" onPress={() => router.push('/staff/employees')} />
-      <Button label="יומן פעולות" tone="secondary" onPress={() => router.push('/staff/audit')} />
-      <Button
-        label="עבודה שלא סונכרנה"
-        tone="secondary"
-        onPress={() => router.push('/staff/reconciliation')}
-      />
+      <CategoryMenu surface="staff" sections={staffMenuFor('owner_admin')} />
 
       <Button label="יציאה" tone="secondary" onPress={confirmSignOut} />
     </ScrollView>
   );
 }
 
-/** Row 1 — the business: active customers, sites and plans. */
-function BusinessRow({
-  summary,
-  finance,
+/**
+ * Layer 1 — what needs me now: one tile per record, each opening it; a kind
+ * with nothing in it is left out. An open emergency stands out (§28).
+ */
+function NeedsMeNow({
+  attention,
+  longOpenHours,
 }: {
-  summary: BusinessSummary;
-  finance: FinancialDashboard | null;
+  attention: OwnerAttention;
+  longOpenHours: number;
 }) {
   const router = useRouter();
-  // A plan in force today on an active site is what the finance dashboard
-  // lists for expected billing; the count is the length of that list, split
-  // by the plan's own type. A frozen plan is in force and not "active".
-  const plans = finance?.expected_billing.by_site ?? null;
-  const activePlans = plans?.filter((plan) => plan.plan_type === 'standard').length ?? null;
-  const frozenPlans = plans?.filter((plan) => plan.plan_type === 'frozen').length ?? 0;
+  const rows = ownerAttentionRows(attention, {
+    paths: PHONE_ATTENTION_PATHS,
+    format: ATTENTION_FORMAT,
+    longOpenHours,
+    now: new Date(),
+  });
 
   return (
     <>
-      <SectionTitle>העסק</SectionTitle>
-      <TileRow>
-        <Tile
-          label="לקוחות פעילים"
-          value={String(summary.customers.active)}
-          hint="לקוחות במצב פעיל"
-          onPress={() => router.push('/staff/customers')}
-        />
-        <Tile
-          label="סניפים פעילים"
-          value={String(summary.sites.active)}
-          hint="סניפים במצב פעיל"
-          onPress={() => router.push('/staff/customers?status=active')}
-        />
-        {activePlans === null ? null : (
+      <Heading
+        title="מה דורש אותי עכשיו"
+        description="כל שורה פותחת את הרשומה שלה. מה שאין בו כלום לא מופיע."
+      />
+      {rows.length === 0 ? (
+        <Text style={styles.hint}>אין כרגע דבר שממתין לך.</Text>
+      ) : (
+        rows.map((row) => (
           <Tile
-            label="מסלולים פעילים"
-            value={String(activePlans)}
-            hint={
-              frozenPlans === 0
-                ? 'מסלולים בתוקף היום על סניפים פעילים'
-                : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על סניפים פעילים`
-            }
-            onPress={() => router.push('/staff/finance')}
+            key={row.key}
+            label={row.what}
+            value={row.label}
+            hint={[row.detail, ...row.flags].join(' · ')}
+            danger={row.kind === 'open_sos'}
+            onPress={() => router.push(row.href)}
           />
-        )}
-      </TileRow>
+        ))
+      )}
     </>
   );
 }
 
-/** Row 2 — today: visits, open tickets, open emergencies. */
-function TodayRow({
-  summary,
-  today,
-  isOverdue,
-}: {
-  summary: BusinessSummary;
-  today: string;
-  isOverdue: (call: { arrival_target_at: string }) => boolean;
-}) {
-  const router = useRouter();
-  const visits = summary.visits_today;
-  // Planned is every visit set for today that was not cancelled; done is
-  // what was completed. The in-between and the cancelled are in the hint.
-  const planned = visits.scheduled + visits.in_progress + visits.completed;
-
-  const tickets = summary.tickets_open;
-  const openTickets = tickets.open + tickets.assigned_to_visit + tickets.in_progress;
-
-  const sos = summary.sos_open;
-  const oldest = sos.oldest;
-  // An emergency is answered by a person: the tile opens the call that has
-  // waited longest, and the list below names the rest.
-  const sosHint =
-    oldest === null
-      ? 'אין קריאות חירום פתוחות'
-      : [
-          `${oldest.site_name} · נפתחה ${formatInstant(oldest.requested_at)}`,
-          isOverdue(oldest) ? 'חלף יעד ההגעה' : null,
-          sos.count > 1 ? `ועוד ${String(sos.count - 1)} פתוחות` : null,
-        ]
-          .filter((part) => part !== null)
-          .join(' · ');
-
-  return (
-    <>
-      <SectionTitle>היום · {formatIsoDateLong(today)}</SectionTitle>
-      <TileRow>
-        <Tile
-          label="ביקורים היום (מתוכננים / בוצעו)"
-          value={`${String(planned)} / ${String(visits.completed)}`}
-          hint={`${String(visits.in_progress)} בביצוע · ${String(visits.cancelled)} בוטלו`}
-          onPress={() => router.push('/staff/visits')}
-        />
-        <Tile
-          label="קריאות פתוחות"
-          value={String(openTickets)}
-          hint={`${String(tickets.open)} ממתינות לשיבוץ · ${String(tickets.assigned_to_visit)} משויכות לביקור · ${String(tickets.in_progress)} בביצוע`}
-          onPress={() => router.push('/staff/tickets')}
-        />
-        <Tile
-          label="קריאות חירום פתוחות"
-          value={String(sos.count)}
-          hint={sosHint}
-          danger={sos.count > 0}
-          onPress={() => router.push(oldest === null ? '/staff/sos' : `/staff/sos/${oldest.id}`)}
-        />
-      </TileRow>
-    </>
-  );
-}
-
-/** Row 3 — this month: charges created, money received, expenses recorded. Three numbers, never one. */
-function MonthRow({
+/**
+ * Layer 2 — this month: charges created, money received, expenses recorded,
+ * three numbers and never one; and on its own row beneath, the position: what
+ * is owed in total, and what the plans in force bill.
+ */
+function MoneyThisMonth({
   finance,
   month,
 }: {
@@ -593,7 +390,7 @@ function MonthRow({
   return (
     <>
       <Heading
-        title={`החודש · ${formatMonth(month.from)}`}
+        title={`הכסף החודש · ${formatMonth(month.from)}`}
         description="גבולות החודש לפי שעון ישראל. חיובים שנוצרו ותקבולים בפועל הם שני מספרים נפרדים."
       />
       <TileRow>
@@ -614,6 +411,100 @@ function MonthRow({
           value={formatMoney(finance.expenses.total)}
           hint="כפי שנרשמו, בלי הפרדת מע״מ · נרשם, לא בהכרח שולם"
           onPress={() => router.push('/staff/expenses')}
+        />
+      </TileRow>
+
+      <SectionTitle>מצטבר וצפי</SectionTitle>
+      <TileRow>
+        <Tile
+          label="יתרות פתוחות · מצטבר"
+          value={formatMoney(finance.receivables.outstanding_balance)}
+          hint="מצטבר, כל הזמנים — לא חודשי · כולל מע״מ, בניכוי זיכויים"
+          onPress={() => router.push('/staff/finance')}
+        />
+        <Tile
+          label="צפי חיובים לפי מסלולים"
+          value={formatMoney(finance.expected_billing.monthly_total)}
+          hint={`לחודש הבא, לפי ${String(finance.expected_billing.plan_count)} מסלולים בתוקף היום · לפני מע״מ · בלי לידים והצעות`}
+          onPress={() => router.push('/staff/finance')}
+        />
+      </TileRow>
+    </>
+  );
+}
+
+/**
+ * Layer 3 — the business at a glance: active customers, sites and plans; and
+ * today's visits (planned / done) and the tickets still open.
+ */
+function BusinessAtAGlance({
+  summary,
+  finance,
+  today,
+}: {
+  summary: BusinessSummary;
+  finance: FinancialDashboard | null;
+  today: string;
+}) {
+  const router = useRouter();
+  // A plan in force today on an active site is what the finance dashboard
+  // lists for expected billing; the count is the length of that list, split
+  // by the plan's own type. A frozen plan is in force and not "active".
+  const plans = finance?.expected_billing.by_site ?? null;
+  const activePlans = plans?.filter((plan) => plan.plan_type === 'standard').length ?? null;
+  const frozenPlans = plans?.filter((plan) => plan.plan_type === 'frozen').length ?? 0;
+
+  const visits = summary.visits_today;
+  // Planned is every visit set for today that was not cancelled; done is
+  // what was completed. The in-between and the cancelled are in the hint.
+  const planned = visits.scheduled + visits.in_progress + visits.completed;
+
+  const tickets = summary.tickets_open;
+  const openTickets = tickets.open + tickets.assigned_to_visit + tickets.in_progress;
+
+  return (
+    <>
+      <SectionTitle>העסק במבט</SectionTitle>
+      <TileRow>
+        <Tile
+          label="לקוחות פעילים"
+          value={String(summary.customers.active)}
+          hint="לקוחות במצב פעיל"
+          onPress={() => router.push('/staff/customers')}
+        />
+        <Tile
+          label="סניפים פעילים"
+          value={String(summary.sites.active)}
+          hint="סניפים במצב פעיל"
+          onPress={() => router.push('/staff/customers?view=sites&status=active')}
+        />
+        {activePlans === null ? null : (
+          <Tile
+            label="מסלולים פעילים"
+            value={String(activePlans)}
+            hint={
+              frozenPlans === 0
+                ? 'מסלולים בתוקף היום על סניפים פעילים'
+                : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על סניפים פעילים`
+            }
+            onPress={() => router.push('/staff/finance')}
+          />
+        )}
+      </TileRow>
+
+      <SectionTitle>היום · {formatIsoDateLong(today)}</SectionTitle>
+      <TileRow>
+        <Tile
+          label="ביקורים היום (מתוכננים / בוצעו)"
+          value={`${String(planned)} / ${String(visits.completed)}`}
+          hint={`${String(visits.in_progress)} בביצוע · ${String(visits.cancelled)} בוטלו`}
+          onPress={() => router.push('/staff/visits')}
+        />
+        <Tile
+          label="קריאות פתוחות"
+          value={String(openTickets)}
+          hint={`${String(tickets.open)} ממתינות לשיבוץ · ${String(tickets.assigned_to_visit)} משויכות לביקור · ${String(tickets.in_progress)} בביצוע`}
+          onPress={() => router.push('/staff/tickets')}
         />
       </TileRow>
     </>
@@ -700,35 +591,10 @@ function HourCostRow({ hourCost }: { hourCost: TechnicianHourCost }) {
   );
 }
 
-/** Row 4 — the position: what is owed in total, and what the plans in force bill. */
-function PositionRow({ finance }: { finance: FinancialDashboard }) {
-  const router = useRouter();
-  return (
-    <>
-      <SectionTitle>מצטבר וצפי</SectionTitle>
-      <TileRow>
-        <Tile
-          label="יתרות פתוחות"
-          value={formatMoney(finance.receivables.outstanding_balance)}
-          hint="מצטבר, כל הזמנים — לא חודשי · כולל מע״מ, בניכוי זיכויים"
-          onPress={() => router.push('/staff/finance')}
-        />
-        <Tile
-          label="צפי חיובים לחודש הבא"
-          value={formatMoney(finance.expected_billing.monthly_total)}
-          hint={`לפי ${String(finance.expected_billing.plan_count)} מסלולים בתוקף היום · לפני מע״מ · בלי לידים והצעות`}
-          onPress={() => router.push('/staff/finance')}
-        />
-      </TileRow>
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
   padded: { flex: 1, padding: 16, gap: 10 },
   greeting: { fontSize: 22, fontWeight: '700', textAlign: 'right' },
   muted: { fontSize: 14, textAlign: 'right', opacity: 0.6 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
   hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
 });

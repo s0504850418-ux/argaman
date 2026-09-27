@@ -13,6 +13,8 @@ import {
 } from '@argaman/client-core';
 import type { EmployeeRole } from '@argaman/shared-types';
 
+import { fieldMenu } from '../../apps/mobile-app/src/lib/navigation.ts';
+
 /**
  * QA finding M3, the parts that are not a request: which calls a field role
  * is shown first, what the screens say, and that the phone never works an
@@ -158,7 +160,12 @@ describe('the phone never works an emergency offline', () => {
   });
 
   it('is reachable from the day screen and registered in the field stack', () => {
-    expect(source('apps/mobile-app/app/field/index.tsx')).toContain("router.push('/field/sos')");
+    // The day screen's buttons are its menu since the owner instruction of
+    // 2026-09-27 (evening); the emergencies are in it, in the danger tone.
+    expect(source('apps/mobile-app/app/field/index.tsx')).toContain('sections={fieldMenu()}');
+    expect(fieldMenu().flatMap((section) => section.items)).toContainEqual(
+      expect.objectContaining({ href: '/field/sos', tone: 'danger' }),
+    );
     const layout = source('apps/mobile-app/app/field/_layout.tsx');
     expect(layout).toContain('name="sos/index"');
     expect(layout).toContain('name="sos/[id]"');

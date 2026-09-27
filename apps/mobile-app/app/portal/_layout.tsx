@@ -33,6 +33,8 @@ export default function PortalLayout() {
         <Stack.Screen name="plan/[siteId]" options={{ title: 'מסלול הסניף' }} />
         <Stack.Screen name="team/index" options={{ title: 'משתמשים והרשאות' }} />
         <Stack.Screen name="team/[id]" options={{ title: 'הרשאות משתמש' }} />
+        {/* A category's hub (2026-09-27, evening); the screen sets the category's name as its title. */}
+        <Stack.Screen name="areas/[category]" options={{ title: 'ארגמן' }} />
       </Stack>
     </SurfaceGate>
   );

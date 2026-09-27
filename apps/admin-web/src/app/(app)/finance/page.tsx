@@ -112,10 +112,14 @@ export default async function FinancePage({
     already?: string;
     problems?: string;
     run?: string;
+    site_id?: string;
   }>;
 }) {
   const params = await searchParams;
   const running = params.run === '1';
+  // A row of the owner's "not billed" list opens the run with its site chosen
+  // (owner instruction, 2026-09-27, evening); nothing is issued until sent.
+  const runSiteId = params.site_id ?? '';
   const actor = await currentActor();
 
   if (!hasRole(actor, ['owner_admin'])) {
@@ -254,6 +258,7 @@ export default async function FinancePage({
             <SelectField
               name="site_id"
               label="סניף"
+              defaultValue={runSiteId}
               options={[
                 { value: '', label: 'כל הסניפים' },
                 ...sites.map((site) => ({

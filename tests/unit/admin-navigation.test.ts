@@ -1,14 +1,19 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
 import type { CurrentActor } from '@argaman/api-client';
+import { NAV_CATEGORY_KEYS, navCategory } from '@argaman/client-core';
+import type { NavCategoryKey } from '@argaman/client-core';
 import { EMPLOYEE_ROLES, employeePermissionScope } from '@argaman/shared-types';
-import type { EmployeeRole } from '@argaman/shared-types';
+import type { EmployeeRole, PermissionResource } from '@argaman/shared-types';
 
 import {
   NAV_GROUPS,
+  NAV_ITEMS,
+  categoryHref,
   landingPathFor,
   navigationFor,
 } from '../../apps/admin-web/src/lib/navigation.ts';
@@ -132,5 +137,301 @@ describe('the landing screen', () => {
     expect(dashboard.indexOf('landingPathFor(actor)')).toBeLessThan(
       dashboard.indexOf('Promise.all'),
     );
+  });
+});
+
+/**
+ * The seven categories (owner instruction, 2026-09-27, evening).
+ *
+ * The menu went from four flat groups to seven categories, and the owner's
+ * condition was that nothing else moves: no item is added or removed, every
+ * item keeps the roles and the resource it had, and each role is offered
+ * exactly the screens it was offered before. The tables below are the menu as
+ * it stood before the change, written out rather than derived, so the
+ * comparison cannot follow the code it checks.
+ */
+
+const OFFICE_AND_SENIOR_BEFORE = ['owner_admin', 'senior_technician', 'office_staff'] as const;
+const OFFICE_BEFORE = ['owner_admin', 'office_staff'] as const;
+const MANAGEMENT_BEFORE = ['owner_admin'] as const;
+
+/** Every item of the old four groups: its label, its roles and its resource. */
+const BEFORE: Readonly<
+  Record<string, { label: string; roles: readonly EmployeeRole[]; resource?: PermissionResource }>
+> = {
+  '/in-the-app': { label: 'העבודה שלי — באפליקציה', roles: ['technician'] },
+  '/dashboard': { label: 'לוח בקרה', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/scheduling': { label: 'לוח ביקורים', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/tickets': { label: 'קריאות', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/sos': { label: 'קריאות חירום', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/approvals': { label: 'אישורי חריגת זמן', roles: OFFICE_BEFORE, resource: 'time_overages' },
+  '/quotes': { label: 'הצעות מחיר', roles: OFFICE_BEFORE },
+  '/crm': { label: 'לידים', roles: OFFICE_BEFORE },
+  '/crm/import': { label: 'ייבוא לידים', roles: MANAGEMENT_BEFORE },
+  '/customers': { label: 'לקוחות', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/plan-templates': { label: 'מחירון מסלולים', roles: OFFICE_BEFORE, resource: 'site_plans' },
+  '/maintenance-catalog': {
+    label: 'מחירון אחזקה',
+    roles: OFFICE_AND_SENIOR_BEFORE,
+    resource: 'maintenance_catalog',
+  },
+  '/customer-users': { label: 'משתמשי לקוח', roles: OFFICE_BEFORE },
+  '/finance': { label: 'חיובים ותשלומים', roles: MANAGEMENT_BEFORE },
+  '/expenses': { label: 'הוצאות', roles: OFFICE_BEFORE, resource: 'expenses' },
+  '/notifications': { label: 'התראות', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/checklists': { label: 'רשימות בדיקה', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/employees': { label: 'צוות', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/audit': { label: 'יומן פעולות', roles: MANAGEMENT_BEFORE },
+  '/reconciliation': {
+    label: 'עבודה שלא סונכרנה',
+    roles: OFFICE_BEFORE,
+    resource: 'offline_reconciliation',
+  },
+};
+
+/** What each role was offered before the change, as a set. */
+const OFFERED_BEFORE: Readonly<Record<EmployeeRole, readonly string[]>> = {
+  owner_admin: [
+    '/dashboard',
+    '/scheduling',
+    '/tickets',
+    '/sos',
+    '/approvals',
+    '/quotes',
+    '/crm',
+    '/crm/import',
+    '/customers',
+    '/plan-templates',
+    '/maintenance-catalog',
+    '/customer-users',
+    '/finance',
+    '/expenses',
+    '/notifications',
+    '/checklists',
+    '/employees',
+    '/audit',
+    '/reconciliation',
+  ],
+  office_staff: [
+    '/dashboard',
+    '/scheduling',
+    '/tickets',
+    '/sos',
+    '/approvals',
+    '/quotes',
+    '/crm',
+    '/customers',
+    '/plan-templates',
+    '/maintenance-catalog',
+    '/customer-users',
+    '/expenses',
+    '/notifications',
+    '/checklists',
+    '/employees',
+    '/reconciliation',
+  ],
+  senior_technician: [
+    '/dashboard',
+    '/scheduling',
+    '/tickets',
+    '/sos',
+    '/customers',
+    '/maintenance-catalog',
+    '/notifications',
+    '/checklists',
+    '/employees',
+  ],
+  technician: ['/in-the-app'],
+};
+
+/** The owner's seven categories and what goes under each, in order. */
+const CATEGORY_ITEMS: Readonly<Record<NavCategoryKey, readonly string[]>> = {
+  home: ['/in-the-app', '/dashboard'],
+  customers: ['/customers'],
+  sales: ['/crm', '/quotes', '/crm/import'],
+  work: ['/scheduling', '/tickets', '/sos', '/approvals', '/checklists'],
+  finance: ['/finance', '/expenses', '/plan-templates', '/maintenance-catalog'],
+  team: ['/employees', '/customer-users'],
+  system: ['/notifications', '/audit', '/reconciliation'],
+};
+
+const sorted = (values: Iterable<string>) => [...values].sort();
+
+describe('the seven categories change nothing about who is offered what', () => {
+  it('the before-sets agree with the before-table they were read from', () => {
+    for (const role of EMPLOYEE_ROLES) {
+      const fromTable = Object.entries(BEFORE)
+        .filter(([, item]) => item.roles.includes(role))
+        .map(([href]) => href);
+      expect(sorted(OFFERED_BEFORE[role]), role).toEqual(sorted(fromTable));
+    }
+  });
+
+  it('offers every role exactly the screens it was offered before', () => {
+    for (const role of EMPLOYEE_ROLES) {
+      const offered = hrefsFor(role);
+      expect(new Set(offered).size, `${role}: no screen twice`).toBe(offered.length);
+      expect(sorted(offered), role).toEqual(sorted(OFFERED_BEFORE[role]));
+    }
+  });
+
+  it('keeps every item, and adds none', () => {
+    expect(sorted(NAV_ITEMS.map((item) => item.href))).toEqual(sorted(Object.keys(BEFORE)));
+    expect(sorted(NAV_GROUPS.flatMap((group) => group.items.map((item) => item.href)))).toEqual(
+      sorted(Object.keys(BEFORE)),
+    );
+  });
+
+  it("keeps every item's roles and resource exactly as they were", () => {
+    for (const item of NAV_ITEMS) {
+      const before = BEFORE[item.href]!;
+      expect(sorted(item.roles), item.href).toEqual(sorted(before.roles));
+      expect(item.resource, item.href).toBe(before.resource);
+    }
+  });
+
+  it('renames two items and no others', () => {
+    const renamed = NAV_ITEMS.filter((item) => item.label !== BEFORE[item.href]!.label).map(
+      (item) => [item.href, item.label],
+    );
+    expect(renamed).toEqual([
+      ['/customers', 'רשימת לקוחות'],
+      ['/employees', 'עובדי ארגמן'],
+    ]);
+  });
+
+  it('gives every item a sentence for its hub', () => {
+    for (const item of NAV_ITEMS) expect(item.description.trim(), item.href).not.toBe('');
+  });
+});
+
+describe('the categories', () => {
+  it('are all seven, in the shared order, each headed by its label', () => {
+    expect(NAV_GROUPS.map((group) => group.key)).toEqual([...NAV_CATEGORY_KEYS]);
+    for (const group of NAV_GROUPS) {
+      expect(group.title, group.key).toBe(navCategory(group.key).label);
+    }
+  });
+
+  it('hold the items the owner named, in the order he named them', () => {
+    for (const group of NAV_GROUPS) {
+      expect(
+        group.items.map((item) => item.href),
+        group.key,
+      ).toEqual(CATEGORY_ITEMS[group.key]);
+      for (const item of group.items) expect(item.category, item.href).toBe(group.key);
+    }
+  });
+
+  it('reach every role in the shared order, with no empty heading', () => {
+    for (const role of EMPLOYEE_ROLES) {
+      const keys = navigationFor(role).map((group) => group.key);
+      expect(keys, role).toEqual(NAV_CATEGORY_KEYS.filter((key) => keys.includes(key)));
+      for (const group of navigationFor(role)) {
+        expect(group.items.length, `${role} ${group.key}`).toBeGreaterThan(0);
+        expect(group.title).toBe(navCategory(group.key).label);
+      }
+    }
+  });
+
+  it('show each role the headings it has something under, and no others', () => {
+    const keysFor = (role: EmployeeRole) => navigationFor(role).map((group) => group.key);
+    expect(keysFor('owner_admin')).toEqual([...NAV_CATEGORY_KEYS]);
+    expect(keysFor('office_staff')).toEqual([...NAV_CATEGORY_KEYS]);
+    expect(keysFor('senior_technician')).toEqual([
+      'home',
+      'customers',
+      'work',
+      'finance',
+      'team',
+      'system',
+    ]);
+    expect(keysFor('technician')).toEqual(['home']);
+  });
+
+  it("lead home to the role's own first screen, customers to the list, the rest to a hub", () => {
+    for (const role of EMPLOYEE_ROLES) {
+      for (const group of navigationFor(role)) {
+        const expected =
+          group.key === 'home'
+            ? landingPathFor(employee(role))
+            : group.key === 'customers'
+              ? '/customers'
+              : `/areas/${group.key}`;
+        expect(group.href, `${role} ${group.key}`).toBe(expected);
+        expect(categoryHref(group.key, role)).toBe(expected);
+      }
+    }
+    expect(NAV_GROUPS.find((group) => group.key === 'home')?.href).toBe('/dashboard');
+  });
+});
+
+/**
+ * Every link in the menu reaches a page that exists.
+ *
+ * Resolved against the app directory the way Next routes it: a literal folder
+ * wins, a `[param]` folder takes any segment. Items must resolve to literal
+ * pages; a heading may also resolve to the category hub.
+ */
+
+const APP_DIR = fileURLToPath(new URL('../../apps/admin-web/src/app/', import.meta.url));
+
+function pageFileFor(root: string, href: string): string | null {
+  let directory = path.join(APP_DIR, root);
+  for (const segment of href.split('/').filter((part) => part !== '')) {
+    const folders = readdirSync(directory, { withFileTypes: true }).filter((entry) =>
+      entry.isDirectory(),
+    );
+    const next =
+      folders.find((entry) => entry.name === segment) ??
+      folders.find((entry) => /^\[[^.\]]+\]$/.test(entry.name));
+    if (next === undefined) return null;
+    directory = path.join(directory, next.name);
+  }
+  const page = path.join(directory, 'page.tsx');
+  return existsSync(page) ? path.relative(APP_DIR, page).replaceAll('\\', '/') : null;
+}
+
+const HUB = '(app)/areas/[category]/page.tsx';
+
+describe('every heading and every item', () => {
+  it('resolves as Next would resolve it', () => {
+    expect(pageFileFor('(app)', '/areas/sales')).toBe(HUB);
+    expect(pageFileFor('(app)', '/crm/import')).toBe('(app)/crm/import/page.tsx');
+    expect(pageFileFor('(app)', '/no-such-screen')).toBeNull();
+  });
+
+  it('maps to a page file, for every role', () => {
+    const groups = [...NAV_GROUPS, ...EMPLOYEE_ROLES.flatMap((role) => navigationFor(role))];
+    for (const group of groups) {
+      const heading = pageFileFor('(app)', group.href);
+      expect(heading, group.href).not.toBeNull();
+      if (group.href.startsWith('/areas/')) expect(heading, group.href).toBe(HUB);
+      else expect(heading, group.href).not.toContain('[');
+
+      for (const item of group.items) {
+        const page = pageFileFor('(app)', item.href);
+        expect(page, item.href).not.toBeNull();
+        expect(page, item.href).not.toContain('[');
+      }
+    }
+  });
+
+  it('is a link in the menu: the heading, and every item under it', () => {
+    const menu = readFileSync(
+      fileURLToPath(new URL('../../apps/admin-web/src/components/staff-nav.tsx', import.meta.url)),
+      'utf8',
+    );
+    expect(menu).toContain('navigationFor(employee?.role)');
+    expect(menu).toContain('href={group.href}');
+    expect(menu).toContain('group.items.map(');
+  });
+
+  it('opens a hub that lists what the menu gives the role, and nothing else', () => {
+    const hub = readFileSync(path.join(APP_DIR, HUB), 'utf8');
+    expect(hub).toContain('navigationFor(asEmployee(actor)?.role)');
+    expect(hub).toContain('redirect(landingPathFor(actor))');
+    expect(hub).toContain("redirect('/customers')");
+    expect(hub).toContain('notFound()');
   });
 });

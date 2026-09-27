@@ -156,7 +156,7 @@ export default async function SitePage({
         <PageHeader
           title={site.name}
           description={`${site.customer_name} · ${site.address}`}
-          backHref="/customers"
+          backHref="/customers?view=sites"
           backLabel="חזרה לרשימת הסניפים"
           actions={
             <StatusBadge status={site.status} label={labelFor(STATUS_LABELS, site.status)} />

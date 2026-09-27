@@ -35,12 +35,22 @@ import { STATUS_LABELS, labelFor } from '@/lib/labels';
 export const dynamic = 'force-dynamic';
 
 /**
- * Customers, seen through their sites.
+ * Customers: a list of customers, and the same customers seen through their
+ * sites.
  *
- * The work is organised by site: a plan, a schedule, a balance and a
- * technician all belong to a branch rather than to the company that owns it.
- * Every site row carries its customer's name, and the name opens the customer
- * card, which groups that customer's sites (owner decision, 2026-09-23).
+ * The first view is the customers themselves, each opening the customer card
+ * with its sites — what the "לקוחות" menu category is (owner instruction,
+ * 2026-09-27, evening). `GET /customers` is read under the matrix's `sites`
+ * row, so the same roles reach this view as reached the site list.
+ *
+ * The second view (`?view=sites`) is the site list as it always was. The work
+ * is organised by site: a plan, a schedule, a balance and a technician all
+ * belong to a branch rather than to the company that owns it. Every site row
+ * carries its customer's name, and the name opens the customer card, which
+ * groups that customer's sites (owner decision, 2026-09-23). A `status` filter
+ * belongs to the site list alone, so it selects this view as well: a link made
+ * before the customer view existed (`/customers?status=active`, from the
+ * dashboard) still lands on the sites it filtered.
  *
  * Adding a customer who never was a lead happens here too, through the same
  * set-up conversion performs (`POST /sites`), for management and the office —
@@ -71,12 +81,19 @@ function isSiteStatus(value: string | undefined): value is SiteStatus {
   return value !== undefined && (SITE_STATUSES as readonly string[]).includes(value);
 }
 
-function customersHref(status: SiteStatus | undefined, cursor?: string): string {
-  const query = new URLSearchParams();
+/** The customer list, from its start or from a cursor. */
+function customersHref(cursor?: string): string {
+  return cursor === undefined
+    ? '/customers'
+    : `/customers?${new URLSearchParams({ cursor }).toString()}`;
+}
+
+/** The site list: it names its view, so "הכול" and paging stay on the sites. */
+function sitesHref(status: SiteStatus | undefined, cursor?: string): string {
+  const query = new URLSearchParams({ view: 'sites' });
   if (status !== undefined) query.set('status', status);
   if (cursor !== undefined) query.set('cursor', cursor);
-  const text = query.toString();
-  return text === '' ? '/customers' : `/customers?${text}`;
+  return `/customers?${query.toString()}`;
 }
 
 /**
@@ -115,6 +132,7 @@ export default async function CustomersPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    view?: string;
     status?: string;
     cursor?: string;
     error?: string;
@@ -123,32 +141,54 @@ export default async function CustomersPage({
   }>;
 }) {
   const params = await searchParams;
+  // Asked for by name, or implied by a status filter, which only sites have.
+  const showSites = params.view === 'sites' || params.status !== undefined;
   const status = isSiteStatus(params.status) ? params.status : undefined;
   const actor = await currentActor();
   const mayCreate = hasRole(actor, ['owner_admin', 'office_staff']);
   const adding = mayCreate ? newMode(params.new) : null;
 
   let sites: SiteSummary[];
+  let customerRows: CustomerSummary[];
   let nextCursor: string | null;
   let customers: CustomerSummary[] = [];
   let areas: string[] = [];
 
   try {
     const client = serverApiClient();
-    const [page, customerPage, areaList] = await Promise.all([
-      listSites(client, { status, cursor: params.cursor ?? null, limit: PAGE_SIZE }),
+    const cursor = params.cursor ?? null;
+    // One list per view; the form's customer choices are read as they were.
+    const [sitePage, customerListPage, customerPage, areaList] = await Promise.all([
+      showSites ? listSites(client, { status, cursor, limit: PAGE_SIZE }) : null,
+      showSites ? null : listCustomers(client, { cursor, limit: PAGE_SIZE }),
       mayCreate ? listCustomers(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
       mayCreate ? listServiceAreas(client).catch(() => []) : Promise.resolve([]),
     ]);
-    sites = page.items;
-    nextCursor = page.meta.next_cursor ?? null;
+    sites = sitePage?.items ?? [];
+    customerRows = customerListPage?.items ?? [];
+    nextCursor = (sitePage ?? customerListPage)?.meta.next_cursor ?? null;
     customers = customerPage?.items ?? [];
     areas = areaList;
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
 
-  const columns: readonly Column<SiteSummary>[] = [
+  const customerColumns: readonly Column<CustomerSummary>[] = [
+    {
+      header: 'לקוח',
+      cell: (customer) => <RowLink href={`/customers/c/${customer.id}`} label={customer.name} />,
+    },
+    { header: 'שם משפטי', cell: (customer) => orDash(customer.legal_name) },
+    { header: 'סניפים', cell: (customer) => String(customer.site_count), numeric: true },
+    {
+      header: 'סטטוס',
+      cell: (customer) => (
+        <StatusBadge status={customer.status} label={labelFor(STATUS_LABELS, customer.status)} />
+      ),
+    },
+  ];
+
+  const siteColumns: readonly Column<SiteSummary>[] = [
     {
       header: 'לקוח',
       cell: (site) => (
@@ -169,10 +209,15 @@ export default async function CustomersPage({
     },
   ];
 
+  const views: FilterOption[] = [
+    { href: customersHref(), label: 'לקוחות', active: !showSites },
+    { href: sitesHref(undefined), label: 'סניפים', active: showSites },
+  ];
+
   const tabs: FilterOption[] = [
-    { href: customersHref(undefined), label: 'הכול', active: status === undefined },
+    { href: sitesHref(undefined), label: 'הכול', active: status === undefined },
     ...SITE_STATUSES.map((value) => ({
-      href: customersHref(value),
+      href: sitesHref(value),
       label: labelFor(STATUS_LABELS, value),
       active: status === value,
     })),
@@ -182,7 +227,11 @@ export default async function CustomersPage({
     <>
       <PageHeader
         title="לקוחות"
-        description="כל הסניפים בתחום האחריות, לפי שם הסניף. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו."
+        description={
+          showSites
+            ? 'כל הסניפים בתחום האחריות, לפי שם הסניף. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
+            : 'כל הלקוחות, לפי שם. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
+        }
         {...(mayCreate && adding === null
           ? {
               actions: (
@@ -194,6 +243,8 @@ export default async function CustomersPage({
             }
           : {})}
       />
+
+      <FilterTabs options={views} />
 
       <FormError code={params.error} />
 
@@ -242,23 +293,46 @@ export default async function CustomersPage({
         </Section>
       )}
 
-      <FilterTabs options={tabs} />
+      {showSites ? (
+        <>
+          <FilterTabs options={tabs} />
 
-      <DataTable
-        columns={columns}
-        rows={sites}
-        rowKey={(site) => site.id}
-        empty="אין סניפים שעונים על הסינון הזה."
-      />
+          <DataTable
+            columns={siteColumns}
+            rows={sites}
+            rowKey={(site) => site.id}
+            empty="אין סניפים שעונים על הסינון הזה."
+          />
+        </>
+      ) : (
+        <DataTable
+          columns={customerColumns}
+          rows={customerRows}
+          rowKey={(customer) => customer.id}
+          empty="אין לקוחות להצגה."
+        />
+      )}
 
       {(nextCursor !== null || params.cursor !== undefined) && (
         <FilterTabs
           options={[
             ...(params.cursor !== undefined
-              ? [{ href: customersHref(status), label: 'חזרה לתחילת הרשימה', active: false }]
+              ? [
+                  {
+                    href: showSites ? sitesHref(status) : customersHref(),
+                    label: 'חזרה לתחילת הרשימה',
+                    active: false,
+                  },
+                ]
               : []),
             ...(nextCursor !== null
-              ? [{ href: customersHref(status, nextCursor), label: 'לסניפים הבאים', active: false }]
+              ? [
+                  {
+                    href: showSites ? sitesHref(status, nextCursor) : customersHref(nextCursor),
+                    label: showSites ? 'לסניפים הבאים' : 'ללקוחות הבאים',
+                    active: false,
+                  },
+                ]
               : []),
           ]}
         />

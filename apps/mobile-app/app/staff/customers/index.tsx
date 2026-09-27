@@ -24,28 +24,37 @@ import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { PAGE_LIMIT, optional, orDash, useAction } from '@/lib/staff';
 
 /**
- * Customers, seen through their sites.
+ * Customers: the customers first, and their sites as a second view.
  *
- * The work is organised by site — a plan, a schedule, a balance and a
- * technician all belong to a branch — so the list is of sites, each naming its
- * customer; the customer's name opens the customer card. Adding a customer who
- * never was a lead happens here, through the same set-up conversion performs
- * (`POST /sites`, DECISIONS.md section 26).
+ * "לקוחות" lists the customers, as on the web (owner instruction,
+ * 2026-09-27, evening): each opens the customer card, which shows that
+ * customer's sites. The list of sites — the work is organised by site, since
+ * a plan, a schedule, a balance and a technician all belong to a branch — is
+ * the second view, as it was: its status filter, its rows, and each row's way
+ * to the customer card. `view=sites` opens it, and so does any `status`, which
+ * only the site list reads: the owner's home links to the active sites that
+ * way. Both lists are read page by page, as every phone list is
+ * (tests/integration/performance-budgets.test.ts).
  *
- * Both ways in are buttons at the top (owner instruction, part F, 2026-09-27):
- * "לקוח חדש" opens the form for a new customer and its first site, "הוספת
- * סניף" the form for one more site of an existing customer. The customer
- * card's own "הוספת סניף" arrives here with `new=site` and the customer.
+ * Adding a customer who never was a lead happens here, through the same
+ * set-up conversion performs (`POST /sites`, DECISIONS.md section 26). Both
+ * ways in are buttons at the top, above either view (owner instruction, part
+ * F, 2026-09-27): "לקוח חדש" opens the form for a new customer and its first
+ * site, "הוספת סניף" the form for one more site of an existing customer. The
+ * customer card's own "הוספת סניף" arrives here with `new=site` and the
+ * customer.
  */
 export default function StaffCustomersScreen() {
   return (
     <OwnerOnly>
-      <SitesList />
+      <CustomersScreen />
     </OwnerOnly>
   );
 }
 
 type NewMode = 'customer' | 'site';
+
+type ListView = 'customers' | 'sites';
 
 function newMode(value: string | undefined): NewMode | null {
   return value === 'customer' || value === 'site' ? value : null;
@@ -55,21 +64,30 @@ function isSiteStatus(value: string | undefined): value is SiteStatus {
   return value !== undefined && (SITE_STATUSES as readonly string[]).includes(value);
 }
 
-function SitesList() {
+/** The site list for `view=sites` or any `status`; the customers otherwise. */
+function listView(params: { view?: string; status?: string }): ListView {
+  return params.view === 'sites' || params.status !== undefined ? 'sites' : 'customers';
+}
+
+function CustomersScreen() {
   const { api } = useSession();
   const router = useRouter();
-  const params = useLocalSearchParams<{ status?: string; new?: string; customer_id?: string }>();
+  const params = useLocalSearchParams<{
+    view?: string;
+    status?: string;
+    new?: string;
+    customer_id?: string;
+  }>();
+  const [view, setView] = useState<ListView>(listView(params));
+  // Held here rather than in the site list, so the filter survives a look at
+  // the customers and back.
   const [status, setStatus] = useState<SiteStatus | null>(
     isSiteStatus(params.status) ? params.status : null,
   );
   const [adding, setAdding] = useState<NewMode | null>(newMode(params.new));
-
-  const load = useCallback(
-    (cursor: string | null) =>
-      listSites(api, { status: status ?? undefined, cursor, limit: PAGE_LIMIT }),
-    [api, status],
-  );
-  const state = usePagedList(load, [api, status]);
+  // Counts the sites set up here: the list on screen reads again from its
+  // first page after each, as the site list's reload did.
+  const [created, setCreated] = useState(0);
 
   const customersLoad = useCallback(
     () => listCustomers(api, { limit: PAGE_LIMIT }).then((page) => page.items),
@@ -94,7 +112,7 @@ function SitesList() {
             customers={customers.data ?? []}
             onCreated={(siteId) => {
               setAdding(null);
-              state.reload();
+              setCreated((count) => count + 1);
               customers.reload();
               router.push(`/staff/customers/${siteId}`);
             }}
@@ -103,13 +121,76 @@ function SitesList() {
       )}
 
       <FilterRow>
-        <Chip label="הכול" active={status === null} onPress={() => setStatus(null)} />
+        <Chip label="לקוחות" active={view === 'customers'} onPress={() => setView('customers')} />
+        <Chip label="סניפים" active={view === 'sites'} onPress={() => setView('sites')} />
+      </FilterRow>
+
+      {view === 'customers' ? (
+        <CustomersList created={created} />
+      ) : (
+        <SitesList status={status} onStatus={setStatus} created={created} />
+      )}
+    </ScrollView>
+  );
+}
+
+/** Every customer, page by page; each opens the customer card and its sites. */
+function CustomersList({ created }: { created: number }) {
+  const { api } = useSession();
+  const router = useRouter();
+
+  const load = useCallback(
+    (cursor: string | null) => listCustomers(api, { cursor, limit: PAGE_LIMIT }),
+    [api],
+  );
+  const state = usePagedList(load, [api, created]);
+
+  return (
+    <PagedList state={state} empty="אין לקוחות עדיין." notLoaded="הלקוחות לא נטענו.">
+      {(items) =>
+        items.map((customer) => (
+          <Card key={customer.id} onPress={() => router.push(`/staff/customers/c/${customer.id}`)}>
+            <Text style={styles.title}>{customer.name}</Text>
+            <Row label="שם משפטי" value={orDash(customer.legal_name)} />
+            <Row label="סניפים" value={String(customer.site_count)} />
+            <Badge label={labelFor(SITE_STATUS_LABELS, customer.status)} />
+          </Card>
+        ))
+      }
+    </PagedList>
+  );
+}
+
+/** The sites, by status, as the screen listed them before it listed customers. */
+function SitesList({
+  status,
+  onStatus,
+  created,
+}: {
+  status: SiteStatus | null;
+  onStatus: (next: SiteStatus | null) => void;
+  created: number;
+}) {
+  const { api } = useSession();
+  const router = useRouter();
+
+  const load = useCallback(
+    (cursor: string | null) =>
+      listSites(api, { status: status ?? undefined, cursor, limit: PAGE_LIMIT }),
+    [api, status],
+  );
+  const state = usePagedList(load, [api, status, created]);
+
+  return (
+    <>
+      <FilterRow>
+        <Chip label="הכול" active={status === null} onPress={() => onStatus(null)} />
         {SITE_STATUSES.map((value) => (
           <Chip
             key={value}
             label={SITE_STATUS_LABELS[value]}
             active={status === value}
-            onPress={() => setStatus(value)}
+            onPress={() => onStatus(value)}
           />
         ))}
       </FilterRow>
@@ -137,7 +218,7 @@ function SitesList() {
           ))
         }
       </PagedList>
-    </ScrollView>
+    </>
   );
 }
 

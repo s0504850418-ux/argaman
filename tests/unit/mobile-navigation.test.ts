@@ -1,0 +1,350 @@
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import { NAV_CATEGORIES, NAV_CATEGORY_KEYS } from '@argaman/client-core';
+import type { NavSection } from '@argaman/client-core';
+import { EMPLOYEE_ROLES } from '@argaman/shared-types';
+
+import {
+  FIELD_MENU,
+  OFFICE_MENU,
+  OWNER_MENU,
+  OWNER_SEARCH,
+  PORTAL_MENU,
+  categoryHref,
+  fieldMenu,
+  inboxLabel,
+  menuSection,
+  portalMenuFor,
+  staffMenuFor,
+} from '../../apps/mobile-app/src/lib/navigation.ts';
+import type { MenuItem, MenuSurface } from '../../apps/mobile-app/src/lib/navigation.ts';
+
+/**
+ * The phone's menus under the seven categories (owner instruction,
+ * 2026-09-27, evening): only a reorganisation. No item is lost, no role gains
+ * one, each keeps its label and its tone but for the three the owner renamed,
+ * and every button and every heading leads to a screen that exists.
+ *
+ * "Before" is the home screens at e779272, the commit before the menus were
+ * grouped, read off `git show e779272:apps/mobile-app/app/<surface>/index.tsx`
+ * and written down here: once the screens render the menu, their source no
+ * longer lists the buttons to compare with.
+ */
+
+const APP = fileURLToPath(new URL('../../apps/mobile-app/app/', import.meta.url));
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
+
+const source = (path: string) => readFileSync(join(REPO, path), 'utf8');
+
+const items = (sections: readonly NavSection<MenuItem>[]) =>
+  sections.flatMap((section) => section.items);
+const hrefs = (sections: readonly NavSection<MenuItem>[]) =>
+  items(sections).map((item) => item.href);
+
+/** The owner's "כל האזורים" at e779272, in its order, with its labels; every button secondary. */
+const OWNER_BLOCK_BEFORE: readonly (readonly [string, string])[] = [
+  ['/staff/search', 'חיפוש'],
+  ['/staff/tickets', 'קריאות'],
+  ['/staff/visits', 'לוח ביקורים'],
+  ['/staff/customers', 'לקוחות'],
+  ['/staff/finance', 'כספים'],
+  ['/staff/expenses', 'הוצאות'],
+  ['/staff/sos', 'קריאות חירום'],
+  ['/staff/quotes', 'הצעות מחיר'],
+  ['/staff/approvals', 'אישורי חריגת זמן'],
+  ['/staff/crm', 'לידים'],
+  ['/staff/crm/import', 'ייבוא לידים'],
+  ['/staff/plan-templates', 'מחירון מסלולים'],
+  ['/staff/maintenance-catalog', 'מחירון אחזקה'],
+  ['/staff/customer-users', 'משתמשי לקוח'],
+  ['/staff/expenses/imports', 'ייבוא הוצאות'],
+  ['/staff/checklists', 'רשימות בדיקה'],
+  ['/staff/employees', 'צוות'],
+  ['/staff/audit', 'יומן פעולות'],
+  ['/staff/reconciliation', 'עבודה שלא סונכרנה'],
+];
+
+/** The owner's home at e779272 also opened the inbox, from a button above the tiles. */
+const OWNER_ROUTES_BEFORE = new Set([
+  ...OWNER_BLOCK_BEFORE.map(([href]) => href),
+  '/staff/notifications',
+]);
+
+/** The three the owner renamed; every other label stays as it was. */
+const RELABELLED: Readonly<Record<string, string>> = {
+  '/staff/customers': 'רשימת לקוחות',
+  '/staff/finance': 'חיובים ותשלומים',
+  '/staff/employees': 'עובדי ארגמן',
+};
+
+describe("the owner's menu", () => {
+  const menu = staffMenuFor('owner_admin');
+
+  it('offers, with search beside it, exactly the routes the home offered before', () => {
+    expect(OWNER_BLOCK_BEFORE).toHaveLength(19);
+    expect(OWNER_ROUTES_BEFORE.size).toBe(20);
+
+    const offered = [...hrefs(menu), OWNER_SEARCH.href];
+    expect(new Set(offered)).toEqual(OWNER_ROUTES_BEFORE);
+    // Each route once: nothing doubled to fill a category.
+    expect(offered).toHaveLength(OWNER_ROUTES_BEFORE.size);
+    expect(hrefs(menu)).not.toContain('/staff/search');
+    expect(OWNER_SEARCH).toEqual({ href: '/staff/search', label: 'חיפוש' });
+  });
+
+  it('keeps every label but the three the owner renamed, and every button secondary', () => {
+    for (const [href, before] of OWNER_BLOCK_BEFORE) {
+      if (href === '/staff/search') continue;
+      const item = OWNER_MENU.find((candidate) => candidate.href === href);
+      expect(item?.label, href).toBe(RELABELLED[href] ?? before);
+    }
+    for (const item of OWNER_MENU) expect(item.tone ?? 'secondary', item.href).toBe('secondary');
+  });
+
+  it('names the inbox as the web\'s menu does, under "מערכת"', () => {
+    expect(OWNER_MENU.find((item) => item.href === '/staff/notifications')).toEqual({
+      category: 'system',
+      href: '/staff/notifications',
+      label: 'התראות',
+    });
+  });
+
+  it('groups the items as the owner listed them', () => {
+    const grouped = Object.fromEntries(
+      menu.map((section) => [section.category.key, section.items.map((item) => item.href)]),
+    );
+    expect(grouped).toEqual({
+      customers: ['/staff/customers'],
+      sales: ['/staff/crm', '/staff/quotes', '/staff/crm/import'],
+      work: [
+        '/staff/visits',
+        '/staff/tickets',
+        '/staff/sos',
+        '/staff/approvals',
+        '/staff/checklists',
+      ],
+      finance: [
+        '/staff/finance',
+        '/staff/expenses',
+        '/staff/expenses/imports',
+        '/staff/plan-templates',
+        '/staff/maintenance-catalog',
+      ],
+      team: ['/staff/employees', '/staff/customer-users'],
+      system: ['/staff/notifications', '/staff/audit', '/staff/reconciliation'],
+    });
+  });
+});
+
+describe("the office's menu", () => {
+  it('is the inbox and expenses for the office role, as its home had them', () => {
+    const menu = staffMenuFor('office_staff');
+    expect(new Set(hrefs(menu))).toEqual(new Set(['/staff/notifications', '/staff/expenses']));
+    expect(items(menu)).toHaveLength(2);
+    // The inbox kept the primary tone it had; expenses the secondary.
+    const tone = (href: string) =>
+      items(menu).find((item) => item.href === href)?.tone ?? 'secondary';
+    expect(tone('/staff/notifications')).toBe('primary');
+    expect(tone('/staff/expenses')).toBe('secondary');
+    expect(items(menu).map((item) => item.label)).toEqual(['הוצאות', 'הודעות']);
+  });
+
+  it('keeps expenses from anyone else who reaches the office home, as before', () => {
+    for (const role of [...EMPLOYEE_ROLES.filter((it) => it !== 'owner_admin'), null]) {
+      if (role === 'office_staff') continue;
+      expect(hrefs(staffMenuFor(role)), String(role)).toEqual(['/staff/notifications']);
+    }
+    expect(OFFICE_MENU).toHaveLength(2);
+  });
+
+  it('carries the unread count in the inbox label, as the home screens did', () => {
+    expect(inboxLabel(0)).toBe('הודעות');
+    expect(inboxLabel(3)).toBe('הודעות (3)');
+  });
+});
+
+describe('the field menu', () => {
+  it('is the three buttons of the day screen, with their labels and tones', () => {
+    expect(
+      items(fieldMenu()).map(({ href, label, tone }) => [href, label, tone ?? 'secondary']),
+    ).toEqual([
+      ['/field/sos', 'קריאות חירום', 'danger'],
+      ['/field/catalog', 'מה נכלל — מחירון אחזקה', 'secondary'],
+      // Maestro's technician-offline flow taps this label.
+      ['/field/sync', 'מצב סנכרון', 'secondary'],
+    ]);
+    expect(FIELD_MENU).toHaveLength(3);
+    expect(fieldMenu().map((section) => section.category.key)).toEqual([
+      'work',
+      'finance',
+      'system',
+    ]);
+  });
+});
+
+describe('the portal menu', () => {
+  const OWNER_SIX = [
+    ['/portal/sos', 'קריאות חירום'],
+    ['/portal/approvals', 'אישורי תוספת זמן'],
+    ['/portal/finance', 'חיובים ויתרה'],
+    ['/portal/plan', 'המסלול שלי'],
+    ['/portal/team', 'משתמשים והרשאות'],
+    ['/portal/notifications', 'הודעות'],
+  ];
+
+  it('gives the account owner the six items "עוד באזור האישי" gave them', () => {
+    const menu = portalMenuFor(true);
+    expect(items(menu).map(({ href, label }) => [href, label])).toEqual(OWNER_SIX);
+    for (const item of items(menu)) expect(item.tone ?? 'secondary', item.href).toBe('secondary');
+    expect(PORTAL_MENU).toHaveLength(6);
+  });
+
+  it('gives a site employee the two every customer user had, and nothing of the owner’s', () => {
+    expect(new Set(hrefs(portalMenuFor(false)))).toEqual(
+      new Set(['/portal/sos', '/portal/notifications']),
+    );
+    expect(items(portalMenuFor(false))).toHaveLength(2);
+  });
+});
+
+/** Every menu a role can be shown. */
+const EVERY_MENU: readonly (readonly [string, MenuSurface, NavSection<MenuItem>[]])[] = [
+  ...EMPLOYEE_ROLES.map(
+    (role) =>
+      [`staff:${role}`, 'staff', staffMenuFor(role)] as [
+        string,
+        MenuSurface,
+        NavSection<MenuItem>[],
+      ],
+  ),
+  ['staff:none', 'staff', staffMenuFor(null)],
+  ['field', 'field', fieldMenu()],
+  ['portal:owner', 'portal', portalMenuFor(true)],
+  ['portal:employee', 'portal', portalMenuFor(false)],
+];
+
+describe('the categories', () => {
+  it('come in the fixed order, never empty, and never as "הבית" on a home screen', () => {
+    for (const [name, , menu] of EVERY_MENU) {
+      const keys = menu.map((section) => section.category.key);
+      const order = keys.map((key) => NAV_CATEGORY_KEYS.indexOf(key));
+      expect(order, name).toEqual([...order].sort((left, right) => left - right));
+      expect(new Set(keys).size, name).toBe(keys.length);
+      expect(keys, name).not.toContain('home');
+      for (const section of menu) {
+        expect(section.items.length, `${name} ${section.category.key}`).toBeGreaterThan(0);
+        expect(NAV_CATEGORIES, name).toContain(section.category);
+      }
+    }
+  });
+
+  it("head a hub on each surface, and the home category is the surface's home", () => {
+    expect(categoryHref('staff', 'work')).toBe('/staff/areas/work');
+    expect(categoryHref('field', 'system')).toBe('/field/areas/system');
+    expect(categoryHref('portal', 'finance')).toBe('/portal/areas/finance');
+    expect(categoryHref('portal', 'home')).toBe('/portal');
+    // As on the web: the customers category is the customer list itself.
+    expect(categoryHref('staff', 'customers')).toBe('/staff/customers');
+  });
+
+  it("give a hub only the role's own section, and nothing for the rest", () => {
+    expect(hrefs([menuSection(staffMenuFor('office_staff'), 'finance')!])).toEqual([
+      '/staff/expenses',
+    ]);
+    expect(menuSection(staffMenuFor('office_staff'), 'sales')).toBeNull();
+    expect(menuSection(portalMenuFor(false), 'finance')).toBeNull();
+    expect(menuSection(staffMenuFor('owner_admin'), 'no-such-category')).toBeNull();
+    expect(menuSection(fieldMenu(), undefined)).toBeNull();
+  });
+});
+
+/**
+ * The file expo-router serves an href from, or null: an exact segment wins,
+ * then a `[param]` file or directory; a directory ends at its index.
+ */
+function routeFile(directory: string, segments: readonly string[]): string | null {
+  const [head, ...rest] = segments;
+  if (head === undefined) {
+    const index = join(directory, 'index.tsx');
+    return existsSync(index) ? index : null;
+  }
+  const names = readdirSync(directory);
+  const dynamic = names.filter((name) => /^\[[^\]]+\](\.tsx)?$/.test(name));
+  for (const name of [head, `${head}.tsx`, ...dynamic]) {
+    if (!names.includes(name)) continue;
+    const full = join(directory, name);
+    if (statSync(full).isDirectory()) {
+      const found = routeFile(full, rest);
+      if (found !== null) return found;
+    } else if (rest.length === 0 && name.endsWith('.tsx')) {
+      return full;
+    }
+  }
+  return null;
+}
+
+const resolves = (href: string) =>
+  routeFile(
+    APP,
+    href
+      .split('?')[0]!
+      .split('/')
+      .filter((segment) => segment !== ''),
+  );
+
+describe('every button and every heading', () => {
+  it('reads the route files as expo-router does, so this check is not vacuous', () => {
+    expect(resolves('/staff/areas/work')).toBe(join(APP, 'staff', 'areas', '[category].tsx'));
+    expect(resolves('/staff/expenses/imports')).toBe(
+      join(APP, 'staff', 'expenses', 'imports', 'index.tsx'),
+    );
+    expect(resolves('/field/sync')).toBe(join(APP, 'field', 'sync.tsx'));
+    expect(resolves('/staff/no-such-screen')).toBeNull();
+  });
+
+  it('leads to a screen that exists', () => {
+    const everyItem = [...OWNER_MENU, OWNER_SEARCH, ...OFFICE_MENU, ...FIELD_MENU, ...PORTAL_MENU];
+    for (const item of everyItem) expect(resolves(item.href), item.href).not.toBeNull();
+
+    for (const surface of ['staff', 'field', 'portal'] as const) {
+      for (const key of NAV_CATEGORY_KEYS) {
+        const href = categoryHref(surface, key);
+        expect(resolves(href), href).not.toBeNull();
+      }
+    }
+  });
+
+  it('is registered with its surface: each stack names the hub', () => {
+    for (const surface of ['staff', 'field', 'portal']) {
+      expect(source(`apps/mobile-app/app/${surface}/_layout.tsx`), surface).toContain(
+        '<Stack.Screen name="areas/[category]"',
+      );
+    }
+  });
+});
+
+describe('the screens', () => {
+  it('render these menus, deciding the role as the home screens always have', () => {
+    expect(source('apps/mobile-app/app/field/index.tsx')).toContain('sections={fieldMenu()}');
+    expect(source('apps/mobile-app/app/portal/index.tsx')).toContain(
+      'sections={portalMenuFor(mayApprove)}',
+    );
+    expect(source('apps/mobile-app/app/staff/index.tsx')).toContain(
+      'sections={staffMenuFor(employee?.role ?? null)}',
+    );
+
+    expect(source('apps/mobile-app/app/staff/areas/[category].tsx')).toContain(
+      'sections={staffMenuFor(employee?.role ?? null)}',
+    );
+    expect(source('apps/mobile-app/app/portal/areas/[category].tsx')).toContain(
+      'const mayApprove = isAccountOwner(actor);',
+    );
+    expect(source('apps/mobile-app/app/portal/index.tsx')).toContain(
+      'const mayApprove = isAccountOwner(actor);',
+    );
+  });
+});

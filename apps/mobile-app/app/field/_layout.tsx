@@ -21,6 +21,8 @@ export default function FieldLayout() {
         <Stack.Screen name="tickets/[id]" options={{ title: 'קריאה' }} />
         <Stack.Screen name="sos/index" options={{ title: 'קריאות חירום' }} />
         <Stack.Screen name="sos/[id]" options={{ title: 'קריאת חירום' }} />
+        {/* A category's hub (2026-09-27, evening); the screen sets the category's name as its title. */}
+        <Stack.Screen name="areas/[category]" options={{ title: 'ארגמן' }} />
       </Stack>
     </SurfaceGate>
   );

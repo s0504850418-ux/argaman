@@ -68,6 +68,9 @@ export default function StaffLayout() {
         <Stack.Screen name="audit/index" options={{ title: 'יומן פעולות' }} />
         <Stack.Screen name="reconciliation/index" options={{ title: 'עבודה שלא סונכרנה' }} />
         <Stack.Screen name="search/index" options={{ title: 'חיפוש' }} />
+
+        {/* A category's hub (2026-09-27, evening); the screen sets the category's name as its title. */}
+        <Stack.Screen name="areas/[category]" options={{ title: 'ארגמן' }} />
       </Stack>
     </SurfaceGate>
   );

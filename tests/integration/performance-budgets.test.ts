@@ -138,7 +138,9 @@ describe('every list is bounded', () => {
       // stages, which is fixed by the state machine.
       '/crm/dashboard',
       // The owner's home screen: a fixed set of counts over statuses the
-      // state machines define, and the one call waiting longest. Never a list.
+      // state machines define, and the one call waiting longest — plus six
+      // "needs me now" lists, each capped at ATTENTION_ROWS with its full
+      // count beside it (owner-attention.ts). Never an unbounded list.
       '/business-summary',
     ]);
     const CLOSED_VOCABULARY = new Set([
@@ -190,7 +192,7 @@ describe('every list is bounded', () => {
 
     const ONE_PAGE_BY_DESIGN: Readonly<Record<string, string>> = {
       'app/staff/index.tsx':
-        "the owner's home: exact counts come from /business-summary; the lists under the tiles show the first rows and every tile opens the full screen",
+        "the staff home: the inbox's unread count rides on a page of one notification; the owner's counts and short 'needs me now' lists come from /business-summary, each list with its full count",
       'app/portal/index.tsx':
         "the customer's home: the next visits and the newest tickets, each with a screen of its own",
       'src/lib/staff.ts':

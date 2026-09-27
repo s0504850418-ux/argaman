@@ -48,7 +48,12 @@ export default function StaffFinanceScreen() {
 function FinanceDashboard() {
   const { api } = useSession();
   const router = useRouter();
-  const params = useLocalSearchParams<{ from?: string; to?: string }>();
+  const params = useLocalSearchParams<{
+    from?: string;
+    to?: string;
+    run?: string;
+    site_id?: string;
+  }>();
   const initialFrom = isValidIsoDate(params.from ?? '') ? (params.from ?? '') : '';
   const initialTo = isValidIsoDate(params.to ?? '') ? (params.to ?? '') : '';
 
@@ -61,7 +66,9 @@ function FinanceDashboard() {
 
   const load = useCallback(() => getFinancialDashboard(api, applied), [api, applied]);
   const state = useAsync(load, [api, applied]);
-  const [running, setRunning] = useState(false);
+  // A row of the owner's "not billed" list opens the run with its site chosen
+  // (owner instruction, 2026-09-27, evening); nothing is issued until sent.
+  const [running, setRunning] = useState(params.run === '1');
 
   const apply = () => {
     setApplied({
@@ -78,7 +85,9 @@ function FinanceDashboard() {
         tone={running ? 'secondary' : 'primary'}
         onPress={() => setRunning((value) => !value)}
       />
-      {running ? <BillingRunCard onDone={state.reload} /> : null}
+      {running ? (
+        <BillingRunCard onDone={state.reload} initialSiteId={params.site_id ?? null} />
+      ) : null}
 
       <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
       <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
@@ -231,12 +240,18 @@ function FinanceDashboard() {
  * Issues the charges for a month. Safe to repeat: the run reports what it
  * skipped as already billed rather than silently doing nothing.
  */
-function BillingRunCard({ onDone }: { onDone: () => void }) {
+function BillingRunCard({
+  onDone,
+  initialSiteId,
+}: {
+  onDone: () => void;
+  initialSiteId: string | null;
+}) {
   const { api } = useSession();
   const sites = useSites(api);
   const action = useAction();
   const [periodStart, setPeriodStart] = useState('');
-  const [siteId, setSiteId] = useState<string | null>(null);
+  const [siteId, setSiteId] = useState<string | null>(initialSiteId);
 
   const run = () => {
     action.run(async () => {

@@ -22,6 +22,9 @@ import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/sh
 
 import { asCustomer, isAccountOwner } from '@argaman/client-core';
 
+import { CategoryMenu } from '@/components/category-menu';
+import { inboxLabel, portalMenuFor } from '@/lib/navigation';
+
 /**
  * The customer's home screen: what is coming, what is open, what is waiting.
  *
@@ -157,45 +160,16 @@ export default function HomeScreen() {
             onPress={() => router.push('/portal/tickets')}
           />
 
-          <SectionTitle>עוד באזור האישי</SectionTitle>
-          <Button
-            label={
-              state.data !== null && state.data.unread > 0
-                ? `הודעות (${String(state.data.unread)})`
-                : 'הודעות'
-            }
-            tone="secondary"
-            onPress={() => router.push('/portal/notifications')}
+          {/* What was "עוד באזור האישי", under the category headings that
+              replace that one (owner instruction, 2026-09-27, evening): the
+              same buttons, and the account owner's four for the account
+              owner alone. */}
+          <CategoryMenu
+            surface="portal"
+            sections={portalMenuFor(mayApprove)}
+            labels={{ '/portal/notifications': inboxLabel(state.data?.unread ?? 0) }}
           />
-          <Button
-            label="קריאות חירום"
-            tone="secondary"
-            onPress={() => router.push('/portal/sos')}
-          />
-          {mayApprove ? (
-            <>
-              <Button
-                label="אישורי תוספת זמן"
-                tone="secondary"
-                onPress={() => router.push('/portal/approvals')}
-              />
-              <Button
-                label="חיובים ויתרה"
-                tone="secondary"
-                onPress={() => router.push('/portal/finance')}
-              />
-              <Button
-                label="המסלול שלי"
-                tone="secondary"
-                onPress={() => router.push('/portal/plan')}
-              />
-              <Button
-                label="משתמשים והרשאות"
-                tone="secondary"
-                onPress={() => router.push('/portal/team')}
-              />
-            </>
-          ) : (
+          {mayApprove ? null : (
             <Note>חיובים, מסלול ואישור תוספות זמן פתוחים לבעל החשבון הראשי בארגון שלכם.</Note>
           )}
         </>

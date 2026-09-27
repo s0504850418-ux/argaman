@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
  * DECISIONS.md section 19: one web application, and the shell chooses by the
  * resolved actor. An employee who lands here is sent to the staff screens; a
  * customer sees the portal. The links themselves, and the rule for which of
- * them a site employee is shown, are in `components/portal-nav.tsx`.
+ * them a site employee is shown, are in `lib/portal-navigation.ts`.
  *
  * The sidebar from `md` up is here; the phone menu is in `template.tsx`
  * beside this file, so that it closes on navigation — see

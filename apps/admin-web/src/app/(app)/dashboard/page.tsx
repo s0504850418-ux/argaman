@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { redirect } from 'next/navigation';
 
 import {
@@ -15,6 +16,7 @@ import type {
   CurrentActor,
   FinancialDashboard,
   ListResult,
+  OwnerAttention,
   SosSummary,
   TechnicianHourCost,
   VisitSummary,
@@ -22,16 +24,20 @@ import type {
 import { businessDate, businessMonthBounds } from '@argaman/business-rules';
 import {
   HOUR_COST_ENTERED_BY_HAND,
+  WEB_ATTENTION_PATHS,
   hourCostDerivation,
   hourCostHeadline,
   hourCostInsufficientReasons,
   hourCostOverrideHint,
+  ownerAttentionRows,
 } from '@argaman/client-core';
+import type { AttentionFormat, AttentionRow } from '@argaman/client-core';
 
 import {
   Badge,
   CardGrid,
   DataTable,
+  EmptyState,
   ErrorPanel,
   PageHeader,
   RowLink,
@@ -44,6 +50,7 @@ import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import {
+  formatDate,
   formatDateLong,
   formatInstant,
   formatMinutes,
@@ -51,7 +58,7 @@ import {
   formatMonth,
   formatTime,
 } from '@/lib/format';
-import { SOS_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@/lib/labels';
+import { SOS_STATUS_LABELS, VISIT_STATUS_LABELS } from '@/lib/labels';
 import { landingPathFor } from '@/lib/navigation';
 import { softRead } from '@/lib/soft-read';
 
@@ -59,11 +66,12 @@ import { softRead } from '@/lib/soft-read';
  * The landing screen.
  *
  * Two screens share this address, chosen by role, because two questions are
- * asked of it. The owner asks "how is the business" and gets a summary
- * (owner instruction, 2026-09-23): the business, today, this month, and the
- * cumulative position, as tiles that each open the full screen behind them.
- * The office and a senior technician ask "what needs a person right now" and
- * get the attention board they always had.
+ * asked of it. The owner gets their home (owner instruction, 2026-09-27,
+ * evening), three layers from the top: what needs me now — a list of records,
+ * each opening the one it names, a kind with nothing in it left out; the money
+ * this month, with the cumulative position on its own row beneath; and the
+ * business at a glance. The office and a senior technician ask "what needs a
+ * person right now" and get the attention board they always had.
  *
  * Every number on either screen is one the API already computes or the
  * length of a list it already returns. Nothing here is derived, averaged,
@@ -97,7 +105,7 @@ export default async function DashboardPage() {
 }
 
 // ---------------------------------------------------------------------------
-// The owner's home: how is the business
+// The owner's home: what needs me now, the money, the business
 // ---------------------------------------------------------------------------
 
 /**
@@ -129,26 +137,7 @@ function financeHref(month: { from: string; to: string }, anchor?: string): stri
   return anchor === undefined ? base : `${base}#${anchor}`;
 }
 
-type LongOpenCall = NonNullable<BusinessSummary['sos_open']['long_open']>[number];
 type TierGapTicket = NonNullable<BusinessSummary['tickets_tier_gap']>[number];
-
-const LONG_OPEN_COLUMNS: readonly Column<LongOpenCall>[] = [
-  { header: 'סניף', cell: (call) => <RowLink href={`/sos/${call.id}`} label={call.site_name} /> },
-  { header: 'ההתחייבות התחילה', cell: (call) => formatInstant(call.commitment_starts_at) },
-  {
-    header: 'הגעה',
-    cell: (call) =>
-      call.technician_arrived_at === null ? (
-        <Badge label="טרם נרשמה הגעה" tone="danger" />
-      ) : (
-        formatInstant(call.technician_arrived_at)
-      ),
-  },
-  {
-    header: 'סטטוס',
-    cell: (call) => labelFor(SOS_STATUS_LABELS, call.status),
-  },
-];
 
 const TIER_GAP_COLUMNS: readonly Column<TierGapTicket>[] = [
   {
@@ -161,6 +150,37 @@ const TIER_GAP_COLUMNS: readonly Column<TierGapTicket>[] = [
   { header: 'בפועל', cell: (ticket) => formatMinutes(ticket.actual_minutes) },
 ];
 
+/**
+ * The rows of "what needs me now" are built in client-core
+ * (`ownerAttentionRows`), once for the web and the phone; the web gives them
+ * its own addresses and formatting, and shows a row's warnings as badges.
+ */
+const ATTENTION_FORMAT: AttentionFormat = {
+  instant: formatInstant,
+  money: formatMoney,
+  date: formatDate,
+  time: formatTime,
+};
+
+const ATTENTION_COLUMNS: readonly Column<AttentionRow>[] = [
+  { header: 'מה', cell: (row) => row.what },
+  { header: 'רשומה', cell: (row) => <RowLink href={row.href} label={row.label} /> },
+  {
+    header: 'פרטים',
+    cell: (row) => (
+      <>
+        {row.detail}
+        {row.flags.map((flag) => (
+          <Fragment key={flag}>
+            {' '}
+            <Badge label={flag} tone="danger" />
+          </Fragment>
+        ))}
+      </>
+    ),
+  },
+];
+
 async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
   const client = serverApiClient();
   const now = new Date();
@@ -170,21 +190,16 @@ async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
   const month = businessMonthBounds(now);
 
   /*
-   * Seven reads, each a `softRead` (lib/soft-read.ts): one failing costs its
-   * row rather than the screen. The summary and the finance dashboard carry
-   * the tiles; the lists carry the two tables and the two waiting queues; the
-   * hour cost is its own figure (DECISIONS.md §41).
+   * Three reads, each a `softRead` (lib/soft-read.ts): one failing costs its
+   * layer rather than the screen. The summary carries the first layer and the
+   * counts of the third; the finance dashboard the second and the cash flow;
+   * the hour cost is its own figure (DECISIONS.md §41).
    */
-  const [summaryRead, financeRead, visitsRead, sosRead, overagesRead, quotesRead, hourCostRead] =
-    await Promise.all([
-      softRead(() => getBusinessSummary(client)),
-      softRead(() => getFinancialDashboard(client, { from: month.from, to: month.to })),
-      softRead(() => listVisits(client, { from: today, to: today, limit: PAGE_LIMIT })),
-      softRead(() => listSos(client, { open_only: true, limit: PAGE_LIMIT })),
-      softRead(() => listOverages(client, { pending_only: true, limit: PAGE_LIMIT })),
-      softRead(() => listQuotes(client, { pending_only: true, limit: PAGE_LIMIT })),
-      softRead(() => getTechnicianHourCost(client, { month: month.from.slice(0, 7) })),
-    ]);
+  const [summaryRead, financeRead, hourCostRead] = await Promise.all([
+    softRead(() => getBusinessSummary(client)),
+    softRead(() => getFinancialDashboard(client, { from: month.from, to: month.to })),
+    softRead(() => getTechnicianHourCost(client, { month: month.from.slice(0, 7) })),
+  ]);
 
   const heading = (
     <PageHeader
@@ -205,133 +220,55 @@ async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
 
   const summary = summaryRead.value;
   const finance = financeRead.value;
-  const nowMs = now.getTime();
-  const isOverdue = (call: { arrival_target_at: string }): boolean =>
-    new Date(call.arrival_target_at).getTime() < nowMs;
-
-  // The list arrives newest first. Here it reads backwards on purpose: the
-  // call that needs somebody is the one that has been waiting longest.
-  const oldestCalls = [...(sosRead.value?.items ?? [])]
-    .sort((left, right) => left.requested_at.localeCompare(right.requested_at))
-    .slice(0, TABLE_ROWS);
-
-  const todayVisits = [...(visitsRead.value?.items ?? [])].sort((left, right) =>
-    left.scheduled_start_time.localeCompare(right.scheduled_start_time),
-  );
-
-  const sosColumns: readonly Column<SosSummary>[] = [
-    {
-      header: 'סניף',
-      cell: (call) => <RowLink href={`/sos/${call.id}`} label={call.site_name} />,
-    },
-    { header: 'נפתחה', cell: (call) => formatInstant(call.requested_at) },
-    {
-      header: 'יעד הגעה',
-      cell: (call) => (
-        <>
-          {formatInstant(call.arrival_target_at)}
-          {isOverdue(call) && (
-            <>
-              {' '}
-              <Badge label="חלף היעד" tone="danger" />
-            </>
-          )}
-        </>
-      ),
-    },
-    {
-      header: 'סטטוס',
-      cell: (call) => <StatusBadge status={call.status} label={SOS_STATUS_LABELS[call.status]} />,
-    },
-  ];
 
   return (
     <>
       {heading}
 
-      {/* Open six hours past the commitment start: on the list the same day,
-          while still open — a forgotten closing is the usual cause (§39). */}
-      {summary !== null && (summary.sos_open.long_open ?? []).length > 0 && (
-        <Section
-          title={`קריאות חירום פתוחות מעל ${String(summary.sos_open.long_open_hours ?? 6)} שעות`}
-          description="עדיין פתוחות, שש שעות ומעלה מתחילת ההתחייבות. לבדוק עכשיו — לפני שהן נסגרות ומגיעות לחיוב."
-        >
-          <DataTable
-            columns={LONG_OPEN_COLUMNS}
-            rows={summary.sos_open.long_open ?? []}
-            rowKey={(call) => call.id}
-            empty="אין."
-          />
+      {/* 1 — what needs me now. */}
+      {summary?.attention !== undefined ? (
+        <NeedsMeNow
+          attention={summary.attention}
+          longOpenHours={summary.sos_open.long_open_hours ?? 6}
+          nowMs={now.getTime()}
+        />
+      ) : (
+        <Section title="מה דורש אותי עכשיו">
+          <ErrorPanel error={summaryRead.error} />
         </Section>
       )}
 
-      {summary !== null ? (
-        <BusinessRow summary={summary} finance={finance} />
-      ) : (
-        <ErrorPanel error={summaryRead.error} />
-      )}
-
-      {summary !== null && <TodayRow summary={summary} today={today} isOverdue={isOverdue} />}
-
+      {/* 2 — the money this month, and the position beneath it. */}
       {finance !== null ? (
-        <>
-          <MonthRow finance={finance} month={month} />
-          <CashFlowRow finance={finance} month={month} />
-          <PositionRow finance={finance} />
-        </>
+        <MoneyThisMonth finance={finance} month={month} />
       ) : (
-        <Section title={`החודש · ${formatMonth(month.from)}`}>
+        <Section title={`הכסף החודש · ${formatMonth(month.from)}`}>
           <ErrorPanel error={financeRead.error} />
         </Section>
       )}
+
+      {/* 3 — the business at a glance. */}
+      {summary !== null ? (
+        <BusinessAtAGlance summary={summary} finance={finance} today={today} />
+      ) : (
+        <Section title="העסק במבט">
+          <ErrorPanel error={summaryRead.error} />
+        </Section>
+      )}
+
+      {/*
+       * Below the three layers, unchanged: the month's cash flow and the
+       * technician hour cost, which DECISIONS.md §28 and §41.9 place on the
+       * owner's home, and the tier gap, which §40 puts on the owner's home
+       * list. The frozen documents keep them here until they say otherwise.
+       */}
+      {finance !== null && <CashFlowRow finance={finance} month={month} />}
 
       {hourCostRead.value !== null ? (
         <HourCostRow hourCost={hourCostRead.value} />
       ) : (
         <Section title="עלות שעת טכנאי">
           <ErrorPanel error={hourCostRead.error} />
-        </Section>
-      )}
-
-      {(overagesRead.value !== null || quotesRead.value !== null || summary !== null) && (
-        <Section title="ממתין להחלטה">
-          <CardGrid>
-            {summary !== null && (
-              <Stat
-                label="קריאות חירום בלי חתימת יציאה"
-                value={String(summary.sos_open.awaiting_billing_decision ?? 0)}
-                hint="נסגרו בלי יציאה — לא יחויבו עד שתקבעו מועד יציאה או תוותרו"
-                href="/sos?decision=1"
-                {...((summary.sos_open.awaiting_billing_decision ?? 0) > 0
-                  ? { tone: 'danger' as const }
-                  : {})}
-              />
-            )}
-            {summary !== null && (
-              <Stat
-                label="פער מעל 50% מהדרג"
-                value={String((summary.tickets_tier_gap ?? []).length)}
-                hint="קריאות שנסגרו החודש, שהזמן בפועל רחוק מהערכת הדרג"
-                href="/tickets"
-              />
-            )}
-            {overagesRead.value !== null && (
-              <Stat
-                label="חריגות זמן ממתינות"
-                value={pageCount(overagesRead.value)}
-                hint="ממתינות לאישור הלקוח או לאישור ידני"
-                href="/approvals"
-              />
-            )}
-            {quotesRead.value !== null && (
-              <Stat
-                label="הצעות מחיר ממתינות"
-                value={pageCount(quotesRead.value)}
-                hint="טרם נרשמה תוצאה"
-                href="/quotes"
-              />
-            )}
-          </CardGrid>
         </Section>
       )}
 
@@ -348,47 +285,117 @@ async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
           />
         </Section>
       )}
-
-      {visitsRead.value !== null && (
-        <Section
-          title="ביקורי היום"
-          description="לפי שעת ההתחלה המתוכננת."
-          actions={<RowLink href="/scheduling" label="לוח הביקורים" />}
-        >
-          <DataTable
-            columns={VISIT_COLUMNS}
-            rows={todayVisits}
-            rowKey={(visit) => visit.id}
-            empty="ביקורים שנקבעו להיום יופיעו כאן."
-          />
-        </Section>
-      )}
-
-      {sosRead.value !== null && (
-        <Section
-          title="קריאות חירום ממתינות"
-          description="הוותיקה ביותר למעלה."
-          actions={<RowLink href="/sos?open=1" label="כל קריאות החירום" />}
-        >
-          <DataTable
-            columns={sosColumns}
-            rows={oldestCalls}
-            rowKey={(call) => call.id}
-            empty="קריאות חירום שטרם נסגרו יופיעו כאן."
-          />
-        </Section>
-      )}
     </>
   );
 }
 
-/** Row 1 — the business: active customers, sites and plans. */
-function BusinessRow({
+/** Layer 1 — what needs me now: records, not a chart; an empty kind is left out. */
+function NeedsMeNow({
+  attention,
+  longOpenHours,
+  nowMs,
+}: {
+  attention: OwnerAttention;
+  longOpenHours: number;
+  nowMs: number;
+}) {
+  const rows = ownerAttentionRows(attention, {
+    paths: WEB_ATTENTION_PATHS,
+    format: ATTENTION_FORMAT,
+    longOpenHours,
+    now: new Date(nowMs),
+  });
+  return (
+    <Section
+      title="מה דורש אותי עכשיו"
+      description="כל שורה פותחת את הרשומה שלה. מה שאין בו כלום לא מופיע."
+    >
+      {rows.length === 0 ? (
+        <EmptyState label="אין כרגע דבר שממתין לך." />
+      ) : (
+        <DataTable
+          columns={ATTENTION_COLUMNS}
+          rows={rows}
+          rowKey={(row) => row.key}
+          empty="אין כרגע דבר שממתין לך."
+        />
+      )}
+    </Section>
+  );
+}
+
+/**
+ * Layer 2 — this month: charges created, money received, expenses recorded,
+ * three numbers and never one; and on its own row beneath, the position: what
+ * is owed in total, and what the plans in force bill.
+ */
+function MoneyThisMonth({
+  finance,
+  month,
+}: {
+  finance: FinancialDashboard;
+  month: { from: string; to: string };
+}) {
+  return (
+    <>
+      <Section
+        title={`הכסף החודש · ${formatMonth(month.from)}`}
+        description="גבולות החודש לפי שעון ישראל. חיובים שנוצרו ותקבולים בפועל הם שני מספרים נפרדים."
+      >
+        <CardGrid>
+          <Stat
+            label="חיובים שנוצרו"
+            value={formatMoney(finance.charges.net_total)}
+            hint={`${String(finance.charges.charge_count)} חיובים · לפני מע״מ · מה חויב, לא מה שהתקבל`}
+            href={financeHref(month)}
+          />
+          <Stat
+            label="תקבולים בפועל"
+            value={formatMoney(finance.receipts.net_total)}
+            hint={`${String(finance.receipts.payment_count)} תשלומים · לפני מע״מ · התקבל כולל מע״מ: ${formatMoney(finance.receipts.total)}`}
+            href={financeHref(month, 'receipts')}
+          />
+          <Stat
+            label="הוצאות שנרשמו"
+            value={formatMoney(finance.expenses.total)}
+            hint="כפי שנרשמו, בלי הפרדת מע״מ · נרשם, לא בהכרח שולם"
+            href={`/expenses?from=${month.from}&to=${month.to}`}
+          />
+        </CardGrid>
+      </Section>
+
+      <Section title="מצטבר וצפי">
+        <CardGrid>
+          <Stat
+            label="יתרות פתוחות · מצטבר"
+            value={formatMoney(finance.receivables.outstanding_balance)}
+            hint="מצטבר, כל הזמנים — לא חודשי · כולל מע״מ, בניכוי זיכויים"
+            href="/finance#balances"
+          />
+          <Stat
+            label="צפי חיובים לפי מסלולים"
+            value={formatMoney(finance.expected_billing.monthly_total)}
+            hint={`לחודש הבא, לפי ${String(finance.expected_billing.plan_count)} מסלולים בתוקף היום · לפני מע״מ · בלי לידים והצעות`}
+            href="/finance#expected"
+          />
+        </CardGrid>
+      </Section>
+    </>
+  );
+}
+
+/**
+ * Layer 3 — the business at a glance: active customers, sites and plans; and
+ * today's visits (planned / done) and the tickets still open.
+ */
+function BusinessAtAGlance({
   summary,
   finance,
+  today,
 }: {
   summary: BusinessSummary;
   finance: FinancialDashboard | null;
+  today: string;
 }) {
   // A plan in force today on an active site is what the finance dashboard
   // lists for expected billing; the count is the length of that list, split
@@ -397,48 +404,6 @@ function BusinessRow({
   const activePlans = plans?.filter((plan) => plan.plan_type === 'standard').length ?? null;
   const frozenPlans = plans?.filter((plan) => plan.plan_type === 'frozen').length ?? 0;
 
-  return (
-    <Section title="העסק">
-      <CardGrid>
-        <Stat
-          label="לקוחות פעילים"
-          value={String(summary.customers.active)}
-          hint="לקוחות במצב פעיל"
-          href="/customers"
-        />
-        <Stat
-          label="סניפים פעילים"
-          value={String(summary.sites.active)}
-          hint="סניפים במצב פעיל"
-          href="/customers?status=active"
-        />
-        {activePlans !== null && (
-          <Stat
-            label="מסלולים פעילים"
-            value={String(activePlans)}
-            hint={
-              frozenPlans === 0
-                ? 'מסלולים בתוקף היום על סניפים פעילים'
-                : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על סניפים פעילים`
-            }
-            href="/finance#expected"
-          />
-        )}
-      </CardGrid>
-    </Section>
-  );
-}
-
-/** Row 2 — today: visits, open tickets, open emergencies. */
-function TodayRow({
-  summary,
-  today,
-  isOverdue,
-}: {
-  summary: BusinessSummary;
-  today: string;
-  isOverdue: (call: { arrival_target_at: string }) => boolean;
-}) {
   const visits = summary.visits_today;
   // Planned is every visit set for today that was not cancelled; done is
   // what was completed. The in-between and the cancelled are in the hint.
@@ -447,83 +412,54 @@ function TodayRow({
   const tickets = summary.tickets_open;
   const openTickets = tickets.open + tickets.assigned_to_visit + tickets.in_progress;
 
-  const sos = summary.sos_open;
-  const oldest = sos.oldest;
-  // An emergency is answered by a person: the tile opens the call that has
-  // waited longest, and the table below lists the rest.
-  const sosHref = oldest === null ? '/sos' : `/sos/${oldest.id}`;
-  const sosHint =
-    oldest === null
-      ? 'אין קריאות חירום פתוחות'
-      : [
-          `${oldest.site_name} · נפתחה ${formatInstant(oldest.requested_at)}`,
-          isOverdue(oldest) ? 'חלף יעד ההגעה' : null,
-          sos.count > 1 ? `ועוד ${String(sos.count - 1)} פתוחות` : null,
-        ]
-          .filter((part) => part !== null)
-          .join(' · ');
-
   return (
-    <Section title={`היום · ${formatDateLong(today)}`}>
-      <CardGrid>
-        <Stat
-          label="ביקורים היום (מתוכננים / בוצעו)"
-          value={`${String(planned)} / ${String(visits.completed)}`}
-          hint={`${String(visits.in_progress)} בביצוע · ${String(visits.cancelled)} בוטלו`}
-          href={`/scheduling?from=${today}&to=${today}`}
-        />
-        <Stat
-          label="קריאות פתוחות"
-          value={String(openTickets)}
-          hint={`${String(tickets.open)} ממתינות לשיבוץ · ${String(tickets.assigned_to_visit)} משויכות לביקור · ${String(tickets.in_progress)} בביצוע`}
-          href="/tickets"
-        />
-        <Stat
-          label="קריאות חירום פתוחות"
-          value={String(sos.count)}
-          hint={sosHint}
-          href={sosHref}
-          tone={sos.count > 0 ? 'danger' : 'neutral'}
-        />
-      </CardGrid>
-    </Section>
-  );
-}
+    <>
+      <Section title="העסק במבט">
+        <CardGrid>
+          <Stat
+            label="לקוחות פעילים"
+            value={String(summary.customers.active)}
+            hint="לקוחות במצב פעיל"
+            href="/customers"
+          />
+          <Stat
+            label="סניפים פעילים"
+            value={String(summary.sites.active)}
+            hint="סניפים במצב פעיל"
+            href="/customers?view=sites&status=active"
+          />
+          {activePlans !== null && (
+            <Stat
+              label="מסלולים פעילים"
+              value={String(activePlans)}
+              hint={
+                frozenPlans === 0
+                  ? 'מסלולים בתוקף היום על סניפים פעילים'
+                  : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על סניפים פעילים`
+              }
+              href="/finance#expected"
+            />
+          )}
+        </CardGrid>
+      </Section>
 
-/** Row 3 — this month: charges created, money received, expenses recorded. Three numbers, never one. */
-function MonthRow({
-  finance,
-  month,
-}: {
-  finance: FinancialDashboard;
-  month: { from: string; to: string };
-}) {
-  return (
-    <Section
-      title={`החודש · ${formatMonth(month.from)}`}
-      description="גבולות החודש לפי שעון ישראל. חיובים שנוצרו ותקבולים בפועל הם שני מספרים נפרדים."
-    >
-      <CardGrid>
-        <Stat
-          label="חיובים שנוצרו"
-          value={formatMoney(finance.charges.net_total)}
-          hint={`${String(finance.charges.charge_count)} חיובים · לפני מע״מ · מה חויב, לא מה שהתקבל`}
-          href={financeHref(month)}
-        />
-        <Stat
-          label="תקבולים בפועל"
-          value={formatMoney(finance.receipts.net_total)}
-          hint={`${String(finance.receipts.payment_count)} תשלומים · לפני מע״מ · התקבל כולל מע״מ: ${formatMoney(finance.receipts.total)}`}
-          href={financeHref(month, 'receipts')}
-        />
-        <Stat
-          label="הוצאות שנרשמו"
-          value={formatMoney(finance.expenses.total)}
-          hint="כפי שנרשמו, בלי הפרדת מע״מ · נרשם, לא בהכרח שולם"
-          href={`/expenses?from=${month.from}&to=${month.to}`}
-        />
-      </CardGrid>
-    </Section>
+      <Section title={`היום · ${formatDateLong(today)}`}>
+        <CardGrid>
+          <Stat
+            label="ביקורים היום (מתוכננים / בוצעו)"
+            value={`${String(planned)} / ${String(visits.completed)}`}
+            hint={`${String(visits.in_progress)} בביצוע · ${String(visits.cancelled)} בוטלו`}
+            href={`/scheduling?from=${today}&to=${today}`}
+          />
+          <Stat
+            label="קריאות פתוחות"
+            value={String(openTickets)}
+            hint={`${String(tickets.open)} ממתינות לשיבוץ · ${String(tickets.assigned_to_visit)} משויכות לביקור · ${String(tickets.in_progress)} בביצוע`}
+            href="/tickets"
+          />
+        </CardGrid>
+      </Section>
+    </>
   );
 }
 
@@ -602,28 +538,6 @@ function HourCostRow({ hourCost }: { hourCost: TechnicianHourCost }) {
             href={href}
           />
         )}
-      </CardGrid>
-    </Section>
-  );
-}
-
-/** Row 4 — the position: what is owed in total, and what the plans in force bill. */
-function PositionRow({ finance }: { finance: FinancialDashboard }) {
-  return (
-    <Section title="מצטבר וצפי">
-      <CardGrid>
-        <Stat
-          label="יתרות פתוחות"
-          value={formatMoney(finance.receivables.outstanding_balance)}
-          hint="מצטבר, כל הזמנים — לא חודשי · כולל מע״מ, בניכוי זיכויים"
-          href="/finance#balances"
-        />
-        <Stat
-          label="צפי חיובים לחודש הבא"
-          value={formatMoney(finance.expected_billing.monthly_total)}
-          hint={`לפי ${String(finance.expected_billing.plan_count)} מסלולים בתוקף היום · לפני מע״מ · בלי לידים והצעות`}
-          href="/finance#expected"
-        />
       </CardGrid>
     </Section>
   );
