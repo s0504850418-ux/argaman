@@ -28,7 +28,7 @@ import type { ApiCall, RecordedStorage } from './api.ts';
  *
  *   * a plain query behaves as if autocommitted — it runs inside its own
  *     savepoint, so a statement that fails (a unique violation the idempotency
- *     layer catches, say) does not poison the requests's transaction;
+ *     layer catches, say) does not poison the request's transaction;
  *   * `transaction(work)` is a savepoint: its writes stand together or not at
  *     all, exactly as a real transaction's would inside the outer one.
  *
