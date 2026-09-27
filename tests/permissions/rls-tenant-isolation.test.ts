@@ -102,6 +102,7 @@ const TABLES: Readonly<Record<string, Ownership>> = {
   internal_notes: { kind: 'site', site: 'x.site_id' },
   assets: { kind: 'site', site: 'x.site_id' },
   site_contract_terms: { kind: 'site', site: 'x.site_id' },
+  customer_payment_terms: { kind: 'customer', customer: 'x.customer_id' },
   quota_ledger_entries: { kind: 'site', site: 'x.site_id' },
   surcharge_applications: { kind: 'site', site: 'x.site_id' },
   audit_log: { kind: 'site', site: 'x.site_id' },
@@ -373,6 +374,14 @@ beforeAll(async () => {
         staff,
       );
     }
+    // Per customer, not per branch: a second insert here (one per branch)
+    // would violate customer_payment_terms_no_overlapping_versions.
+    await pool.query(
+      `insert into public.customer_payment_terms
+         (customer_id, billing_method, due_days_after_charge, valid_from, created_by_employee_id)
+       values ($1, 'per_charge', 30, '2026-01-01', $2)`,
+      [fixture.customerId, staff.owner],
+    );
     return { label, customerId: fixture.customerId, owner: fixture.accountOwner, branches };
   };
 

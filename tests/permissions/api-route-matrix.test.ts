@@ -560,6 +560,21 @@ const CASES: readonly RouteCase[] = [
     }),
   },
   {
+    route: 'GET /customers/:id/payment-terms',
+    guards: [E('customer_payment_terms', 'read'), C('customer_payment_terms', 'read')],
+    allow: OWNER,
+    build: ({ t }) => ({ path: `/customers/${t.customerId}/payment-terms` }),
+  },
+  {
+    route: 'POST /customers/:id/payment-terms',
+    guards: [E('customer_payment_terms', 'create')],
+    allow: OWNER,
+    build: ({ t }) => ({
+      path: `/customers/${t.customerId}/payment-terms`,
+      body: { billing_method: 'per_charge', due_days_after_charge: 30, valid_from: '2026-10-01' },
+    }),
+  },
+  {
     route: 'GET /sos/arrival-commitment',
     guards: [E('sos_requests', 'create_on_behalf'), C('sos_requests', 'create')],
     allow: ['owner_admin', 'office_staff', 'primary_account_owner', 'site_employee'],

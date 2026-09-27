@@ -231,7 +231,7 @@ describe('what needs me now', () => {
     expect(data.overages_awaiting_review).toEqual({ count: 0, items: [] });
     expect(data.unassigned_visits_tomorrow).toMatchObject({ count: 0, items: [] });
     expect(data.unbilled_work).toEqual({ count: 0, items: [] });
-    expect(data.late_customers).toMatchObject({ count: 0, items: [], after_days: 30 });
+    expect(data.late_customers).toMatchObject({ count: 0, items: [] });
     expect(data.overdue_leads).toEqual({ count: 0, items: [] });
   });
 

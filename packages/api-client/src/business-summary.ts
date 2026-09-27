@@ -70,15 +70,17 @@ export interface OwnerAttention {
     /** Opened from the call itself rather than billed by the run. */
     needs_the_call: boolean;
   }>;
-  /** Customers with a charge unpaid `after_days` after its issue → the customer card. */
+  /** Customers with an unpaid charge past its own due date (payment terms vary per customer) → the customer card. */
   late_customers: AttentionList<{
     customer_id: string;
     customer_name: string;
     /** With VAT, less credits; never more than the customer's open balance. */
     overdue_amount: string;
     oldest_charge_at: string;
+    /** The oldest overdue charge's own due date. */
+    oldest_charge_due_at: string;
     charge_count: number;
-  }> & { after_days: number };
+  }>;
   /** Leads whose follow-up date has passed → the lead. */
   overdue_leads: AttentionList<{
     id: string;

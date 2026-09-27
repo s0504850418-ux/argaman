@@ -20,6 +20,8 @@ export const PERMISSION_RESOURCES = [
   'site_plans',
   /** A site's agreed terms: service window, night coverage, SOS rate (2026-09-27). */
   'site_contract_terms',
+  /** A customer's billing method, due-date rule, late-fee percent and credit limit (2026-09-27). */
+  'customer_payment_terms',
   'visits',
   'tickets',
   'sos_requests',
@@ -154,6 +156,22 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
   },
   {
     resource: 'site_contract_terms',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'a new version closes the previous one; a version is never edited in place',
+  },
+  {
+    resource: 'customer_payment_terms',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note:
+      'Not yet transcribed into PERMISSION_MATRIX.md (owner instruction, 2026-09-27, ' +
+      '"תנאי תשלום לפי חוזה" — see the pending report for the exact row to add). Mirrors ' +
+      "site_contract_terms exactly: a customer's payment terms are a separate, versioned " +
+      'entity, management only, in the API and in RLS.',
+  },
+  {
+    resource: 'customer_payment_terms',
     action: 'create',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
     note: 'a new version closes the previous one; a version is never edited in place',
@@ -692,6 +710,12 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
     action: 'read',
     scopes: { primary_account_owner: N, site_employee: N },
     note: 'the customer sees the commitment computed from them, not the terms as a record',
+  },
+  {
+    resource: 'customer_payment_terms',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'the customer sees the due date on their own charges, not the terms as a record',
   },
   {
     resource: 'credit_notes',

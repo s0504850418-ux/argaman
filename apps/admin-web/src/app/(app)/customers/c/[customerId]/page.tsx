@@ -5,6 +5,7 @@ import { getCustomer, getSitePlan, updateCustomer } from '@argaman/api-client';
 import type { CustomerSiteSummary, SitePlanHistory } from '@argaman/api-client';
 import { upcomingVersionLine } from '@argaman/client-core';
 
+import { PaymentTermsSection } from '@/components/payment-terms-section';
 import {
   ActionRow,
   Card,
@@ -194,6 +195,8 @@ export default async function CustomerPage({
             empty="ללקוח זה אין סניפים עדיין."
           />
         </Section>
+
+        <PaymentTermsSection customerId={customer.id} back={customerHref(customer.id)} />
 
         {mayEdit && (
           <Section title="עריכת פרטי הלקוח">

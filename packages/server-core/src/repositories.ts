@@ -154,6 +154,22 @@ export async function loadSite(
   return site;
 }
 
+export async function loadCustomer(
+  sql: SqlExecutor,
+  customerId: string,
+): Promise<{ id: string; name: string }> {
+  const rows = await sql.query<{ id: string; name: string }>(
+    `select id, name from public.customers where id = $1 and deleted_at is null`,
+    [customerId],
+  );
+
+  const customer = rows[0];
+  if (customer === undefined) {
+    throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הלקוח לא נמצא.');
+  }
+  return customer;
+}
+
 /** True when the employee holds an assignment on the visit. */
 export async function isAssignedToVisit(
   sql: SqlExecutor,
