@@ -430,11 +430,24 @@ if (customerSite !== null) {
 }
 
 // --- the photograph: upload, confirm, signed download, close ----------------
-if (anySite !== null) {
+// On a site with a scheduled visit ahead, because a new ticket joins that visit
+// and only then may it move to in_progress; and never on demonstration data,
+// which the tickets this writes would clutter. On 2026-09-27 the first site
+// in the list became a demonstration site with no visit ahead, and the ticket
+// stayed open: five refusals that were the test's, not the product's.
+const today = new Date().toISOString().slice(0, 10);
+const upcoming =
+  (await api(tokens.owner, 'GET', `/visits?from=${today}&limit=200`)).body?.data?.items ?? [];
+const photoSite =
+  upcoming.find(
+    (visit) => visit.status === 'scheduled' && !String(visit.site_id).startsWith('de000002-'),
+  )?.site_id ?? null;
+record('owner', 'a real site with a visit ahead, for the photograph', true, photoSite !== null);
+if (photoSite !== null) {
   const t = tokens.owner;
   const stamp = new Date().toISOString();
   const created = await expectStatus(t, 'owner', 'POST', '/tickets', 201, {
-    site_id: anySite,
+    site_id: photoSite,
     title: `בדיקת קובץ ${stamp}`,
     priority: 'normal',
   });
@@ -510,7 +523,7 @@ if (anySite !== null) {
 
   // And in the negative direction, on a second ticket with no photograph.
   const bare = await expectStatus(t, 'owner', 'POST', '/tickets', 201, {
-    site_id: anySite,
+    site_id: photoSite,
     title: `בדיקה ללא תמונה ${stamp}`,
     priority: 'normal',
   });
