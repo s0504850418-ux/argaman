@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { SIGN_IN_PROBLEM_MESSAGES, parseSignInProblem, signInProblem } from '@/lib/auth-flow';
+import { destinationAfterPassword } from '@/lib/mfa-flow';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 /**
@@ -38,9 +39,11 @@ async function signIn(formData: FormData) {
     redirect(`/login?error=${signInProblem(error)}`);
   }
 
-  // The root decides where a signed-in person belongs: the portal for a
+  // An account with a second factor answers it next (Doc 2 §19.2). Otherwise
+  // the root decides where a signed-in person belongs: the portal for a
   // customer, the staff screens for an employee.
-  redirect('/');
+  const { data: levels } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  redirect(destinationAfterPassword(levels));
 }
 
 export default async function LoginPage({

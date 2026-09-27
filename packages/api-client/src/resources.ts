@@ -8,6 +8,7 @@ import type {
 } from '@argaman/shared-types';
 
 import type { ApiClient, RequestOptions } from './client.ts';
+import type { MeMfa } from './mfa.ts';
 
 /**
  * The resource shapes the API returns, and thin wrappers per endpoint.
@@ -121,6 +122,8 @@ export interface CurrentEmployee extends ActorCommon {
   customer_name: null;
   /** The "הצג נתוני הדגמה" switch (DECISIONS.md §42). Optional for an older server. */
   show_demo_data?: boolean;
+  /** The second factor (Doc 2 §19.2). Optional for an older server. */
+  mfa?: MeMfa;
 }
 
 export interface CurrentCustomerUser extends ActorCommon {
@@ -128,6 +131,8 @@ export interface CurrentCustomerUser extends ActorCommon {
   role: CustomerUserRole;
   customer_id: string;
   customer_name: string | null;
+  /** Never applies to a customer. Optional for an older server. */
+  mfa?: MeMfa;
 }
 
 /**

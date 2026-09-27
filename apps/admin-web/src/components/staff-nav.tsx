@@ -5,6 +5,7 @@ import { employeePermissionScope } from '@argaman/shared-types';
 
 import { MENU_LINK_CLASS, SignOutForms } from '@/components/shell';
 import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
+import { SECURITY_SETTINGS_PATH } from '@/lib/mfa-flow';
 import { navigationFor } from '@/lib/navigation';
 
 /**
@@ -57,6 +58,13 @@ export function StaffNavLinks({ employee }: { employee: CurrentEmployee | null }
           </ul>
         </div>
       ))}
+
+      {/* The second factor's settings (Doc 2 §19.2), for the roles it applies to. */}
+      {employee?.mfa?.applies === true && (
+        <Link href={SECURITY_SETTINGS_PATH} className={MENU_LINK_CLASS}>
+          אבטחת החשבון
+        </Link>
+      )}
 
       {employee === null ? null : <SignOutForms />}
     </>
