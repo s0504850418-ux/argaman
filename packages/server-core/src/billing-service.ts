@@ -2,6 +2,7 @@ import {
   buildChargeSnapshot,
   businessDate,
   chargeAmountsFor,
+  computeChargeDueDate,
   isBillableAmount,
   describeSosDuration,
   sosBillableDuration,
@@ -20,6 +21,7 @@ import type {
 
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
 import { loadContractTerms } from './contract-terms.ts';
+import { paymentTermsForCharge } from './customer-payment-terms.ts';
 import type { SqlExecutor } from './database.ts';
 import { recordBusinessEvent } from './events.ts';
 
@@ -208,12 +210,19 @@ async function insertCharge(
     replacesChargeId: input.replacesChargeId ?? null,
   });
 
+  // Frozen at issue time, exactly like plan_snapshot above: a later change to
+  // the customer's payment terms must never rewrite an already-issued
+  // charge's due date (owner instruction, 2026-09-27, "תנאי תשלום לפי חוזה").
+  const paymentTerms = await paymentTermsForCharge(sql, input.siteId, context.now);
+  const dueDate = computeChargeDueDate(paymentTerms.issueDate, paymentTerms.terms);
+  const paymentTermsSnapshot = { source: paymentTerms.source, ...paymentTerms.terms };
+
   const rows = await sql.query<{ id: string }>(
     `insert into public.charges
        (site_id, charge_type, source_id, amount, vat_amount, plan_snapshot, description,
-        billing_period_start, billing_period_end, replaces_charge_id)
+        billing_period_start, billing_period_end, replaces_charge_id, due_date, payment_terms_snapshot)
      values ($1, $2::public.charge_type, $3, $4::numeric, $5::numeric, $6::jsonb, $7,
-             $8::date, $9::date, $10)
+             $8::date, $9::date, $10, $11::date, $12::jsonb)
      on conflict do nothing
      returning id`,
     [
@@ -227,6 +236,8 @@ async function insertCharge(
       input.period?.start ?? null,
       input.period?.end ?? null,
       input.replacesChargeId ?? null,
+      dueDate,
+      JSON.stringify(paymentTermsSnapshot),
     ],
   );
 

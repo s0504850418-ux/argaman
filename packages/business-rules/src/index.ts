@@ -6,6 +6,7 @@ export * from './hour-cost.ts';
 export * from './money.ts';
 export * from './notifications.ts';
 export * from './overage.ts';
+export * from './payment-terms.ts';
 export * from './plans.ts';
 export * from './rule-result.ts';
 export * from './scheduling.ts';
