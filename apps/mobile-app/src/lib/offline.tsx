@@ -91,6 +91,13 @@ export interface OfflineValue {
   endSession: (options: { everywhere: boolean; discardUnsent: boolean }) => Promise<void>;
 }
 
+/**
+ * How long one sync request may take before it is abandoned (a status change,
+ * a checklist entry, a photo record, a day of the schedule). Every one of them
+ * is small; half a minute is a request that is not coming back, not a slow one.
+ */
+const SYNC_REQUEST_TIMEOUT_MS = 30_000;
+
 const EMPTY_SUMMARY: PendingSummary = {
   pendingChanges: 0,
   pendingPhotos: 0,
@@ -213,7 +220,11 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
         ? null
         : new SyncEngine({
             store,
-            api,
+            // With a deadline: a request that never answers is abandoned as a
+            // network failure and retried later under the same idempotency
+            // key, instead of holding every later sync behind it for as long
+            // as the app stays open. The screens keep the session's client.
+            api: api.withTimeout(SYNC_REQUEST_TIMEOUT_MS),
             now: () => new Date(),
             newId: () => newClientChangeId(),
             // Sync problems are the ones a technician reports as "it did not
