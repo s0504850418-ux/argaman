@@ -1,5 +1,6 @@
 import {
   CHANNEL_FAILURE_CUTOFF,
+  DELIVERY_LEASE_SECONDS,
   SEND_TIMEOUT_MS,
   leaseUntil,
   planRetry,
@@ -147,6 +148,12 @@ export interface DispatchOptions {
   now?: Date;
   /** How many deliveries one run claims. */
   batchSize?: number;
+  /**
+   * Elapsed milliseconds, for the run's own lease budget. Real time by
+   * default; a test stands in for a slow provider by advancing it rather
+   * than by waiting minutes.
+   */
+  clock?: () => number;
 }
 
 export interface DispatchSummary {
@@ -166,6 +173,23 @@ export interface DispatchSummary {
 }
 
 const DEFAULT_BATCH_SIZE = 50;
+
+/**
+ * How long a run may keep starting sends: the lease, less one send's timeout
+ * and a margin for the bookkeeping around it.
+ *
+ * A run claims its whole batch up front and sends one row at a time, and the
+ * lease is the only thing keeping the next run off the rows it has not
+ * reached yet. Fifty rows at up to ten seconds each is longer than the
+ * five-minute lease — and the channel cutoff does not bound it, because it
+ * counts consecutive failures only — so a run working a slow provider could
+ * still be sending rows the next scheduled run had re-claimed and sent: the
+ * same message twice. Stopping while every send started is certain to end
+ * inside the lease, and giving the rest back, closes that
+ * (`tests/integration/job-idempotency.test.ts`, 2026-09-27).
+ */
+const LEASE_MARGIN_MS = 30_000;
+const SEND_BUDGET_MS = DELIVERY_LEASE_SECONDS * 1000 - SEND_TIMEOUT_MS - LEASE_MARGIN_MS;
 const MAX_FAILURE_REASON_LENGTH = 500;
 
 interface ClaimedRow {
@@ -236,6 +260,7 @@ async function claimDue(
   database: Database,
   channels: readonly NotificationChannel[],
   now: Date,
+  lease: string,
   batchSize: number,
   routable: boolean,
 ): Promise<ClaimedRow[]> {
@@ -273,7 +298,7 @@ async function claimDue(
        left join public.employees emp on emp.id = c.recipient_employee_id
        left join public.customer_users cu on cu.id = c.recipient_customer_user_id
        left join auth.users au on au.id = emp.auth_user_id`,
-    [channels, now.toISOString(), leaseUntil(now).toISOString(), batchSize, routable],
+    [channels, now.toISOString(), lease, batchSize, routable],
   );
 }
 
@@ -337,6 +362,11 @@ export async function dispatchNotifications(
   const routableChannels = NOTIFICATION_CHANNELS.filter(
     (channel) => routeOf(channel) !== undefined,
   );
+  const clock = options.clock ?? (() => Date.now());
+  const startedAt = clock();
+  // The lease every row of this run was stamped with, so a row is only ever
+  // given back by the run that still holds it.
+  const lease = leaseUntil(now).toISOString();
 
   const summary: DispatchSummary = {
     mode,
@@ -366,7 +396,14 @@ export async function dispatchNotifications(
   const claimed: ClaimedRow[] = [];
   for (const channel of NOTIFICATION_CHANNELS) {
     claimed.push(
-      ...(await claimDue(database, [channel], now, batchSize, routeOf(channel) !== undefined)),
+      ...(await claimDue(
+        database,
+        [channel],
+        now,
+        lease,
+        batchSize,
+        routeOf(channel) !== undefined,
+      )),
     );
   }
   // Counted per destination: a sink that failed says nothing about a provider.
@@ -379,14 +416,21 @@ export async function dispatchNotifications(
 
     if (
       adapter === undefined ||
-      (consecutiveFailures.get(failureKey) ?? 0) >= CHANNEL_FAILURE_CUTOFF
+      (consecutiveFailures.get(failureKey) ?? 0) >= CHANNEL_FAILURE_CUTOFF ||
+      clock() - startedAt > SEND_BUDGET_MS
     ) {
-      // The channel looks to be down. Give the row back at the time it would
-      // have been due anyway, so the next run finds it rather than the lease
-      // holding a working message hostage to a broken provider.
+      // The channel looks to be down, or this run is out of lease. Give the
+      // row back at the time it would have been due anyway, so the next run
+      // finds it rather than the lease holding a working message hostage —
+      // unless another run has claimed it since, in which case it is theirs.
       await database.query(
-        `update public.notification_deliveries set next_retry_at = $2::timestamptz where id = $1`,
-        [row.id, row.previous_retry_at === null ? null : row.previous_retry_at.toISOString()],
+        `update public.notification_deliveries set next_retry_at = $2::timestamptz
+          where id = $1 and next_retry_at = $3::timestamptz`,
+        [
+          row.id,
+          row.previous_retry_at === null ? null : row.previous_retry_at.toISOString(),
+          lease,
+        ],
       );
       summary.released += 1;
       continue;
