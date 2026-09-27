@@ -37,6 +37,7 @@ const MIGRATION = path.join(
 );
 const LOCAL_LOGINS = path.join(REPO_ROOT, 'scripts', 'local-logins.mjs');
 const CONSTRAINT = 'site_plans_no_overlapping_versions';
+const LATER_CONSTRAINT = 'site_contract_terms_no_overlapping_versions';
 const CONSTRAINT_DEFINITION =
   /^EXCLUDE USING gist \(site_id WITH =, daterange\(valid_from, valid_to, '\[\)'(::text)?\) WITH &&\)$/;
 const CONSTRAINT_BODY =
@@ -101,6 +102,12 @@ async function constraintOpclassSchemas(client: Client): Promise<string[]> {
  * schema` is exactly what a non-superuser cannot run on that platform.
  */
 async function putBtreeGistBackInPublic(client: Client): Promise<void> {
+  // Exclusion constraints added after that migration (2026-09-27: a site's
+  // contract terms, DECISIONS.md section 37) did not exist when it ran, so the
+  // state it ran against has only the plans' constraint on btree_gist.
+  await client.query(
+    `alter table public.site_contract_terms drop constraint if exists ${LATER_CONSTRAINT}`,
+  );
   await client.query(`alter table public.site_plans drop constraint if exists ${CONSTRAINT}`);
   await client.query('drop extension if exists btree_gist');
   await client.query('create extension btree_gist with schema public');
@@ -155,6 +162,13 @@ describe('the migration that recreates btree_gist in extensions', () => {
       await client.query(sql);
       expect(await extensionSchema(client, 'btree_gist')).toBe('extensions');
       expect(await constraintDefinition(client)).toMatch(CONSTRAINT_DEFINITION);
+
+      // The later constraint builds on the relocated extension, as the
+      // migration that added it does on every environment.
+      await client.query(
+        `alter table public.site_contract_terms add constraint ${LATER_CONSTRAINT}
+           exclude using gist (site_id with =, daterange(valid_from, valid_to, '[)') with &&)`,
+      );
     } finally {
       await client.end();
     }

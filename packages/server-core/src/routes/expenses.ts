@@ -272,7 +272,7 @@ async function resolveAttribution(
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הביקור לא נמצא.', { field: 'visit_id' });
     }
     if (siteId !== null && siteId !== visit.site_id) {
-      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הביקור שייך לאתר אחר.', {
+      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הביקור שייך לסניף אחר.', {
         field: 'visit_id',
       });
     }
@@ -286,10 +286,10 @@ async function resolveAttribution(
     );
     const site = sites[0];
     if (site === undefined) {
-      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'האתר לא נמצא.', { field: 'site_id' });
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הסניף לא נמצא.', { field: 'site_id' });
     }
     if (customerId !== null && customerId !== site.customer_id) {
-      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'האתר שייך ללקוח אחר.', {
+      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הסניף שייך ללקוח אחר.', {
         field: 'site_id',
       });
     }
@@ -363,7 +363,7 @@ export const createExpenseRoute: RouteDefinition<CreateExpenseInput, never> = {
     if (attributed && costClass !== 'direct') {
       throw new ApiError(
         API_ERROR_CODES.VALIDATION_FAILED,
-        'שיוך ללקוח, לאתר או לביקור אפשרי רק בהוצאה ישירה.',
+        'שיוך ללקוח, לסניף או לביקור אפשרי רק בהוצאה ישירה.',
         {
           field:
             body.visit_id != null ? 'visit_id' : body.site_id != null ? 'site_id' : 'customer_id',
