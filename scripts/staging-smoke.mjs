@@ -270,6 +270,48 @@ if (customerSite !== null) {
     dashboard.body?.data?.receipts?.net_total !== undefined &&
       dashboard.body?.data?.charges?.net_total !== undefined,
   );
+  /*
+   * The owner's home, first layer (owner instruction, 2026-09-27, evening):
+   * six "needs me now" lists, each a page of records and its full count; and
+   * the first row of each list that has one opens a record that exists —
+   * the same record the screen's row opens (client-core/owner-attention.ts).
+   */
+  const attention = summary.body?.data?.attention;
+  const ATTENTION_LISTS = [
+    'open_sos',
+    'overages_awaiting_review',
+    'unassigned_visits_tomorrow',
+    'unbilled_work',
+    'late_customers',
+    'overdue_leads',
+  ];
+  record(
+    'owner',
+    'business summary carries the six "needs me now" lists',
+    true,
+    attention !== undefined &&
+      ATTENTION_LISTS.every(
+        (name) =>
+          Array.isArray(attention[name]?.items) &&
+          typeof attention[name]?.count === 'number' &&
+          attention[name].items.length <= attention[name].count,
+      ),
+    `(${ATTENTION_LISTS.map((name) => `${name} ${String(attention?.[name]?.count ?? '?')}`).join(', ')})`,
+  );
+  const ATTENTION_TARGETS = {
+    open_sos: (row) => `/sos/${row.id}`,
+    overages_awaiting_review: (row) => `/overages/${row.id}`,
+    unassigned_visits_tomorrow: (row) => `/visits/${row.id}`,
+    unbilled_work: (row) => (row.needs_the_call ? `/sos/${row.id}` : `/sites/${row.site_id}`),
+    late_customers: (row) => `/customers/${row.customer_id}`,
+    overdue_leads: (row) => `/leads/${row.id}`,
+  };
+  for (const name of ATTENTION_LISTS) {
+    const first = attention?.[name]?.items?.[0];
+    if (first !== undefined) {
+      await expectStatus(tokens.owner, 'owner', 'GET', ATTENTION_TARGETS[name](first), 200);
+    }
+  }
 }
 
 // --- the SOS billing queue, contract terms and the commitment (§37-§39) -----
