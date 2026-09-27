@@ -220,8 +220,13 @@ another app on a rooted device.
   schedule. A lost phone exposes three days of one technician's work, not the
   business.
 - A day's cache is purged automatically 48 hours after that day has passed and
-  synced, and everything is wiped on logout or when a remote disable is
-  detected.
+  synced. On logout or when a remote disable is detected the cached days are
+  wiped; unsent changes and photos are **sealed** in that person's own
+  encrypted database, not wiped (`DECISIONS.md` §23), and go to the office
+  queue when somebody else signs in on the phone.
+- A sync pass belongs to the person whose queue it drains: its requests carry
+  that person's token or none, never the token of whoever signed in since
+  (2026-09-27, `tests/offline/session-change.test.ts`).
 - Beside the session, the platform secure store holds one small record for a
   field role: the auth user id, the employee id, a name and the role
   (`DECISIONS.md` §22). It lets a technician who signed in once open the
@@ -236,7 +241,13 @@ another app on a rooted device.
 
 **What is still open.** A rooted or jailbroken device is not defended against
 and cannot be; the keychain is the boundary. Remote wipe depends on the device
-reaching the network to learn it has been disabled.
+reaching the network to learn it has been disabled. A photo taken offline is a
+JPEG in the app's cache directory until it uploads (`OFFLINE_SYNC_SPEC.md` §6
+keeps photos on the filesystem, referenced by path), protected by the
+operating system's file encryption and not by the database key; the file is
+not deleted after the upload, nor when unsent work is sealed or handed over.
+That SQLCipher really encrypts the file on disk, and that the key stays in the
+Keychain/Keystore, is proven only on a device build.
 
 ---
 
