@@ -3,11 +3,13 @@ import type { CrmDashboard, LeadSummary, ListResult } from '@argaman/api-client'
 import { LEAD_PIPELINE_STAGES, LEAD_STAGE_LABELS } from '@argaman/shared-types';
 
 import {
+  ActionRow,
   Badge,
   Card,
   CardGrid,
   DataTable,
   ErrorPanel,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -87,7 +89,13 @@ export default async function CrmHomePage() {
       <PageHeader
         title="לידים"
         description="מה שדורש טיפול היום, לפי הסדר שבו כדאי לעבור עליו. כל שורה מובילה ישירות לליד."
-        actions={<RowLink href="/crm/leads" label="כל הלידים" />}
+        actions={
+          <ActionRow>
+            {/* The lead form opens above the full list (owner instruction, part F). */}
+            <LinkButton href="/crm/leads?new=1" label="ליד חדש" />
+            <RowLink href="/crm/leads" label="כל הלידים" />
+          </ActionRow>
+        }
       />
 
       {summaryRead.value === null ? (

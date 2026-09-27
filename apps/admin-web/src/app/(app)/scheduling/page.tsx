@@ -8,6 +8,7 @@ import { VISIT_STATUSES } from '@argaman/shared-types';
 import type { VisitStatus } from '@argaman/shared-types';
 
 import {
+  CancelLink,
   Card,
   DataTable,
   ErrorPanel,
@@ -15,6 +16,7 @@ import {
   FormCard,
   FormError,
   FormSuccess,
+  LinkButton,
   PageHeader,
   ResponsiveList,
   RowLink,
@@ -104,9 +106,11 @@ export default async function SchedulingPage({
     done?: string;
     created?: string;
     sites?: string;
+    generate?: string;
   }>;
 }) {
   const params = await searchParams;
+  const generating = params.generate === '1';
   const today = businessDate(new Date());
   const from = params.from ?? today;
   const to = params.to ?? addDaysToIsoDate(today, DEFAULT_WINDOW_DAYS);
@@ -204,6 +208,9 @@ export default async function SchedulingPage({
       <PageHeader
         title="לוח ביקורים"
         description={`${formatDateLong(from)} עד ${formatDateLong(to)}`}
+        {...(mayGenerate && !generating
+          ? { actions: <LinkButton href={`${here}&generate=1`} label="יצירת ביקורים" /> }
+          : {})}
       />
 
       <FormError code={params.error} />
@@ -214,6 +221,33 @@ export default async function SchedulingPage({
             : undefined
         }
       />
+
+      {/* Opened from the button at the top (owner instruction, part F). */}
+      {mayGenerate && generating && (
+        <Section title="יצירת ביקורים קדימה">
+          <FormCard
+            title="מילוי החלון המתגלגל"
+            description="הביקורים נוצרים חצי שנה קדימה מהתבניות של כל מסלול בתוקף. אפשר להריץ שוב בכל עת: הרצה חוזרת אינה יוצרת כפילות ומדווחת אפס."
+            action={generate}
+          >
+            <input type="hidden" name="back" value={here} />
+            <SelectField
+              name="site_id"
+              label="סניף"
+              defaultValue={siteId ?? ''}
+              options={[
+                { value: '', label: 'כל הסניפים' },
+                ...sites.map((site) => ({
+                  value: site.id,
+                  label: `${site.customer_name} · ${site.name}`,
+                })),
+              ]}
+            />
+            <SubmitButton label="יצירת ביקורים" />
+          </FormCard>
+          <CancelLink href={here} />
+        </Section>
+      )}
 
       <form className="mb-4 flex flex-wrap items-end gap-3">
         <TextField name="from" label="מתאריך" type="date" defaultValue={from} />
@@ -266,31 +300,6 @@ export default async function SchedulingPage({
               <RowLink href={`/plans/${siteId}`} label="צפייה במסלול, שינוי מסלול והקפאה" />
             </p>
           </Card>
-        </Section>
-      )}
-
-      {mayGenerate && (
-        <Section title="יצירת ביקורים קדימה">
-          <FormCard
-            title="מילוי החלון המתגלגל"
-            description="הביקורים נוצרים חצי שנה קדימה מהתבניות של כל מסלול בתוקף. אפשר להריץ שוב בכל עת: הרצה חוזרת אינה יוצרת כפילות ומדווחת אפס."
-            action={generate}
-          >
-            <input type="hidden" name="back" value={here} />
-            <SelectField
-              name="site_id"
-              label="סניף"
-              defaultValue={siteId ?? ''}
-              options={[
-                { value: '', label: 'כל הסניפים' },
-                ...sites.map((site) => ({
-                  value: site.id,
-                  label: `${site.customer_name} · ${site.name}`,
-                })),
-              ]}
-            />
-            <SubmitButton label="יצירת ביקורים" />
-          </FormCard>
         </Section>
       )}
     </>

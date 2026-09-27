@@ -8,12 +8,14 @@ import type { SosStatus } from '@argaman/shared-types';
 
 import {
   Badge,
+  CancelLink,
   DataTable,
   ErrorPanel,
   FilterTabs,
   FormCard,
   FormError,
   FormSuccess,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -81,7 +83,8 @@ async function open(formData: FormData) {
 
   revalidatePath('/sos');
 
-  if (failure !== null) redirect(withError('/sos', failure));
+  // A refusal reopens the form, so the reason is read beside it.
+  if (failure !== null) redirect(withError('/sos?new=1', failure));
   redirect(withDone('/sos'));
 }
 
@@ -94,9 +97,11 @@ export default async function SosPage({
     unassigned?: string;
     error?: string;
     done?: string;
+    new?: string;
   }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const status = isSosStatus(params.status) ? params.status : undefined;
   const openOnly = params.open === '1';
   const unassignedOnly = params.unassigned === '1';
@@ -206,21 +211,18 @@ export default async function SosPage({
       <PageHeader
         title="קריאות חירום"
         description="יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה שחלף יעד ההגעה שלה מסומנת באדום. קריאה מסניף שעדיין לא היה בו ביקור נפתחת בלי טכנאי — פתחו אותה ושייכו מי יוצא."
+        {...(mayOpen && !adding
+          ? {
+              actions: <LinkButton href="/sos?new=1" label="פתיחת קריאת חירום" tone="danger" />,
+            }
+          : {})}
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'קריאת החירום נפתחה ונשלחה לצוות.' : undefined} />
 
-      <FilterTabs options={tabs} />
-
-      <DataTable
-        columns={columns}
-        rows={calls}
-        rowKey={(call) => call.id}
-        empty="אין קריאות חירום שעונות על הסינון הזה."
-      />
-
-      {mayOpen && (
+      {/* Opened from the button at the top (owner instruction, part F). */}
+      {mayOpen && adding && (
         <Section title="פתיחת קריאת חירום">
           <FormCard
             title="קריאה חדשה"
@@ -253,8 +255,18 @@ export default async function SosPage({
             />
             <SubmitButton label="פתיחת קריאת חירום" tone="danger" />
           </FormCard>
+          <CancelLink href="/sos" />
         </Section>
       )}
+
+      <FilterTabs options={tabs} />
+
+      <DataTable
+        columns={columns}
+        rows={calls}
+        rowKey={(call) => call.id}
+        empty="אין קריאות חירום שעונות על הסינון הזה."
+      />
     </>
   );
 }

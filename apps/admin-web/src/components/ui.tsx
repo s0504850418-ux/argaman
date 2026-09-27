@@ -368,6 +368,19 @@ export function RowLink({ href, label }: { href: string; label: string }) {
 }
 
 /**
+ * Closing a form that a page's top button opened (`?new=1`): back to the
+ * list, nothing saved. Under the form, as on the staff list's invitation
+ * (owner instructions 7ה and part F).
+ */
+export function CancelLink({ href }: { href: string }) {
+  return (
+    <p className="mt-2 text-sm">
+      <RowLink href={href} label="ביטול" />
+    </p>
+  );
+}
+
+/**
  * The same rows as a table, one card each, for a phone.
  *
  * A six-column table on a phone is a horizontal scroll with the link off the

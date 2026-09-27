@@ -10,12 +10,14 @@ import type { ChecklistTemplate } from '@argaman/api-client';
 
 import {
   Badge,
+  CancelLink,
   DataTable,
   ErrorPanel,
   FormCard,
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   PageHeader,
   Section,
   SubmitButton,
@@ -47,9 +49,10 @@ export const dynamic = 'force-dynamic';
 async function create(formData: FormData) {
   'use server';
 
+  // A refusal reopens the form (`new=1`), so the reason is read beside it.
   const parsed = parseChecklistItems(textField(formData, 'items'));
   if (parsed.error !== null) {
-    redirect(withError('/checklists', parsed.error));
+    redirect(withError('/checklists?new=1', parsed.error));
   }
 
   const failure = await runAction(async () => {
@@ -61,7 +64,7 @@ async function create(formData: FormData) {
 
   revalidatePath('/checklists');
 
-  if (failure !== null) redirect(withError('/checklists', failure));
+  if (failure !== null) redirect(withError('/checklists?new=1', failure));
   redirect(withDone('/checklists'));
 }
 
@@ -86,9 +89,10 @@ async function update(formData: FormData) {
 export default async function ChecklistsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; new?: string }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const actor = await currentActor();
   const mayEdit = hasRole(actor, ['owner_admin', 'office_staff']);
 
@@ -147,19 +151,16 @@ export default async function ChecklistsPage({
       <PageHeader
         title="רשימות בדיקה"
         description="רשימות התחזוקה המונעת שהטכנאים ממלאים בביקור."
+        {...(mayEdit && !adding
+          ? { actions: <LinkButton href="/checklists?new=1" label="רשימה חדשה" /> }
+          : {})}
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'הרשימה נשמרה.' : undefined} />
 
-      <DataTable
-        columns={columns}
-        rows={templates}
-        rowKey={(template) => template.id}
-        empty="לא הוגדרו רשימות בדיקה."
-      />
-
-      {mayEdit && (
+      {/* Opened from the button at the top (owner instruction, part F). */}
+      {mayEdit && adding && (
         <Section title="רשימה חדשה">
           <FormCard
             title="הגדרת רשימת בדיקה"
@@ -175,8 +176,16 @@ export default async function ChecklistsPage({
             </p>
             <SubmitButton label="יצירת רשימה" />
           </FormCard>
+          <CancelLink href="/checklists" />
         </Section>
       )}
+
+      <DataTable
+        columns={columns}
+        rows={templates}
+        rowKey={(template) => template.id}
+        empty="לא הוגדרו רשימות בדיקה."
+      />
 
       <Section title="מי ממלא">
         <p className="text-sm text-neutral-600 dark:text-neutral-400">

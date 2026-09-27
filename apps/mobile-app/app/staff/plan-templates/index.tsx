@@ -6,6 +6,7 @@ import type { PlanTemplate } from '@argaman/api-client';
 import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 import {
   Badge,
+  Button,
   Chip,
   Empty,
   Field,
@@ -18,7 +19,7 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 
-import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { FilterRow, FormCard, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { useAction } from '@/lib/staff';
 
 /**
@@ -45,10 +46,26 @@ function PlanTemplates() {
   const { api } = useSession();
   const load = useCallback(() => listPlanTemplates(api), [api]);
   const state = useAsync(load, [api]);
+  const [adding, setAdding] = useState(false);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>המסלולים שהעסק מוכר. כל המחירים לפני מע״מ.</Text>
+
+      {/* Opens at the top of the screen (owner instruction, part F). */}
+      <Button
+        label={adding ? 'ביטול' : 'מסלול חדש'}
+        tone={adding ? 'secondary' : 'primary'}
+        onPress={() => setAdding((value) => !value)}
+      />
+      {adding ? (
+        <TemplateCard
+          onSaved={() => {
+            setAdding(false);
+            state.reload();
+          }}
+        />
+      ) : null}
 
       <Loaded state={state} notFound="המחירון לא נטען.">
         {(templates) => (
@@ -60,9 +77,6 @@ function PlanTemplates() {
                 <TemplateCard key={template.id} template={template} onSaved={state.reload} />
               ))
             )}
-
-            <Heading title="מסלול חדש" />
-            <TemplateCard onSaved={state.reload} />
 
             <Note>
               מסלול של סניף נבחר מהמחירון במסך המסלול של הסניף. שינוי כאן חל על המסלולים שייבחרו

@@ -96,6 +96,8 @@ function CrmHome() {
       <Text style={styles.hint}>
         מה שדורש טיפול היום, לפי הסדר שבו כדאי לעבור עליו. כל שורה מובילה ישירות לליד.
       </Text>
+      {/* The lead form opens at the top of the full list (owner instruction, part F). */}
+      <Button label="ליד חדש" onPress={() => router.push('/staff/crm/leads?new=1')} />
       <Button label="כל הלידים" tone="secondary" onPress={() => router.push('/staff/crm/leads')} />
 
       {summary.loading ? (

@@ -20,6 +20,7 @@ import type {
 import { maintenanceTierSummary } from '@argaman/client-core';
 import {
   Badge,
+  Button,
   Chip,
   Field,
   Note,
@@ -36,9 +37,11 @@ import { useAction } from '@/lib/staff';
  * The maintenance catalog, as the web's `/maintenance-catalog` (DECISIONS.md
  * §36), for management to edit on the phone.
  *
- * A tier's limits are edited on its card. An item, surcharge or reason is
- * added below and retired or restored with one tap; a name is corrected on
- * the web, where there is room for a row per item. Nothing is deleted.
+ * A tier's limits are edited on its card. A new item starts from the button
+ * at the top (owner instruction, part F); a surcharge or reason is added in
+ * its own section. Each is retired or restored with one tap; a name is
+ * corrected on the web, where there is room for a row per item. Nothing is
+ * deleted.
  */
 export default function StaffMaintenanceCatalogScreen() {
   return (
@@ -52,12 +55,20 @@ function Catalog() {
   const { api } = useSession();
   const load = useCallback(() => getMaintenanceCatalog(api), [api]);
   const state = useAsync(load, [api]);
+  const [adding, setAdding] = useState(false);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>
         כל תעריף שווה שעת עבודה אחת מהמכסה החודשית. ההבדל הוא כמה מקבלים באותה שעה.
       </Text>
+      {/* Opens at the top of the screen (owner instruction, part F); stays open for the next one. */}
+      <Button
+        label={adding ? 'סגירה' : 'פריט חדש'}
+        tone={adding ? 'secondary' : 'primary'}
+        onPress={() => setAdding((value) => !value)}
+      />
+      {adding ? <NewItemCard tiers={state.data?.tiers ?? []} onSaved={state.reload} /> : null}
       <Note>
         בשלב זה המחירון הוא רשימה לעיון. המערכת עדיין לא מחייבת לפיו ולא מורידה שעות מהמכסה.
       </Note>
@@ -68,9 +79,6 @@ function Catalog() {
             {catalog.tiers.map((tier) => (
               <TierCard key={tier.id} tier={tier} onSaved={state.reload} />
             ))}
-
-            <Heading title="פריט חדש" />
-            <NewItemCard tiers={catalog.tiers} onSaved={state.reload} />
 
             <Heading title="תוספות במחיר קבוע" />
             {catalog.surcharges.map((row) => (

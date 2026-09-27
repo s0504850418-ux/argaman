@@ -32,6 +32,8 @@ import { followUpLabel } from '@/lib/crm-helpers';
  * Creating one asks for a business name and nothing else. A lead forwarded
  * from WhatsApp may carry nothing more for a day, and a form that demanded a
  * telephone number would produce either a lost lead or an invented number.
+ * It opens from the "ליד חדש" button at the top of the list (owner
+ * instruction, part F, 2026-09-27); `new=1` in the route opens it already.
  */
 
 type FollowUp = 'today' | 'overdue' | 'scheduled';
@@ -66,7 +68,9 @@ function LeadsList() {
     unassigned?: string;
     open_only?: string;
     q?: string;
+    new?: string;
   }>();
+  const [adding, setAdding] = useState(params.new === '1');
 
   const [stage, setStage] = useState<LeadStage | null>(isStage(params.stage) ? params.stage : null);
   const [source, setSource] = useState<LeadSource | null>(
@@ -128,6 +132,25 @@ function LeadsList() {
         חיפוש אחד על שם העסק, איש הקשר, הטלפון, הכתובת והדוא״ל — כי מי שמחפש ליד יודע אחד מהם ולא
         תמיד יודע איזה.
       </Text>
+
+      <Button
+        label={adding ? 'ביטול' : 'ליד חדש'}
+        tone={adding ? 'secondary' : 'primary'}
+        onPress={() => setAdding((value) => !value)}
+      />
+      {adding ? (
+        <CreateLeadCard
+          employees={employees.data ?? []}
+          onCreated={(id) => {
+            setAdding(false);
+            leads.reload();
+            // Straight to the lead that was just opened, because the next act —
+            // a call, a note, a follow-up — is always on that screen.
+            router.push(`/staff/crm/leads/${id}`);
+          }}
+        />
+      ) : null}
+
       <Button
         label="מה דורש טיפול היום"
         tone="secondary"
@@ -184,16 +207,6 @@ function LeadsList() {
           ))
         }
       </PagedList>
-
-      <CreateLeadCard
-        employees={employees.data ?? []}
-        onCreated={(id) => {
-          leads.reload();
-          // Straight to the lead that was just opened, because the next act —
-          // a call, a note, a follow-up — is always on that screen.
-          router.push(`/staff/crm/leads/${id}`);
-        }}
-      />
     </ScrollView>
   );
 }

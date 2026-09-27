@@ -90,6 +90,12 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
       </Text>
       <Badge label={labelFor(SITE_STATUS_LABELS, customer.status)} />
 
+      {/* The site form opens at the top of the customers screen, with this customer chosen. */}
+      <Button
+        label="הוספת סניף"
+        onPress={() => router.push(`/staff/customers?new=site&customer_id=${customer.id}`)}
+      />
+
       <Card>
         <Row label="שם" value={customer.name} />
         <Row label="שם משפטי" value={orDash(customer.legal_name)} />
@@ -125,12 +131,6 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
           );
         })
       )}
-      <Button
-        label="הוספת סניף ללקוח — בטופס שבמסך לקוחות"
-        tone="secondary"
-        onPress={() => router.push('/staff/customers')}
-      />
-
       <FormCard
         title="עריכת פרטי הלקוח"
         description="שדה ריק נשאר כפי שהוא. שינוי שם אינו נוגע בסניפים, במסלולים או בחיובים."

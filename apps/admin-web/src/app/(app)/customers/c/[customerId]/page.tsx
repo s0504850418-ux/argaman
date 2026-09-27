@@ -5,6 +5,7 @@ import { getCustomer, getSitePlan, updateCustomer } from '@argaman/api-client';
 import type { CustomerSiteSummary, SitePlanHistory } from '@argaman/api-client';
 
 import {
+  ActionRow,
   Card,
   DataTable,
   ErrorPanel,
@@ -14,6 +15,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -141,10 +143,19 @@ export default async function CustomerPage({
           backHref="/customers"
           backLabel="חזרה ללקוחות"
           actions={
-            <StatusBadge
-              status={customer.status}
-              label={labelFor(STATUS_LABELS, customer.status)}
-            />
+            <ActionRow>
+              {/* The site form opens at the top of the customers screen, with this customer chosen. */}
+              {mayEdit && (
+                <LinkButton
+                  href={`/customers?new=site&customer_id=${customer.id}`}
+                  label="הוספת סניף"
+                />
+              )}
+              <StatusBadge
+                status={customer.status}
+                label={labelFor(STATUS_LABELS, customer.status)}
+              />
+            </ActionRow>
           }
         />
 
@@ -170,11 +181,6 @@ export default async function CustomerPage({
             rowKey={(site) => site.id}
             empty="ללקוח זה אין סניפים עדיין."
           />
-          {mayEdit && (
-            <div className="mt-3">
-              <RowLink href="/customers" label="הוספת סניף ללקוח — בטופס שבמסך לקוחות" />
-            </div>
-          )}
         </Section>
 
         {mayEdit && (

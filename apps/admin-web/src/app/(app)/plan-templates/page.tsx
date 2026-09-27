@@ -7,6 +7,7 @@ import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 import {
   Badge,
+  CancelLink,
   CheckboxField,
   DataTable,
   ErrorPanel,
@@ -14,6 +15,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   Note,
   PageHeader,
   Section,
@@ -66,7 +68,8 @@ async function create(formData: FormData) {
 
   revalidatePath(PATH);
 
-  if (failure !== null) redirect(withError(PATH, failure));
+  // A refusal reopens the form, so the reason is read beside it.
+  if (failure !== null) redirect(withError(`${PATH}?new=1`, failure));
   redirect(withDone(PATH));
 }
 
@@ -132,9 +135,10 @@ function TermsFields({ template }: { template?: PlanTemplate }) {
 export default async function PlanTemplatesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; new?: string }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const actor = await currentActor();
   const mayEdit = hasRole(actor, ['owner_admin']);
 
@@ -177,10 +181,27 @@ export default async function PlanTemplatesPage({
 
   return (
     <>
-      <PageHeader title="מחירון מסלולים" description="המסלולים שהעסק מוכר. כל המחירים לפני מע״מ." />
+      <PageHeader
+        title="מחירון מסלולים"
+        description="המסלולים שהעסק מוכר. כל המחירים לפני מע״מ."
+        {...(mayEdit && !adding
+          ? { actions: <LinkButton href={`${PATH}?new=1`} label="מסלול חדש" /> }
+          : {})}
+      />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'המחירון נשמר.' : undefined} />
+
+      {/* Opened from the button at the top (owner instruction, part F). */}
+      {mayEdit && adding && (
+        <Section title="מסלול חדש">
+          <FormCard title="הוספת מסלול למחירון" action={create}>
+            <TermsFields />
+            <SubmitButton label="הוספה" />
+          </FormCard>
+          <CancelLink href={PATH} />
+        </Section>
+      )}
 
       <DataTable
         columns={columns}
@@ -196,35 +217,26 @@ export default async function PlanTemplatesPage({
       </Note>
 
       {mayEdit && (
-        <>
-          <Section title="מסלול חדש">
-            <FormCard title="הוספת מסלול למחירון" action={create}>
-              <TermsFields />
-              <SubmitButton label="הוספה" />
-            </FormCard>
-          </Section>
-
-          <Section
-            title="עריכת מסלולים"
-            description="מסלול שהושבת אינו מוצע יותר לסניפים, ונשאר על הסניפים שכבר נבחר להם."
-          >
-            <div className="grid gap-3 lg:grid-cols-2">
-              {templates.map((template) => (
-                <FormCard key={template.id} title={template.name} action={update}>
-                  <HiddenField name="template_id" value={template.id} />
-                  <TermsFields template={template} />
-                  <CheckboxField
-                    name="is_active"
-                    value="1"
-                    label="פעיל — מוצע לסניפים"
-                    defaultChecked={template.is_active}
-                  />
-                  <SubmitButton label="שמירה" />
-                </FormCard>
-              ))}
-            </div>
-          </Section>
-        </>
+        <Section
+          title="עריכת מסלולים"
+          description="מסלול שהושבת אינו מוצע יותר לסניפים, ונשאר על הסניפים שכבר נבחר להם."
+        >
+          <div className="grid gap-3 lg:grid-cols-2">
+            {templates.map((template) => (
+              <FormCard key={template.id} title={template.name} action={update}>
+                <HiddenField name="template_id" value={template.id} />
+                <TermsFields template={template} />
+                <CheckboxField
+                  name="is_active"
+                  value="1"
+                  label="פעיל — מוצע לסניפים"
+                  defaultChecked={template.is_active}
+                />
+                <SubmitButton label="שמירה" />
+              </FormCard>
+            ))}
+          </div>
+        </Section>
       )}
     </>
   );

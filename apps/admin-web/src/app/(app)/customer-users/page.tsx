@@ -13,6 +13,7 @@ import { CUSTOMER_USER_ROLES } from '@argaman/shared-types';
 import type { CustomerUserRole } from '@argaman/shared-types';
 
 import {
+  CancelLink,
   Card,
   CheckboxField,
   DataTable,
@@ -21,6 +22,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   PageHeader,
   PhoneLink,
   QuickAction,
@@ -88,7 +90,8 @@ async function invite(formData: FormData) {
 
   revalidatePath('/customer-users');
 
-  if (failure !== null) redirect(withError('/customer-users', failure));
+  // A refusal reopens the invitation, so the reason is read beside it.
+  if (failure !== null) redirect(withError('/customer-users?new=1', failure));
   redirect(withDone('/customer-users'));
 }
 
@@ -129,9 +132,10 @@ async function update(formData: FormData) {
 export default async function CustomerUsersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ site_id?: string; error?: string; done?: string }>;
+  searchParams: Promise<{ site_id?: string; error?: string; done?: string; new?: string }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const siteFilter = params.site_id === '' ? undefined : params.site_id;
   const actor = await currentActor();
   const mayManage = hasRole(actor, ['owner_admin', 'office_staff']);
@@ -254,10 +258,62 @@ export default async function CustomerUsersPage({
       <PageHeader
         title="משתמשי לקוח"
         description="מי מטעם הלקוחות משתמש במערכת, ולאילו סניפים יש לו גישה."
+        {...(!adding
+          ? {
+              actions: <LinkButton href="/customer-users?new=1" label="הזמנת משתמש לקוח" />,
+            }
+          : {})}
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'העדכון נשמר.' : undefined} />
+
+      {/* The invitation opens from the button at the top (owner instruction, part F). */}
+      {adding && (
+        <Section
+          title="הזמנת משתמש לקוח"
+          description="ההזמנה נשלחת בדוא״ל והמשתמש בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
+        >
+          <FormCard title="משתמש חדש" action={invite}>
+            <SelectField
+              name="customer_id"
+              label="לקוח"
+              required
+              options={[
+                { value: '', label: 'בחרו לקוח' },
+                ...[...new Map(sites.map((site) => [site.customer_id, site.customer_name]))].map(
+                  ([value, label]) => ({ value, label }),
+                ),
+              ]}
+            />
+            <TextField name="full_name" label="שם מלא" required />
+            <TextField name="email" label="דוא״ל" type="email" required />
+            <TextField name="phone" label="טלפון" />
+            <SelectField
+              name="role"
+              label="תפקיד"
+              required
+              options={CUSTOMER_USER_ROLES.map((value) => ({
+                value,
+                label: CUSTOMER_USER_ROLE_LABELS[value],
+              }))}
+            />
+            <div className="space-y-1">
+              <span className="block text-sm">סניפים — לעובד בסניף בלבד</span>
+              {sites.map((site) => (
+                <CheckboxField
+                  key={site.id}
+                  name="site_ids"
+                  value={site.id}
+                  label={`${site.customer_name} · ${site.name}`}
+                />
+              ))}
+            </div>
+            <SubmitButton label="שליחת הזמנה" />
+          </FormCard>
+          <CancelLink href="/customer-users" />
+        </Section>
+      )}
 
       <form className="mb-4 flex flex-wrap items-end gap-3">
         <div className="min-w-64">
@@ -290,49 +346,6 @@ export default async function CustomerUsersPage({
           אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות הסניפים של עובדי הלקוח מטעמו, באפליקציית
           הלקוח.
         </p>
-      </Section>
-
-      <Section
-        title="הזמנת משתמש לקוח"
-        description="ההזמנה נשלחת בדוא״ל והמשתמש בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
-      >
-        <FormCard title="משתמש חדש" action={invite}>
-          <SelectField
-            name="customer_id"
-            label="לקוח"
-            required
-            options={[
-              { value: '', label: 'בחרו לקוח' },
-              ...[...new Map(sites.map((site) => [site.customer_id, site.customer_name]))].map(
-                ([value, label]) => ({ value, label }),
-              ),
-            ]}
-          />
-          <TextField name="full_name" label="שם מלא" required />
-          <TextField name="email" label="דוא״ל" type="email" required />
-          <TextField name="phone" label="טלפון" />
-          <SelectField
-            name="role"
-            label="תפקיד"
-            required
-            options={CUSTOMER_USER_ROLES.map((value) => ({
-              value,
-              label: CUSTOMER_USER_ROLE_LABELS[value],
-            }))}
-          />
-          <div className="space-y-1">
-            <span className="block text-sm">סניפים — לעובד בסניף בלבד</span>
-            {sites.map((site) => (
-              <CheckboxField
-                key={site.id}
-                name="site_ids"
-                value={site.id}
-                label={`${site.customer_name} · ${site.name}`}
-              />
-            ))}
-          </div>
-          <SubmitButton label="שליחת הזמנה" />
-        </FormCard>
       </Section>
     </>
   );

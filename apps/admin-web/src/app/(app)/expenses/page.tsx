@@ -13,6 +13,7 @@ import type { ExpenseCategory, ExpenseSummary, ExpenseTotals } from '@argaman/ap
 
 import {
   Badge,
+  CancelLink,
   Card,
   DataTable,
   ErrorPanel,
@@ -20,6 +21,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -144,9 +146,11 @@ export default async function ExpensesPage({
     cursor?: string;
     error?: string;
     done?: string;
+    new?: string;
   }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const actor = await currentActor();
 
   if (!hasRole(actor, ['owner_admin'])) {
@@ -246,10 +250,51 @@ export default async function ExpensesPage({
       <PageHeader
         title="הוצאות"
         description="ההוצאות התפעוליות של ארגמן. אינן משויכות לסניף או ללקוח."
+        {...(!adding
+          ? {
+              actions: (
+                <LinkButton
+                  href={`${here}${here.includes('?') ? '&' : '?'}new=1`}
+                  label="רישום הוצאה"
+                />
+              ),
+            }
+          : {})}
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'הפעולה נשמרה.' : undefined} />
+
+      {/* Opened from the button at the top (owner instruction, part F), and kept open for the next one. */}
+      {adding && (
+        <Section title="רישום הוצאה">
+          <FormCard title="הוצאה חדשה" action={record}>
+            <HiddenField name="back" value={`${here}${here.includes('?') ? '&' : '?'}new=1`} />
+            <SelectField
+              name="category_id"
+              label="קטגוריה"
+              required
+              options={[
+                { value: '', label: 'בחרו קטגוריה' },
+                ...activeCategories.map((category) => ({
+                  value: category.id,
+                  label: category.name,
+                })),
+              ]}
+            />
+            <TextField name="date" label="תאריך" type="date" required />
+            <TextField
+              name="amount"
+              label="סכום"
+              required
+              hint="מספר עשרוני בשקלים, למשל 1250.40"
+            />
+            <TextAreaField name="description" label="תיאור" rows={2} />
+            <SubmitButton label="שמירת ההוצאה" />
+          </FormCard>
+          <CancelLink href={here} />
+        </Section>
+      )}
 
       <form className="mb-4 flex flex-wrap items-end gap-3">
         <TextField name="from" label="מתאריך" type="date" defaultValue={params.from ?? ''} />
@@ -322,33 +367,8 @@ export default async function ExpensesPage({
         )}
       </Section>
 
-      <Section title="רישום הוצאה">
+      <Section>
         <div className="grid gap-3 lg:grid-cols-2">
-          <FormCard title="הוצאה חדשה" action={record}>
-            <HiddenField name="back" value={here} />
-            <SelectField
-              name="category_id"
-              label="קטגוריה"
-              required
-              options={[
-                { value: '', label: 'בחרו קטגוריה' },
-                ...activeCategories.map((category) => ({
-                  value: category.id,
-                  label: category.name,
-                })),
-              ]}
-            />
-            <TextField name="date" label="תאריך" type="date" required />
-            <TextField
-              name="amount"
-              label="סכום"
-              required
-              hint="מספר עשרוני בשקלים, למשל 1250.40"
-            />
-            <TextAreaField name="description" label="תיאור" rows={2} />
-            <SubmitButton label="שמירת ההוצאה" />
-          </FormCard>
-
           <FormCard
             title="קטגוריה חדשה"
             description="קטגוריה שהוצאה משימוש נשארת על ההוצאות הישנות ואינה מקבלת חדשות."

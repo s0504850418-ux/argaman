@@ -66,6 +66,7 @@ function Expenses() {
   const [applied, setApplied] = useState<{ from?: string | undefined; to?: string | undefined }>(
     {},
   );
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async (): Promise<ExpensesPage> => {
     const [totals, categories] = await Promise.all([
@@ -102,6 +103,18 @@ function Expenses() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>ההוצאות התפעוליות של ארגמן. אינן משויכות לסניף או ללקוח.</Text>
+      {/* Opens at the top of the screen (owner instruction, part F); stays open for the next one. */}
+      <Button
+        label={adding ? 'סגירה' : 'רישום הוצאה'}
+        tone={adding ? 'secondary' : 'primary'}
+        onPress={() => setAdding((value) => !value)}
+      />
+      {adding ? (
+        <RecordExpenseCard
+          categories={(state.data?.categories ?? []).filter((category) => category.is_active)}
+          onDone={reloadAll}
+        />
+      ) : null}
       <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
       <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
       <Button label="סינון" tone="secondary" onPress={apply} />
@@ -161,11 +174,6 @@ function Expenses() {
                 ))
               }
             </PagedList>
-
-            <RecordExpenseCard
-              categories={page.categories.filter((category) => category.is_active)}
-              onDone={reloadAll}
-            />
 
             <CategoriesSection categories={page.categories} onDone={reloadAll} />
 

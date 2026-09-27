@@ -22,6 +22,7 @@ import { maintenanceTierSummary } from '@argaman/client-core';
 
 import {
   Badge,
+  CancelLink,
   CheckboxField,
   DataTable,
   ErrorPanel,
@@ -29,6 +30,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   Note,
   PageHeader,
   Section,
@@ -70,9 +72,10 @@ const PATH = '/maintenance-catalog';
 const INPUT =
   'rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800';
 
-function finish(failure: string | null): never {
+/** `reopen` is the form a refusal returns to, so the reason is read beside it. */
+function finish(failure: string | null, reopen: string = PATH): never {
   revalidatePath(PATH);
-  if (failure !== null) redirect(withError(PATH, failure));
+  if (failure !== null) redirect(withError(reopen, failure));
   redirect(withDone(PATH));
 }
 
@@ -107,6 +110,7 @@ async function addItem(formData: FormData) {
         limit_note: optionalTextField(formData, 'limit_note'),
       });
     }),
+    `${PATH}?new=1`,
   );
 }
 
@@ -186,9 +190,10 @@ function ActiveBox({ active }: { active: boolean }) {
 export default async function MaintenanceCatalogPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; new?: string }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const actor = await currentActor();
   const mayEdit = hasRole(actor, ['owner_admin']);
 
@@ -288,10 +293,26 @@ export default async function MaintenanceCatalogPage({
       <PageHeader
         title="מחירון אחזקה"
         description="כל תעריף שווה שעת עבודה אחת מהמכסה החודשית. ההבדל הוא כמה מקבלים באותה שעה: עבודה כבדה יותר, פחות פריטים."
+        {...(mayEdit && !adding
+          ? { actions: <LinkButton href={`${PATH}?new=1`} label="פריט חדש" /> }
+          : {})}
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'המחירון נשמר.' : undefined} />
+
+      {/* Opened from the button at the top (owner instruction, part F). */}
+      {mayEdit && adding && (
+        <Section title="פריט חדש">
+          <FormCard title="הוספת פריט לתעריף" action={addItem}>
+            <SelectField name="tier_id" label="תעריף" required options={tierOptions} />
+            <TextField name="name" label="שם הפריט" required />
+            <TextField name="limit_note" label="מגבלה" hint='למשל "עד 2 מ"ר". לא חובה.' />
+            <SubmitButton label="הוספה" />
+          </FormCard>
+          <CancelLink href={PATH} />
+        </Section>
+      )}
 
       <Note>
         בשלב זה המחירון הוא רשימה לעיון: הטכנאי רואה בו מה נכלל, והמשרד יודע מה שייך לאיזה תעריף.
@@ -346,17 +367,6 @@ export default async function MaintenanceCatalogPage({
           )}
         </Section>
       ))}
-
-      {mayEdit && (
-        <Section title="פריט חדש">
-          <FormCard title="הוספת פריט לתעריף" action={addItem}>
-            <SelectField name="tier_id" label="תעריף" required options={tierOptions} />
-            <TextField name="name" label="שם הפריט" required />
-            <TextField name="limit_note" label="מגבלה" hint='למשל "עד 2 מ"ר". לא חובה.' />
-            <SubmitButton label="הוספה" />
-          </FormCard>
-        </Section>
-      )}
 
       <Section title="תוספות במחיר קבוע">
         <DataTable

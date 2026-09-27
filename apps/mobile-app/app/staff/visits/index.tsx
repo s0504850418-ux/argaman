@@ -7,6 +7,7 @@ import type { VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate, isValidIsoDate } from '@argaman/business-rules';
 import {
   Badge,
+  Button,
   Card,
   Chip,
   Empty,
@@ -59,6 +60,7 @@ function VisitsBoard() {
     params.site_id === undefined || params.site_id === '' ? null : params.site_id,
   );
   const [generateSite, setGenerateSite] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
   const generate = useAction();
 
   const windowValid = isValidIsoDate(from) && isValidIsoDate(to);
@@ -98,6 +100,22 @@ function VisitsBoard() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      {/* Opens at the top of the screen (owner instruction, part F); the result stays in it. */}
+      <Button
+        label={generating ? 'סגירה' : 'יצירת ביקורים'}
+        tone={generating ? 'secondary' : 'primary'}
+        onPress={() => setGenerating((value) => !value)}
+      />
+      {generating ? (
+        <GenerationCard
+          action={generate}
+          siteOptions={siteOptions}
+          site={generateSite}
+          onSite={setGenerateSite}
+          onRun={runGeneration}
+        />
+      ) : null}
+
       <Field label="מתאריך (YYYY-MM-DD)" value={from} onChangeText={setFrom} />
       <Field label="עד תאריך (YYYY-MM-DD)" value={to} onChangeText={setTo} />
       {windowValid ? null : <Note>התאריכים נקראים בצורה YYYY-MM-DD, למשל 2026-09-23.</Note>}
@@ -142,14 +160,6 @@ function VisitsBoard() {
           </Card>
         ))
       )}
-
-      <GenerationCard
-        action={generate}
-        siteOptions={siteOptions}
-        site={generateSite}
-        onSite={setGenerateSite}
-        onRun={runGeneration}
-      />
     </ScrollView>
   );
 }

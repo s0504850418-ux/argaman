@@ -61,6 +61,7 @@ function FinanceDashboard() {
 
   const load = useCallback(() => getFinancialDashboard(api, applied), [api, applied]);
   const state = useAsync(load, [api, applied]);
+  const [running, setRunning] = useState(false);
 
   const apply = () => {
     setApplied({
@@ -71,6 +72,14 @@ function FinanceDashboard() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      {/* Opens at the top of the screen (owner instruction, part F); the run's result stays in it. */}
+      <Button
+        label={running ? 'סגירה' : 'הרצת חיובים'}
+        tone={running ? 'secondary' : 'primary'}
+        onPress={() => setRunning((value) => !value)}
+      />
+      {running ? <BillingRunCard onDone={state.reload} /> : null}
+
       <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
       <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
       <Button label="הצגה" tone="secondary" onPress={apply} />
@@ -211,8 +220,6 @@ function FinanceDashboard() {
                 </Card>
               ))
             )}
-
-            <BillingRunCard onDone={state.reload} />
           </>
         )}
       </Loaded>

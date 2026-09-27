@@ -8,6 +8,7 @@ import type { QuoteOutcome } from '@argaman/shared-types';
 
 import {
   Badge,
+  CancelLink,
   CheckboxField,
   DataTable,
   ErrorPanel,
@@ -15,6 +16,7 @@ import {
   FormCard,
   FormError,
   FormSuccess,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -88,7 +90,8 @@ async function open(formData: FormData) {
 
   revalidatePath('/quotes');
 
-  if (failure !== null) redirect(withError('/quotes', failure));
+  // A refusal reopens the form, so the reason is read beside it.
+  if (failure !== null) redirect(withError('/quotes?new=1', failure));
   redirect(withDone('/quotes'));
 }
 
@@ -101,9 +104,11 @@ export default async function QuotesPage({
     cursor?: string;
     error?: string;
     done?: string;
+    new?: string;
   }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const outcome = isQuoteOutcome(params.outcome) ? params.outcome : undefined;
   const pendingOnly = params.waiting === '1';
   const client = serverApiClient();
@@ -181,46 +186,16 @@ export default async function QuotesPage({
       <PageHeader
         title="הצעות מחיר"
         description="העסקה נסגרת בטלפון או בוואטסאפ ונרשמת כאן. המערכת אינה שולחת הצעות ואינה מקבלת אישור דיגיטלי עליהן."
+        {...(mayCreate && !adding
+          ? { actions: <LinkButton href="/quotes?new=1" label="הצעת מחיר חדשה" /> }
+          : {})}
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'הצעת המחיר נרשמה.' : undefined} />
 
-      <FilterTabs options={tabs} />
-
-      <DataTable
-        columns={columns}
-        rows={quotes}
-        rowKey={(quote) => quote.id}
-        empty="אין הצעות מחיר שעונות על הסינון הזה."
-      />
-
-      {(nextCursor !== null || params.cursor !== undefined) && (
-        <FilterTabs
-          options={[
-            ...(params.cursor !== undefined
-              ? [
-                  {
-                    href: quotesHref({ outcome, pendingOnly }),
-                    label: 'חזרה לחדשות',
-                    active: false,
-                  },
-                ]
-              : []),
-            ...(nextCursor !== null
-              ? [
-                  {
-                    href: quotesHref({ outcome, pendingOnly, cursor: nextCursor }),
-                    label: 'להצעות ישנות יותר',
-                    active: false,
-                  },
-                ]
-              : []),
-          ]}
-        />
-      )}
-
-      {mayCreate && (
+      {/* Opened from the button at the top (owner instruction, part F). */}
+      {mayCreate && adding && (
         <Section title="פתיחת הצעת מחיר">
           <FormCard
             title="הצעה חדשה"
@@ -257,7 +232,42 @@ export default async function QuotesPage({
             />
             <SubmitButton label="פתיחת הצעה" />
           </FormCard>
+          <CancelLink href="/quotes" />
         </Section>
+      )}
+
+      <FilterTabs options={tabs} />
+
+      <DataTable
+        columns={columns}
+        rows={quotes}
+        rowKey={(quote) => quote.id}
+        empty="אין הצעות מחיר שעונות על הסינון הזה."
+      />
+
+      {(nextCursor !== null || params.cursor !== undefined) && (
+        <FilterTabs
+          options={[
+            ...(params.cursor !== undefined
+              ? [
+                  {
+                    href: quotesHref({ outcome, pendingOnly }),
+                    label: 'חזרה לחדשות',
+                    active: false,
+                  },
+                ]
+              : []),
+            ...(nextCursor !== null
+              ? [
+                  {
+                    href: quotesHref({ outcome, pendingOnly, cursor: nextCursor }),
+                    label: 'להצעות ישנות יותר',
+                    active: false,
+                  },
+                ]
+              : []),
+          ]}
+        />
       )}
     </>
   );

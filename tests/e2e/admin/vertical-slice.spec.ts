@@ -30,6 +30,8 @@ test.describe('the office works a ticket', () => {
 
     await page.goto('/tickets');
     await expect(page.getByRole('heading', { name: 'קריאות' })).toBeVisible();
+    // The form opens from the button at the top of the list (owner instruction, part F).
+    await page.getByRole('link', { name: 'פתיחת קריאה' }).click();
 
     const title = `בדיקה אוטומטית ${String(Date.now())}`;
     await page.getByLabel('נושא הקריאה').fill(title);

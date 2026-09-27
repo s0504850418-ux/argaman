@@ -77,6 +77,8 @@ test.describe('invitations', () => {
 
     for (const entry of CUSTOMER_ROLES) {
       await page.goto('/customer-users');
+      // The invitation opens from the button at the top of the list (part F).
+      await page.getByRole('link', { name: 'הזמנת משתמש לקוח' }).click();
       const form = inviteForm(page);
 
       const customer = form.getByLabel('לקוח');

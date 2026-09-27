@@ -8,6 +8,7 @@ import type { TicketStatus } from '@argaman/shared-types';
 import { createTicketSchema } from '@argaman/shared-validation';
 
 import {
+  CancelLink,
   DataTable,
   ErrorPanel,
   FilterTabs,
@@ -15,6 +16,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   PageHeader,
   ResponsiveList,
   RowLink,
@@ -86,7 +88,8 @@ async function openTicket(formData: FormData) {
     description: optionalTextField(formData, 'description') ?? undefined,
     priority: textField(formData, 'priority'),
   });
-  if (!parsed.success) redirect(withError('/tickets', 'VALIDATION_FAILED'));
+  // A refusal reopens the form (`new=1`), so the reason is read beside it.
+  if (!parsed.success) redirect(withError('/tickets?new=1', 'VALIDATION_FAILED'));
 
   const changeId = textField(formData, 'client_change_id');
   const failure = await runAction(async () => {
@@ -101,7 +104,7 @@ async function openTicket(formData: FormData) {
 
   revalidatePath('/tickets');
 
-  if (failure !== null) redirect(withError('/tickets', failure));
+  if (failure !== null) redirect(withError('/tickets?new=1', failure));
   // Back to the list, newest first, where the ticket now is.
   redirect(withDone('/tickets'));
 }
@@ -115,9 +118,11 @@ export default async function TicketsPage({
     cursor?: string;
     error?: string;
     done?: string;
+    new?: string;
   }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const status = isTicketStatus(params.status) ? params.status : undefined;
   const siteId = params.site_id === '' ? undefined : params.site_id;
   const client = serverApiClient();
@@ -211,12 +216,29 @@ export default async function TicketsPage({
 
   return (
     <>
-      <PageHeader title="קריאות" description="כל הקריאות במערכת, מהחדשה לישנה." />
+      <PageHeader
+        title="קריאות"
+        description="כל הקריאות במערכת, מהחדשה לישנה."
+        {...(mayOpen && !adding
+          ? {
+              actions: (
+                // A list filtered to one site opens the form with that site chosen.
+                <LinkButton
+                  href={
+                    siteId === undefined ? '/tickets?new=1' : `/tickets?site_id=${siteId}&new=1`
+                  }
+                  label="פתיחת קריאה"
+                />
+              ),
+            }
+          : {})}
+      />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'הקריאה נפתחה.' : undefined} />
 
-      {mayOpen && (
+      {/* Opened from the button at the top (owner instruction, part F). */}
+      {mayOpen && adding && (
         <Section title="פתיחת קריאה על שם לקוח">
           {sitesRead.value === null ? (
             // The form cannot be filled in without a site to put on it, so the
@@ -233,6 +255,7 @@ export default async function TicketsPage({
                 name="site_id"
                 label="סניף"
                 required
+                defaultValue={siteId ?? ''}
                 options={[{ value: '', label: 'בחרו סניף' }, ...siteOptions]}
               />
               <TextField
@@ -254,6 +277,7 @@ export default async function TicketsPage({
               <SubmitButton label="פתיחת קריאה" />
             </FormCard>
           )}
+          <CancelLink href={ticketsHref({ status, siteId })} />
         </Section>
       )}
 

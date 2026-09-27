@@ -63,7 +63,7 @@ function QuotesList() {
         עליהן.
       </Text>
 
-      <Button label="פתיחת הצעת מחיר" onPress={() => router.push('/staff/quotes/new')} />
+      <Button label="הצעת מחיר חדשה" onPress={() => router.push('/staff/quotes/new')} />
 
       <FilterRow>
         <Chip

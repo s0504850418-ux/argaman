@@ -12,6 +12,7 @@ import type { CustomerUserSummary, SiteSummary } from '@argaman/api-client';
 import { toggleSite } from '@argaman/client-core';
 import {
   Badge,
+  Button,
   Chip,
   Empty,
   ErrorPanel,
@@ -73,6 +74,7 @@ function CustomerUsersList() {
   );
   const state = useAsync(load, [api, siteId]);
   const siteList = sites.data ?? [];
+  const [adding, setAdding] = useState(false);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -80,6 +82,28 @@ function CustomerUsersList() {
         title="משתמשי לקוח"
         description="מי מטעם הלקוחות משתמש במערכת, ולאילו סניפים יש לו גישה."
       />
+
+      {/* The invitation opens from the top of the list (owner instruction, part F). */}
+      <Button
+        label={adding ? 'ביטול' : 'הזמנת משתמש לקוח'}
+        tone={adding ? 'secondary' : 'primary'}
+        onPress={() => setAdding((value) => !value)}
+      />
+      {adding ? (
+        <>
+          <Text style={styles.hint}>
+            ההזמנה נשלחת בדוא״ל והמשתמש בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת
+            ואינה שומרת אחת.
+          </Text>
+          <InviteCard
+            sites={siteList}
+            onInvited={() => {
+              setAdding(false);
+              state.reload();
+            }}
+          />
+        </>
+      ) : null}
 
       <Picker
         label="סניף"
@@ -113,12 +137,6 @@ function CustomerUsersList() {
         אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות הסניפים של עובדי הלקוח מטעמו, באפליקציית
         הלקוח.
       </Text>
-
-      <Heading
-        title="הזמנת משתמש לקוח"
-        description="ההזמנה נשלחת בדוא״ל והמשתמש בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
-      />
-      <InviteCard sites={siteList} onInvited={state.reload} />
     </ScrollView>
   );
 }

@@ -35,6 +35,9 @@ export default function TicketsScreen() {
 
   return (
     <View style={styles.screen}>
+      {/* The primary action comes first, before the filters and the list (owner instruction, part F). */}
+      <Button label="פתיחת קריאה חדשה" onPress={() => router.push('/portal/tickets/new')} />
+
       <ScrollView
         horizontal
         contentContainerStyle={styles.filters}
@@ -50,8 +53,6 @@ export default function TicketsScreen() {
           />
         ))}
       </ScrollView>
-
-      <Button label="פתיחת קריאה חדשה" onPress={() => router.push('/portal/tickets/new')} />
 
       {state.loading ? (
         <Loading />

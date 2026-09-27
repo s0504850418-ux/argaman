@@ -7,11 +7,15 @@ import { SITE_STATUSES } from '@argaman/shared-types';
 import type { SiteStatus } from '@argaman/shared-types';
 
 import {
+  ActionRow,
+  CancelLink,
   DataTable,
   ErrorPanel,
   FilterTabs,
   FormCard,
   FormError,
+  HiddenField,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -41,9 +45,27 @@ export const dynamic = 'force-dynamic';
  * Adding a customer who never was a lead happens here too, through the same
  * set-up conversion performs (`POST /sites`), for management and the office —
  * the matrix's `sites` (C) row, which is what it always was.
+ *
+ * Both ways in start from a button at the top (owner instruction, part F,
+ * 2026-09-27): "לקוח חדש" opens the form for a new customer and its first
+ * site, "הוספת סניף" the form for one more site of an existing customer —
+ * one form at a time, above the list rather than at the bottom of it. The
+ * customer card's own "הוספת סניף" arrives here with the customer chosen.
  */
 
 const PAGE_SIZE = 100;
+
+type NewMode = 'customer' | 'site';
+
+function newMode(value: string | undefined): NewMode | null {
+  return value === 'customer' || value === 'site' ? value : null;
+}
+
+function newHref(mode: NewMode, customerId?: string): string {
+  const query = new URLSearchParams({ new: mode });
+  if (customerId !== undefined && customerId !== '') query.set('customer_id', customerId);
+  return `/customers?${query.toString()}`;
+}
 
 function isSiteStatus(value: string | undefined): value is SiteStatus {
   return value !== undefined && (SITE_STATUSES as readonly string[]).includes(value);
@@ -81,19 +103,30 @@ async function create(formData: FormData) {
 
   revalidatePath('/customers');
 
-  if (failure !== null) redirect(withError('/customers', failure));
+  // A refusal reopens the same form, so the reason is read beside it.
+  const back = textField(formData, 'back');
+  if (failure !== null) {
+    redirect(withError(back.startsWith('/customers?new=') ? back : '/customers', failure));
+  }
   redirect(`/customers/${siteId}?created=1`);
 }
 
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; cursor?: string; error?: string }>;
+  searchParams: Promise<{
+    status?: string;
+    cursor?: string;
+    error?: string;
+    new?: string;
+    customer_id?: string;
+  }>;
 }) {
   const params = await searchParams;
   const status = isSiteStatus(params.status) ? params.status : undefined;
   const actor = await currentActor();
   const mayCreate = hasRole(actor, ['owner_admin', 'office_staff']);
+  const adding = mayCreate ? newMode(params.new) : null;
 
   let sites: SiteSummary[];
   let nextCursor: string | null;
@@ -150,9 +183,64 @@ export default async function CustomersPage({
       <PageHeader
         title="לקוחות"
         description="כל הסניפים בתחום האחריות, לפי שם הסניף. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו."
+        {...(mayCreate && adding === null
+          ? {
+              actions: (
+                <ActionRow>
+                  <LinkButton href={newHref('customer')} label="לקוח חדש" />
+                  <LinkButton href={newHref('site')} label="הוספת סניף" />
+                </ActionRow>
+              ),
+            }
+          : {})}
       />
 
       <FormError code={params.error} />
+
+      {adding === 'customer' && (
+        <Section
+          title="לקוח חדש"
+          description="לקוח שלא הגיע דרך ליד, והסניף הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד."
+        >
+          <FormCard title="לקוח וסניף ראשון" action={create}>
+            <HiddenField name="back" value={newHref('customer')} />
+            <TextField name="customer_name" label="שם הלקוח" required />
+            <TextField
+              name="legal_name"
+              label="שם משפטי (לא חובה)"
+              hint="זה השם שיופיע על החשבונית."
+            />
+            <TextField name="name" label="שם הסניף" required />
+            <TextField name="address" label="כתובת" required />
+            <ServiceAreaField name="service_area" areas={areas} />
+            <SubmitButton label="הקמה" />
+          </FormCard>
+          <CancelLink href="/customers" />
+        </Section>
+      )}
+
+      {adding === 'site' && (
+        <Section title="הוספת סניף" description="סניף נוסף ללקוח קיים.">
+          <FormCard title="סניף חדש" action={create}>
+            <HiddenField name="back" value={newHref('site', params.customer_id)} />
+            <SelectField
+              name="customer_id"
+              label="לקוח"
+              required
+              defaultValue={params.customer_id ?? ''}
+              options={[
+                { value: '', label: 'בחרו לקוח' },
+                ...customers.map((customer) => ({ value: customer.id, label: customer.name })),
+              ]}
+            />
+            <TextField name="name" label="שם הסניף" required />
+            <TextField name="address" label="כתובת" required />
+            <ServiceAreaField name="service_area" areas={areas} />
+            <SubmitButton label="הוספת הסניף" />
+          </FormCard>
+          <CancelLink href="/customers" />
+        </Section>
+      )}
 
       <FilterTabs options={tabs} />
 
@@ -174,34 +262,6 @@ export default async function CustomersPage({
               : []),
           ]}
         />
-      )}
-
-      {mayCreate && (
-        <Section
-          title="הוספת לקוח וסניף"
-          description="לקוח שלא הגיע דרך ליד. בוחרים לקוח קיים או מזינים שם לקוח חדש, ומוסיפים את הסניף הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד."
-        >
-          <FormCard title="לקוח וסניף חדשים" action={create}>
-            <SelectField
-              name="customer_id"
-              label="לקוח קיים"
-              options={[
-                { value: '', label: 'לקוח חדש — לפי השם שלמטה' },
-                ...customers.map((customer) => ({ value: customer.id, label: customer.name })),
-              ]}
-            />
-            <TextField name="customer_name" label="שם הלקוח (ללקוח חדש)" />
-            <TextField
-              name="legal_name"
-              label="שם משפטי (לא חובה)"
-              hint="זה השם שיופיע על החשבונית."
-            />
-            <TextField name="name" label="שם הסניף" required />
-            <TextField name="address" label="כתובת" required />
-            <ServiceAreaField name="service_area" areas={areas} />
-            <SubmitButton label="הקמה" />
-          </FormCard>
-        </Section>
       )}
     </>
   );

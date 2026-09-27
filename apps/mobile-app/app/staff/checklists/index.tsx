@@ -9,6 +9,7 @@ import {
 import type { ChecklistTemplate } from '@argaman/api-client';
 import {
   Badge,
+  Button,
   Chip,
   Empty,
   Field,
@@ -52,10 +53,26 @@ function Checklists() {
   const { api } = useSession();
   const load = useCallback(() => listChecklistTemplates(api), [api]);
   const state = useAsync(load, [api]);
+  const [adding, setAdding] = useState(false);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>רשימות התחזוקה המונעת שהטכנאים ממלאים בביקור.</Text>
+
+      {/* The new list opens from the top of the screen (owner instruction, part F). */}
+      <Button
+        label={adding ? 'ביטול' : 'רשימה חדשה'}
+        tone={adding ? 'secondary' : 'primary'}
+        onPress={() => setAdding((value) => !value)}
+      />
+      {adding ? (
+        <CreateTemplateCard
+          onCreated={() => {
+            setAdding(false);
+            state.reload();
+          }}
+        />
+      ) : null}
 
       <Loaded state={state} notFound="רשימות הבדיקה לא נטענו.">
         {(templates) => (
@@ -67,9 +84,6 @@ function Checklists() {
                 <TemplateCard key={template.id} template={template} onSaved={state.reload} />
               ))
             )}
-
-            <Heading title="רשימה חדשה" />
-            <CreateTemplateCard onCreated={state.reload} />
 
             <Heading title="מי ממלא" />
             <Note>

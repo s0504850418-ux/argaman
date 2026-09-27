@@ -5,6 +5,7 @@ import { getFinancialDashboard, listSites, runBilling } from '@argaman/api-clien
 import type { FinancialDashboard, SiteSummary } from '@argaman/api-client';
 
 import {
+  CancelLink,
   Card,
   CardGrid,
   DataTable,
@@ -12,6 +13,7 @@ import {
   FormCard,
   FormError,
   FormSuccess,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -109,9 +111,11 @@ export default async function FinancePage({
     issued?: string;
     already?: string;
     problems?: string;
+    run?: string;
   }>;
 }) {
   const params = await searchParams;
+  const running = params.run === '1';
   const actor = await currentActor();
 
   if (!hasRole(actor, ['owner_admin'])) {
@@ -211,6 +215,16 @@ export default async function FinancePage({
             ? 'הפעילות מוצגת לכל התקופה. היתרה הפתוחה תמיד מלאה ואינה מוגבלת לחלון.'
             : `פעילות בין ${formatDate(dashboard.period.from)} ל־${formatDate(dashboard.period.to)}. היתרה הפתוחה אינה מוגבלת לחלון.`
         }
+        {...(!running
+          ? {
+              actions: (
+                <LinkButton
+                  href={`${here}${here.includes('?') ? '&' : '?'}run=1`}
+                  label="הרצת חיובים"
+                />
+              ),
+            }
+          : {})}
       />
 
       <FormError code={params.error} />
@@ -221,6 +235,45 @@ export default async function FinancePage({
             : undefined
         }
       />
+
+      {/* Opened from the button at the top (owner instruction, part F). */}
+      {running && (
+        <Section title="הרצת חיובים">
+          <FormCard
+            title="הנפקת חיובים לחודש"
+            description="אם לא בוחרים חודש — החודש הנוכחי. אפשר להריץ שוב בלי חשש: מה שכבר חויב לא יחויב פעמיים."
+            action={bill}
+          >
+            <input type="hidden" name="back" value={here} />
+            <TextField
+              name="period_start"
+              label="חודש החיוב"
+              type="date"
+              hint="כל תאריך בתוך החודש המבוקש. ריק = החודש הנוכחי."
+            />
+            <SelectField
+              name="site_id"
+              label="סניף"
+              options={[
+                { value: '', label: 'כל הסניפים' },
+                ...sites.map((site) => ({
+                  value: site.id,
+                  label: `${site.customer_name} · ${site.name}`,
+                })),
+              ]}
+            />
+            <SubmitButton label="הרצת חיובים" />
+          </FormCard>
+
+          <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+            {SOS_BILLING_EXPLANATION}
+          </p>
+          <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+            מקור שלא ניתן היה לחייב מדווח בסיכום ההרצה ואינו נעלם בשקט.
+          </p>
+          <CancelLink href={here} />
+        </Section>
+      )}
 
       <form className="mb-4 flex flex-wrap items-end gap-3">
         <TextField name="from" label="מתאריך" type="date" defaultValue={params.from ?? ''} />
@@ -319,41 +372,6 @@ export default async function FinancePage({
           rowKey={(row) => row.category_name}
           empty="לא נרשמו הוצאות בתקופה הזו."
         />
-      </Section>
-
-      <Section title="הרצת חיובים">
-        <FormCard
-          title="הנפקת חיובים לחודש"
-          description="אם לא בוחרים חודש — החודש הנוכחי. אפשר להריץ שוב בלי חשש: מה שכבר חויב לא יחויב פעמיים."
-          action={bill}
-        >
-          <input type="hidden" name="back" value={here} />
-          <TextField
-            name="period_start"
-            label="חודש החיוב"
-            type="date"
-            hint="כל תאריך בתוך החודש המבוקש. ריק = החודש הנוכחי."
-          />
-          <SelectField
-            name="site_id"
-            label="סניף"
-            options={[
-              { value: '', label: 'כל הסניפים' },
-              ...sites.map((site) => ({
-                value: site.id,
-                label: `${site.customer_name} · ${site.name}`,
-              })),
-            ]}
-          />
-          <SubmitButton label="הרצת חיובים" />
-        </FormCard>
-
-        <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-          {SOS_BILLING_EXPLANATION}
-        </p>
-        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-          מקור שלא ניתן היה לחייב מדווח בסיכום ההרצה ואינו נעלם בשקט.
-        </p>
       </Section>
     </>
   );

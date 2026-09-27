@@ -12,13 +12,16 @@ import {
 import type { LeadSource, LeadStage } from '@argaman/shared-types';
 
 import {
+  ActionRow,
   Badge,
+  CancelLink,
   DataTable,
   ErrorPanel,
   FilterTabs,
   FormCard,
   FormError,
   FormSuccess,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -47,6 +50,9 @@ export const dynamic = 'force-dynamic';
  * Creating one asks for a business name and nothing else. A lead forwarded
  * from WhatsApp may carry nothing more for a day, and a form that demanded a
  * telephone number would produce either a lost lead or an invented number.
+ * It starts from the "ליד חדש" button at the top, which opens the form above
+ * the list (`?new=1`) rather than at the bottom of it (owner instruction,
+ * part F, 2026-09-27).
  */
 
 const PAGE_SIZE = 100;
@@ -86,7 +92,7 @@ async function open(formData: FormData) {
 
   revalidatePath('/crm/leads');
 
-  if (failure !== null) redirect(withError('/crm/leads', failure));
+  if (failure !== null) redirect(withError('/crm/leads?new=1', failure));
   // Straight to the lead that was just opened, because the next act — a call,
   // a note, a follow-up — is always on that page.
   redirect(created === null ? withDone('/crm/leads') : `/crm/leads/${String(created)}`);
@@ -105,9 +111,11 @@ export default async function LeadsPage({
     cursor?: string;
     error?: string;
     done?: string;
+    new?: string;
   }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const stage = isStage(params.stage) ? params.stage : undefined;
   const source = isSource(params.source) ? params.source : undefined;
   const followUp = isFollowUp(params.follow_up) ? params.follow_up : undefined;
@@ -201,11 +209,54 @@ export default async function LeadsPage({
       <PageHeader
         title="לידים"
         description="חיפוש אחד על שם העסק, איש הקשר, הטלפון, הכתובת והדוא״ל — כי מי שמחפש ליד יודע אחד מהם ולא תמיד יודע איזה."
-        actions={<RowLink href="/crm" label="מה דורש טיפול היום" />}
+        actions={
+          <ActionRow>
+            {!adding && <LinkButton href="/crm/leads?new=1" label="ליד חדש" />}
+            <RowLink href="/crm" label="מה דורש טיפול היום" />
+          </ActionRow>
+        }
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'הליד נשמר.' : undefined} />
+
+      {adding && (
+        <Section title="ליד חדש">
+          <FormCard
+            title="פתיחת ליד"
+            description="שם העסק הוא השדה היחיד שחובה למלא. אפשר להשלים את השאר אחרי השיחה הראשונה."
+            action={open}
+          >
+            <TextField name="business_name" label="שם העסק" required />
+            <TextField name="contact_name" label="איש קשר" />
+            <TextField name="phone" label="טלפון" hint="נשמר כפי שהוקלד. אין צורך לנרמל." />
+            <TextField name="email" label="דוא״ל" />
+            <TextField name="address" label="כתובת או אזור" />
+            <SelectField
+              name="source"
+              label="מקור"
+              options={LEAD_SOURCES.map((value) => ({
+                value,
+                label: LEAD_SOURCE_LABELS[value],
+              }))}
+            />
+            <SelectField
+              name="assigned_employee_id"
+              label="אחראי"
+              options={[
+                { value: '', label: 'ללא אחראי — אפשר לשייך אחר כך' },
+                ...employees.map((employee) => ({
+                  value: employee.id,
+                  label: employee.full_name,
+                })),
+              ]}
+            />
+            <TextAreaField name="notes" label="הערות" rows={2} />
+            <SubmitButton label="פתיחת ליד" />
+          </FormCard>
+          <CancelLink href="/crm/leads" />
+        </Section>
+      )}
 
       <form action="/crm/leads" className="mb-4 flex flex-wrap items-end gap-2">
         <label className="block text-sm">
@@ -267,41 +318,6 @@ export default async function LeadsPage({
           ]}
         />
       )}
-
-      <Section title="ליד חדש">
-        <FormCard
-          title="פתיחת ליד"
-          description="שם העסק הוא השדה היחיד שחובה למלא. אפשר להשלים את השאר אחרי השיחה הראשונה."
-          action={open}
-        >
-          <TextField name="business_name" label="שם העסק" required />
-          <TextField name="contact_name" label="איש קשר" />
-          <TextField name="phone" label="טלפון" hint="נשמר כפי שהוקלד. אין צורך לנרמל." />
-          <TextField name="email" label="דוא״ל" />
-          <TextField name="address" label="כתובת או אזור" />
-          <SelectField
-            name="source"
-            label="מקור"
-            options={LEAD_SOURCES.map((value) => ({
-              value,
-              label: LEAD_SOURCE_LABELS[value],
-            }))}
-          />
-          <SelectField
-            name="assigned_employee_id"
-            label="אחראי"
-            options={[
-              { value: '', label: 'ללא אחראי — אפשר לשייך אחר כך' },
-              ...employees.map((employee) => ({
-                value: employee.id,
-                label: employee.full_name,
-              })),
-            ]}
-          />
-          <TextAreaField name="notes" label="הערות" rows={2} />
-          <SubmitButton label="פתיחת ליד" />
-        </FormCard>
-      </Section>
     </>
   );
 }
