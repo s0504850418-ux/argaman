@@ -171,6 +171,18 @@ export interface BillingRunResult {
   charges_issued: number;
   /** Sources skipped because they were billed already. A rerun says so. */
   already_billed: number;
+  /**
+   * The skipped sources one by one, each with the charge already standing for
+   * it and the amount it was issued at. Optional: a server before 2026-09-27
+   * does not send it.
+   */
+  skipped?: {
+    charge_type: ChargeType;
+    site_id: string;
+    source_id: string;
+    existing_charge_id: string | null;
+    existing_amount: string | null;
+  }[];
   issued: {
     charge_id: string;
     site_id: string;
