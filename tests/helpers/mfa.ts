@@ -37,7 +37,11 @@ export function accessTokenFor(authUserId: string, aal: TestAssurance = 'aal1'):
     aal,
     amr,
     exp: now + 1800,
-    session_id: randomUUID(),
+    // No session_id: like a bare id, it names a caller whose session the
+    // harness does not model, so the router's session check (session.ts) has
+    // nothing to look up. Session revocation is proven in
+    // session-revocation.test.ts; this token is about the level. Production
+    // refuses a token with no session_id before it reaches the router.
   })}.unsigned`;
 }
 

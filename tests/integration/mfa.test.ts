@@ -541,6 +541,28 @@ describe('end to end with supabase-js and the model of Supabase Auth', () => {
       mfaRequiredRoles: ['owner_admin'],
       identityAdapter: adapter,
     });
+    // Supabase Auth keeps its sessions in this database as well, and the API
+    // checks every token's session against auth.sessions (session.ts). So the
+    // model's live sessions are copied there before each call, as the
+    // revocation suite does.
+    const mirrorSessions = async (): Promise<void> => {
+      for (const row of auth.sessionRows()) {
+        await pool.query(
+          `insert into auth.sessions (id, user_id) values ($1, $2) on conflict (id) do nothing`,
+          [row.id, row.userId],
+        );
+      }
+    };
+    const api = {
+      get: async (...args: Parameters<typeof deployed.get>) => {
+        await mirrorSessions();
+        return deployed.get(...args);
+      },
+      post: async (...args: Parameters<typeof deployed.post>) => {
+        await mirrorSessions();
+        return deployed.post(...args);
+      },
+    };
     const email = 'owner@argaman.test';
     auth.registerUser({ id: owner.authUserId, email }, 'a long owner password');
 
@@ -552,8 +574,8 @@ describe('end to end with supabase-js and the model of Supabase Auth', () => {
     const enrolled = await web.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'ארגמן' });
     const factorId = enrolled.data!.id;
     const secret = (enrolled.data as { totp: { secret: string } }).totp.secret;
-    expect((await deployed.get('/sites', { as: passwordOnly })).status).toBe(403);
-    expect(errorCode(await deployed.get('/sites', { as: passwordOnly }))).toBe(
+    expect((await api.get('/sites', { as: passwordOnly })).status).toBe(403);
+    expect(errorCode(await api.get('/sites', { as: passwordOnly }))).toBe(
       'MFA_ENROLLMENT_REQUIRED',
     );
 
@@ -562,10 +584,10 @@ describe('end to end with supabase-js and the model of Supabase Auth', () => {
     const secondLevel = verified.data!.access_token;
 
     // The old password-only token is now held to the factor; the new one is through.
-    expect(errorCode(await deployed.get('/sites', { as: passwordOnly }))).toBe('MFA_REQUIRED');
-    expect((await deployed.get('/sites', { as: secondLevel })).status).toBe(200);
+    expect(errorCode(await api.get('/sites', { as: passwordOnly }))).toBe('MFA_REQUIRED');
+    expect((await api.get('/sites', { as: secondLevel })).status).toBe(200);
     const codes = expectData<{ codes: string[] }>(
-      await deployed.post('/me/mfa/recovery-codes', {}, { as: secondLevel }),
+      await api.post('/me/mfa/recovery-codes', {}, { as: secondLevel }),
     ).codes;
 
     // Next morning on the phone: password, then the code.
@@ -575,15 +597,15 @@ describe('end to end with supabase-js and the model of Supabase Auth', () => {
       password: 'a long owner password',
     });
     const morningToken = morning.data.session!.access_token;
-    expect(errorCode(await deployed.get('/business-summary', { as: morningToken }))).toBe(
+    expect(errorCode(await api.get('/business-summary', { as: morningToken }))).toBe(
       'MFA_REQUIRED',
     );
     const level = await phone.auth.mfa.getAuthenticatorAssuranceLevel();
     expect(level.data).toMatchObject({ currentLevel: 'aal1', nextLevel: 'aal2' });
     const answered = await phone.auth.mfa.challengeAndVerify({ factorId, code: totp(secret) });
-    expect(
-      (await deployed.get('/business-summary', { as: answered.data!.access_token })).status,
-    ).toBe(200);
+    expect((await api.get('/business-summary', { as: answered.data!.access_token })).status).toBe(
+      200,
+    );
 
     // The phone is lost: a recovery code from an aal1 session removes the factor
     // in the auth server and in the table the gate reads.
@@ -591,7 +613,7 @@ describe('end to end with supabase-js and the model of Supabase Auth', () => {
       email,
       password: 'a long owner password',
     });
-    const recovered = await deployed.post(
+    const recovered = await api.post(
       '/me/mfa/recovery',
       { code: codes[0] },
       { as: lost.data.session!.access_token },
