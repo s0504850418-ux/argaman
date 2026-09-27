@@ -285,6 +285,8 @@ General conventions:
 - `set_by_employee_id` FK → `employees`, `set_at`
 - A technician hour cost typed in by management for a month. The latest row for a month is in force; rows are never updated or deleted. Shown beside the computed figure, marked as an input, never in its place. The computed figure itself is never stored
 
+- Correction rows (2026-09-27, `DECISIONS.md` §41 item 10): `corrects_expense_id` FK NULL → `expenses` (UNIQUE where set: a row is corrected once), `correction_reason` (required on a correction), `is_void` (a correction that cancels; amount 0). No expense is updated in place (trigger). The view `expenses_effective` holds the rows that count: live, not void, not superseded
+
 ### `excel_import_batches`
 - `id` PK
 - `uploaded_by_employee_id`, `uploaded_at`

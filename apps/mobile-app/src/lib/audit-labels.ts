@@ -80,6 +80,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'surcharge.requested': 'הוצעה תוספת לעבודה',
   'surcharge.decided': 'החלטה על תוספת',
   'import.duplicate_confirmed': 'אישור ייבוא קובץ זהה לייבוא קודם',
+  'expense.corrected': 'תיקון הוצאה (שורת תיקון)',
 };
 
 /**

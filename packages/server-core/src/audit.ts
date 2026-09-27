@@ -77,6 +77,7 @@ export const AUDIT_ACTIONS = {
   CHARGE_PAID: 'charge.paid',
   CREDIT_NOTE_ISSUED: 'credit_note.issued',
   EXPENSE_RECORDED: 'expense.recorded',
+  EXPENSE_CORRECTED: 'expense.corrected',
   EXPENSE_IMPORTED: 'expense.imported',
   /** A technician hour cost typed in by management for a month (DECISIONS.md §41). */
   TECHNICIAN_HOUR_COST_OVERRIDDEN: 'technician_hour_cost.overridden',

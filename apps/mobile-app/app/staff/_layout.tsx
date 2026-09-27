@@ -39,6 +39,7 @@ export default function StaffLayout() {
         <Stack.Screen name="finance/sites/[siteId]/[chargeId]" options={{ title: 'חיוב' }} />
 
         <Stack.Screen name="expenses/index" options={{ title: 'הוצאות' }} />
+        <Stack.Screen name="expenses/[id]" options={{ title: 'הוצאה' }} />
         <Stack.Screen name="expenses/hour-cost" options={{ title: 'עלות שעת טכנאי' }} />
         <Stack.Screen name="expenses/imports/index" options={{ title: 'ייבוא הוצאות' }} />
         <Stack.Screen name="expenses/imports/[id]" options={{ title: 'קובץ ייבוא' }} />

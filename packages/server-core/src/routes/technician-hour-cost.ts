@@ -116,7 +116,7 @@ export const technicianHourCostRoute: RouteDefinition<never, TechnicianHourCostQ
     // summed in SQL, so the division runs through the one money implementation.
     const costRows = await database.query<{ amount: string }>(
       `select amount::text as amount
-         from public.expenses
+         from public.expenses_effective
         where deleted_at is null
           and cost_class = 'fixed' and fixed_kind = 'field_crew'
           and date >= $1::date and date <= $2::date`,

@@ -309,6 +309,22 @@ export default async function ExpensesPage({
     { header: 'קטגוריה', cell: (expense) => expense.category_name },
     { header: 'סכום', cell: (expense) => formatMoney(expense.amount), numeric: true },
     {
+      // A correction row replaces the original; both stay (DECISIONS.md §41).
+      header: 'מצב',
+      cell: (expense) => (
+        <>
+          {expense.status === 'superseded' ? (
+            <Badge label="הוחלפה בתיקון" tone="neutral" />
+          ) : expense.status === 'void' ? (
+            <Badge label="ביטול" tone="warning" />
+          ) : expense.corrects_expense_id != null ? (
+            <Badge label="תיקון" tone="positive" />
+          ) : null}{' '}
+          <RowLink href={`/expenses/${expense.id}`} label="פרטים ותיקון" />
+        </>
+      ),
+    },
+    {
       header: 'סיווג',
       cell: (expense) => expenseClassificationLabel(expense.cost_class, expense.fixed_kind),
     },

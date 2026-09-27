@@ -231,8 +231,19 @@ function Expenses({ management }: { management: boolean }) {
             >
               {(items) =>
                 items.map((expense) => (
-                  <Card key={expense.id}>
+                  <Card
+                    key={expense.id}
+                    onPress={() => router.push(`/staff/expenses/${expense.id}`)}
+                  >
                     <Row label={expense.category_name} value={formatMoney(expense.amount)} />
+                    {/* A correction row replaces the original; both stay (DECISIONS.md §41). */}
+                    {expense.status === 'superseded' ? (
+                      <Row label="מצב" value="הוחלפה בתיקון" />
+                    ) : expense.status === 'void' ? (
+                      <Row label="מצב" value="ביטול" />
+                    ) : expense.corrects_expense_id != null ? (
+                      <Row label="מצב" value={`תיקון: ${expense.correction_reason ?? ''}`} />
+                    ) : null}
                     <Row label="תאריך" value={formatIsoDate(expense.date)} />
                     <Row
                       label="סיווג"

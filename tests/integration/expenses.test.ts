@@ -1225,3 +1225,201 @@ describe('the same expense file imported twice (DECISIONS.md section 40)', () =>
     expect(rows[0]!.at).not.toBeNull();
   });
 });
+
+describe('correcting an expense: a correction row, never an edit (DECISIONS.md section 41)', () => {
+  interface Corrected extends ExpenseRow {
+    corrects_expense_id: string | null;
+    correction_reason: string | null;
+    is_void: boolean;
+    superseded_by_expense_id: string | null;
+    status: string;
+  }
+
+  const record = async (as: string, amount: string, categoryId = fuelId): Promise<Corrected> =>
+    expectData<Corrected>(
+      await api.post(
+        '/expenses',
+        { category_id: categoryId, date: '2026-09-10', amount, description: 'דלק לטנדר' },
+        { as },
+      ),
+    );
+
+  const correct = (as: string, id: string, body: Record<string, unknown>) =>
+    api.post(`/expenses/${id}/correct`, body, { as });
+
+  const totalFor = async (): Promise<string> =>
+    expectData<{ total: string }>(
+      await api.get('/expenses/totals?from=2026-09-01&to=2026-09-30', {
+        as: ownerAdmin.authUserId,
+      }),
+    ).total;
+
+  it('lets the office correct its own row: both rows stay, only the correction counts', async () => {
+    const original = await record(officeStaff.authUserId, '100.00');
+    const correction = expectData<Corrected>(
+      await correct(officeStaff.authUserId, original.id, {
+        reason: 'הוקלד 100 במקום 120',
+        category_id: fuelId,
+        date: '2026-09-10',
+        amount: '120.00',
+        description: 'דלק לטנדר',
+      }),
+    );
+    expect(correction).toMatchObject({
+      corrects_expense_id: original.id,
+      correction_reason: 'הוקלד 100 במקום 120',
+      recorded_by_employee_id: officeStaff.employeeId,
+      status: 'effective',
+      amount: '120.00',
+    });
+
+    // Both rows remain, the original marked as replaced.
+    const listed = await listAs(ownerAdmin.authUserId);
+    const byId = new Map(listed.map((row) => [row.id, row as Corrected]));
+    expect(byId.get(original.id)).toMatchObject({
+      status: 'superseded',
+      superseded_by_expense_id: correction.id,
+      amount: '100.00',
+    });
+    expect(byId.get(correction.id)?.status).toBe('effective');
+
+    // Only the correction counts in the owner's totals: 120, not 220.
+    expect(await totalFor()).toBe('120.00');
+
+    // The chain, oldest first, from either row.
+    const detail = expectData<{ history: Corrected[] }>(
+      await api.get(`/expenses/${original.id}`, { as: ownerAdmin.authUserId }),
+    );
+    expect(detail.history.map((row) => row.id)).toEqual([original.id, correction.id]);
+
+    const { rows } = await pool.query(
+      `select 1 from public.audit_log where action = 'expense.corrected' and entity_id = $1`,
+      [correction.id],
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('refuses the office a row somebody else recorded; the owner corrects anything, the latest row only', async () => {
+    const colleague = await createEmployee(pool, 'office_staff');
+    const original = await record(colleague.authUserId, '50.00');
+
+    const byOther = await correct(officeStaff.authUserId, original.id, {
+      reason: 'ניסיון',
+      category_id: fuelId,
+      date: '2026-09-10',
+      amount: '55.00',
+    });
+    expect(byOther.status).toBe(403);
+
+    const byOwner = expectData<Corrected>(
+      await correct(ownerAdmin.authUserId, original.id, {
+        reason: 'קבלה נכונה',
+        category_id: rentId,
+        date: '2026-09-11',
+        amount: '60.00',
+      }),
+    );
+    expect(byOwner.recorded_by_employee_id).toBe(ownerAdmin.employeeId);
+
+    // The replaced row cannot be corrected again; the latest can.
+    const stale = await correct(ownerAdmin.authUserId, original.id, {
+      reason: 'שוב',
+      category_id: fuelId,
+      date: '2026-09-10',
+      amount: '1.00',
+    });
+    expect(errorCode(stale)).toBe('INVALID_STATUS_TRANSITION');
+    expectData(
+      await correct(ownerAdmin.authUserId, byOwner.id, {
+        reason: 'תיקון נוסף',
+        category_id: rentId,
+        date: '2026-09-11',
+        amount: '65.00',
+      }),
+    );
+    expect(await totalFor()).toBe('65.00');
+  });
+
+  it('cancels a row with a void correction: amount zero, out of every total', async () => {
+    const original = await record(officeStaff.authUserId, '80.00');
+    const voided = expectData<Corrected>(
+      await correct(officeStaff.authUserId, original.id, { reason: 'נרשמה פעמיים', void: true }),
+    );
+    expect(voided).toMatchObject({ is_void: true, amount: '0.00', status: 'void' });
+    expect(await totalFor()).toBe('0.00');
+
+    const dashboard = expectData<Record<string, unknown>>(
+      await api.get('/financial-dashboard?from=2026-09-01&to=2026-09-30', {
+        as: ownerAdmin.authUserId,
+      }),
+    );
+    expect(JSON.stringify(dashboard)).not.toContain('"80.00"');
+
+    const again = await correct(ownerAdmin.authUserId, voided.id, {
+      reason: 'להחזיר',
+      category_id: fuelId,
+      date: '2026-09-10',
+      amount: '80.00',
+    });
+    expect(errorCode(again)).toBe('INVALID_STATUS_TRANSITION');
+  });
+
+  it('keeps payroll the owner’s: the office cannot reach it to correct it, nor correct into it', async () => {
+    const payrollId = await createPayrollCategory();
+    const salary = await record(ownerAdmin.authUserId, '9000.00', payrollId);
+    const hidden = await correct(officeStaff.authUserId, salary.id, {
+      reason: 'ניסיון',
+      category_id: fuelId,
+      date: '2026-09-10',
+      amount: '1.00',
+    });
+    expect(hidden.status).toBe(404);
+
+    const own = await record(officeStaff.authUserId, '10.00');
+    const intoPayroll = await correct(officeStaff.authUserId, own.id, {
+      reason: 'ניסיון',
+      category_id: payrollId,
+      date: '2026-09-10',
+      amount: '10.00',
+    });
+    expect(intoPayroll.status).toBe(404);
+
+    expectData(
+      await correct(ownerAdmin.authUserId, salary.id, {
+        reason: 'תלוש מתוקן',
+        category_id: payrollId,
+        date: '2026-09-10',
+        amount: '9100.00',
+      }),
+    );
+  });
+
+  it('is held by the database on every connection: no edit, no correction of another’s row', async () => {
+    const original = await record(officeStaff.authUserId, '40.00');
+    await expect(
+      pool.query(`update public.expenses set amount = 41 where id = $1`, [original.id]),
+    ).rejects.toMatchObject({ code: '23001' });
+
+    const colleague = await createEmployee(pool, 'office_staff');
+    await expect(
+      pool.query(
+        `insert into public.expenses
+           (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind,
+            corrects_expense_id, correction_reason)
+         values ($1, '2026-09-10', 45, $2, 'fixed', 'overhead', $3, 'ניסיון')`,
+        [fuelId, colleague.employeeId, original.id],
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // A correction without a reason is refused.
+    await expect(
+      pool.query(
+        `insert into public.expenses
+           (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind,
+            corrects_expense_id)
+         values ($1, '2026-09-10', 45, $2, 'fixed', 'overhead', $3)`,
+        [fuelId, officeStaff.employeeId, original.id],
+      ),
+    ).rejects.toThrow(/expenses_correction_has_reason/);
+  });
+});

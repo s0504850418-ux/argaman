@@ -8,12 +8,14 @@ import type {
 import { sum, toMoneyString } from '@argaman/business-rules';
 import {
   createExpenseCategorySchema,
+  correctExpenseSchema,
   createExpenseSchema,
   listExpensesQuerySchema,
   updateExpenseCategorySchema,
 } from '@argaman/shared-validation';
 import type {
   CreateExpenseCategoryInput,
+  CorrectExpenseInput,
   CreateExpenseInput,
   ListExpensesQuery,
   UpdateExpenseCategoryInput,
@@ -76,6 +78,12 @@ interface ExpenseRow {
   site_name: string | null;
   visit_id: string | null;
   visit_date: string | null;
+  /** DECISIONS.md section 41: the row this one corrects, and why. */
+  corrects_expense_id: string | null;
+  correction_reason: string | null;
+  is_void: boolean;
+  /** The correction that replaced this row, if any. */
+  superseded_by_expense_id: string | null;
 }
 
 /**
@@ -89,7 +97,10 @@ const EXPENSE_SELECT = `
          e.recorded_by_employee_id, r.full_name as recorded_by_name, e.created_at,
          e.cost_class::text as cost_class, e.fixed_kind::text as fixed_kind,
          e.customer_id, cu.name as customer_name, e.site_id, s.name as site_name,
-         e.visit_id, v.scheduled_date as visit_date
+         e.visit_id, v.scheduled_date as visit_date,
+         e.corrects_expense_id, e.correction_reason, e.is_void,
+         (select x.id from public.expenses x
+           where x.corrects_expense_id = e.id and x.deleted_at is null) as superseded_by_expense_id
     from public.expenses e
     join public.expense_categories c on c.id = e.category_id
     join public.employees r on r.id = e.recorded_by_employee_id
@@ -118,6 +129,20 @@ function serialiseExpense(expense: ExpenseRow) {
     site_name: expense.site_name,
     visit_id: expense.visit_id,
     visit_date: expense.visit_date,
+    corrects_expense_id: expense.corrects_expense_id,
+    correction_reason: expense.correction_reason,
+    is_void: expense.is_void,
+    superseded_by_expense_id: expense.superseded_by_expense_id,
+    /**
+     * effective — counts; superseded — replaced by a correction, kept as
+     * history; void — a correction that cancelled the original (counts as 0).
+     */
+    status:
+      expense.superseded_by_expense_id !== null
+        ? 'superseded'
+        : expense.is_void
+          ? 'void'
+          : 'effective',
   };
 }
 
@@ -232,11 +257,39 @@ export const getExpenseRoute: RouteDefinition<never, never> = {
       action: 'read',
     });
 
-    const expense = await readExpense(database, params['id']!, seesPayroll(context));
+    const includePayroll = seesPayroll(context);
+    const expense = await readExpense(database, params['id']!, includePayroll);
     if (expense === undefined) {
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'ההוצאה לא נמצאה.');
     }
-    return { status: 200, body: success(serialiseExpense(expense), meta) };
+
+    // Every row of the correction chain this row belongs to, oldest first:
+    // the original, each correction, and the one that counts (section 41).
+    const chainIds = await database.query<{ id: string }>(
+      `with recursive back(id, corrects) as (
+         select id, corrects_expense_id from public.expenses where id = $1
+         union all
+         select e.id, e.corrects_expense_id from public.expenses e join back b on e.id = b.corrects
+       ),
+       forward(id) as (
+         select id from public.expenses where id = $1
+         union all
+         select e.id from public.expenses e join forward f on e.corrects_expense_id = f.id
+       )
+       select id from back union select id from forward`,
+      [expense.id],
+    );
+    const chain = await database.query<ExpenseRow>(
+      `${EXPENSE_SELECT}
+        where e.id = any($1::uuid[]) and ($2::boolean or not c.is_payroll)
+        order by e.created_at, e.id`,
+      [chainIds.map((row) => row.id), includePayroll],
+    );
+
+    return {
+      status: 200,
+      body: success({ ...serialiseExpense(expense), history: chain.map(serialiseExpense) }, meta),
+    };
   },
 };
 
@@ -256,7 +309,7 @@ interface Attribution {
  */
 async function resolveAttribution(
   sql: SqlExecutor,
-  body: CreateExpenseInput,
+  body: Pick<CreateExpenseInput, 'customer_id' | 'site_id' | 'visit_id'>,
 ): Promise<Attribution> {
   let customerId = body.customer_id ?? null;
   let siteId = body.site_id ?? null;
@@ -620,7 +673,7 @@ export const expenseTotalsRoute: RouteDefinition<never, z.infer<typeof listExpen
     }>(
       `select e.category_id, c.name as category_name,
               sum(e.amount)::text as total, count(*)::text as count
-         from public.expenses e
+         from public.expenses_effective e
          join public.expense_categories c on c.id = e.category_id
         where e.deleted_at is null
           and ($1::date is null or e.date >= $1::date)
@@ -654,8 +707,176 @@ export const expenseTotalsRoute: RouteDefinition<never, z.infer<typeof listExpen
   },
 };
 
+/**
+ * A correction row (DECISIONS.md section 41, owner, 2026-09-27): not an edit
+ * and not a delete. The new row cancels the original and replaces it — or,
+ * with `void`, cancels it with nothing in its place — with the reason, who
+ * corrected and when. Both rows stay; only the latest counts in any total, the
+ * cash flow or the technician hour cost (`expenses_effective`).
+ *
+ * Who: whoever may record an expense (`expenses` (C)), on a row they recorded
+ * themselves; the owner, on any row. Payroll: the owner only. The database
+ * holds the same rules on every connection.
+ */
+export const correctExpenseRoute: RouteDefinition<CorrectExpenseInput, never> = {
+  method: 'POST',
+  pattern: '/expenses/:id/correct',
+  bodySchema: correctExpenseSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'expenses',
+      action: 'create',
+    });
+    if (context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+    }
+    const employeeId = context.actor.employeeId;
+    const includePayroll = seesPayroll(context);
+
+    // Payroll does not exist for somebody who may not see it.
+    const original = await readExpense(database, params['id']!, includePayroll);
+    if (original === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'ההוצאה לא נמצאה.');
+    }
+    if (!includePayroll && original.recorded_by_employee_id !== employeeId) {
+      throw new ApiError(
+        API_ERROR_CODES.ROLE_NOT_PERMITTED,
+        'אפשר לתקן רק הוצאה שרשמתם. תיקון של הוצאה אחרת נעשה על ידי ההנהלה.',
+      );
+    }
+    if (original.superseded_by_expense_id !== null) {
+      throw new ApiError(
+        API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+        'ההוצאה הזו כבר תוקנה. יש לתקן את השורה העדכנית.',
+      );
+    }
+    if (original.is_void) {
+      throw new ApiError(
+        API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+        'הוצאה שבוטלה נשארת מבוטלת. אפשר לרשום הוצאה חדשה.',
+      );
+    }
+
+    const isVoid = body.void === true;
+    const categoryId = isVoid ? original.category_id : body.category_id!;
+    const categories = await database.query<{
+      id: string;
+      is_active: boolean;
+      is_payroll: boolean;
+      default_cost_class: ExpenseCostClass;
+      default_fixed_kind: ExpenseFixedKind | null;
+    }>(
+      `select id, is_active, is_payroll, default_cost_class::text as default_cost_class,
+              default_fixed_kind::text as default_fixed_kind
+         from public.expense_categories
+        where id = $1 and deleted_at is null`,
+      [categoryId],
+    );
+    const category = categories[0];
+    if (category === undefined || (category.is_payroll && !includePayroll)) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקטגוריה לא נמצאה.');
+    }
+    if (!isVoid && !category.is_active && category.id !== original.category_id) {
+      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הקטגוריה אינה פעילה.', {
+        field: 'category_id',
+      });
+    }
+
+    const costClass: ExpenseCostClass = isVoid
+      ? original.cost_class
+      : (body.cost_class ?? category.default_cost_class);
+    const fixedKind: ExpenseFixedKind | null = isVoid
+      ? original.fixed_kind
+      : body.cost_class == null
+        ? category.default_fixed_kind
+        : (body.fixed_kind ?? null);
+
+    const attributed =
+      !isVoid && (body.customer_id != null || body.site_id != null || body.visit_id != null);
+    if (attributed && costClass !== 'direct') {
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'שיוך ללקוח, לסניף או לביקור אפשרי רק בהוצאה ישירה.',
+        {
+          field:
+            body.visit_id != null ? 'visit_id' : body.site_id != null ? 'site_id' : 'customer_id',
+        },
+      );
+    }
+
+    const corrected = await database.transaction(async (tx) => {
+      const attribution = isVoid
+        ? {
+            customerId: original.customer_id,
+            siteId: original.site_id,
+            visitId: original.visit_id,
+          }
+        : attributed
+          ? await resolveAttribution(tx, body)
+          : { customerId: null, siteId: null, visitId: null };
+
+      const inserted = await tx.query<{ id: string }>(
+        `insert into public.expenses
+           (category_id, date, amount, description, source, recorded_by_employee_id,
+            cost_class, fixed_kind, customer_id, site_id, visit_id,
+            corrects_expense_id, correction_reason, is_void)
+         values ($1, $2::date, $3::numeric, $4, 'manual', $5,
+                 $6::public.expense_cost_class, $7::public.expense_fixed_kind, $8, $9, $10,
+                 $11, $12, $13)
+         returning id`,
+        [
+          categoryId,
+          isVoid ? original.date : body.date,
+          isVoid ? '0' : body.amount,
+          isVoid ? original.description : body.description,
+          employeeId,
+          costClass,
+          fixedKind,
+          attribution.customerId,
+          attribution.siteId,
+          attribution.visitId,
+          original.id,
+          body.reason,
+          isVoid,
+        ],
+      );
+
+      const row = (await readExpense(tx, inserted[0]!.id, true))!;
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.EXPENSE_CORRECTED,
+        entityType: 'expenses',
+        entityId: row.id,
+        siteId: row.site_id === null ? null : asBranded<SiteId>(row.site_id),
+        previousValue: {
+          expense_id: original.id,
+          amount: original.amount,
+          date: original.date,
+          category_id: original.category_id,
+        },
+        newValue: {
+          corrects_expense_id: original.id,
+          reason: body.reason,
+          void: isVoid,
+          amount: row.amount,
+          date: row.date,
+          category_id: row.category_id,
+        },
+      });
+
+      return row;
+    });
+
+    return { status: 201, body: success(serialiseExpense(corrected), meta) };
+  },
+};
+
 export const expenseRoutes = [
   expenseTotalsRoute,
+  correctExpenseRoute,
   listExpensesRoute,
   createExpenseRoute,
   listExpenseCategoriesRoute,

@@ -44,6 +44,23 @@ export interface ExpenseSummary {
   visit_id: string | null;
   /** The attributed visit's scheduled business date. */
   visit_date: string | null;
+  /**
+   * A correction row (DECISIONS.md §41): the row it corrects and why. Optional
+   * for an older server.
+   */
+  corrects_expense_id?: string | null;
+  correction_reason?: string | null;
+  /** A correction that cancelled the original; its amount is zero. */
+  is_void?: boolean;
+  /** The correction that replaced this row, if any. */
+  superseded_by_expense_id?: string | null;
+  /** effective — counts; superseded — replaced, kept as history; void — a cancellation. */
+  status?: 'effective' | 'superseded' | 'void';
+}
+
+/** One expense with its correction chain, oldest first. */
+export interface ExpenseDetail extends ExpenseSummary {
+  history?: ExpenseSummary[];
 }
 
 export interface ExpenseCategory {
@@ -116,8 +133,44 @@ export async function getExpense(
   client: ApiClient,
   expenseId: string,
   options: RequestOptions = {},
+): Promise<ExpenseDetail> {
+  const response = await client.get<ExpenseDetail>(`/expenses/${expenseId}`, options);
+  return response.data;
+}
+
+export interface CorrectExpenseBody {
+  /** Required: it stays with both rows. */
+  reason: string;
+  /** Cancel without a replacement; the other fields are then ignored. */
+  void?: boolean | null;
+  category_id?: string | null;
+  date?: string | null;
+  amount?: string | null;
+  description?: string | null;
+  cost_class?: ExpenseCostClass | null;
+  fixed_kind?: ExpenseFixedKind | null;
+  customer_id?: string | null;
+  site_id?: string | null;
+  visit_id?: string | null;
+  client_change_id?: string | null;
+}
+
+/**
+ * A correction row: cancels the expense and replaces it (or, with `void`,
+ * cancels it). Both rows stay; only the latest counts. The person who
+ * recorded an expense may correct their own; the owner, any (§41).
+ */
+export async function correctExpense(
+  client: ApiClient,
+  expenseId: string,
+  body: CorrectExpenseBody,
+  options: RequestOptions = {},
 ): Promise<ExpenseSummary> {
-  const response = await client.get<ExpenseSummary>(`/expenses/${expenseId}`, options);
+  const response = await client.post<ExpenseSummary>(
+    `/expenses/${expenseId}/correct`,
+    body,
+    options,
+  );
   return response.data;
 }
 

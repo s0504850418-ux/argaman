@@ -193,7 +193,7 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
       count: string;
     }>(
       `select c.name as category_name, sum(e.amount)::text as total, count(*)::text as count
-         from public.expenses e
+         from public.expenses_effective e
          join public.expense_categories c on c.id = e.category_id
         where e.deleted_at is null
           and ($1::date is null or e.date >= $1::date)

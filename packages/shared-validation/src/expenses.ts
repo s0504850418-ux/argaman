@@ -93,6 +93,43 @@ export const createExpenseSchema = z
 
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 
+/**
+ * A correction row (DECISIONS.md section 41): it cancels the original and
+ * replaces it, with a reason. `void` cancels without a replacement — the
+ * other fields are then ignored and the row's amount is zero.
+ */
+export const correctExpenseSchema = z
+  .object({
+    reason: nonEmptyText(1000, 'סיבת התיקון'),
+    void: z.boolean().nullish(),
+    category_id: uuidSchema.nullish(),
+    date: isoDateSchema.nullish(),
+    amount: moneySchema.nullish(),
+    description: optionalText(1000),
+    cost_class: z.enum(EXPENSE_COST_CLASSES).nullish(),
+    fixed_kind: z.enum(EXPENSE_FIXED_KINDS).nullish(),
+    customer_id: uuidSchema.nullish(),
+    site_id: uuidSchema.nullish(),
+    visit_id: uuidSchema.nullish(),
+    client_change_id: clientChangeIdSchema.nullish(),
+  })
+  .superRefine((value, context) => {
+    classificationIsWhole(value, context, 'cost_class', 'fixed_kind');
+    if (value.void !== true) {
+      for (const field of ['category_id', 'date', 'amount'] as const) {
+        if (value[field] == null) {
+          context.addIssue({
+            code: 'custom',
+            path: [field],
+            message: 'בתיקון שמחליף את ההוצאה יש לציין קטגוריה, תאריך וסכום.',
+          });
+        }
+      }
+    }
+  });
+
+export type CorrectExpenseInput = z.infer<typeof correctExpenseSchema>;
+
 export const listExpensesQuerySchema = paginationSchema.extend({
   category_id: uuidSchema.nullish(),
   from: isoDateSchema.nullish(),

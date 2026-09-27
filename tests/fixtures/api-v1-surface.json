@@ -77,6 +77,7 @@
     "POST /employees/invite",
     "POST /expense-categories",
     "POST /expenses",
+    "POST /expenses/:id/correct",
     "POST /expenses/import",
     "POST /expenses/import/:id/confirm",
     "POST /expenses/import/:id/parse",

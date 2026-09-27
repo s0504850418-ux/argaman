@@ -1493,6 +1493,24 @@ VAT split — and the difference. `GET /financial-dashboard` carries it as
 already report; §28's rules hold (two numbers never merged, VAT marked, the
 month bounded by Jerusalem).
 
+**10. A wrong expense is corrected by a correction row (owner, 2026-09-27,
+before part G).** "לא עריכה ולא מחיקה — שורת תיקון: מבטלת את המקורית ומחליפה
+אותה, עם סיבה, עם מי תיקן ומתי, ושתי השורות נשארות בהיסטוריה. אותה סמנטיקה של
+זיכוי מול חיוב." An expense is never edited in place (a database trigger
+refuses it on every connection) and never deleted. `POST
+/expenses/:id/correct` writes a new row that names the one it corrects
+(`corrects_expense_id`), with the required reason; its recorder and time are
+who corrected and when. It either replaces the original with corrected values
+or, with `void`, cancels it with nothing in its place (amount zero). Both rows
+stay; a row is corrected at most once, and the latest row of a chain is the
+one that counts. Every total, the cash flow and the technician hour cost read
+`public.expenses_effective` — live, not a cancellation, not superseded — so a
+corrected row never counts twice and a wrong one never counts at all. The
+screens show each row's state and the whole chain. Who: the person who
+recorded an expense corrects their own; the owner, any; payroll, the owner
+only — the same rules in the API and in the database (`expenses_correction_rules`
+and the payroll trigger). Migration `20260927200200`.
+
 **Break-even and client profitability: the structure, not the figures.** The
 owner: "תכין את המבנה, אל תבנה אותן עדיין." Neither has an endpoint or a
 screen. What they will be computed from, now recorded on every expense:
