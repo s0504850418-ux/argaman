@@ -369,3 +369,72 @@ describe('the uploader the app ships', () => {
     await expectOneDeliveredPhoto(harness);
   });
 });
+
+describe('a photo still unsent when its idempotency record is gone', () => {
+  it('gets its own record back, with a fresh upload URL, instead of a server error for ever', async () => {
+    // The record was registered and the bytes kept failing. A day later the
+    // daily maintenance has pruned the idempotency record (24 hours,
+    // IDEMPOTENCY_RETENTION_HOURS), so the next registration is no longer a
+    // replay: it reaches the handler, with the same client_change_id.
+    const harness = createOfflineHarness(api, { as: technician.authUserId, now: NOW });
+    const device = deviceUpload();
+    await queueAfterPhoto(harness.engine);
+    device.fail(1);
+    await harness.engine.uploadPhotos(device.upload);
+    const [registered] = await attachments();
+
+    await pool.query(`delete from public.idempotency_keys`);
+    harness.setNow(new Date(NOW.getTime() + 26 * 60 * 60 * 1000));
+    const signedBefore = api.storage.uploads.length;
+    const retry = await harness.engine.uploadPhotos(device.upload);
+
+    expect(retry).toEqual({ uploaded: 1, failed: 0, deferred: 0 });
+    // The same record, signed afresh — not a second record, and not a 500.
+    expect((await attachments()).map((row) => row.id)).toEqual([registered!.id]);
+    expect(api.storage.uploads.length).toBe(signedBefore + 1);
+    await expectOneDeliveredPhoto(harness);
+  });
+
+  it('refuses a client_change_id already used for another ticket’s photo', async () => {
+    const clientChangeId = randomUUID();
+    const body = {
+      file_name: 'after.jpg',
+      declared_mime_type: 'image/jpeg',
+      file_size_bytes: 3,
+      tag: 'after',
+      client_change_id: clientChangeId,
+    };
+    expectData(
+      await api.post(`/tickets/${ticketId}/attachments`, body, { as: technician.authUserId }),
+    );
+    const other = await createTicket(pool, await siteOf(ticketId), {
+      visitId: await visitOf(ticketId),
+      status: 'in_progress',
+      createdByEmployeeId: technician.employeeId,
+    });
+
+    const reused = await api.post(`/tickets/${other}/attachments`, body, {
+      as: technician.authUserId,
+    });
+
+    // Answered with neither record: the id belongs to another photo.
+    expect(reused.status).toBe(409);
+    expect(await attachments()).toHaveLength(1);
+  });
+});
+
+async function siteOf(id: string): Promise<string> {
+  const { rows } = await pool.query<{ site_id: string }>(
+    `select site_id from public.tickets where id = $1`,
+    [id],
+  );
+  return rows[0]!.site_id;
+}
+
+async function visitOf(id: string): Promise<string> {
+  const { rows } = await pool.query<{ visit_id: string }>(
+    `select visit_id from public.tickets where id = $1`,
+    [id],
+  );
+  return rows[0]!.visit_id;
+}
