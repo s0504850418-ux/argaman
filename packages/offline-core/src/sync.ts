@@ -461,40 +461,41 @@ export class SyncEngine {
       try {
         await this.store.updatePhoto(photo.id, { status: 'syncing' });
 
-        // Reuses the attachment record from a previous attempt rather than
-        // creating a second one for the same photo.
-        let attachmentId = photo.attachmentId;
-        let created: {
-          upload_url: string | null;
-          upload_token: string | null;
-          upload_path: string;
-        } | null = null;
-
-        if (attachmentId === null) {
-          const attachment = await createTicketAttachment(
-            this.options.api,
-            photo.ticketId,
-            {
-              file_name: `${photo.tag}.jpg`,
-              declared_mime_type: photo.mimeType,
-              file_size_bytes: photo.sizeBytes,
-              tag: photo.tag,
-              client_change_id: photo.clientChangeId,
-            },
-            { idempotencyKey: photo.clientChangeId },
-          );
-          attachmentId = attachment.id;
-          created = attachment;
+        /*
+         * The record is asked for on every attempt, not only the first.
+         *
+         * It is idempotent on the photo's client_change_id: a retry is answered
+         * with the first response — the same record, the same signed upload
+         * URL — and never creates a second record. Asking again is what
+         * brings the upload URL back. Skipping the request when a previous
+         * attempt had the id also skipped the bytes, and the confirmation
+         * that followed marked a photo uploaded whose bytes never left the
+         * phone; the queue entry was then removed, and the photo was lost.
+         */
+        const attachment = await createTicketAttachment(
+          this.options.api,
+          photo.ticketId,
+          {
+            file_name: `${photo.tag}.jpg`,
+            declared_mime_type: photo.mimeType,
+            file_size_bytes: photo.sizeBytes,
+            tag: photo.tag,
+            client_change_id: photo.clientChangeId,
+          },
+          { idempotencyKey: photo.clientChangeId },
+        );
+        const attachmentId = attachment.id;
+        if (photo.attachmentId === null) {
           await this.store.updatePhoto(photo.id, { attachmentId });
         }
 
-        if (created?.upload_url != null && created.upload_token != null) {
+        if (attachment.upload_url !== null && attachment.upload_token !== null) {
           await upload({
             localUri: photo.localUri,
             mimeType: photo.mimeType,
-            uploadUrl: created.upload_url,
-            uploadToken: created.upload_token,
-            uploadPath: created.upload_path,
+            uploadUrl: attachment.upload_url,
+            uploadToken: attachment.upload_token,
+            uploadPath: attachment.upload_path,
           });
         }
 
