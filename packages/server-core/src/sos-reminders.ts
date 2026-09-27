@@ -252,13 +252,36 @@ export async function sweepSosReminders(
     if (slot === null) continue;
 
     const sent = await database.transaction(async (tx) => {
-      // The dedupe: one row per (request, waiting state, slot). Reading and
-      // writing inside one transaction keeps two sweeps from both sending.
+      /*
+       * The call itself, locked, before anything is read about its slot.
+       *
+       * The dedupe below is one log row per (request, waiting state, slot).
+       * Reading it inside a transaction is not enough on its own: when the
+       * slot has not been sent there is no row to lock, so two sweeps at the
+       * same moment both read "none" and both send — six concurrent sweeps
+       * over six calls wrote 243 reminders where 48 were due (found by
+       * `tests/integration/job-idempotency.test.ts`, 2026-09-27). Locking the
+       * request row makes the second sweep wait for the first to commit, and
+       * its next read then sees the row the first one wrote. The lock is the
+       * weak kind that does not block a foreign key check, so the log insert
+       * below, and anybody else's, is not held up by it.
+       *
+       * The status is read again under the lock: a call claimed, escalated or
+       * handed to management since the sweep's first read is reminded about
+       * on its new footing by the next sweep, not on its old one by this.
+       */
+      const current = await tx.query<{ status: string }>(
+        `select status::text as status from public.sos_requests
+          where id = $1 and deleted_at is null and manual_handling_required_at is null
+          for no key update`,
+        [request.id],
+      );
+      if (current[0]?.status !== request.status) return 0;
+
       const already = await tx.query<{ id: string }>(
         `select id from public.sos_escalation_log
           where sos_request_id = $1 and event_type = 'reminder_sent'
-            and new_state = $2::public.sos_status and detail = $3
-          for update`,
+            and new_state = $2::public.sos_status and detail = $3`,
         [request.id, request.status, slotLabel(slot)],
       );
       if (already.length > 0) return 0;
