@@ -190,16 +190,43 @@ async function withdrawSurplusVisits(
 }
 
 /**
+ * Serialises every writer of one site's schedule, until its transaction ends.
+ *
+ * The generator reads the dates a site already has and writes the ones that
+ * are missing. Two transactions doing that for the same site at once — the
+ * nightly roll beside the office's "generate now" button, or beside a plan
+ * change — both read the same gaps and both fill them: two visits on one day
+ * (found by `tests/integration/job-idempotency.test.ts`, 2026-09-27). A
+ * transaction-scoped advisory lock keyed on the site makes the second one
+ * wait for the first to commit, after which its read sees what was written.
+ *
+ * Taken before any visit row is touched — by the generator, and by the plan
+ * change's withdrawal, which runs before its generation — so two writers
+ * never hold visit rows and this lock in opposite orders. Re-entrant within a
+ * transaction, so the plan change's generation takes it again at no cost.
+ */
+async function lockSiteSchedule(sql: SqlExecutor, siteId: string): Promise<void> {
+  await sql.query(
+    `select pg_advisory_xact_lock(hashtextextended('argaman.site-schedule:' || $1::text, 0))`,
+    [siteId],
+  );
+}
+
+/**
  * Fills the rolling window for one plan version.
  *
  * The window starts today, not at the plan's start date: a plan that began
  * last year should not regenerate a year of history, and a plan starting next
  * month simply produces nothing until the window reaches it.
+ *
+ * Must run inside a transaction: the schedule lock it takes is released when
+ * that transaction ends, and outside one it would end with its own statement.
  */
 export async function generateVisitsForPlan(
   sql: SqlExecutor,
   input: { sitePlanId: string; siteId: string; now: Date; from?: IsoDate },
 ): Promise<GenerationOutcome> {
+  await lockSiteSchedule(sql, input.siteId);
   const window = generationWindow(input.now);
   const terms = await planTerms(sql, input.sitePlanId);
   if (terms === null) {
@@ -315,6 +342,7 @@ export async function withdrawFutureVisits(
   context: RequestContext,
   input: { siteId: string; fromDate: IsoDate; reason: string },
 ): Promise<number> {
+  await lockSiteSchedule(sql, input.siteId);
   const candidates = await sql.query<{ id: string; status: string; scheduled_date: IsoDate }>(
     `select id, status::text as status, scheduled_date
        from public.visits
