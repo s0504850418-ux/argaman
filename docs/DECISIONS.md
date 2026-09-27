@@ -358,8 +358,16 @@ never reduces the original charge.
 business owner**, not from free text. The owner adds categories as needed.
 
 **Already enforced.** `expenses.category_id` is a foreign key to
-`expense_categories`, and the category endpoints sit under the same authority
-as expenses themselves. Nothing was built for this decision.
+`expense_categories`. Nothing was built for this decision.
+
+**Amended 2026-09-27 (§41).** The category endpoints used to sit under the
+same authority as recording an expense. Since the office may now record one,
+the category **writes** (`POST` and `PATCH /expense-categories`) are
+authorized under `expenses` (VF), which is still `owner_admin` alone, so the
+list stays the owner's. The category **read** stays under `expenses` (R): the
+office sees the list to pick from, **never the payroll category** — the API
+leaves it out and RLS hides it. A category also carries the default cost
+classification an expense in it starts with, and the payroll flag (§41).
 
 ---
 
@@ -762,15 +770,26 @@ The rules the owner fixed, which no later screen may bend:
   charge totals, and the gross of what was received — the screen says so
   beside it. The net of a receipt is read from the charge it settled, never
   divided out of the gross.
-- **No break-even and no cash-flow forecast.** No classification of costs has
-  been approved, so any such number would be invented. A classification may
-  be proposed to the owner; it is not implemented until approved.
+- **Costs are classified, and the month shows its cash flow** (replaced
+  2026-09-27 on the owner's approval, §41). Every expense is **direct** — it
+  belongs to a job: parts, a subcontractor — or **fixed** — it belongs to no
+  customer — and a fixed cost is further marked **field crew** (technician
+  pay, vehicle, fuel, equipment) or **overhead** (office pay, rent,
+  communications). On that classification the owner's home shows **"תזרים"**
+  for the month: money in (the payments received, gross, marked "כולל מע״מ")
+  against money out (the expenses recorded, as recorded) and the difference —
+  never called profit — and the **technician hour cost**, computed from
+  field-crew costs and hours actually worked, or "אין מספיק נתונים". **No
+  break-even and no client profitability yet:** §41 records what they will be
+  computed from; neither is built.
 
 The counts are `GET /business-summary` — `count(*)` over statuses the state
 machines define, owner only under the matrix's one dashboard row — and the
-money is `GET /financial-dashboard` bounded to the month by the client. No
-permission is added and none is widened. The office and a senior technician
-keep the attention board ("what needs a person now").
+money is `GET /financial-dashboard` bounded to the month by the client — its
+`cash_flow` block since 2026-09-27 — and the hour cost is
+`GET /technician-hour-cost` (§41). No permission is added and none is widened.
+The office and a senior technician keep the attention board ("what needs a
+person now").
 
 ---
 
@@ -1338,6 +1357,157 @@ it still gets through.
 tolerance still decides whether a visit's extra time is an overage; the
 minutes inside the tolerance still leave the month's quota, because the
 quota is actual time.
+
+---
+
+## 41. Expenses: open entry, closed financial view
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-27 |
+| **Source** | Owner instruction, 2026-09-27, part D (D.1–D.9); `PERMISSION_MATRIX.md`, the `expenses` rows; migrations `20260927200000`, `20260927200100` |
+
+**Why.** "היום ההוצאות הן רשימה חלקית שרק הבעלים נוגע בה. בלי לשנות את זה אי
+אפשר לחשב רווח."
+
+**1. Open entry, closed financial view (D.1).** Every office employee records
+an expense and reads the rows. Only the owner sees totals, income and every
+figure built on them. "זו הפרדה בין הזנת נתונים לראייה כספית." The office has
+no totals endpoint (`GET /expenses/totals` stays `expenses` (VF)), no
+financial dashboard, no hour cost, and does not reach the import or its
+history.
+
+**2. The recorder is on the row (D.2).** Every expense carries who recorded it
+and when, shown on the row itself in the lists on the web and on the phone
+(`recorded_by_name`, `created_at`) — not only in the audit log.
+
+**3. Payroll is closed to the office completely (D.3).** "לא רואה, לא רושמת,
+ולא נכללת בשום סיכום שהיא כן רואה. האכיפה במסד, לא רק בממשק. זה מידע אישי של
+עובדים." A category carries `is_payroll`; the ready "שכר" is one. Enforced
+three times, independently:
+
+- **API** — for anybody without `expenses` (VF): every expense read leaves
+  payroll out (the list, a filter on the category or on its classification,
+  a read by id, which answers "not found" exactly as for an id that does not
+  exist); the category list leaves the payroll category out, name and all; a
+  payroll expense is refused as a category that does not exist.
+- **RLS** — `office_staff` reads `expenses` and `expense_categories` except
+  payroll rows and the payroll category; an aggregate over the table can only
+  add up what the office may read.
+- **Trigger** — a payroll expense whose recorder is not `owner_admin` is
+  refused on insert and on update, on every connection, the server's
+  privileged one included (RLS does not see that one).
+
+A payroll category never becomes an ordinary one again: clearing the flag
+would hand the office every salary recorded under it. The API refuses it and
+a trigger refuses it. The owner may mark another category payroll.
+
+**4. The matrix (D.4)** — exactly the approved change: `expenses` (R) and (C)
+gain `office_staff` (never payroll); `expenses` (VF), the import and the
+financial dashboard are unchanged. Stated row by row in
+`PERMISSION_MATRIX.md`. The category writes moved to `expenses` (VF) so the
+list stays the owner's (§16, amended).
+
+**5. Cost classification, required (D.5)** — replaces §28's "No break-even
+and no cash-flow forecast" bullet.
+
+- `cost_class`: **direct** ("ישירה" — belongs to a job: parts, a
+  subcontractor) or **fixed** ("קבועה" — belongs to no customer: pay, rent,
+  insurance). Never null, on every path.
+- `fixed_kind`, on a fixed cost and only on one: **field_crew** ("צוות שטח" —
+  technician pay, vehicle, fuel, equipment) or **overhead** ("תקורה" — office
+  pay, rent, communications). A database check holds both rules.
+- A category carries `default_cost_class` / `default_fixed_kind`. The entry
+  form preselects them and the person may change them. A request that names
+  no classification gets the category's default, so the row is never
+  unclassified and an older app keeps working (`API_CONTRACTS.md` §7). An
+  imported row takes its category's default.
+- **"שכר" defaults to field crew**, because most of the payroll is the
+  technicians'. **Office salaries are marked "תקורה" on the row** when they
+  are recorded.
+- Existing rows were classified from their category's default. A category
+  matching none of the ready names defaults to fixed / overhead ("אחר"); the
+  migration names each one in a NOTICE. On Staging on 2026-09-27 that is
+  **"דלק"** (one expense) and **"חלפים"** (none). The owner may change a
+  category's default; an existing expense is not edited in place — there is
+  no expense edit route — so the one "דלק" row stays fixed / overhead unless
+  the owner decides otherwise.
+
+**6. The technician hour cost is computed, never typed (D.6).**
+
+    hour cost = field-crew costs in the month / hours actually worked in it
+
+- **Field-crew costs:** expenses with `cost_class = fixed` and
+  `fixed_kind = field_crew` whose date is in the month (payroll included —
+  it is the owner's figure).
+- **Hours actually worked:** completed visits with both clocks,
+  `actual_end_at − actual_start_at`, by the Jerusalem date the visit started;
+  plus SOS calls with both `technician_arrived_at` and
+  `technician_departed_at` (§39), departure − arrival, by the Jerusalem date
+  of the departure. **Never planned time.** A visit is counted by its own
+  clock once, whatever the number of technicians on it; the figure is per
+  worked visit-hour, which is what the owner's definition measures.
+- **"אין מספיק נתונים" is a stated rule**, in
+  `packages/shared-types/src/constants.ts`: fewer than **5** field-crew
+  expense rows, or fewer than **20** worked hours, in the month. Below either,
+  the API returns no number and every reason; the screen says "אין מספיק
+  נתונים" and why. No number that looks reliable and rests on two rows.
+- **Where it comes from** is shown beside it: "עלויות צוות שטח X ÷ Y שעות
+  מ-N ביקורים ו-M קריאות".
+- **A figure typed in** by the owner for a month, with a reason, lives in
+  `technician_hour_cost_overrides`: append-only, the latest row for a month in
+  force, every earlier one kept with who entered it and when. It is shown
+  **beside** the computed figure (or beside "אין מספיק נתונים"), marked
+  "הוזן ידנית" — never in its place. Written under `expenses` (VF); read with
+  the figure under the financial dashboard row.
+
+**7. Attribution of a direct cost (D.7).** A direct expense may name a
+customer, a site or a visit — optional. Only a direct cost may (database
+check). A trigger keeps the chain whole: a visit names its site and a site
+its customer; whatever is left out is filled from the child, and a parent that
+contradicts its child is refused. "בלי זה אי אפשר לדעת איזה לקוח מרוויח."
+
+**8. The ready categories (D.8)**, each with its default, created by the
+migration where no category of that name exists, and otherwise given the
+default and the payroll flag it lacked:
+
+| Category | Default | Payroll |
+|---|---|---|
+| שכר | fixed · field crew | yes |
+| שכירות | fixed · overhead | |
+| ביטוח | fixed · overhead | |
+| רכב ודלק | fixed · field crew | |
+| חלקים וחומרים | direct | |
+| קבלני משנה | direct | |
+| ציוד | fixed · field crew | |
+| תקשורת | fixed · overhead | |
+| אחר | fixed · overhead | |
+
+**9. Cash flow, on the owner's home only (D.9).** "תזרים", never "רווח": for
+the month, money in — the payments received, gross as received, marked
+"כולל מע״מ" — against money out — the expenses recorded, as recorded, with no
+VAT split — and the difference. `GET /financial-dashboard` carries it as
+`cash_flow`, built from the same two figures its receipts and expenses blocks
+already report; §28's rules hold (two numbers never merged, VAT marked, the
+month bounded by Jerusalem).
+
+**Break-even and client profitability: the structure, not the figures.** The
+owner: "תכין את המבנה, אל תבנה אותן עדיין." Neither has an endpoint or a
+screen. What they will be computed from, now recorded on every expense:
+
+- **Break-even** — per month: fixed costs (`cost_class = fixed`, both kinds)
+  against what revenue contributes after direct costs (`cost_class = direct`).
+  Not built: which revenue it compares against — charges created or money
+  received, which §28 keeps as two numbers — is the owner's decision, and the
+  classification has only just started.
+- **Client profitability** — per customer and per site: the charges issued to
+  it (before VAT) less the direct costs attributed to it (`customer_id`,
+  `site_id`, `visit_id`) less the field-crew hours worked at its sites
+  (visits' and attended SOS calls' clocks) at the month's technician hour
+  cost. Not built: attribution starts now, so every earlier expense is
+  unattributed, and the labour side needs months with enough data for an
+  hour cost.
 
 ---
 

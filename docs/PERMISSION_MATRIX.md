@@ -46,7 +46,9 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `lead_activities` (R, C) | ✔ | ✘ | ✔ | ✘ |
 | `device_tokens` (manage — register/revoke) | ✔* | ✔* | ✔* | ✔* |
 | `charges` / `payments` (R, VF) | ✔ | ✘ | ✘ | ✘ |
-| `expenses` (R, C, VF) | ✔ | ✘ | ✘ | ✘ |
+| `expenses` (R — changed 2026-09-27, `DECISIONS.md` §41) | ✔ (all, payroll included) | ✘ | ✔ (every category except payroll — excluded in the API and in the database) | ✘ |
+| `expenses` (C — changed 2026-09-27, `DECISIONS.md` §41) | ✔ | ✘ | ✔ (never into the payroll category) | ✘ |
+| `expenses` (VF — totals and every figure built on expenses) | ✔ | ✘ | ✘ | ✘ |
 | `site_contract_terms` (R, C — a site's agreed terms: service window, night coverage, SOS rate; added 2026-09-27, `DECISIONS.md` §37) | ✔ | ✘ | ✘ | ✘ |
 | `credit_notes` (R, C — issue a compensation/waiver credit) | ✔ | ✘ | ✘ | ✘ |
 | `expenses` import (C) | ✔ | ✘ | ✘ | ✘ |
@@ -109,6 +111,28 @@ because resolving was the claim authority and management holds none. It does
 not touch claim or escalation, and it adds nothing to RLS — closing is a server
 write, like every SOS transition. The reason is required and lands in the
 call's journal (`DECISIONS.md` §30).
+
+The `expenses` (R, C, VF) row was split into three on 2026-09-27 on the
+owner's explicit instruction (part D.4 of that day's instruction,
+`DECISIONS.md` §41), not by mirroring. "רישום פתוח, ראייה כספית סגורה": every
+office employee records an expense and reads the rows; only management sees a
+total, and nothing built on one. What changed, and nothing else:
+
+| Row | Before | After |
+|---|---|---|
+| `expenses` (R) | owner_admin ✔ · office_staff ✘ | owner_admin ✔ (all) · office_staff ✔ except the payroll category |
+| `expenses` (C) | owner_admin ✔ · office_staff ✘ | owner_admin ✔ · office_staff ✔ (never payroll) |
+| `expenses` (VF) | owner_admin ✔ | unchanged |
+| `expenses` import (C) | owner_admin ✔ | unchanged — the import history is read under it too |
+| Financial Dashboard (R, VF) | owner_admin ✔ | unchanged |
+
+The payroll category is closed to the office in both layers: the API leaves it
+out of every read the office can make and refuses a payroll expense from them
+as a category that does not exist; RLS hides payroll rows and the payroll
+category from `office_staff`; and a database trigger refuses a payroll expense
+whose recorder is not `owner_admin` on every connection, the server's
+privileged one included. The expense-category list stays owner-managed
+(`DECISIONS.md` §16): its writes are authorized under `expenses` (VF).
 
 ### Enforcement notes (continued)
 

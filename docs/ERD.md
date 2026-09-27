@@ -268,6 +268,22 @@ General conventions:
 - `date`, `amount`, `description`
 - `source` ENUM: manual | excel_import
 - `import_batch_id` NULL FK → `excel_import_batches`
+- `recorded_by_employee_id` FK → `employees` — shown with its name and `created_at` on the row itself in every list (added to the lists 2026-09-27, `DECISIONS.md` §41)
+- `cost_class` ENUM `expense_cost_class`: direct | fixed — **required** (added 2026-09-27, `DECISIONS.md` §41). Preselected from the category, changeable on the row; an imported row, or a request naming none, takes the category's default
+- `fixed_kind` NULL ENUM `expense_fixed_kind`: field_crew | overhead — present exactly when `cost_class = fixed` (`CHECK`)
+- `customer_id`, `site_id`, `visit_id` NULL FKs — the optional attribution of a **direct** cost only (`CHECK`); a trigger fills the parents from the child (visit → site → customer) and refuses a contradiction
+- Payroll: a row in a payroll category is recorded by `owner_admin` only (trigger, every connection) and is invisible to `office_staff` (RLS and API)
+
+### `expense_categories`
+- `id` PK, `name` (unique, case- and space-insensitive, among the not deleted), `is_active` (a retired category keeps its expenses and takes no new ones)
+- `default_cost_class` ENUM `expense_cost_class` NOT NULL, `default_fixed_kind` NULL ENUM `expense_fixed_kind` — present exactly when the default is fixed (added 2026-09-27, `DECISIONS.md` §41). A category created with a name alone is "other": fixed / overhead
+- `is_payroll` BOOLEAN — closed to the office in RLS and the API; never cleared once set (trigger). The ready "שכר" is payroll
+- Managed by the owner alone (`DECISIONS.md` §16)
+
+### `technician_hour_cost_overrides` (new, 2026-09-27 — `DECISIONS.md` §41; append-only)
+- `id` PK, `period_month` DATE (the first of the month), `amount` NUMERIC(12,2) `CHECK (> 0)`, `reason` (required)
+- `set_by_employee_id` FK → `employees`, `set_at`
+- A technician hour cost typed in by management for a month. The latest row for a month is in force; rows are never updated or deleted. Shown beside the computed figure, marked as an input, never in its place. The computed figure itself is never stored
 
 ### `excel_import_batches`
 - `id` PK

@@ -11,6 +11,44 @@ and are not the same event.
 
 ---
 
+## 2026-09-27
+
+### Part D — expenses: open entry, closed financial view
+
+| | |
+|---|---|
+| **Commits** | On the part-D worktree branch, from `93bd5ff` |
+| **Business rules or behaviour changed** | **Yes**, on the owner's written instruction of 2026-09-27, part D (`DECISIONS.md` §41; §16 amended; §28's "no break-even" bullet replaced). One matrix change, exactly the approved one: `expenses` (R) and (C) gain `office_staff`, never payroll (`PERMISSION_MATRIX.md`, before/after table). RLS widened for the office on `expenses` and `expense_categories`, payroll excluded |
+| **Migrations** | `20260927200000` (cost classification, attribution, payroll flag and guards, the office's RLS policies, the ready categories, backfill), `20260927200100` (`technician_hour_cost_overrides`, append-only, owner-only RLS) |
+| **API change** | Additive: `GET /expenses/:id`, `GET /technician-hour-cost`, `POST /technician-hour-cost/overrides`; new optional fields on expenses and categories; `cash_flow` on `/financial-dashboard`. Category writes moved to `expenses` (VF) and the import history reads to `expenses` (import) — both owner-only as before |
+
+- **The office records expenses** on the web and on the phone (the existing
+  "הוצאות" link and screen, now offered to the office; the phone's office home
+  gains one button), sees the rows with who recorded each and when, and gets
+  no total, no category management, no import and never payroll.
+- **Payroll is enforced three times**: the API (every read, by id, by filter,
+  on create), RLS (a direct table read by a signed-in office employee), and a
+  trigger (a payroll row recorded by anyone but `owner_admin`, on every
+  connection). A payroll category is never reopened (API and trigger).
+- **Found while testing, fixed here:** widening `expenses` (R) would have
+  handed the office the expense-import history (`GET /expenses/imports`,
+  `/expenses/import/:id` were authorized under read). They now read under the
+  import row, which did not change.
+- **Cost classification** is required on every row (database check), preselected
+  from the category and changeable; attribution to customer / site / visit on a
+  direct cost, kept consistent by a trigger. Backfilled categories on Staging:
+  "דלק" and "חלפים" (fixed / overhead) — listed in §41.
+- **The owner's home** (web `/dashboard`, phone `/staff`) gains "תזרים" (money
+  in, gross, "כולל מע״מ", against money out as recorded) and the technician
+  hour cost (computed, or "אין מספיק נתונים" and why; a typed-in figure beside
+  it, marked "הוזן ידנית"), with its own screen on both surfaces. The seed now
+  carries a month of demo costs and worked visits, so a locally seeded
+  database shows a number.
+- **Not built, by instruction:** break-even and client profitability — §41
+  records what each will be computed from.
+
+---
+
 ## 2026-09-24 (afternoon)
 
 ### The round after the owner's walk-through: the real price list, SOS closing and a reminder ceiling, a credit cap, seven small fixes, calls, the phone's file picker
