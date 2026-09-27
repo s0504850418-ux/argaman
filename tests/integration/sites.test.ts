@@ -183,6 +183,31 @@ describe('GET /sites — pagination', () => {
     expect(data.items.map((site) => site.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
   });
 
+  it('pages through Hebrew names, sites and customers alike', async () => {
+    // Found on Staging on 2026-09-27: a page that ended on a Hebrew name failed
+    // with a 500, because the cursor was base64 of the raw name.
+    const hebrew = await createCustomer(pool, 'מסעדת הגפן');
+    await createSite(pool, hebrew, 'מסעדת הגפן - סניף ירושלים');
+    await createSite(pool, hebrew, 'מסעדת הגפן - סניף חיפה');
+    await createCustomer(pool, 'מאפיית השדה');
+
+    for (const path of ['/sites', '/customers']) {
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      let pages = 0;
+      do {
+        const query: string = cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`;
+        const call = await api.get(`${path}?limit=2${query}`, { as: ownerAdmin.authUserId });
+        expect({ path, status: call.status }).toEqual({ path, status: 200 });
+        seen.push(...expectData<{ items: { id: string }[] }>(call).items.map((row) => row.id));
+        cursor = nextCursor(call);
+        pages += 1;
+      } while (cursor !== null && pages < 10);
+      expect({ path, repeats: seen.length - new Set(seen).size }).toEqual({ path, repeats: 0 });
+      expect({ path, count: seen.length }).toEqual({ path, count: path === '/sites' ? 5 : 4 });
+    }
+  });
+
   it('treats a corrupt cursor as the first page rather than an error', async () => {
     const response = await api.get('/sites?cursor=not-a-real-cursor', {
       as: ownerAdmin.authUserId,

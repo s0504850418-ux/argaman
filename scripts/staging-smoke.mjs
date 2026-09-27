@@ -157,7 +157,10 @@ for (const persona of Object.keys(PERSONAS)) {
 // about the action rather than the tenant.
 const employeeSites = (await api(tokens.site_employee, 'GET', '/sites')).body?.data?.items ?? [];
 const ownerSites = (await api(tokens.customer, 'GET', '/sites')).body?.data?.items ?? [];
-const staffSites = (await api(tokens.owner, 'GET', '/sites?limit=5')).body?.data?.items ?? [];
+// Recorded, not just read: on 2026-09-27 this call failed with a 500 (a page
+// ending on a Hebrew name) and every check that needs a site skipped silently.
+const staffSites =
+  (await expectStatus(tokens.owner, 'owner', 'GET', '/sites?limit=5', 200)).body?.data?.items ?? [];
 const employeeSite = employeeSites[0]?.id ?? null;
 const customerSite = ownerSites[0]?.id ?? null;
 const anySite = staffSites[0]?.id ?? null;

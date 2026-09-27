@@ -35,10 +35,10 @@ uploaded, confirmed, downloaded through a signed URL and closing a ticket.
 
 | | |
 |---|---|
-| Test files | **122** |
-| Tests | **2,573** |
+| Test files | **123** |
+| Tests | **2,577** |
 | `pnpm run verify` | **exit 0**, 2026-09-27 |
-| Latest clean commit | The demonstration month of 2026-09-27, which the numbers above were measured at; run `git log -1` |
+| Latest clean commit | The paging-cursor fix of 2026-09-27, which the numbers above were measured at; run `git log -1` |
 | Current branch | `staging` (`main` follows) |
 | GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private. `git status -sb` says whether anything is local only |
 | Migrations | 41, applied from zero on every test run; Staging has the same 41 |

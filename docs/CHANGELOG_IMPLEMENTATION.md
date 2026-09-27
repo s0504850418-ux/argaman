@@ -42,6 +42,12 @@ and are not the same event.
   employee's switch hides it from every list and summary; the SOS reminder
   sweep skips it; the September month on Staging exercises every rule above
   (§42).
+- **Found on Staging by the demonstration month, fixed:** a list page that
+  ended on a Hebrew name (sites and customers sort by name) failed with a 500,
+  because the paging cursor was base64 of the raw name, which the runtime
+  refuses outside Latin-1. The cursor is now UTF-8 first; an ASCII cursor
+  issued before is the same bytes. The deploy smoke now records the owner's
+  site list, whose failure had silently skipped every check that needs a site.
 - **Call 1 on Staging** keeps its charge and its full credit, and now waits in
   the management queue (no departure was recorded). Nothing was invented for
   it.

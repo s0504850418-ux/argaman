@@ -7,15 +7,21 @@
  * the client so the shape can change without breaking an installed app.
  *
  * btoa/atob rather than Buffer, so the same code runs under Deno and Node with
- * no polyfill. Cursor parts are ASCII sort keys — a timestamp, a uuid, a
- * collation key — and the separator is a control character that none of them
- * may contain.
+ * no polyfill. The parts are encoded as UTF-8 first: a sort key is a
+ * timestamp, a uuid or a name, and a name is Hebrew. btoa alone accepts
+ * Latin-1 only, and on 2026-09-27 the owner's site list failed on Staging the
+ * first time a page ended on a Hebrew name. UTF-8 of ASCII is the same bytes,
+ * so a cursor issued before the change still decodes. The separator is a
+ * control character that no sort key contains.
  */
 
 const SEPARATOR = '\u0001';
 
 export function encodeCursor(...parts: readonly string[]): string {
-  return btoa(parts.join(SEPARATOR));
+  const bytes = new TextEncoder().encode(parts.join(SEPARATOR));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
 /**
@@ -33,7 +39,10 @@ export function decodeCursor(
   if (cursor == null || cursor === '') return null;
   let decoded: string;
   try {
-    decoded = atob(cursor);
+    const binary = atob(cursor);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     return null;
   }
