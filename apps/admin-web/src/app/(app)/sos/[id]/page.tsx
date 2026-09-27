@@ -338,9 +338,9 @@ export default async function SosDetailPage({
             <Field label="הוסלמה" value={formatInstant(call.escalated_at)} />
             <Field label="נסגרה" value={formatInstant(call.resolved_at)} />
             <Field
-              label="פיצוי"
+              label="הגעה באיחור"
               value={
-                call.compensation_due ? <Badge label="מזכה בפיצוי" tone="warning" /> : 'לא נדרש'
+                call.compensation_due ? <Badge label="כן — לידיעת ההנהלה" tone="warning" /> : '—'
               }
             />
             <Field
@@ -355,8 +355,8 @@ export default async function SosDetailPage({
 
           {call.compensation_due && (
             <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
-              סכום הפיצוי אינו נקבע כאן. הוא החלטה של ההנהלה לכל מקרה לגופו, ונרשם כזיכוי במסך
-              הכספים.
+              הטכנאי הגיע אחרי יעד ההגעה. הסימון הוא דיווח להנהלה בלבד: אין פיצוי ללקוח, והחיוב אינו
+              משתנה.
             </p>
           )}
         </Card>

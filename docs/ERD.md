@@ -246,12 +246,12 @@ General conventions:
 ### `credit_notes` (new — added during Final Architecture Freeze to close a gap: no mechanism previously existed to represent compensation/goodwill waivers)
 - `id` PK
 - `site_id` FK
-- `related_charge_id` FK NULL (optional — links a credit to the specific charge it offsets, e.g. an SOS charge receiving a late-arrival compensation credit; NULL for a general goodwill credit not tied to one charge)
+- `related_charge_id` FK NULL (optional — links a credit to the specific charge it offsets, e.g. an overage charge waived as a goodwill gesture; NULL for a general goodwill credit not tied to one charge)
 - `amount` NUMERIC, `CHECK (amount >= 0)` (stored as a positive magnitude; always applied as a deduction — never mixed into `charges.amount` sign conventions, keeping the non-negative-money rule in §13 uniform across every money column in the schema)
-- `reason` (free text — e.g. "SOS arrival SLA compensation", "goodwill waiver on overage")
+- `reason` (free text — e.g. "goodwill waiver on overage", "correction of a billing error")
 - `issued_by_employee_id` FK → employees — **`owner_admin` only**, consistent with all other financial-authorization rules in this schema
 - `issued_at`
-- Notes: this is a **technical completeness fix**, not a new business policy. It gives the already-established business rules ("לקוח מפוצה" on late SOS arrival; "ויתור מוחלט על חיוב חריגה") an actual place to be recorded, without touching the `charges`/`STATE_MACHINES.md` unpaid→paid flow at all. The exact compensation amount/percentage for any given incident remains an operational judgment call made by `owner_admin` at time of issuance (per-incident), not a stored system parameter — that is expected and does not block implementation. Net amount owed by a site = `SUM(charges.amount WHERE status='unpaid')` minus `SUM(credit_notes.amount)` for that site, computed at the financial-reporting layer, not double-stored.
+- Notes: this is a **technical completeness fix**, not a new business policy. It gives the already-established business rule ("ויתור מוחלט על חיוב חריגה") and goodwill credits generally an actual place to be recorded, without touching the `charges`/`STATE_MACHINES.md` unpaid→paid flow at all. The amount of any credit is an operational judgment call made by `owner_admin` at time of issuance, not a stored system parameter — that is expected and does not block implementation. A late SOS arrival is not a reason for a credit: it earns the customer no compensation, and the late-arrival flag (`compensation_due`, which keeps its name) only tells management and never reduces the charge (the owner's decision, `DECISIONS.md` §38). Net amount owed by a site = `SUM(charges.amount WHERE status='unpaid')` minus `SUM(credit_notes.amount)` for that site, computed at the financial-reporting layer, not double-stored.
 
 ### `quota_ledger_entries` (added 2026-09-27, `DECISIONS.md` §40)
 - `id` PK, `site_id` FK, `visit_id` FK UNIQUE, `period_start` (first of the business month), `actual_start_at`, `actual_end_at`, `minutes`

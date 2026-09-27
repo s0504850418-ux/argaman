@@ -55,9 +55,9 @@ export const dynamic = 'force-dynamic';
  * row rather than a figure to work out, and the board opens on the calls that
  * are still open.
  *
- * No price appears anywhere. `compensation_due` is a flag the system raises
- * when arrival was late; what it is worth is a judgement recorded as a credit
- * note, and nothing in the documents prices an SOS call-out.
+ * No price appears anywhere. `compensation_due` (which keeps its name) is the
+ * flag the system raises when arrival was late. It only tells management: a
+ * late arrival earns the customer no compensation (DECISIONS.md section 38).
  */
 
 const PAGE_SIZE = 100;
@@ -212,8 +212,9 @@ export default async function SosPage({
     },
     { header: 'הגעה בפועל', cell: (call) => formatInstant(call.technician_arrived_at) },
     {
-      header: 'פיצוי',
-      cell: (call) => (call.compensation_due ? <Badge label="מזכה בפיצוי" tone="warning" /> : '—'),
+      header: 'הגעה באיחור',
+      cell: (call) =>
+        call.compensation_due ? <Badge label="כן — לידיעת ההנהלה" tone="warning" /> : '—',
     },
   ];
 

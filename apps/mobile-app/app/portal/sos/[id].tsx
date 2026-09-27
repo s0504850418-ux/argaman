@@ -97,8 +97,7 @@ export default function SosDetailScreen() {
 
       {missedArrivalTarget(sos) ? (
         <Note>
-          ההגעה חרגה מיעד {String(SOS_ARRIVAL_SLA_HOURS)} השעות. החריגה מסומנת על החיוב, וההנהלה
-          מחליטה על הזיכוי לגופו של מקרה.
+          ההגעה חרגה מיעד {String(SOS_ARRIVAL_SLA_HOURS)} השעות. החריגה נרשמה ודווחה להנהלה.
         </Note>
       ) : null}
 

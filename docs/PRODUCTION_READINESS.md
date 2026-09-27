@@ -30,8 +30,9 @@ Every confirmed rule is implemented and tested: site-level billing, upgrade-only
 plan changes, the freeze defaults, hours not rolling over, both cancellation
 windows, the twenty-minute overage tolerance, the two-stage overage approval
 with management review, no partial payments, payment recording restricted to
-`owner_admin`, preventive checklists, assets deferred, and SOS compensation as a
-credit note.
+`owner_admin`, preventive checklists, assets deferred, and an SOS late arrival
+earning no compensation — the late-arrival flag (`compensation_due`, which keeps
+its name) only tells management (`DECISIONS.md` §38).
 
 **Six of these were decided after the freeze, and are now built.** Recorded
 here rather than deleted, because what changed and when is the useful half:
@@ -102,8 +103,10 @@ and the fifteen areas composing it do not.
 
 ## §7 The `credit_notes` fix — Complete
 
-The table, its permission row and its endpoint all exist. It is how SOS
-late-arrival compensation and goodwill waivers are recorded.
+The table, its permission row and its endpoint all exist. It is how goodwill
+waivers and corrections are recorded. A late SOS arrival is not one of them: it
+earns the customer no compensation, only the flag that tells management
+(`DECISIONS.md` §38).
 
 ## §8 Security baseline — mostly Complete
 

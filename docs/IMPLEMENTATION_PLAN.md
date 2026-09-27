@@ -737,9 +737,11 @@ that is the figure the customer approves. No hourly rate is stored anywhere in
 the schema. The approval snapshot records the rate implied by the quote, so the
 snapshot can never disagree with what the customer saw.
 
-**The SOS compensation amount.** A late arrival from the fourth hour onward
-flags the charge; the amount is an `owner_admin` judgement per incident,
-recorded as a credit note. `ERD.md` section 8 states this explicitly.
+**An SOS compensation amount.** There is none. A late arrival from the fourth
+hour onward earns the customer no compensation: it raises the late-arrival flag
+(`compensation_due`, which keeps its name) on the call and its charge, which
+only tells management and never reduces the charge (the owner's decision,
+`DECISIONS.md` §38).
 
 **Anything about a lead beyond counting it.** The CRM dashboard reports counts
 of rows that exist. There is no lead score, no probability, no forecast and no

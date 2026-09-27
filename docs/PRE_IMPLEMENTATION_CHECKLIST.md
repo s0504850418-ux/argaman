@@ -86,7 +86,7 @@ Purpose: the single gate to check before running the first migration / writing t
 
 ## 7. Architecture completeness fix made during this freeze
 
-- [x] **`credit_notes` table added** to `ERD.md` §8, with a corresponding `PERMISSION_MATRIX.md` row and `API_CONTRACTS.md` endpoint. This was a genuine gap found during the final consistency pass: several already-confirmed business rules (SOS late-arrival compensation, full waiver of an overage charge as a goodwill gesture) had no data structure to be recorded in. This is a technical/architectural completeness decision, not a new business policy — the business rules themselves were already decided earlier; only their representation in the schema was missing.
+- [x] **`credit_notes` table added** to `ERD.md` §8, with a corresponding `PERMISSION_MATRIX.md` row and `API_CONTRACTS.md` endpoint. This was a genuine gap found during the final consistency pass: already-confirmed business rules (full waiver of an overage charge as a goodwill gesture, and goodwill credits generally) had no data structure to be recorded in. A late SOS arrival is not one of them: it earns the customer no compensation, and the late-arrival flag (`compensation_due`, which keeps its name) only tells management (line 33 above, `DECISIONS.md` §38). This is a technical/architectural completeness decision, not a new business policy — the business rules themselves were already decided earlier; only their representation in the schema was missing.
 
 ## 8. Security Baseline — DECIDED (mechanism for every item; see also Doc 2 §19 for the "what/why")
 

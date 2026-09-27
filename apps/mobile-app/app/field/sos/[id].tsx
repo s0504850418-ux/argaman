@@ -199,8 +199,8 @@ export default function FieldSosScreen() {
 
       {missedArrivalTarget(sos) ? (
         <Note>
-          ההגעה חרגה מיעד {String(SOS_ARRIVAL_SLA_HOURS)} השעות. החריגה מסומנת על החיוב; ההנהלה
-          מחליטה על הזיכוי.
+          ההגעה חרגה מיעד {String(SOS_ARRIVAL_SLA_HOURS)} השעות. החריגה נרשמה לידיעת ההנהלה בלבד:
+          אין פיצוי ללקוח, והחיוב אינו משתנה.
         </Note>
       ) : null}
 

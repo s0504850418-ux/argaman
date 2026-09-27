@@ -378,7 +378,7 @@ export const SOS_BILLING_EXPLANATION =
   'הזמן נמדד מהגעת הטכנאי ועד יציאתו מהסניף; סגירת הקריאה היא פעולה מנהלית ואינה מחייבת. ' +
   'קריאה שנסגרה בלי חתימת יציאה אינה מחויבת לבד: היא ממתינה להחלטת הנהלה עם הזמנים שנרשמו. ' +
   'קריאה שלא נרשמה לה הגעה, או שאין לה תעריף, אינה מחויבת ומופיעה ברשימת הבעיות של ההרצה; קריאה שנסגרה מנהלית ללא ביצוע אינה מחויבת לעולם. ' +
-  `הגעה אחרי יעד ${String(SOS_ARRIVAL_SLA_HOURS)} השעות מסומנת על החיוב; הפיצוי, אם בכלל, נקבע על ידי ההנהלה כזיכוי.`;
+  `הגעה אחרי יעד ${String(SOS_ARRIVAL_SLA_HOURS)} השעות מסומנת לידיעת ההנהלה בלבד: אין פיצוי ללקוח, והחיוב אינו משתנה.`;
 
 /** Looks a label up without letting a missing one blank the screen. */
 export function labelFor(labels: Readonly<Record<string, string>>, value: string): string {

@@ -129,7 +129,7 @@ function SosBoard() {
                 value={call.assigned_employee_id === null ? 'ממתינה לשיוך' : 'שויכה'}
               />
               {isLate(call) ? <Badge label="חלף היעד" /> : null}
-              {call.compensation_due ? <Badge label="מזכה בפיצוי" /> : null}
+              {call.compensation_due ? <Badge label="הגעה באיחור — לידיעת ההנהלה" /> : null}
               {!isSosClosed(call.status) && (call.manual_handling_required_at ?? null) !== null ? (
                 <Badge label="דורשת טיפול ידני" />
               ) : null}

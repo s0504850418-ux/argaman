@@ -167,7 +167,7 @@ function SosBody({
         <Row label="יציאה לדרך" value={formatInstant(call.en_route_at)} />
         <Row label="הוסלמה" value={formatInstant(call.escalated_at)} />
         <Row label="נסגרה" value={formatInstant(call.resolved_at)} />
-        <Row label="פיצוי" value={call.compensation_due ? 'מזכה בפיצוי' : 'לא נדרש'} />
+        <Row label="הגעה באיחור" value={call.compensation_due ? 'כן — לידיעת ההנהלה' : '—'} />
         {call.description === null ? null : <Text style={styles.body}>{call.description}</Text>}
         <Text style={styles.hint}>לחיצה פותחת את כרטיס הסניף.</Text>
       </Card>
@@ -189,7 +189,8 @@ function SosBody({
 
       {call.compensation_due ? (
         <Note>
-          סכום הפיצוי אינו נקבע כאן. הוא החלטה של ההנהלה לכל מקרה לגופו, ונרשם כזיכוי במסך הכספים.
+          הטכנאי הגיע אחרי יעד ההגעה. הסימון הוא דיווח להנהלה בלבד: אין פיצוי ללקוח, והחיוב אינו
+          משתנה.
         </Note>
       ) : null}
 
