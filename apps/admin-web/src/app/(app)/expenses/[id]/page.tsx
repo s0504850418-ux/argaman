@@ -98,16 +98,18 @@ async function correct(formData: FormData) {
   });
 
   revalidatePath('/expenses');
-  if (failure !== null || correctedId === null) redirect(withError(back, failure ?? 'INTERNAL_ERROR'));
+  if (failure !== null || correctedId === null)
+    redirect(withError(back, failure ?? 'INTERNAL_ERROR'));
   redirect(withDone(expenseHref(correctedId)));
 }
 
-const STATUS: Readonly<Record<string, { label: string; tone: 'neutral' | 'warning' | 'positive' }>> =
-  {
-    effective: { label: 'בתוקף', tone: 'positive' },
-    superseded: { label: 'הוחלפה בתיקון', tone: 'neutral' },
-    void: { label: 'ביטול', tone: 'warning' },
-  };
+const STATUS: Readonly<
+  Record<string, { label: string; tone: 'neutral' | 'warning' | 'positive' }>
+> = {
+  effective: { label: 'בתוקף', tone: 'positive' },
+  superseded: { label: 'הוחלפה בתיקון', tone: 'neutral' },
+  void: { label: 'ביטול', tone: 'warning' },
+};
 
 export default async function ExpensePage({
   params,
@@ -136,7 +138,11 @@ export default async function ExpensePage({
       {
         header: 'שורה',
         cell: (row) =>
-          row.id === expense.id ? 'השורה הזו' : <RowLink href={expenseHref(row.id)} label="פתיחה" />,
+          row.id === expense.id ? (
+            'השורה הזו'
+          ) : (
+            <RowLink href={expenseHref(row.id)} label="פתיחה" />
+          ),
       },
       { header: 'תאריך', cell: (row) => formatDate(row.date) },
       { header: 'קטגוריה', cell: (row) => row.category_name },
@@ -183,7 +189,12 @@ export default async function ExpensePage({
             />
             <Field
               label="מצב"
-              value={<Badge label={(STATUS[status] ?? STATUS['effective']!).label} tone={(STATUS[status] ?? STATUS['effective']!).tone} />}
+              value={
+                <Badge
+                  label={(STATUS[status] ?? STATUS['effective']!).label}
+                  tone={(STATUS[status] ?? STATUS['effective']!).tone}
+                />
+              }
             />
             {expense.correction_reason != null && (
               <Field label="סיבת התיקון" value={expense.correction_reason} />
