@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import { File } from 'expo-file-system';
 import NetInfo from '@react-native-community/netinfo';
 
-import { submitOfflineReconciliation } from '@argaman/api-client';
+import { accessTokenSubject, submitOfflineReconciliation } from '@argaman/api-client';
 import {
   PHOTO_UPLOAD_TIMEOUT_MS,
   SyncEngine,
@@ -217,17 +217,31 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     };
   }, [enabled, authUserId, opened, runInOrder, adopt]);
 
+  // Whose queue the engine below drains: the person the store was opened for.
+  const storeOwner = store === null ? null : (opened?.ownerAuthUserId ?? null);
+
   const engine = useMemo(
     () =>
-      store === null
+      store === null || storeOwner === null
         ? null
         : new SyncEngine({
             store,
             // With a deadline: a request that never answers is abandoned as a
             // network failure and retried later under the same idempotency
             // key, instead of holding every later sync behind it for as long
-            // as the app stays open. The screens keep the session's client.
-            api: api.withTimeout(SYNC_REQUEST_TIMEOUT_MS),
+            // as the app stays open.
+            //
+            // And bound to the queue's owner: the session's client reads
+            // whoever is signed in now, so a sign-out and someone else's
+            // sign-in during a drain sent the rest of this person's queue
+            // under the other person's name. A token that is not this
+            // person's is withheld, the server answers UNAUTHENTICATED, and
+            // the drain stops with the rest sealed (DECISIONS.md §23).
+            //
+            // The screens keep the session's client as it is.
+            api: api
+              .withTimeout(SYNC_REQUEST_TIMEOUT_MS)
+              .withTokenGuard((token) => accessTokenSubject(token) === storeOwner),
             now: () => new Date(),
             newId: () => newClientChangeId(),
             // Sync problems are the ones a technician reports as "it did not
@@ -236,7 +250,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
               console.warn('[sync]', JSON.stringify(entry));
             },
           }),
-    [store, api],
+    [store, storeOwner, api],
   );
 
   const refresh = useCallback(async () => {

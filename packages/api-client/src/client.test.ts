@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ApiClient, ApiClientError } from './client.ts';
+import { ApiClient, ApiClientError, accessTokenSubject } from './client.ts';
 import { assignVisit, listEmployees, listTickets } from './resources.ts';
 
 /**
@@ -417,5 +417,52 @@ describe('a deadline', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('whose token it is', () => {
+  function jwt(payload: unknown): string {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.signature`;
+  }
+
+  it('reads the subject a Supabase access token was issued to', () => {
+    expect(
+      accessTokenSubject(jwt({ sub: '0b3f0e1c-1111-4222-8333-444455556666', role: 'x' })),
+    ).toBe('0b3f0e1c-1111-4222-8333-444455556666');
+    // Hebrew in another claim, so the payload is not plain ASCII.
+    expect(accessTokenSubject(jwt({ sub: 'abc', name: 'טכנאי' }))).toBe('abc');
+  });
+
+  it('answers null for anything that is not a readable token', () => {
+    for (const token of ['', 'not-a-jwt', 'a.b', 'a.!!!.c', jwt({}), jwt({ sub: 42 }), jwt('x')]) {
+      expect(accessTokenSubject(token), token).toBeNull();
+    }
+  });
+
+  it('sends the token only while the guard accepts it', async () => {
+    let token: string | null = 'token-a';
+    const doFetch = vi
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse(200, { success: true, data: { items: [] }, meta: { request_id: 'r1' } }),
+        ),
+      );
+    const guarded = new ApiClient({
+      baseUrl: 'https://api.test/api/v1',
+      getAccessToken: () => token,
+      fetch: doFetch as typeof globalThis.fetch,
+    }).withTokenGuard((candidate) => candidate === 'token-a');
+
+    await listTickets(guarded);
+    token = 'token-b';
+    await listTickets(guarded);
+
+    const sent = doFetch.mock.calls.map(
+      ([, init]) =>
+        (init as RequestInit & { headers: Record<string, string> }).headers['Authorization'],
+    );
+    expect(sent).toEqual(['Bearer token-a', undefined]);
   });
 });

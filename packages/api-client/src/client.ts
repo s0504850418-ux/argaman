@@ -124,6 +124,30 @@ export class ApiClient {
     return new ApiClient({ ...this.options, timeoutMs });
   }
 
+  /**
+   * The same client, sending the token only while `accepts` says it is still
+   * the right one — otherwise the request goes without it and the server
+   * answers UNAUTHENTICATED.
+   *
+   * For work that belongs to one person rather than to whoever is signed in
+   * now. The offline sync engine drains one person's queue; the token source
+   * follows the phone's session. A sign-out and a second person's sign-in
+   * while a drain was still running sent the rest of the first person's
+   * queue under the second person's name. Bound to the queue's owner, the
+   * drain stops at the change of hands with the rest sealed (DECISIONS.md
+   * §23), exactly as it does for a revoked session.
+   */
+  withTokenGuard(accepts: (token: string) => boolean): ApiClient {
+    const source = this.options.getAccessToken;
+    return new ApiClient({
+      ...this.options,
+      getAccessToken: async () => {
+        const token = await source();
+        return token !== null && token !== '' && accepts(token) ? token : null;
+      },
+    });
+  }
+
   async get<T>(
     path: string,
     options: RequestOptions = {},
@@ -306,4 +330,31 @@ function networkError(deadline: Deadline): ApiClientError {
       ? 'השרת לא ענה בזמן. בדקו את החיבור לרשת.'
       : 'לא ניתן להתחבר לשרת. בדקו את החיבור לרשת.',
   );
+}
+
+/**
+ * The auth user a Supabase access token was issued to — its `sub` claim — or
+ * null for anything that is not a readable JWT.
+ *
+ * Read, not verified: the signature is the server's to check, and is checked
+ * on every request. This answers only "whose token is this?" on the device,
+ * for `withTokenGuard`, where a wrong answer can only withhold a token.
+ */
+export function accessTokenSubject(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1]!.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    // Parsed as the decoded bytes, one character each, without TextDecoder
+    // (not every React Native engine has one). Non-ASCII claims — a Hebrew
+    // name in the metadata — come out garbled but still valid JSON, because no
+    // UTF-8 byte is a JSON control character; `sub` is an ASCII uuid.
+    const payload: unknown = JSON.parse(atob(padded));
+    if (typeof payload !== 'object' || payload === null) return null;
+    const subject = (payload as { sub?: unknown }).sub;
+    return typeof subject === 'string' && subject !== '' ? subject : null;
+  } catch {
+    return null;
+  }
 }
