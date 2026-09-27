@@ -13,10 +13,12 @@ import NetInfo from '@react-native-community/netinfo';
 
 import { submitOfflineReconciliation } from '@argaman/api-client';
 import {
+  PHOTO_UPLOAD_TIMEOUT_MS,
   SyncEngine,
   countUnsent,
   createMemoryStore,
   disposeOnSessionEnd,
+  guardPhotoUpload,
   handOffOtherOwnersWork,
   readUnsentWork,
 } from '@argaman/offline-core';
@@ -262,14 +264,21 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     try {
       const report = await engine.drain();
 
-      await engine.uploadPhotos(async (photo) => {
-        const { error } = await supabase.storage
-          .from(TICKET_ATTACHMENTS_BUCKET)
-          .uploadToSignedUrl(photo.uploadPath, photo.uploadToken, new File(photo.localUri), {
-            contentType: photo.mimeType,
-          });
-        if (error !== null) throw new Error(error.message);
-      });
+      // Guarded (`@argaman/offline-core`, photo-upload.ts): abandoned at a
+      // deadline so a stalled upload cannot hold this pass and every later
+      // one, and an object already at the key — this photo's own bytes from
+      // an attempt whose confirmation was lost — counts as delivered.
+      await engine.uploadPhotos(
+        guardPhotoUpload(
+          (photo) =>
+            supabase.storage
+              .from(TICKET_ATTACHMENTS_BUCKET)
+              .uploadToSignedUrl(photo.uploadPath, photo.uploadToken, new File(photo.localUri), {
+                contentType: photo.mimeType,
+              }),
+          { timeoutMs: PHOTO_UPLOAD_TIMEOUT_MS },
+        ),
+      );
 
       if (!report.sessionRevoked && actor !== null) {
         try {

@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
-import { SyncEngine, createMemoryStore } from '@argaman/offline-core';
-import type { LocalStore, PhotoUploader } from '@argaman/offline-core';
+import { SyncEngine, createMemoryStore, guardPhotoUpload } from '@argaman/offline-core';
+import type { LocalStore, PhotoUploader, StoragePut } from '@argaman/offline-core';
 import { TICKET_ATTACHMENTS_BUCKET } from '@argaman/shared-types';
 
 import { createTestApi, expectData } from '../helpers/api.ts';
@@ -292,3 +292,80 @@ async function truncateAttachments(): Promise<void> {
   await pool.query(`delete from public.ticket_attachments where ticket_id = $1`, [ticketId]);
   api.storage.objects.clear();
 }
+
+/**
+ * The object store as it really answers, around the uploader the app ships.
+ *
+ * The stand-in above overwrites a key freely. Supabase Storage does not: a
+ * signed upload URL issued without upsert — which is how the Edge Function
+ * issues them — refuses a second upload to a key that already holds an
+ * object, with "The resource already exists" (HTTP 400, statusCode "409").
+ * That is the answer a retry gets after its first upload landed and the
+ * confirmation's answer was lost. Modelled here from storage-js 2.116's error
+ * shape; that the live service answers exactly so is checked on a device or
+ * against Staging, not here.
+ */
+function storageThatWillNotOverwrite(): { put: StoragePut; puts: string[]; stall: () => void } {
+  const puts: string[] = [];
+  let stallNext = false;
+  return {
+    puts,
+    stall: () => {
+      stallNext = true;
+    },
+    put: (input) => {
+      puts.push(input.uploadPath);
+      if (stallNext) {
+        stallNext = false;
+        return new Promise(() => undefined);
+      }
+      const key = `${TICKET_ATTACHMENTS_BUCKET}/${input.uploadPath}`;
+      if (api.storage.objects.has(key)) {
+        return Promise.resolve({
+          error: { message: 'The resource already exists', status: 400, statusCode: '409' },
+        });
+      }
+      api.storage.objects.set(key, PHOTO_BYTES);
+      return Promise.resolve({ error: null });
+    },
+  };
+}
+
+describe('the uploader the app ships', () => {
+  it('delivers once when the confirmation’s answer is lost and the store will not overwrite', async () => {
+    const harness = createOfflineHarness(api, { as: technician.authUserId, now: NOW });
+    const storage = storageThatWillNotOverwrite();
+    const upload = guardPhotoUpload(storage.put, { timeoutMs: 1_000 });
+    await queueAfterPhoto(harness.engine);
+
+    harness.setFault(once('drop_response', confirms));
+    await harness.engine.uploadPhotos(upload);
+    later(harness);
+    const retry = await harness.engine.uploadPhotos(upload);
+
+    // The second upload was refused as a duplicate — the bytes were already
+    // there — and the photo was confirmed rather than retried for ever.
+    expect(storage.puts).toHaveLength(2);
+    expect(retry).toEqual({ uploaded: 1, failed: 0, deferred: 0 });
+    await expectOneDeliveredPhoto(harness);
+  });
+
+  it('abandons an upload that stalls, so the sync pass ends, and delivers on the retry', async () => {
+    const harness = createOfflineHarness(api, { as: technician.authUserId, now: NOW });
+    const storage = storageThatWillNotOverwrite();
+    const upload = guardPhotoUpload(storage.put, { timeoutMs: 100 });
+    await queueAfterPhoto(harness.engine);
+
+    storage.stall();
+    const first = await harness.engine.uploadPhotos(upload);
+    expect(first).toEqual({ uploaded: 0, failed: 0, deferred: 1 });
+    const [waiting] = await harness.store.listPhotos();
+    expect(waiting?.status).toBe('pending');
+    expect(waiting?.lastError).not.toBeNull();
+
+    later(harness);
+    await harness.engine.uploadPhotos(upload);
+
+    await expectOneDeliveredPhoto(harness);
+  });
+});
