@@ -12,6 +12,7 @@ export * from './demo.ts';
 export * from './device-tokens.ts';
 export * from './errors.ts';
 export * from './events.ts';
+export * from './health.ts';
 export * from './http.ts';
 export * from './idempotency.ts';
 export * from './identity.ts';

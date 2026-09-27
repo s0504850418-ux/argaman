@@ -643,6 +643,27 @@ describe('the delivery worker', () => {
         provider_message_id: 'ticket-phone',
       });
     });
+
+    it('does not let people with no handset stop the channel for the people with one', async () => {
+      /*
+       * Seen on Staging on 2026-09-27: nobody there has a device registered,
+       * so every push row fails with "no registered device" — and three of
+       * them in a row tripped the channel cutoff meant for a provider that is
+       * down. Every run attempted three rows and released the other 47, and
+       * 1,723 push deliveries sat pending for four days. A person without a
+       * handset says nothing about Expo.
+       */
+      await registerDevice(people[2]!, 'ExponentPushToken[has-a-phone]');
+      for (let index = 0; index < 5; index += 1) await queue('push', people[0]!);
+      const reachable = [await queue('push', people[2]!), await queue('push', people[2]!)];
+      const expo = fakeExpo((_call, request) => expoOk(request));
+      const push = expoPushAdapter({ fetch: expo.fetch });
+
+      const summary = await dispatch({ push }, NOW);
+
+      expect(summary).toMatchObject({ attempted: 7, sent: 2, failed: 5, released: 0 });
+      for (const id of reachable) expect((await delivery(id)).status).toBe('sent');
+    });
   });
 });
 
