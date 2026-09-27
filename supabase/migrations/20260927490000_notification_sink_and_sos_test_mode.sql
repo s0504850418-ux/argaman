@@ -183,3 +183,20 @@ create trigger notification_sink_append_only
 -- Server-side machinery: RLS on, no policy, no grant. Only the service role.
 alter table public.notification_sink enable row level security;
 revoke all on public.notification_sink from anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Privileges (added at integration, 2026-09-27, with part B1's
+-- 20260927410000_client_roles_least_privilege.sql)
+-- ---------------------------------------------------------------------------
+
+-- Trigger functions are never called by a client; the EXECUTE check is made
+-- when a trigger is created, not when it fires. Without this, the default
+-- EXECUTE-to-PUBLIC made the SECURITY DEFINER one callable by `anon`.
+revoke execute on function public.sos_requests_test_mode_is_fixed() from public, anon, authenticated;
+revoke execute on function public.notification_deliveries_mark_test_call() from public, anon, authenticated;
+revoke execute on function public.notification_deliveries_test_mode_is_fixed() from public, anon, authenticated;
+
+-- Append-only for the platform's service role too, as audit_log is
+-- (20260927410000): the row trigger above refuses UPDATE and DELETE, and
+-- TRUNCATE fires no row trigger. The service role keeps INSERT and SELECT.
+revoke update, delete, truncate on public.notification_sink from service_role;
