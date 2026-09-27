@@ -220,10 +220,13 @@ describe('a plan version that ends, and the one that follows', () => {
   it('generates each version only inside its own dates', async () => {
     const customerId = await createCustomer(pool);
     const site = await createSite(pool, customerId, 'Changing');
-    // The current version ends at the start of next month; the next begins then.
-    const next = new Date();
-    next.setUTCMonth(next.getUTCMonth() + 1, 1);
-    const boundary = next.toISOString().slice(0, 10);
+    // Fixed rather than real-time: with a real `new Date()`, this test's
+    // window before `boundary` shrinks to nothing whenever the suite happens
+    // to run within a few days of a real month's end, and a weekly pattern
+    // may then land no visit in it at all. "Now" is the 10th, the boundary
+    // the 1st of the next month — three weeks of runway either side.
+    const now = new Date('2026-09-10T09:00:00.000Z');
+    const boundary = '2026-10-01';
     const oldPlan = await createSitePlan(pool, site, ownerAdmin.employeeId, {
       validFrom: '2026-01-01',
       validTo: boundary,
@@ -233,10 +236,19 @@ describe('a plan version that ends, and the one that follows', () => {
       validFrom: boundary,
       visitsPerMonth: 2,
     });
-    await addPattern(oldPlan);
-    await addPattern(newPlan);
+    // Not addPattern(): its anchor_date is real-today, which would reopen the
+    // same narrow-window problem the fixed `now` above avoids.
+    for (const plan of [oldPlan, newPlan]) {
+      await pool.query(
+        `insert into public.recurring_visit_patterns
+           (site_plan_id, frequency, day_of_week, start_time_local, duration_minutes,
+            anchor_date, interval_days, active)
+         values ($1, 'weekly', 0, '09:00', 180, '2026-01-01'::date, null, true)`,
+        [plan],
+      );
+    }
 
-    const outcome = await rollVisitWindow(database, { now: new Date() });
+    const outcome = await rollVisitWindow(database, { now });
     expect(outcome.sites).toBe(1);
 
     const { rows } = await pool.query<{ plan: string; first: string; last: string }>(

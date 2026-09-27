@@ -49,15 +49,21 @@ export function versionPeriodLabel(version: {
 
 /**
  * The line under the version in force that announces the next one:
- * "מסלול חדש ייכנס לתוקף ב-01.10.2026" or, for contract terms,
- * "תנאי חוזה חדשים ייכנסו לתוקף ב-01.10.2026".
+ * "מסלול חדש ייכנס לתוקף ב-01.10.2026", for contract terms
+ * "תנאי חוזה חדשים ייכנסו לתוקף ב-01.10.2026", or for payment terms
+ * "תנאי תשלום חדשים ייכנסו לתוקף ב-01.10.2026".
  */
 export function upcomingVersionLine(
   upcoming: { valid_from: string },
-  kind: 'plan' | 'terms',
+  kind: 'plan' | 'terms' | 'payment_terms',
 ): string {
   const date = dottedDate(upcoming.valid_from);
-  return kind === 'plan'
-    ? `מסלול חדש ייכנס לתוקף ב-${date}`
-    : `תנאי חוזה חדשים ייכנסו לתוקף ב-${date}`;
+  switch (kind) {
+    case 'plan':
+      return `מסלול חדש ייכנס לתוקף ב-${date}`;
+    case 'terms':
+      return `תנאי חוזה חדשים ייכנסו לתוקף ב-${date}`;
+    case 'payment_terms':
+      return `תנאי תשלום חדשים ייכנסו לתוקף ב-${date}`;
+  }
 }

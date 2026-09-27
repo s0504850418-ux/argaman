@@ -4,6 +4,7 @@ import type {
   ResponseMeta,
   TicketPriority,
   TicketStatus,
+  VersionStatus,
   VisitStatus,
 } from '@argaman/shared-types';
 
@@ -385,11 +386,21 @@ export interface CustomerPaymentTerms {
   created_by_employee_id: string;
   created_by_name: string | null;
   created_at: string;
+  /**
+   * Where this version stands on the business date of the answer, decided by
+   * the server with the one rule `valid_from <= D < valid_to`.
+   */
+  status: VersionStatus;
 }
 
 export interface CustomerPaymentTermsHistory {
   customer_id: string;
+  /** Today in Asia/Jerusalem: the date every `status` here was decided on. */
+  business_date: string;
+  /** The version in effect today, or null. */
   current: CustomerPaymentTerms | null;
+  /** The next version to take effect after today, or null. */
+  upcoming: CustomerPaymentTerms | null;
   versions: CustomerPaymentTerms[];
 }
 

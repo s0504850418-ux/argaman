@@ -1,4 +1,4 @@
-import { businessDate } from '@argaman/business-rules';
+import { businessDate, nextVersionAfter, periodOfRow } from '@argaman/business-rules';
 import { API_ERROR_CODES } from '@argaman/shared-types';
 import { createCustomerPaymentTermsSchema } from '@argaman/shared-validation';
 import type { CreateCustomerPaymentTermsInput } from '@argaman/shared-validation';
@@ -43,16 +43,23 @@ export const listCustomerPaymentTermsRoute: RouteDefinition<never, never> = {
       action: 'read',
     });
 
-    const current = await paymentTermsInForce(database, customer.id, businessDate(context.now));
+    // One business date for the whole answer, so `current`, `upcoming` and
+    // each version's `status` cannot straddle midnight.
+    const today = businessDate(context.now);
+    const current = await paymentTermsInForce(database, customer.id, today);
     const versions = await listCustomerPaymentTerms(database, customer.id);
+    const upcoming = nextVersionAfter(versions, today, periodOfRow);
 
     return {
       status: 200,
       body: success(
         {
           customer_id: customer.id,
-          current: current === null ? null : serialiseCustomerPaymentTerms(current),
-          versions: versions.map(serialiseCustomerPaymentTerms),
+          business_date: today,
+          current: current === null ? null : serialiseCustomerPaymentTerms(current, today),
+          // Agreed and not yet in effect: announced beside the terms in force.
+          upcoming: upcoming === null ? null : serialiseCustomerPaymentTerms(upcoming, today),
+          versions: versions.map((version) => serialiseCustomerPaymentTerms(version, today)),
         },
         meta,
       ),
@@ -148,7 +155,10 @@ export const createCustomerPaymentTermsRoute: RouteDefinition<
       return loadCustomerPaymentTerms(tx, id);
     });
 
-    return { status: 201, body: success(serialiseCustomerPaymentTerms(created!), meta) };
+    return {
+      status: 201,
+      body: success(serialiseCustomerPaymentTerms(created!, businessDate(context.now)), meta),
+    };
   },
 };
 

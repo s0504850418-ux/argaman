@@ -140,6 +140,15 @@ create policy customer_payment_terms_select_owner_admin on public.customer_payme
   for select to authenticated
   using (public.auth_is_employee('owner_admin'));
 
+-- 20260927495000 adds this restrictive policy to every table that already
+-- has a permissive policy for authenticated, in a one-time loop at its own
+-- apply time; a table created afterwards, like this one, needs the same
+-- line itself or tests/permissions/rls-live-session.test.ts fails and names
+-- it. Depends on public.auth_session_live_and_assured(), defined there.
+create policy live_session_required on public.customer_payment_terms
+  as restrictive for all to authenticated
+  using ((select public.auth_session_live_and_assured()));
+
 grant select on public.customer_payment_terms to authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -163,12 +172,32 @@ update public.charges
  where due_date is null;
 
 alter table public.charges
-  alter column due_date set not null,
-  -- insertCharge() (billing-service.ts) always computes a real value before
-  -- this default would ever apply; it exists so a charge inserted by any
-  -- other path (a fixture, a future job) still gets the same 30-day
-  -- placeholder rather than failing not-null.
-  alter column due_date set default (now() + interval '30 days')::date;
+  alter column due_date set not null;
+
+/*
+ * insertCharge() (billing-service.ts) always computes and supplies a real
+ * due_date before this trigger would ever act; it exists so a charge
+ * inserted by any other path (a fixture, a future job) still gets the same
+ * 30-day-after-issue placeholder rather than failing not-null. A plain
+ * column default cannot do this: it cannot read the row's own created_at,
+ * and a charge backdated by created_at (as fixtures do) needs a due_date
+ * backdated to match, not one thirty days from the moment of insertion.
+ */
+create or replace function public.charges_default_due_date()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.due_date is null then
+    new.due_date := (new.created_at + interval '30 days')::date;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger charges_set_default_due_date
+  before insert on public.charges
+  for each row execute function public.charges_default_due_date();
 
 create index charges_due_date_idx on public.charges (due_date) where status = 'unpaid';
 

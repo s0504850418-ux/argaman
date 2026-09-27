@@ -1,9 +1,15 @@
-import { DEFAULT_PAYMENT_TERMS, businessDate } from '@argaman/business-rules';
+import {
+  DEFAULT_PAYMENT_TERMS,
+  businessDate,
+  periodOfRow,
+  versionStatusOn,
+} from '@argaman/business-rules';
 import type { PaymentTerms } from '@argaman/business-rules';
 import type { IsoDate } from '@argaman/shared-types';
 
 import type { SqlExecutor } from './database.ts';
 import { toIsoString } from './pagination.ts';
+import { inEffectOnSql } from './versions-sql.ts';
 
 /**
  * A customer's payment terms, read (owner instruction, 2026-09-27, in answer
@@ -53,8 +59,7 @@ export async function paymentTermsInForce(
   const rows = await sql.query<CustomerPaymentTermsRow>(
     `select ${TERMS_COLUMNS}
        from public.customer_payment_terms t
-      where t.customer_id = $1 and t.valid_from <= $2::date
-        and (t.valid_to is null or t.valid_to > $2::date)`,
+      where t.customer_id = $1 and ${inEffectOnSql('t', '$2::date')}`,
     [customerId, onDate],
   );
   return rows[0] ?? null;
@@ -130,9 +135,14 @@ export async function paymentTermsForCharge(
   return { terms: termsOf(row), issueDate, source: row === null ? 'default' : 'customer' };
 }
 
-/** The wire shape of one version. */
-export function serialiseCustomerPaymentTerms(terms: CustomerPaymentTermsRow) {
+/**
+ * The wire shape of one version. With `onDate`, it carries `status` — where
+ * the version stands on that business date, from the one rule (release-gates
+ * round, 2026-09-27) — so no screen works it out from `valid_to`.
+ */
+export function serialiseCustomerPaymentTerms(terms: CustomerPaymentTermsRow, onDate?: IsoDate) {
   return {
+    ...(onDate === undefined ? {} : { status: versionStatusOn(periodOfRow(terms), onDate) }),
     id: terms.id,
     customer_id: terms.customer_id,
     billing_method: terms.billing_method,

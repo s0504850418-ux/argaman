@@ -102,7 +102,8 @@ interface LateCustomerRow extends Counted {
   customer_name: string;
   overdue_amount: string;
   oldest_charge_at: Date;
-  oldest_charge_due_at: Date;
+  /** A `date` column: the driver hands this back as plain text, not a Date. */
+  oldest_charge_due_at: string;
   charge_count: string;
 }
 
@@ -278,7 +279,8 @@ export async function loadOwnerAttention(
      )
      select cu.id as customer_id, cu.name as customer_name,
             least(p.overdue_amount, b.open_balance)::numeric(14, 2)::text as overdue_amount,
-            p.oldest_charge_at, p.oldest_charge_due_at, p.charge_count::text as charge_count,
+            p.oldest_charge_at, p.oldest_charge_due_at::text as oldest_charge_due_at,
+            p.charge_count::text as charge_count,
             count(*) over ()::text as total
        from per_customer p
        join balance b on b.customer_id = p.customer_id
@@ -354,7 +356,7 @@ export async function loadOwnerAttention(
       overdue_amount: row.overdue_amount,
       oldest_charge_at: row.oldest_charge_at.toISOString(),
       /** The oldest overdue charge's own due date — varies per customer (payment terms). */
-      oldest_charge_due_at: row.oldest_charge_due_at.toISOString(),
+      oldest_charge_due_at: row.oldest_charge_due_at,
       charge_count: Number(row.charge_count),
     })),
     overdue_leads: listOf(overdueLeads, (row) => ({

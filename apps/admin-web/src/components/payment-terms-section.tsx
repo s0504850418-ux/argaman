@@ -1,5 +1,6 @@
 import { getCustomerPaymentTerms } from '@argaman/api-client';
 import type { CustomerPaymentTerms } from '@argaman/api-client';
+import { upcomingVersionLine, versionPeriodLabel, versionStatusLabel } from '@argaman/client-core';
 
 import {
   DataTable,
@@ -53,12 +54,15 @@ export async function PaymentTermsSection({
   if (terms === null) return null;
 
   const current = terms.current;
+  // The form starts from the latest version agreed — the one a new version
+  // follows and closes — which is the upcoming one while one is scheduled.
+  // Versions are newest first.
+  const latest = terms.versions[0] ?? null;
   const columns: readonly Column<CustomerPaymentTerms>[] = [
-    {
-      header: 'בתוקף',
-      cell: (version) =>
-        `${formatDate(version.valid_from)} – ${version.valid_to === null ? 'היום' : formatDate(version.valid_to)}`,
-    },
+    // The status is the server's, from the one rule (valid_from <= today <
+    // valid_to); an open-ended version is not "today" until it has started.
+    { header: 'מצב', cell: (version) => versionStatusLabel(version) },
+    { header: 'תקופה', cell: (version) => versionPeriodLabel(version) },
     { header: 'צורת חיוב', cell: (version) => billingMethodText(version) },
     {
       header: 'קנס איחור',
@@ -94,9 +98,14 @@ export async function PaymentTermsSection({
         />
         <Field
           label="בתוקף מאז"
-          value={current === null ? 'אין תנאי תשלום' : formatDate(current.valid_from)}
+          value={current === null ? 'אין תנאי תשלום בתוקף' : formatDate(current.valid_from)}
         />
       </FieldGrid>
+      {terms.upcoming !== null && (
+        <div className="mt-3">
+          <Note>{`${upcomingVersionLine(terms.upcoming, 'payment_terms')}.`}</Note>
+        </div>
+      )}
 
       {terms.versions.length > 0 && (
         <div className="mt-3">
@@ -112,7 +121,7 @@ export async function PaymentTermsSection({
       <div className="mt-3">
         <FormCard
           title="גרסה חדשה של תנאי התשלום"
-          description="הגרסה הנוכחית נסגרת ביום שהחדשה מתחילה. חיובים שכבר הופקו נשארים בתנאים שבהם הופקו."
+          description="הגרסה האחרונה נסגרת ביום שהחדשה מתחילה. חיובים שכבר הופקו נשארים בתנאים שבהם הופקו."
           action={createCustomerPaymentTermsAction}
         >
           <HiddenField name="back" value={back} />
@@ -120,7 +129,7 @@ export async function PaymentTermsSection({
           <SelectField
             name="billing_method"
             label="צורת חיוב"
-            defaultValue={current?.billing_method ?? 'per_charge'}
+            defaultValue={latest?.billing_method ?? 'per_charge'}
             options={[
               { value: 'per_charge', label: 'לפי קריאה — ימי נטו מכל חיוב' },
               { value: 'monthly', label: 'חודשי — יום חיוב קבוע ויום תשלום קבוע' },
@@ -136,14 +145,14 @@ export async function PaymentTermsSection({
               name="invoice_day_of_month"
               label="יום חיוב בחודש (1-28)"
               type="number"
-              defaultValue={current?.invoice_day_of_month?.toString() ?? ''}
+              defaultValue={latest?.invoice_day_of_month?.toString() ?? ''}
               hint="חודשי בלבד."
             />
             <TextField
               name="due_day_of_month"
               label="יום תשלום בחודש שלאחר החיוב (1-28)"
               type="number"
-              defaultValue={current?.due_day_of_month?.toString() ?? ''}
+              defaultValue={latest?.due_day_of_month?.toString() ?? ''}
               hint="חודשי בלבד."
             />
           </div>
@@ -151,19 +160,19 @@ export async function PaymentTermsSection({
             name="due_days_after_charge"
             label="ימי נטו מכל חיוב"
             type="number"
-            defaultValue={current?.due_days_after_charge?.toString() ?? ''}
+            defaultValue={latest?.due_days_after_charge?.toString() ?? ''}
             hint="לפי קריאה בלבד."
           />
           <TextField
             name="late_fee_percent"
             label="קנס איחור (% מהסכום שאיחר)"
-            defaultValue={current?.late_fee_percent ?? ''}
+            defaultValue={latest?.late_fee_percent ?? ''}
             hint="ריק = ללא קנס. תצוגה וחישוב בלבד — לא נוצר חיוב אוטומטי."
           />
           <TextField
             name="credit_limit"
             label="מגבלת אשראי (₪)"
-            defaultValue={current?.credit_limit ?? ''}
+            defaultValue={latest?.credit_limit ?? ''}
             hint="ריק = ללא מגבלה. חריגה מסומנת אצל הבעלים בלבד — אינה חוסמת עבודה."
           />
           <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />

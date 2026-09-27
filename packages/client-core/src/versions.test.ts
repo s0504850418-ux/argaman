@@ -58,5 +58,8 @@ describe('dates and periods', () => {
   it('announces the next version under the one in force', () => {
     expect(upcomingVersionLine(NEW, 'plan')).toBe('מסלול חדש ייכנס לתוקף ב-01.10.2026');
     expect(upcomingVersionLine(NEW, 'terms')).toBe('תנאי חוזה חדשים ייכנסו לתוקף ב-01.10.2026');
+    expect(upcomingVersionLine(NEW, 'payment_terms')).toBe(
+      'תנאי תשלום חדשים ייכנסו לתוקף ב-01.10.2026',
+    );
   });
 });
