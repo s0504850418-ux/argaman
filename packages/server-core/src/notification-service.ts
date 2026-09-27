@@ -492,7 +492,16 @@ export async function dispatchNotifications(
         [row.id, plan.retryCount, failureReasonOf(error), plan.nextRetryAt?.toISOString() ?? null],
       );
 
-      consecutiveFailures.set(failureKey, (consecutiveFailures.get(failureKey) ?? 0) + 1);
+      // A recipient with no handset says nothing about the provider, so it
+      // does not count toward the provider looking down. It did until
+      // 2026-09-27: on Staging, where nobody has a device registered, three
+      // such rows tripped the cutoff on every run and released the other 47,
+      // and 1,723 push deliveries sat pending for four days behind them. The
+      // sink keeps counting every failure: a sink that fails is the sink.
+      const aboutThePerson = route?.sunk !== true && error instanceof NoRegisteredDeviceError;
+      if (!aboutThePerson) {
+        consecutiveFailures.set(failureKey, (consecutiveFailures.get(failureKey) ?? 0) + 1);
+      }
       summary.failed += 1;
       if (plan.exhausted) summary.exhausted += 1;
     }
