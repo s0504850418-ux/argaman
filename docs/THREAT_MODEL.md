@@ -70,6 +70,12 @@ attacker learns which e-mail addresses have accounts.
   address was refused at the 40th password attempt in 19 seconds (2026-09-27).
 - Refresh-token rotation and a shortened access-token lifetime are Supabase
   project settings, listed in §7 below as configuration to confirm per project.
+- A stolen management password is not enough (Doc 2 §19.2): once an
+  `owner_admin` account has a TOTP factor, the API refuses every request whose
+  verified token is below `aal2` (`MFA_REQUIRED`), and Production requires
+  management to enrol one (`OPERATIONS.md` §6a). The way back in when the
+  authenticator is lost is a one-time recovery code, stored only as a salted
+  hash, rate-limited and audited, or another owner's audited reset.
 
 **What is still open.** A stolen unlocked phone with a live session is not
 defended against beyond the token's lifetime and a remote disable. That is

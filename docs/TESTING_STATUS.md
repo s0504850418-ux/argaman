@@ -307,6 +307,39 @@ All of it is green today.
 - [x] the client-shell alignment (`DECISIONS.md` §18–19): one mobile app, the
       customer web portal, and `pnpm run verify` green after both — 2026-09-14
 
+## MFA (Doc 2 §19.2)
+
+What the suite proves, against the real router and a real `auth.mfa_factors`
+(modelled in `tests/fixtures/supabase-bootstrap.sql` with Supabase's own enum
+values): the enforcement matrix (an enrolled owner at `aal1` is 403
+`MFA_REQUIRED` everywhere but the way to answer it; `aal2` passes; other roles
+are untouched; with enrolment required an owner with no factor reaches only
+`/me` and `/me/mfa`), recovery codes (issued at `aal2`, stored only as salted
+PBKDF2 hashes, single use under a race, rate-limited and audited, the factor
+removed through the identity port), removing one's own factor and another
+owner's reset — `tests/integration/mfa.test.ts`. The whole flow also runs
+through supabase-js against the suite's model of Supabase Auth
+(`tests/helpers/fake-gotrue.ts`), whose TOTP is held to RFC 6238's vectors
+(`tests/unit/totp.test.ts`); the web and phone steps are
+`tests/unit/admin-mfa-flow.test.ts` and `tests/unit/mobile-mfa.test.ts`.
+
+Not proven here: that hosted Supabase Auth answers the MFA endpoints the way
+the model does, and that the Edge Function's `deleteMfaFactor` works with the
+real service key. Both are Staging checks.
+
+**The deploy's smoke and an owner with a factor.** `scripts/staging-smoke.mjs`
+signs the owner in with the password alone, so it would be refused the moment
+that account had a factor. To let Staging run with enforcement on, the
+proposed change is: store the factor's base-32 secret in the Staging Vault as
+`e2e_owner_totp_secret` (returned by `staging_e2e.accounts()` like the other
+two fields, and masked the same way in "Load the Staging test accounts"); in
+the smoke's `signIn`, when `E2E_OWNER_TOTP_SECRET` is set, follow the
+password grant with `POST /auth/v1/factors/<id>/challenge` and
+`POST /auth/v1/factors/<id>/verify` with the RFC 6238 code
+(`tests/helpers/totp.ts` is the whole computation, in thirty lines), and use
+the `aal2` access token that returns. Until then Staging keeps
+`ARGAMAN_MFA_REQUIRED_ROLES` unset and the Vault owner account unenrolled.
+
 ## What must be green before Production
 
 Everything above, **plus** the four things that need an environment this

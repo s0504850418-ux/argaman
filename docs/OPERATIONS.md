@@ -388,6 +388,49 @@ workflow against an earlier tag. Mobile rollback is its own problem and lives in
 
 ---
 
+## 6a. The second factor for management (Doc 2 §19.2)
+
+**What is enforced.** An `owner_admin` session that has not answered its TOTP
+factor (the access token's `aal` is `aal1`) is refused every endpoint but
+`GET /me`, `GET /me/mfa` and `POST /me/mfa/recovery`, with 403
+`MFA_REQUIRED`, as soon as the account has a verified factor — in every
+environment. Whether an owner *without* a factor is allowed at all is the
+switch `ARGAMAN_MFA_REQUIRED_ROLES` on the Edge Function: a comma list of
+roles, or `none`. Unset, **Production requires `owner_admin` to enrol and
+every other environment does not**; the function logs the policy it runs with
+at start-up (`"message":"second-factor enrolment policy"`), and names any
+entry it did not recognise at level `error`. Other roles are never affected.
+
+**Staging stays off by default, deliberately.** The deploy's role smoke and
+E2E suite sign in as the Vault-held owner account with a password alone
+(`deploy-staging.yml`, "Load the Staging test accounts"). That account has no
+factor; if one is ever enrolled on it, or the switch is turned on for Staging,
+every owner row of the smoke answers 403 until the smoke can answer a TOTP
+challenge (TESTING_STATUS.md, "MFA").
+
+**A locked-out owner.** In order of preference:
+
+1. *A recovery code.* Ten are shown once at enrolment. "אין לי גישה לאפליקציית
+   האימות" on the code screen (web `/auth/mfa/recovery`, or the phone) spends
+   one; the factor is removed and the owner sets it up again at once. Six
+   attempts per fifteen minutes per account; every attempt is in the audit log
+   (`mfa.recovery_code_used`, `mfa.recovery_code_rejected`).
+2. *Another owner.* Any other `owner_admin`, signed in with their own second
+   factor, presses "איפוס אימות דו-שלבי" beside the person on the staff list
+   (`POST /employees/:id/mfa/reset`, audited as `mfa.reset`).
+3. *No second owner and no codes.* The support procedure, for the maintainer
+   with access to the Supabase project: confirm the person's identity out of
+   band (a call to the number on record, not a message), then remove the
+   factor through Supabase Auth Admin — `DELETE /auth/v1/admin/users/<user id>/factors/<factor id>`
+   with the project's service role key, the call the API itself makes (or the
+   dashboard's user panel, where it offers the same). Nothing in the database
+   is edited by hand, and `auth.*` is never written by SQL. Record in the operations log who asked, how they were verified, and
+   when; the owner then signs in with the password and is taken to the setup
+   page. Their unused recovery codes stay in `mfa_recovery_codes` and are
+   replaced when they enrol again.
+
+---
+
 ## 7. What is not covered here
 
 - **Uptime commitments.** None is made, because no frozen document makes one.
