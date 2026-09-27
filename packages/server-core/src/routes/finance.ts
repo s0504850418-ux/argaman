@@ -339,6 +339,38 @@ export const recordPaymentRoute: RouteDefinition<RecordPaymentInput, never> = {
     }
 
     const updated = await database.transaction(async (tx) => {
+      const site = await tx.query<{ customer_id: string }>(
+        `select customer_id from public.sites where id = $1`,
+        [charge.site_id],
+      );
+      const customerId = site[0]!.customer_id;
+      // Same lock domain as a credit note (DECISIONS.md §31): the two are the
+      // only writes that move a customer's balance, so they are decided one
+      // after the other rather than both reading it stale.
+      await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+        `customer-balance:${customerId}`,
+      ]);
+
+      /*
+       * Conservative default, night round 2026-09-28: DECISIONS.md §31 means
+       * Argaman never owes a customer money. A full-settlement payment on a
+       * charge already reduced by a credit note would pay the charge's full
+       * face value while the credit permanently subtracts from the same
+       * customer's balance — exactly the combination that produced a negative
+       * balance on Staging (a credit, then a full payment of the original
+       * amount). This is a backstop, not a loosening of "full payment only":
+       * it never lets a payment through the exact-match check above did not
+       * already allow, and it never rewrites an existing payment or credit.
+       */
+      const balance = await customerOpenBalance(tx, customerId);
+      if (compare(body.amount, balance) > 0) {
+        throw new ApiError(
+          API_ERROR_CODES.PAYMENT_EXCEEDS_BALANCE,
+          `התשלום (${formatForDisplay(body.amount)}) גדול מהיתרה הפתוחה של הלקוח (${formatForDisplay(balance)}, כולל מע״מ). תשלום מסלק חוב של הלקוח, ואינו יוצר חוב של ארגמן כלפיו.`,
+          { field: 'amount', current: { open_balance: balance } },
+        );
+      }
+
       await tx.query(
         `insert into public.payments (charge_id, amount, method, recorded_by_employee_id, note)
          values ($1, $2::numeric, $3, $4, $5)`,
@@ -474,8 +506,10 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
         [siteId],
       );
       const customerId = customer[0]!.customer_id;
+      // Same lock domain as a payment (see recordPaymentRoute): the two are
+      // the only writes that move a customer's balance.
       await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
-        `credit-notes:${customerId}`,
+        `customer-balance:${customerId}`,
       ]);
 
       const balance = await customerOpenBalance(tx, customerId);
