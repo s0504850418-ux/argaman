@@ -560,11 +560,12 @@ interface SosCallForBilling {
   compensation_due: boolean;
   contract_terms_id: string | null;
   billing_waived_at: Date | null;
+  test_mode: boolean;
 }
 
 const SOS_CALL_COLUMNS = `s.id, s.site_id, s.status::text as status, s.requested_at,
         s.technician_arrived_at, s.technician_departed_at, s.departure_source, s.resolved_at,
-        s.compensation_due, s.contract_terms_id, s.billing_waived_at`;
+        s.compensation_due, s.contract_terms_id, s.billing_waived_at, s.test_mode`;
 
 export type IssueSosChargeResult =
   | { ok: true; issued: ChargeIssued; replacesChargeId: string | null }
@@ -603,6 +604,13 @@ export async function issueSosCharge(
   }
   if (call.billing_waived_at !== null) {
     return { ok: false, reason: 'ההנהלה החליטה שהקריאה אינה מחויבת.' };
+  }
+  if (call.test_mode) {
+    // Owner decision, night round 2026-09-28: a test call never creates a
+    // charge — not from the billing run, not from management's decision on a
+    // call closed without a departure. Both call this one function, so the
+    // refusal here covers both without a second check anywhere else.
+    return { ok: false, reason: 'קריאת בדיקה אינה מחויבת לעולם.', nothingToBill: true };
   }
   if (call.technician_arrived_at === null) {
     return {

@@ -646,12 +646,11 @@ describe('the business cycle, notifications to the sink', () => {
     );
 
     /*
-     * Billing is untouched by test mode. DECISIONS.md sections 32 and 39 bill
-     * every resolved call with an arrival and a departure, and nothing exempts
-     * a test call — so a drill worked to departure at a real customer's site is
-     * charged to that customer: here 442.50 including VAT. Reported as an open
-     * owner decision; until then a drill is closed without service
-     * (POST /sos/:id/close), which is never billed.
+     * A test call never bills (owner decision, night round 2026-09-28):
+     * `issueSosCharge` — the one pricing path the billing run and
+     * management's decision both call — refuses before pricing anything, so
+     * a drill worked to departure at a real customer's site earns that
+     * customer no charge at all.
      */
     expectData(
       await api.post(
@@ -663,6 +662,6 @@ describe('the business cycle, notifications to the sink', () => {
     const charges = expectData<{ items: { charge_type: string; total: string }[] }>(
       await api.get(`/sites/${business.siteId}/charges`, { as: business.portal.authUserId }),
     );
-    expect(charges.items.find((charge) => charge.charge_type === 'sos')?.total).toBe('442.50');
+    expect(charges.items.find((charge) => charge.charge_type === 'sos')).toBeUndefined();
   });
 });
