@@ -313,6 +313,28 @@ Every `.env.example` in this repository carries **names and non-secret local
 defaults only**. That is verified by the secret scan at the end of every phase,
 and the four files are the only environment files tracked by git.
 
+**The scan, on every push** (since 2026-09-27). `node scripts/scan-secrets.mjs`
+reads every tracked file and every added line of every commit on every ref
+(`git log -p --all`), and prints a location and a type per finding — never
+the value: JWTs (classified by their own `role` claim, so the anon key is
+listed as public and a `service_role` JWT fails the run), `sb_secret_` and
+`sb_publishable_` keys, Stripe, `sk-` keys, private-key blocks, AWS, GitHub,
+Slack and Google keys, Expo/EAS tokens, raw service-role assignments,
+passwords in connection URLs, and any `.env*` file ever added. CI runs it as
+the `secrets` job with the full history; `tests/unit/secret-hygiene.test.ts`
+runs its detectors and the tracked-tree half in the unit suite, and holds the
+workflows to reading secrets only as `${{ secrets.NAME }}` into a step
+variable and never echoing one. Both deploy workflows refuse to ship a web
+build whose anon key is anything but a publishable key or an anon-role JWT.
+
+Two findings are known and not secrets: the Firebase Android API key in
+`apps/mobile-app/google-services.json` (a client identifier shipped in every
+APK; restrict it by package name in Google Cloud), and a made-up
+`service_role_key` value in `tests/integration/observability.test.ts` that the
+redaction test sends on purpose. A real finding in history cannot be removed
+by a commit: rotate the key (§3.3), then decide whether rewriting history is
+worth it.
+
 ### 3.2 Ownership
 
 - **Production secrets: the business owner alone.** Nobody else holds them, and
