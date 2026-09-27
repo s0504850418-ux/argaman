@@ -244,3 +244,27 @@ grant execute on function auth.jwt() to anon, authenticated, service_role;
 grant execute on function auth.uid() to anon, authenticated, service_role;
 grant execute on function auth.role() to anon, authenticated, service_role;
 grant execute on function auth.email() to anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- The platform's default privileges on new tables
+--
+-- A hosted Supabase project hands both client roles four privileges on every
+-- table the migration role creates in `public`. Read on Staging, 2026-09-27:
+--   pg_default_acl (postgres, public, tables) =
+--     {anon=Dxtm/postgres, authenticated=Dxtm/postgres, service_role=arwdDxtm/postgres}
+-- i.e. TRUNCATE, REFERENCES, TRIGGER and (PostgreSQL 17) MAINTAIN. Without
+-- this a fresh test database starts with none of them, and a migration that
+-- forgets to take them back passes here and ships them. Granted by the
+-- connecting role for itself, which is the role that then runs the
+-- migrations, exactly as on the platform.
+-- ---------------------------------------------------------------------------
+alter default privileges in schema public
+  grant truncate, references, trigger on tables to anon, authenticated;
+
+do $$
+begin
+  if current_setting('server_version_num')::integer >= 170000 then
+    execute 'alter default privileges in schema public grant maintain on tables to anon, authenticated';
+  end if;
+end
+$$;
