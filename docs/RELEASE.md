@@ -279,23 +279,38 @@ Which migrations are reversible, and which are forward-fix only:
 - **Before the cutoff** (everything up to `20260927200200`): forward-fix only
   by policy. No down scripts are written for them retroactively.
 
+A forward-fix-only migration is also a **barrier**: down scripts run newest
+first, so nothing older than it can be rolled back while it stands. Since
+`20260927410000`, the demonstration flag and month can no longer be rolled back
+on a database that has the later migrations; their down scripts remain for a
+database that stops before the barrier.
+
 | Migration | Policy | Declared loss | Refuses when |
 |---|---|---|---|
 | `20260927300000_demo_data_flag` | reversible | each employee's "show demo data" switch (back to on) | any row is still marked `is_demo` |
 | `20260927300100_demo_month_on_staging` | reversible | every `is_demo` row, including rows made later from a demonstration parent; applying the migration again reloads the month as first loaded | a row outside the demonstration data references one — true on Staging on 2026-09-27 (20 `audit_log`, 20 `business_events`, one ticket photograph), so there it is forward-fix only and the month is set aside with the switch |
+| `20260927400000_staging_ashdod_service_area` | **forward-fix only** | — | always: a typo correction is not undone; the update kept no record of the rows it changed |
+| `20260927410000_client_roles_least_privilege` | **forward-fix only** | — | always: undoing it re-grants TRUNCATE, REFERENCES, TRIGGER and MAINTAIN to the client roles, EXECUTE on the helpers to `anon`, and UPDATE / DELETE / TRUNCATE on `audit_log` to the service role — a security regression, for privileges nothing used |
+| `20260927430000_mfa_recovery_codes` | reversible | the table `mfa_recovery_codes` (spent codes only, because of the refusal) | any code is unspent: it is an enrolled person's only way back in after losing the authenticator |
+| `20260927440000_charges_one_plan_charge_per_month` | reversible | no row; the guarantee goes back to one plan charge per site per *start date*, so a second charge for the same month starting on another day is accepted again | two plan charges of one site share a start (the older key cannot be built) |
+| `20260927490000_notification_sink_and_sos_test_mode` | reversible | the table `notification_sink` (what would have been sent) | any SOS call or delivery is marked `test_mode`: without the column a test call reads as a real emergency and its deliveries reach real people |
 
 **How it is proven.** `tests/unit/migration-rollbacks.test.ts`: every migration
-from the cutoff has a down script (the release-gates round's other branches are
-listed in `AWAITING_DOWN_SCRIPT` in `scripts/db-rollback/rollback-check.mjs`
-until integration), the headers are complete, nothing sits under
+from the cutoff has a down script (a branch still being integrated is listed in
+`AWAITING_DOWN_SCRIPT` in `scripts/db-rollback/rollback-check.mjs`), the
+headers are complete, a forward-fix-only script only raises, nothing sits under
 `supabase/migrations`, the text fits WIN1255.
-`tests/integration/migration-rollbacks.test.ts`: on a fresh database the newest
-reversible migrations go down and up and the schema, the privileges and every
-row come back identical; on a Staging-like database the rows that are not
-demonstration data survive each down script unchanged and only the declared
-losses occur; where history points into the month, both down scripts refuse
-and nothing changes. The restore drill (`docs/OPERATIONS.md` section 2.5) runs
-the same down/up check on a restored copy of Staging every week.
+`tests/integration/migration-rollbacks.test.ts`: every run of reversible
+migrations between barriers goes down and up on a database built up to it, and
+the schema, the privileges and every row not declared lost come back
+identical; on the whole checkout the check stops at the newest barrier, and
+every forward-fix-only script refuses and changes nothing; on a Staging-like
+database the rows that are not demonstration data survive each down script
+unchanged, the CLI history comes back row for row, and each guard (history
+pointing into the month, a test SOS call, an unspent recovery code, two plan
+charges on one start) makes its script refuse with nothing changed. The restore
+drill (`docs/OPERATIONS.md` section 2.5) runs the same down/up check on a
+restored copy of Staging every week.
 
 **Running a down script on a hosted project.** Rarely, deliberately, in this
 order:
