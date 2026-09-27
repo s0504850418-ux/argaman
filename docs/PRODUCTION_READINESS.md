@@ -46,7 +46,28 @@ here rather than deleted, because what changed and when is the useful half:
 | Identity operations | Server-side Supabase Auth admin, behind a port, with no password in either direction | `packages/server-core/src/identity.ts`, four endpoints, the Supabase adapter |
 | SOS call-out pricing | The package sets the hourly rate — 400, 300 or 200 — and billing is proportional to the actual duration, with no rounding up and no minimum | `site_plans.sos_hourly_rate`, versioned with the rest of the package |
 
-**Still blocked by a business decision: none.**
+**Four more were decided the night of 2026-09-28 — the owner asleep, a
+conservative default taken and recorded, per the release-gates report's open
+questions 2, 3, 5 and 6 — and are now built too:**
+
+| Item | The decision | Where it lives now |
+|---|---|---|
+| A test SOS call and billing | A `test_mode` call never creates a charge — not from the billing run, not from management's decision on a call closed without a departure | `issueSosCharge` (`packages/server-core/src/billing-service.ts`), the one pricing path both call |
+| A payment larger than the customer owes | Conservative default: refused with `PAYMENT_EXCEEDS_BALANCE` (422), the same ceiling a credit note already has (`DECISIONS.md` §31) | `recordPaymentRoute` (`packages/server-core/src/routes/finance.ts`); existing payments and credits are append-only and untouched |
+| A role change | Ends every session at once, exactly like a disablement, rather than waiting for a token to expire | `updateEmployeeRoute` (`packages/server-core/src/routes/employees.ts`), `revokeAllSessions` |
+| `NOTIFICATION_DELIVERY_MODE=sink` reaching Production | Refused at start-up rather than silently stopping every WhatsApp, SMS, e-mail and push delivery | `assertLiveDeliveryInProduction` (`packages/server-core/src/notifications/sink.ts`), called from the Edge Function's start-up |
+
+**Still blocked by a business decision: none of the above.** One open
+**contradiction between two of the owner's own decisions**, found while
+implementing the third of the four above and left unresolved rather than
+guessed at: the night instruction's conservative default for "a quote marked
+regular" is `owner_admin` only, but `PERMISSION_MATRIX.md` line 38 already
+grants `office_staff` full access to "quotes (C, standard)" — the exact
+permission that lets office skip management's approval today. Implementing
+the conservative default would mean editing a frozen document from code,
+which is refused here the same way an editable balance formula was refused
+in the release-gates round; the night report gives the two lines and the
+choice.
 
 ## §3 Environment strategy — Blocked externally
 
@@ -115,7 +136,7 @@ earns the customer no compensation, only the flag that tells management
 | RLS per table per matrix | **Complete.** Proven against real PostgreSQL, generated from the matrix |
 | API authorization middleware | **Complete.** Independent second layer, generated tests |
 | Tenant isolation, cross-tenant negatives | **Complete.** Every resource, not only the obvious ones |
-| Disabled account rejected on next request | **Complete.** Since 2026-09-27 a disablement also ends every session the account holds |
+| Disabled account rejected on next request | **Complete.** Since 2026-09-27 a disablement also ends every session the account holds. Since 2026-09-28 a role change does too, immediately rather than from the token's next refresh (`tests/integration/session-revocation.test.ts`) |
 | "Logout all devices" | **Complete.** Since 2026-09-27 the API checks each token's session against `auth.sessions` on every request, so a signed-out device — every device, a password changed elsewhere, a disablement — is refused on its next request rather than at its token's expiry (`tests/integration/session-revocation.test.ts`) |
 | Shortened token lifetime, refresh rotation | **Configured and pinned locally** (`tests/unit/auth-session-config.test.ts`: 1800 s, rotation, 10 s reuse, no time-box). On Staging the owner set them by hand (STAGING_RUNBOOK.md step 3); the live values are not readable without the Management API |
 | Rate limiting | **Complete.** Per-actor, durable counters, on creation, approvals, finance, uploads, signed downloads, search, permission changes and the heavy jobs; a replay is never counted. Sign-in is Supabase Auth's throttle (Staging: refused at the 40th attempt from one address, 2026-09-27). There is no export endpoint |
