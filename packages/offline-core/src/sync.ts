@@ -14,6 +14,7 @@ import {
 import { OFFLINE_ROLLING_WINDOW_DAYS } from '@argaman/shared-types';
 
 import { isDue, nextAttemptAt } from './backoff.ts';
+import { fieldMergeBase } from './merge.ts';
 import type { LocalStore } from './store.ts';
 import type {
   PhotoReport,
@@ -207,7 +208,7 @@ export class SyncEngine {
       await this.store.updateChange(item.id, { status: 'syncing' });
 
       try {
-        const outcome = await this.send(item);
+        const outcome = await this.sendMergingFields(item);
 
         // §4.4. Later changes for this entity were made on top of this one, so
         // their base moves to the version this call produced. Without it every
@@ -296,6 +297,41 @@ export class SyncEngine {
       options,
     );
     return { version: response.data.version, replayed: response.meta.replayed === true };
+  }
+
+  /**
+   * §5's default: field-level merge where safe (`merge.ts`).
+   *
+   * A version conflict the merge rule says is safe — a checklist entry whose
+   * items nobody else touched — is sent once more against the version the
+   * server just reported, and the server merges it item by item. The new base
+   * is stored first, so a retry of that second send carries the same body
+   * under the same key. Anything else, including a second conflict, goes on to
+   * `handleFailure` and is surfaced. Logged either way (§5: "all conflicts are
+   * logged, not just resolved silently").
+   */
+  private async sendMergingFields(
+    item: QueuedChange,
+  ): Promise<{ version: number; replayed: boolean }> {
+    try {
+      return await this.send(item);
+    } catch (thrown: unknown) {
+      if (!(thrown instanceof ApiClientError) || thrown.code !== 'VERSION_CONFLICT') throw thrown;
+      const mergeBase = fieldMergeBase(item, thrown.current);
+      if (mergeBase === null) throw thrown;
+
+      this.options.log?.({
+        event: 'sync.merged',
+        client_change_id: item.clientChangeId,
+        entity: item.entity,
+        entity_id: item.entityId,
+        local_base_version: item.localBaseVersion,
+        server_version: mergeBase,
+      });
+      item.localBaseVersion = mergeBase;
+      await this.store.updateChange(item.id, { localBaseVersion: mergeBase });
+      return await this.send(item);
+    }
   }
 
   private async rebase(

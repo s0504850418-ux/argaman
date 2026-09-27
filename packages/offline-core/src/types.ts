@@ -44,6 +44,15 @@ export type QueuedOperation =
       /** Only the items touched since the last successful send. */
       results: Record<string, { result: ChecklistItemResult; note: string | null }>;
       completed: boolean;
+      /**
+       * What each touched item held on the device when the change was made —
+       * null for an item not yet checked. The evidence §5's field-level merge
+       * needs: on a version conflict, an item whose server value still equals
+       * this was touched by nobody else, and the change can go through on top
+       * of the other writer's. Absent on a change queued before it was kept,
+       * which is surfaced as a conflict rather than guessed at.
+       */
+      baseResults?: Record<string, { result: ChecklistItemResult; note: string | null } | null>;
     };
 
 export interface QueuedChange {

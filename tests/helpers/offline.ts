@@ -60,6 +60,8 @@ export interface OfflineHarness {
   setFault: (rule: FaultRule | null) => void;
   /** Every fault that fired, in order, with the request it hit. */
   faults: { method: string; path: string; fault: NetworkFault }[];
+  /** What the engine logged (§5: conflicts are logged, not only resolved). */
+  logs: Record<string, unknown>[];
   /** Replaces the signed-in identity, or removes it entirely. */
   setActor: (authUserId: string | null) => void;
   /** Requests that actually reached the router. */
@@ -160,6 +162,7 @@ export function createOfflineHarness(
   });
 
   const store = options.store ?? createMemoryStore();
+  const logs: Record<string, unknown>[] = [];
 
   const engine = new SyncEngine({
     store,
@@ -168,6 +171,7 @@ export function createOfflineHarness(
     newId: () => randomUUID(),
     // No jitter, so a delay can be asserted exactly.
     random: () => 0,
+    log: (entry) => logs.push(entry),
   });
 
   return {
@@ -182,6 +186,7 @@ export function createOfflineHarness(
       faultRule = rule;
     },
     faults,
+    logs,
     setActor: (value) => {
       actor = value;
     },
