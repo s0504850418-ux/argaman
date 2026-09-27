@@ -21,9 +21,21 @@ import { signIn } from './support/sign-in';
  * The mailbox is not a secret. It is set by `E2E_INVITE_MAILBOX` so the
  * repository names nobody's address; with the variable unset the spec skips
  * rather than inventing one.
+ *
+ * Fixed 2026-09-27 (evening, owner instruction): the customer-user invite
+ * used to pick "whichever customer sorts first" in the select, which broke
+ * every deploy from 2026-09-25 onward — a new customer, "א א משרדים בעמ",
+ * started sorting ahead of "מאפיית הבוקר", the customer the owner-mailbox
+ * test accounts (`+argaman-primary-account-owner`, `+argaman-site-employee`)
+ * actually belong to, so the invite answered `CONFLICT` ("already belongs to
+ * another customer") — correctly, just not what the spec meant to prove. The
+ * fix names the customer explicitly rather than trusting sort order.
  */
 
 const MAILBOX = process.env['E2E_INVITE_MAILBOX'] ?? '';
+
+/** The customer the owner-mailbox test accounts belong to (see above). */
+const TEST_CUSTOMER_NAME = 'מאפיית הבוקר';
 
 function plusAddress(tag: string): string {
   const [local, domain] = MAILBOX.split('@');
@@ -82,9 +94,11 @@ test.describe('invitations', () => {
       const form = inviteForm(page);
 
       const customer = form.getByLabel('לקוח');
-      // The first option is the placeholder.
-      const customerName = (await customer.locator('option').nth(1).textContent()) ?? '';
-      await customer.selectOption({ index: 1 });
+      // Named explicitly, not "whichever sorts first" (see the header comment):
+      // the owner-mailbox test accounts belong to one specific customer, and a
+      // site-employee invite below must tick that customer's own site.
+      const customerName = TEST_CUSTOMER_NAME;
+      await customer.selectOption({ label: customerName });
 
       await form.getByLabel('שם מלא').fill(`בדיקה ${entry.label}`);
       await form.getByLabel('דוא״ל').fill(plusAddress(entry.role.replace(/_/g, '-')));
