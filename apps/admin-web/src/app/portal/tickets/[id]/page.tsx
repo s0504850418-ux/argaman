@@ -27,6 +27,9 @@ import {
   StatusBadge,
   SubmitButton,
 } from '@/components/ui';
+import { SurchargesSection } from '@/components/surcharges-section';
+import { TicketCatalogSection } from '@/components/ticket-catalog-section';
+import { currentActor } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDateLong, formatInstant, formatTime, orDash } from '@/lib/format';
 import { runAction, textField, withDone, withError } from '@/lib/forms';
@@ -87,7 +90,7 @@ export default async function PortalTicketPage({
   const client = serverApiClient();
 
   try {
-    const ticket = await getTicket(client, id);
+    const [ticket, actor] = await Promise.all([getTicket(client, id), currentActor()]);
 
     // A ticket with no readable photos is not a broken ticket, so a failure
     // here leaves the rest of the page intact.
@@ -149,6 +152,22 @@ export default async function PortalTicketPage({
             </Card>
           </Section>
         )}
+
+        {/* The tier (an estimate) and the time the work actually took (§40). */}
+        <TicketCatalogSection
+          ticket={ticket}
+          back={`/portal/tickets/${ticket.id}`}
+          mayPlan={false}
+        />
+
+        {/* A surcharge waits for the account owner's approval before the work (§40). */}
+        <SurchargesSection
+          kind="ticket"
+          sourceId={ticket.id}
+          back={`/portal/tickets/${ticket.id}`}
+          actor={actor}
+          isOwnWork={false}
+        />
 
         {photos.length > 0 && (
           <Section title="תמונות מהעבודה">

@@ -42,6 +42,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
+import { SurchargesSection } from '@/components/surcharges-section';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
@@ -346,6 +347,14 @@ export default async function VisitPage({
             {mayRaiseOverage && <RaiseOverageForm kind="visit" sourceId={visit.id} />}
           </div>
         </Section>
+
+        <SurchargesSection
+          kind="visit"
+          sourceId={visit.id}
+          back={`/scheduling/${visit.id}`}
+          actor={actor}
+          isOwnWork
+        />
       </>
     );
   } catch (caught) {

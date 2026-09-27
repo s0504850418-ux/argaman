@@ -39,6 +39,8 @@ import {
   TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
+import { ContractTermsSection } from '@/components/contract-terms-section';
+import { QuotaSection } from '@/components/quota-section';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import {
@@ -200,6 +202,16 @@ export default async function SitePage({
         </Card>
 
         <PlanSection plan={plan} siteId={site.id} />
+
+        {/* The month's quota: the plan's hours less the actual time of completed visits (§40). */}
+        {hasRole(actor, ['owner_admin', 'office_staff']) && (
+          <QuotaSection siteId={site.id} showEntries={false} />
+        )}
+
+        {/* The site's contract terms: management only (§37). */}
+        {hasRole(actor, ['owner_admin']) && (
+          <ContractTermsSection siteId={site.id} back={`/customers/${site.id}`} />
+        )}
 
         <Section
           title="הערות פנימיות"

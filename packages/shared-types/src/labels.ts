@@ -245,3 +245,33 @@ export const DEVICE_PLATFORM_LABELS: Readonly<Record<DevicePlatform, string>> = 
   android: 'Android',
   web: 'דפדפן',
 };
+
+/**
+ * Where an emergency call stands with billing (DECISIONS.md §39), in the words
+ * the SOS screens use, on the web and the phone.
+ */
+export const SOS_BILLING_STATUS_LABELS: Readonly<Record<string, string>> = {
+  not_applicable: 'לא רלוונטי',
+  no_arrival: 'לא נרשמה הגעה — אינה מחויבת',
+  awaiting_management_decision: 'נסגרה בלי חתימת יציאה — ממתינה להחלטת הנהלה',
+  billable: 'תחויב בהרצת החיובים, מהגעה ליציאה',
+  charged: 'חויבה',
+  waived: 'ההנהלה החליטה שלא לחייב',
+};
+
+/** A catalog surcharge on a piece of work (DECISIONS.md §40). */
+export const SURCHARGE_STATUS_LABELS: Readonly<Record<string, string>> = {
+  pending_approval: 'ממתינה לאישור הלקוח',
+  approved: 'אושרה',
+  declined: 'נדחתה',
+  cancelled: 'בוטלה',
+};
+
+/** How the customer's decision on a surcharge reached Argaman. */
+export const SURCHARGE_CHANNEL_LABELS: Readonly<Record<string, string>> = {
+  in_app: 'באפליקציה',
+  phone: 'בטלפון',
+  whatsapp: 'בוואטסאפ',
+  email: 'בדוא"ל',
+  in_person: 'פנים אל פנים',
+};

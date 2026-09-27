@@ -180,6 +180,12 @@ export const sosArrivalCommitmentRoute: RouteDefinition<never, SosArrivalCommitm
     });
 
     const { window, commitment } = await sosCommitmentForSite(database, site.id, context.now);
+    // What the emergency may be, from the catalog: offered on the same screen, so
+    // the person opening a call can name it (optional). Part of opening a call,
+    // so it is authorized with it rather than under the catalog row.
+    const reasons = await database.query<{ id: string; name: string }>(
+      `select id, name from public.sos_trigger_reasons where is_active order by sort_order, name`,
+    );
 
     return {
       status: 200,
@@ -191,6 +197,7 @@ export const sosArrivalCommitmentRoute: RouteDefinition<never, SosArrivalCommitm
           arrival_target_at: toIsoString(commitment.arrivalTarget),
           opened_inside_window: commitment.openedInsideWindow,
           window: serialiseServiceWindow(window),
+          reasons,
         },
         meta,
       ),

@@ -31,6 +31,7 @@ import {
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
+import { QuotaSection } from '@/components/quota-section';
 import { serverApiClient } from '@/lib/api';
 import { formatAmount, formatDate, formatMoney, orDash } from '@/lib/format';
 import {
@@ -278,6 +279,9 @@ export default async function PlanPage({
             </Card>
           )}
         </Section>
+
+        {/* The month's balance: actual time of completed visits off the plan's hours (§40). */}
+        <QuotaSection siteId={siteId} />
 
         {mayChange && (
           <Section title="שינוי המסלול">

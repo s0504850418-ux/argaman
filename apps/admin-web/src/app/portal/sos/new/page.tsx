@@ -1,8 +1,7 @@
 import { redirect } from 'next/navigation';
 
-import { createSos, listSites } from '@argaman/api-client';
-import type { SiteSummary, SosSummary } from '@argaman/api-client';
-import { SOS_ARRIVAL_SLA_HOURS } from '@argaman/shared-types';
+import { createSos, getSosArrivalCommitment, listSites } from '@argaman/api-client';
+import type { SiteSummary, SosArrivalCommitment, SosSummary } from '@argaman/api-client';
 import { createSosSchema } from '@argaman/shared-validation';
 
 import {
@@ -13,10 +12,12 @@ import {
   HiddenField,
   Note,
   PageHeader,
+  RowLink,
   SelectField,
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
+import { SosCommitmentNotice } from '@/components/sos-commitment-notice';
 import { serverApiClient } from '@/lib/api';
 import { runAction, textField, withError } from '@/lib/forms';
 import { newChangeId } from '@/lib/portal';
@@ -32,9 +33,14 @@ export const dynamic = 'force-dynamic';
  * — and does not set the arrival time, because a three-hour commitment
  * measured from a moment the caller supplies is not a commitment.
  *
- * What it costs is not shown here: the hourly rate belongs to the site's
- * package, is billed in proportion to the time on site, and appears on the
- * charge (DECISIONS.md section 1).
+ * What it costs is not shown here: the rate belongs to the site's contract or
+ * package, is billed from arrival to departure, and appears on the charge
+ * (DECISIONS.md section 32).
+ *
+ * What it promises **is** shown, before sending (section 38): the date and hour
+ * the three hours start and end, computed by the server for that site now.
+ * With more than one site the branch is chosen first, then the commitment is
+ * shown with the form — the web has no client script to recompute it live.
  *
  * A site with no visit history is created rather than refused and waits for
  * the office to route it (DECISIONS.md section 3).
@@ -45,11 +51,14 @@ const NEW_SOS = '/portal/sos/new';
 async function raise(formData: FormData) {
   'use server';
 
+  const reason = textField(formData, 'sos_trigger_reason_id');
   const parsed = createSosSchema.safeParse({
     site_id: textField(formData, 'site_id'),
     description: textField(formData, 'description'),
+    sos_trigger_reason_id: reason === '' ? null : reason,
   });
-  if (!parsed.success) redirect(withError(NEW_SOS, 'VALIDATION_FAILED'));
+  const back = `${NEW_SOS}?site_id=${textField(formData, 'site_id')}`;
+  if (!parsed.success) redirect(withError(back, 'VALIDATION_FAILED'));
 
   const changeId = textField(formData, 'client_change_id');
   const created: { sos: SosSummary | null } = { sos: null };
@@ -60,6 +69,7 @@ async function raise(formData: FormData) {
       {
         site_id: parsed.data.site_id,
         description: parsed.data.description,
+        sos_trigger_reason_id: parsed.data.sos_trigger_reason_id ?? null,
         client_change_id: changeId === '' ? null : changeId,
       },
       // The same id as the idempotency key: a retry after a timeout must not
@@ -68,17 +78,17 @@ async function raise(formData: FormData) {
     );
   });
 
-  if (failure !== null) redirect(withError(NEW_SOS, failure));
-  if (created.sos === null) redirect(withError(NEW_SOS, 'INTERNAL_ERROR'));
+  if (failure !== null) redirect(withError(back, failure));
+  if (created.sos === null) redirect(withError(back, 'INTERNAL_ERROR'));
   redirect(`/portal/sos/${created.sos.id}`);
 }
 
 export default async function NewSosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; site_id?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, site_id: siteParam } = await searchParams;
 
   let sites: SiteSummary[];
   try {
@@ -104,6 +114,13 @@ export default async function NewSosPage({
   }
 
   const single = sites.length === 1 ? sites[0] : undefined;
+  const chosen = single ?? sites.find((site) => site.id === siteParam);
+
+  // The commitment for the chosen branch, now — before anything is sent.
+  let preview: SosArrivalCommitment | null = null;
+  if (chosen !== undefined) {
+    preview = await getSosArrivalCommitment(serverApiClient(), chosen.id).catch(() => null);
+  }
 
   return (
     <>
@@ -115,33 +132,57 @@ export default async function NewSosPage({
 
       <FormError code={error} />
 
-      <FormCard
-        title="מה קרה"
-        description={`לאחר הפתיחה נשלחת התראה לטכנאי האחראי ולהנהלה. היעד להגעה הוא ${String(SOS_ARRIVAL_SLA_HOURS)} שעות, ומצב הקריאה יופיע בעמוד הקריאה.`}
-        action={raise}
-      >
-        <HiddenField name="client_change_id" value={newChangeId()} />
-
-        {single === undefined ? (
+      {chosen === undefined ? (
+        <form
+          method="get"
+          action={NEW_SOS}
+          className="space-y-3 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+        >
+          <h2 className="text-sm font-semibold">באיזה סניף</h2>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            בחרו את הסניף, ונציג את יעד ההגעה לפני שליחת הקריאה.
+          </p>
           <SelectField
             name="site_id"
             label="באיזה סניף"
             required
             options={sites.map((site) => ({ value: site.id, label: site.name }))}
           />
-        ) : (
-          <>
-            <HiddenField name="site_id" value={single.id} />
-            <Note>
-              {single.name} — {single.address}
-            </Note>
-          </>
-        )}
+          <SubmitButton label="המשך" />
+        </form>
+      ) : (
+        <FormCard
+          title="מה קרה"
+          description="לאחר הפתיחה נשלחת התראה לטכנאי האחראי ולהנהלה, ומצב הקריאה יופיע בעמוד הקריאה."
+          action={raise}
+        >
+          {preview !== null && <SosCommitmentNotice preview={preview} />}
+          <HiddenField name="client_change_id" value={newChangeId()} />
+          <HiddenField name="site_id" value={chosen.id} />
+          <Note>
+            {chosen.name} — {chosen.address}
+          </Note>
+          {single === undefined && <RowLink href={NEW_SOS} label="סניף אחר" />}
 
-        <TextAreaField name="description" label="תיאור התקלה" required rows={4} />
+          {(preview?.reasons ?? []).length > 0 && (
+            <SelectField
+              name="sos_trigger_reason_id"
+              label="מה קרה בקצרה (לא חובה)"
+              options={[
+                { value: '', label: 'לא צוין' },
+                ...(preview?.reasons ?? []).map((reason) => ({
+                  value: reason.id,
+                  label: reason.name,
+                })),
+              ]}
+            />
+          )}
 
-        <SubmitButton label="פתיחת קריאת חירום" tone="danger" />
-      </FormCard>
+          <TextAreaField name="description" label="תיאור התקלה" required rows={4} />
+
+          <SubmitButton label="פתיחת קריאת חירום" tone="danger" />
+        </FormCard>
+      )}
     </>
   );
 }

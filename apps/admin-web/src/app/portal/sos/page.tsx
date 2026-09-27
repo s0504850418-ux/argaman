@@ -52,7 +52,7 @@ export default async function PortalSosPage() {
     <>
       <PageHeader
         title="קריאות חירום"
-        description={`קריאת חירום מיועדת לתקלה שאינה יכולה להמתין לביקור הבא. היעד להגעה הוא ${String(SOS_ARRIVAL_SLA_HOURS)} שעות ממועד הפתיחה.`}
+        description={`קריאת חירום מיועדת לתקלה שאינה יכולה להמתין לביקור הבא. היעד להגעה הוא ${String(SOS_ARRIVAL_SLA_HOURS)} שעות מתחילת ההתחייבות: מרגע הפתיחה בשעות השירות של הסניף, ומחוץ להן — מפתיחת חלון השירות הבא. היעד המדויק מוצג לפני שליחת הקריאה.`}
         actions={<LinkButton href="/portal/sos/new" label="פתיחת קריאת חירום" tone="danger" />}
       />
 

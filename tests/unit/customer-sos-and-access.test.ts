@@ -53,6 +53,8 @@ describe('the state of an emergency call', () => {
       'claimed',
       'en_route',
       'arrived',
+      // The departure is its own step: it is what the call is billed to (DECISIONS.md §39).
+      'departed',
       'resolved',
     ]);
     expect(steps.filter((step) => step.at !== null)).toHaveLength(1);

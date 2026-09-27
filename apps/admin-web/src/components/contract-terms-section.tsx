@@ -1,0 +1,168 @@
+import { getSiteContractTerms } from '@argaman/api-client';
+import type { ContractTerms } from '@argaman/api-client';
+import { describeServiceWindow } from '@argaman/client-core';
+
+import {
+  CheckboxField,
+  DataTable,
+  Field,
+  FieldGrid,
+  FormCard,
+  HiddenField,
+  Note,
+  Section,
+  SubmitButton,
+  TextAreaField,
+  TextField,
+} from '@/components/ui';
+import type { Column } from '@/components/ui';
+import { serverApiClient } from '@/lib/api';
+import { createContractTermsAction } from '@/lib/catalog-work-actions';
+import { formatDate, formatMoney, orDash } from '@/lib/format';
+
+/**
+ * A site's contract terms — management only (DECISIONS.md section 37).
+ *
+ * The weekly service window, night coverage and the agreed SOS rate. Each
+ * field may be empty, and empty means the price list or the default window,
+ * never zero. A new version closes the one in force; a version is never
+ * edited. An emergency call keeps the version it was opened under.
+ */
+
+const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'] as const;
+const FRIDAY = 5;
+const DEFAULT_WINDOW = [0, 1, 2, 3, 4].map(() => ({ open: '07:00', close: '21:00' }));
+
+function windowText(terms: Pick<ContractTerms, 'service_schedule' | 'night_coverage'>): string {
+  const schedule = terms.service_schedule ?? [...DEFAULT_WINDOW, null, null];
+  const text = describeServiceWindow({ schedule, night_coverage: terms.night_coverage });
+  return terms.service_schedule === null ? `${text} (ברירת המחדל)` : text;
+}
+
+export async function ContractTermsSection({ siteId, back }: { siteId: string; back: string }) {
+  const terms = await getSiteContractTerms(serverApiClient(), siteId).catch(() => null);
+  if (terms === null) return null;
+
+  const current = terms.current;
+  const schedule = current?.service_schedule ?? null;
+  const columns: readonly Column<ContractTerms>[] = [
+    {
+      header: 'בתוקף',
+      cell: (version) =>
+        `${formatDate(version.valid_from)} – ${version.valid_to === null ? 'היום' : formatDate(version.valid_to)}`,
+    },
+    { header: 'חלון שירות', cell: (version) => windowText(version) },
+    {
+      header: 'תעריף SOS מוסכם',
+      cell: (version) =>
+        version.agreed_sos_rate === null ? 'לפי המסלול' : formatMoney(version.agreed_sos_rate),
+    },
+    { header: 'נקבע על ידי', cell: (version) => orDash(version.created_by_name) },
+    { header: 'סיבת שינוי', cell: (version) => orDash(version.change_reason) },
+  ];
+
+  return (
+    <Section
+      title="תנאי חוזה"
+      description="חלון השירות של הסניף, כיסוי לילה ותעריף קריאת חירום מוסכם. שדה ריק = המחירון וברירת המחדל, לא אפס. להנהלה בלבד."
+    >
+      <FieldGrid>
+        <Field
+          label="חלון שירות"
+          value={
+            current === null
+              ? windowText({ service_schedule: null, night_coverage: false })
+              : windowText(current)
+          }
+        />
+        <Field
+          label="כיסוי לילה"
+          value={current?.night_coverage === true ? 'כן — כל שעות היממה בימי השירות' : 'לא'}
+        />
+        <Field
+          label="תעריף SOS"
+          value={
+            current?.agreed_sos_rate == null
+              ? 'לפי המסלול'
+              : `${formatMoney(current.agreed_sos_rate)} — מוסכם, גובר על המסלול`
+          }
+        />
+        <Field
+          label="בתוקף מאז"
+          value={current === null ? 'אין תנאי חוזה' : formatDate(current.valid_from)}
+        />
+      </FieldGrid>
+
+      {terms.versions.length > 0 && (
+        <div className="mt-3">
+          <DataTable
+            columns={columns}
+            rows={terms.versions}
+            rowKey={(version) => version.id}
+            empty="אין גרסאות."
+          />
+        </div>
+      )}
+
+      <div className="mt-3">
+        <FormCard
+          title="גרסה חדשה של תנאי החוזה"
+          description="הגרסה הנוכחית נסגרת ביום שהחדשה מתחילה. קריאות שכבר נפתחו נשארות בתנאים שבהם נפתחו."
+          action={createContractTermsAction}
+        >
+          <HiddenField name="back" value={back} />
+          <HiddenField name="site_id" value={siteId} />
+          <CheckboxField
+            name="default_schedule"
+            value="1"
+            defaultChecked={schedule === null}
+            label="חלון ברירת המחדל: ראשון עד חמישי, 07:00–21:00 (הימים שלמטה לא ייקראו)"
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            {DAYS.map((name, day) =>
+              day === FRIDAY ? (
+                <Note key={name}>שישי — סגור תמיד. ארגמן אינה עובדת ביום שישי.</Note>
+              ) : (
+                <div key={name} className="flex flex-wrap items-end gap-2">
+                  <CheckboxField
+                    name={`day_${String(day)}_open`}
+                    value="1"
+                    defaultChecked={schedule === null ? day <= 4 : (schedule[day] ?? null) !== null}
+                    label={name}
+                  />
+                  <TextField
+                    name={`day_${String(day)}_from`}
+                    label="משעה"
+                    defaultValue={schedule?.[day]?.open ?? '07:00'}
+                  />
+                  <TextField
+                    name={`day_${String(day)}_to`}
+                    label="עד שעה"
+                    defaultValue={schedule?.[day]?.close ?? '21:00'}
+                    hint="24:00 לסוף היום"
+                  />
+                </div>
+              ),
+            )}
+          </div>
+          <CheckboxField
+            name="night_coverage"
+            value="1"
+            defaultChecked={current?.night_coverage === true}
+            label="כיסוי לילה: ימי השירות מכוסים כל שעות היממה (קריאת לילה רגילה, התחייבות מרגע הפתיחה)"
+          />
+          <TextField
+            name="agreed_sos_rate"
+            label="תעריף קריאת חירום מוסכם (₪ לפני מע״מ)"
+            defaultValue={current?.agreed_sos_rate ?? ''}
+            hint="ריק = תעריף המסלול. התעריף הוא גם דמי הקריאה (כולל שעה ראשונה) וגם המחיר לכל שעה נוספת."
+          />
+          <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
+          <TextField name="change_reason" label="סיבת השינוי" />
+          <TextAreaField name="notes" label="הערות" rows={2} />
+          <SubmitButton label="שמירת גרסה חדשה" />
+        </FormCard>
+      </div>
+    </Section>
+  );
+}

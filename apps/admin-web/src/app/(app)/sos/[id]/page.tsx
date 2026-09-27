@@ -13,13 +13,14 @@ import {
 } from '@argaman/api-client';
 import type { SosEvent } from '@argaman/api-client';
 import { canRaiseOverage } from '@argaman/client-core';
-import { SOS_STATUSES, isSosClosed } from '@argaman/shared-types';
+import { SOS_BILLING_STATUS_LABELS, SOS_STATUSES, isSosClosed } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import {
   Badge,
   Card,
   DataTable,
+  DateTimeField,
   ErrorPanel,
   Field,
   FieldGrid,
@@ -36,10 +37,12 @@ import {
   TextAreaField,
 } from '@/components/ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
+import { SurchargesSection } from '@/components/surcharges-section';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatInstant, orDash } from '@/lib/format';
+import { decideSosBillingAction, markSosDepartedAction } from '@/lib/catalog-work-actions';
+import { formatInstant, formatMinutes, orDash } from '@/lib/format';
 import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
 import { SOS_STATUS_LABELS, labelFor } from '@/lib/labels';
 
@@ -72,6 +75,8 @@ const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
   assigned: 'שויך טכנאי',
   manual_handling_required: 'התזכורות הופסקו — דורשת טיפול ידני',
   closed_without_service: 'נסגרה מנהלית ללא ביצוע',
+  departed: 'הטכנאי יצא מהסניף',
+  billing_decided: 'החלטת הנהלה על החיוב',
 };
 
 function sosHref(id: string): string {
@@ -277,6 +282,15 @@ export default async function SosDetailPage({
           <FieldGrid>
             <Field label="נפתחה" value={formatInstant(call.requested_at)} />
             <Field
+              label="תחילת ההתחייבות"
+              value={
+                call.commitment_starts_at === undefined ||
+                call.commitment_starts_at === call.requested_at
+                  ? 'מרגע הפתיחה'
+                  : `${formatInstant(call.commitment_starts_at)} — נפתחה מחוץ לחלון השירות של הסניף`
+              }
+            />
+            <Field
               label="יעד הגעה"
               value={
                 <>
@@ -291,6 +305,34 @@ export default async function SosDetailPage({
               }
             />
             <Field label="הגעה בפועל" value={formatInstant(call.technician_arrived_at)} />
+            <Field
+              label="יציאה מהסניף"
+              value={
+                call.technician_departed_at == null
+                  ? '—'
+                  : `${formatInstant(call.technician_departed_at)}${
+                      call.departure_source === 'management'
+                        ? ` · נקבע בהחלטת הנהלה (${orDash(call.departure_recorded_by_name ?? null)})`
+                        : ''
+                    }`
+              }
+            />
+            {call.sos_trigger_reason_name != null && (
+              <Field label="סיבת הקריאה" value={call.sos_trigger_reason_name} />
+            )}
+            {call.billing_status !== undefined && call.billing_status !== 'not_applicable' && (
+              <Field
+                label="חיוב"
+                value={
+                  <Badge
+                    label={SOS_BILLING_STATUS_LABELS[call.billing_status] ?? call.billing_status}
+                    tone={
+                      call.billing_status === 'awaiting_management_decision' ? 'warning' : 'neutral'
+                    }
+                  />
+                }
+              />
+            )}
             <Field label="נלקחה" value={formatInstant(call.claimed_at)} />
             <Field label="יציאה לדרך" value={formatInstant(call.en_route_at)} />
             <Field label="הוסלמה" value={formatInstant(call.escalated_at)} />
@@ -339,6 +381,53 @@ export default async function SosDetailPage({
             <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
               קריאה שנסגרה מנהלית לא טופלה בשטח: אין לה חיוב, ואין בה זמן עבודה או הגעה.
             </p>
+          </Card>
+        )}
+
+        {call.billing_status === 'awaiting_management_decision' && (
+          <Card>
+            <p className="text-sm">
+              <Badge label="ממתינה להחלטת הנהלה" tone="warning" /> הקריאה נסגרה בלי חתימת יציאה,
+              ולכן אינה מחויבת לבד. הזמנים שנרשמו: הגעה ב־
+              {formatInstant(call.technician_arrived_at)}, סגירה ב־{formatInstant(call.resolved_at)}
+              {call.technician_arrived_at !== null && call.resolved_at !== null
+                ? ` — ${formatMinutes(
+                    Math.round(
+                      (new Date(call.resolved_at).getTime() -
+                        new Date(call.technician_arrived_at).getTime()) /
+                        60_000,
+                    ),
+                  )} בין ההגעה לסגירה`
+                : ''}
+              . שעת הסגירה היא פעולה מנהלית ואינה נחשבת זמן עבודה.
+            </p>
+            {hasRole(actor, ['owner_admin']) && (
+              <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                <FormCard
+                  title="חיוב עד מועד יציאה"
+                  description="המועד שממנו מחושב החיוב: בין ההגעה לסגירה, שעון ישראל. החיוב מופק מיד, בתעריף של הקריאה."
+                  action={decideSosBillingAction}
+                >
+                  <HiddenField name="back" value={sosHref(call.id)} />
+                  <HiddenField name="sos_id" value={call.id} />
+                  <HiddenField name="decision" value="bill" />
+                  <DateTimeField name="departed_at_local" label="מועד היציאה" hint="שעון ישראל" />
+                  <TextAreaField name="reason" label="על מה ההחלטה מבוססת" required rows={2} />
+                  <SubmitButton label="חיוב עד המועד הזה" />
+                </FormCard>
+                <FormCard
+                  title="ללא חיוב"
+                  description="הקריאה לא תחויב. הסיבה נרשמת ביומן הקריאה ובמעקב השינויים."
+                  action={decideSosBillingAction}
+                >
+                  <HiddenField name="back" value={sosHref(call.id)} />
+                  <HiddenField name="sos_id" value={call.id} />
+                  <HiddenField name="decision" value="waive" />
+                  <TextAreaField name="reason" label="הסיבה" required rows={2} />
+                  <SubmitButton label="החלטה: ללא חיוב" tone="danger" />
+                </FormCard>
+              </div>
+            )}
           </Card>
         )}
 
@@ -413,6 +502,20 @@ export default async function SosDetailPage({
               <SubmitButton label="הגעתי לסניף" />
             </FormCard>
 
+            {call.technician_arrived_at !== null &&
+              call.technician_departed_at == null &&
+              !isSosClosed(call.status) && (
+                <FormCard
+                  title="רישום יציאה"
+                  description="שעת היציאה נרשמת ברגע הלחיצה. החיוב נמדד מההגעה עד היציאה; סגירת הקריאה אינה מחייבת."
+                  action={markSosDepartedAction}
+                >
+                  <HiddenField name="back" value={sosHref(call.id)} />
+                  <HiddenField name="sos_id" value={call.id} />
+                  <SubmitButton label="יצאתי מהסניף" />
+                </FormCard>
+              )}
+
             <FormCard title="הסלמה" description="העברת הקריאה לטכנאי בכיר." action={escalate}>
               <HiddenField name="sos_id" value={call.id} />
               <TextAreaField name="reason" label="סיבת ההסלמה" rows={2} />
@@ -445,6 +548,21 @@ export default async function SosDetailPage({
             {mayRaiseOverage && <RaiseOverageForm kind="sos_request" sourceId={call.id} />}
           </div>
         </Section>
+
+        <SurchargesSection
+          kind="sos"
+          sourceId={call.id}
+          back={sosHref(call.id)}
+          actor={actor}
+          isOwnWork={
+            actor !== null &&
+            [
+              call.assigned_employee_id,
+              call.claimed_by_employee_id,
+              call.escalated_to_employee_id,
+            ].includes(actor.id)
+          }
+        />
       </>
     );
   } catch (caught) {

@@ -37,7 +37,9 @@ import {
 } from '@/components/ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
 import type { Column } from '@/components/ui';
-import { currentActor } from '@/lib/actor';
+import { SurchargesSection } from '@/components/surcharges-section';
+import { TicketCatalogSection } from '@/components/ticket-catalog-section';
+import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDateLong, formatInstant, formatMinutes, formatTime, orDash } from '@/lib/format';
 import {
@@ -225,6 +227,15 @@ export default async function TicketPage({
           )}
         </Card>
 
+        <TicketCatalogSection
+          ticket={ticket}
+          back={`/tickets/${ticket.id}`}
+          mayPlan={
+            hasRole(actor, ['owner_admin', 'office_staff']) ||
+            hasRole(actor, ['technician', 'senior_technician'])
+          }
+        />
+
         <Section title="קבצים מצורפים">
           <Attachments attachments={attachments} />
         </Section>
@@ -305,6 +316,14 @@ export default async function TicketPage({
             {mayRaiseOverage && <RaiseOverageForm kind="ticket" sourceId={ticket.id} />}
           </div>
         </Section>
+
+        <SurchargesSection
+          kind="ticket"
+          sourceId={ticket.id}
+          back={`/tickets/${ticket.id}`}
+          actor={actor}
+          isOwnWork
+        />
       </>
     );
   } catch (caught) {

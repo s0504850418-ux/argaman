@@ -42,8 +42,15 @@ import {
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDateLong, formatInstant, formatMoney, formatMonth, formatTime } from '@/lib/format';
-import { SOS_STATUS_LABELS, VISIT_STATUS_LABELS } from '@/lib/labels';
+import {
+  formatDateLong,
+  formatInstant,
+  formatMinutes,
+  formatMoney,
+  formatMonth,
+  formatTime,
+} from '@/lib/format';
+import { SOS_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@/lib/labels';
 import { landingPathFor } from '@/lib/navigation';
 import { softRead } from '@/lib/soft-read';
 
@@ -120,6 +127,38 @@ function financeHref(month: { from: string; to: string }, anchor?: string): stri
   const base = `/finance?from=${month.from}&to=${month.to}`;
   return anchor === undefined ? base : `${base}#${anchor}`;
 }
+
+type LongOpenCall = NonNullable<BusinessSummary['sos_open']['long_open']>[number];
+type TierGapTicket = NonNullable<BusinessSummary['tickets_tier_gap']>[number];
+
+const LONG_OPEN_COLUMNS: readonly Column<LongOpenCall>[] = [
+  { header: 'סניף', cell: (call) => <RowLink href={`/sos/${call.id}`} label={call.site_name} /> },
+  { header: 'ההתחייבות התחילה', cell: (call) => formatInstant(call.commitment_starts_at) },
+  {
+    header: 'הגעה',
+    cell: (call) =>
+      call.technician_arrived_at === null ? (
+        <Badge label="טרם נרשמה הגעה" tone="danger" />
+      ) : (
+        formatInstant(call.technician_arrived_at)
+      ),
+  },
+  {
+    header: 'סטטוס',
+    cell: (call) => labelFor(SOS_STATUS_LABELS, call.status),
+  },
+];
+
+const TIER_GAP_COLUMNS: readonly Column<TierGapTicket>[] = [
+  {
+    header: 'קריאה',
+    cell: (ticket) => <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />,
+  },
+  { header: 'סניף', cell: (ticket) => ticket.site_name },
+  { header: 'דרג', cell: (ticket) => ticket.tier_code },
+  { header: 'הערכה', cell: (ticket) => formatMinutes(ticket.estimate_minutes) },
+  { header: 'בפועל', cell: (ticket) => formatMinutes(ticket.actual_minutes) },
+];
 
 async function OwnerHome() {
   const client = serverApiClient();
@@ -208,6 +247,22 @@ async function OwnerHome() {
     <>
       {heading}
 
+      {/* Open six hours past the commitment start: on the list the same day,
+          while still open — a forgotten closing is the usual cause (§39). */}
+      {summary !== null && (summary.sos_open.long_open ?? []).length > 0 && (
+        <Section
+          title={`קריאות חירום פתוחות מעל ${String(summary.sos_open.long_open_hours ?? 6)} שעות`}
+          description="עדיין פתוחות, שש שעות ומעלה מתחילת ההתחייבות. לבדוק עכשיו — לפני שהן נסגרות ומגיעות לחיוב."
+        >
+          <DataTable
+            columns={LONG_OPEN_COLUMNS}
+            rows={summary.sos_open.long_open ?? []}
+            rowKey={(call) => call.id}
+            empty="אין."
+          />
+        </Section>
+      )}
+
       {summary !== null ? (
         <BusinessRow summary={summary} finance={finance} />
       ) : (
@@ -236,9 +291,28 @@ async function OwnerHome() {
         </Section>
       )}
 
-      {(overagesRead.value !== null || quotesRead.value !== null) && (
+      {(overagesRead.value !== null || quotesRead.value !== null || summary !== null) && (
         <Section title="ממתין להחלטה">
           <CardGrid>
+            {summary !== null && (
+              <Stat
+                label="קריאות חירום בלי חתימת יציאה"
+                value={String(summary.sos_open.awaiting_billing_decision ?? 0)}
+                hint="נסגרו בלי יציאה — לא יחויבו עד שתקבעו מועד יציאה או תוותרו"
+                href="/sos?decision=1"
+                {...((summary.sos_open.awaiting_billing_decision ?? 0) > 0
+                  ? { tone: 'danger' as const }
+                  : {})}
+              />
+            )}
+            {summary !== null && (
+              <Stat
+                label="פער מעל 50% מהדרג"
+                value={String((summary.tickets_tier_gap ?? []).length)}
+                hint="קריאות שנסגרו החודש, שהזמן בפועל רחוק מהערכת הדרג"
+                href="/tickets"
+              />
+            )}
             {overagesRead.value !== null && (
               <Stat
                 label="חריגות זמן ממתינות"
@@ -256,6 +330,20 @@ async function OwnerHome() {
               />
             )}
           </CardGrid>
+        </Section>
+      )}
+
+      {summary !== null && (summary.tickets_tier_gap ?? []).length > 0 && (
+        <Section
+          title="פער בין הדרג לזמן בפועל"
+          description="הדרג הוא הערכה. פער של יותר מחצי השעה מסומן כאן לבדיקה: ההערכה או העבודה."
+        >
+          <DataTable
+            columns={TIER_GAP_COLUMNS}
+            rows={summary.tickets_tier_gap ?? []}
+            rowKey={(ticket) => ticket.id}
+            empty="אין."
+          />
         </Section>
       )}
 

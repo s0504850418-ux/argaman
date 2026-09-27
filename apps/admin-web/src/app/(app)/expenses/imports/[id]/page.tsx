@@ -16,6 +16,7 @@ import {
   ErrorPanel,
   Field,
   FieldGrid,
+  CheckboxField,
   FormCard,
   FormError,
   FormSuccess,
@@ -108,6 +109,8 @@ async function confirm(formData: FormData) {
   const failure = await runAction(async () => {
     const result = await confirmImportBatch(serverApiClient(), id, {
       expected_row_count: Number(expected),
+      // Sent only when the person ticked it after reading the warning (§40).
+      confirm_duplicate: formData.get('confirm_duplicate') === '1',
     });
     imported = result.rows_imported;
     total = result.total_amount;
@@ -252,6 +255,18 @@ export default async function ImportBatchPage({
                   ? 'יש לבדוק את הקובץ תחילה.'
                   : `אישור ייבוא של ${String(batch.row_count)} שורות.`}
               </p>
+              {(batch.duplicate_warning ?? null) !== null && (
+                <>
+                  <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                    {batch.duplicate_warning} אם תמשיכו, ההוצאות ייכתבו פעם נוספת, וההחלטה נרשמת.
+                  </p>
+                  <CheckboxField
+                    name="confirm_duplicate"
+                    value="1"
+                    label="קראתי, ואני מייבא את הקובץ הזה שוב"
+                  />
+                </>
+              )}
               <SubmitButton label="אישור וייבוא" />
             </FormCard>
           </div>

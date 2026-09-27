@@ -49,6 +49,13 @@ export default async function PortalSosDetailPage({ params }: { params: Promise<
         <Card>
           <FieldGrid>
             <Field label="נפתחה" value={formatInstant(sos.requested_at)} />
+            {sos.commitment_starts_at !== undefined &&
+              sos.commitment_starts_at !== sos.requested_at && (
+                <Field
+                  label="תחילת ההתחייבות"
+                  value={`${formatInstant(sos.commitment_starts_at)} — פתיחת חלון השירות של הסניף`}
+                />
+              )}
             <Field label="יעד הגעה" value={formatInstant(sos.arrival_target_at)} />
           </FieldGrid>
         </Card>

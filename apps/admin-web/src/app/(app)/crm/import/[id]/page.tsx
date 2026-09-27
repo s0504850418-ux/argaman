@@ -12,6 +12,7 @@ import {
   ErrorPanel,
   Field,
   FieldGrid,
+  CheckboxField,
   FormCard,
   FormError,
   FormSuccess,
@@ -52,7 +53,11 @@ async function confirm(formData: FormData) {
   const expected = Number(textField(formData, 'expected_lead_rows'));
 
   const failure = await runAction(async () => {
-    await confirmLeadImport(serverApiClient(), id, { expected_lead_rows: expected });
+    await confirmLeadImport(serverApiClient(), id, {
+      expected_lead_rows: expected,
+      // Sent only when the person ticked it after reading the warning (§40).
+      confirm_duplicate: formData.get('confirm_duplicate') === '1',
+    });
   });
 
   revalidatePath(runHref(id));
@@ -210,6 +215,19 @@ export default async function LeadImportRunPage({
             >
               <HiddenField name="run_id" value={run.id} />
               <HiddenField name="expected_lead_rows" value={String(summary.leads.total)} />
+              {(run.duplicate_warning ?? null) !== null && (
+                <>
+                  <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                    {run.duplicate_warning} אפשר להמשיך — לידים שכבר יובאו לא ייווצרו שוב — אבל
+                    ההחלטה נרשמת.
+                  </p>
+                  <CheckboxField
+                    name="confirm_duplicate"
+                    value="1"
+                    label="קראתי, ואני מייבא את הקבצים האלה שוב"
+                  />
+                </>
+              )}
               <SubmitButton label="ייבוא" />
             </FormCard>
           ) : run.status === 'imported' ? (

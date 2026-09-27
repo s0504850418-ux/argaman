@@ -1,8 +1,19 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { createSos, listEmployees, listSites, listSos } from '@argaman/api-client';
-import type { EmployeeSummary, SiteSummary, SosSummary } from '@argaman/api-client';
+import {
+  createSos,
+  getSosArrivalCommitment,
+  listEmployees,
+  listSites,
+  listSos,
+} from '@argaman/api-client';
+import type {
+  EmployeeSummary,
+  SiteSummary,
+  SosArrivalCommitment,
+  SosSummary,
+} from '@argaman/api-client';
 import { SOS_STATUSES, isSosClosed } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
@@ -15,6 +26,7 @@ import {
   FormCard,
   FormError,
   FormSuccess,
+  HiddenField,
   LinkButton,
   PageHeader,
   RowLink,
@@ -25,6 +37,7 @@ import {
   TextAreaField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
+import { SosCommitmentNotice } from '@/components/sos-commitment-notice';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
@@ -57,10 +70,12 @@ function sosHref(params: {
   status?: SosStatus | undefined;
   openOnly?: boolean;
   unassigned?: boolean;
+  awaitingDecision?: boolean;
 }): string {
   const query = new URLSearchParams();
   if (params.status !== undefined) query.set('status', params.status);
   if (params.unassigned === true) query.set('unassigned', '1');
+  if (params.awaitingDecision === true) query.set('decision', '1');
   // `open_only` is sent only when it is true: the server coerces the value and
   // any non-empty string, `false` included, coerces to true.
   if (params.openOnly === true) query.set('open', '1');
@@ -75,6 +90,7 @@ async function open(formData: FormData) {
     await createSos(serverApiClient(), {
       site_id: textField(formData, 'site_id'),
       description: textField(formData, 'description'),
+      sos_trigger_reason_id: optionalTextField(formData, 'sos_trigger_reason_id'),
       // Left empty, the server routes the call to the site's regular
       // technician, derived from who has been there before.
       assigned_employee_id: optionalTextField(formData, 'assigned_employee_id'),
@@ -84,7 +100,9 @@ async function open(formData: FormData) {
   revalidatePath('/sos');
 
   // A refusal reopens the form, so the reason is read beside it.
-  if (failure !== null) redirect(withError('/sos?new=1', failure));
+  if (failure !== null) {
+    redirect(withError(`/sos?new=1&site_id=${textField(formData, 'site_id')}`, failure));
+  }
   redirect(withDone('/sos'));
 }
 
@@ -95,6 +113,8 @@ export default async function SosPage({
     status?: string;
     open?: string;
     unassigned?: string;
+    decision?: string;
+    site_id?: string;
     error?: string;
     done?: string;
     new?: string;
@@ -105,6 +125,10 @@ export default async function SosPage({
   const status = isSosStatus(params.status) ? params.status : undefined;
   const openOnly = params.open === '1';
   const unassignedOnly = params.unassigned === '1';
+  // Closed with an arrival and no departure: management decides (DECISIONS.md §39).
+  const awaitingDecision = params.decision === '1';
+  const chosenSite =
+    adding && params.site_id !== undefined && params.site_id !== '' ? params.site_id : null;
   const client = serverApiClient();
   const actor = await currentActor();
   // sos_requests/create_on_behalf: management and the office. A technician
@@ -114,23 +138,31 @@ export default async function SosPage({
   let calls: SosSummary[];
   let sites: SiteSummary[] = [];
   let technicians: EmployeeSummary[] = [];
+  let preview: SosArrivalCommitment | null = null;
 
   try {
-    const [page, sitePage, technicianList] = await Promise.all([
+    const [page, sitePage, technicianList, commitment] = await Promise.all([
       listSos(client, {
         status,
         open_only: openOnly ? true : undefined,
         unassigned: unassignedOnly ? true : undefined,
+        awaiting_billing_decision: awaitingDecision ? true : undefined,
         limit: PAGE_SIZE,
       }),
       mayOpen ? listSites(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
       mayOpen
         ? listEmployees(client, { role: 'technician' }).catch(() => null)
         : Promise.resolve(null),
+      // What the customer is promised, computed now for the chosen site —
+      // shown before the call is sent (DECISIONS.md §38).
+      mayOpen && chosenSite !== null
+        ? getSosArrivalCommitment(client, chosenSite).catch(() => null)
+        : Promise.resolve(null),
     ]);
     calls = page.items;
     sites = sitePage?.items ?? [];
     technicians = technicianList ?? [];
+    preview = commitment;
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
@@ -189,7 +221,7 @@ export default async function SosPage({
     {
       href: sosHref({}),
       label: 'הכול',
-      active: status === undefined && !openOnly && !unassignedOnly,
+      active: status === undefined && !openOnly && !unassignedOnly && !awaitingDecision,
     },
     { href: sosHref({ openOnly: true }), label: 'פתוחות', active: openOnly },
     {
@@ -198,6 +230,13 @@ export default async function SosPage({
       href: sosHref({ unassigned: true }),
       label: 'ממתינות לשיוך',
       active: unassignedOnly,
+    },
+    {
+      // Closed without a departure signature: not billed until management
+      // records the departure that is billed, or waives it.
+      href: sosHref({ awaitingDecision: true }),
+      label: 'ממתינות להחלטת הנהלה',
+      active: awaitingDecision,
     },
     ...SOS_STATUSES.map((value) => ({
       href: sosHref({ status: value }),
@@ -210,7 +249,7 @@ export default async function SosPage({
     <>
       <PageHeader
         title="קריאות חירום"
-        description="יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה שחלף יעד ההגעה שלה מסומנת באדום. קריאה מסניף שעדיין לא היה בו ביקור נפתחת בלי טכנאי — פתחו אותה ושייכו מי יוצא."
+        description="יעד ההגעה הוא שלוש שעות מתחילת ההתחייבות: מרגע הפתיחה בשעות השירות של הסניף, ומחוץ להן — מפתיחת חלון השירות הבא. קריאה שחלף יעד ההגעה שלה מסומנת באדום. קריאה מסניף שעדיין לא היה בו ביקור נפתחת בלי טכנאי — פתחו אותה ושייכו מי יוצא."
         {...(mayOpen && !adding
           ? {
               actions: <LinkButton href="/sos?new=1" label="פתיחת קריאת חירום" tone="danger" />,
@@ -224,38 +263,67 @@ export default async function SosPage({
       {/* Opened from the button at the top (owner instruction, part F). */}
       {mayOpen && adding && (
         <Section title="פתיחת קריאת חירום">
-          <FormCard
-            title="קריאה חדשה"
-            description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של הסניף. בסניף שטרם היה בו ביקור אין טכנאי קבוע להסיק ממנו — הקריאה תיפתח כרגיל, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני ברשימה 'ממתינות לשיוך'."
-            action={open}
-          >
-            <SelectField
-              name="site_id"
-              label="סניף"
-              required
-              options={[
-                { value: '', label: 'בחרו סניף' },
-                ...sites.map((site) => ({
-                  value: site.id,
-                  label: `${site.customer_name} · ${site.name}`,
-                })),
-              ]}
-            />
-            <TextAreaField name="description" label="תיאור התקלה" required rows={3} />
-            <SelectField
-              name="assigned_employee_id"
-              label="טכנאי"
-              options={[
-                { value: '', label: 'הטכנאי הקבוע של הסניף' },
-                ...technicians.map((technician) => ({
-                  value: technician.id,
-                  label: technician.full_name,
-                })),
-              ]}
-            />
-            <SubmitButton label="פתיחת קריאת חירום" tone="danger" />
-          </FormCard>
-          <CancelLink href="/sos" />
+          {chosenSite === null ? (
+            <form className="flex flex-wrap items-end gap-3" method="get" action="/sos">
+              <input type="hidden" name="new" value="1" />
+              <div className="min-w-72">
+                <SelectField
+                  name="site_id"
+                  label="סניף"
+                  required
+                  options={[
+                    { value: '', label: 'בחרו סניף' },
+                    ...sites.map((site) => ({
+                      value: site.id,
+                      label: `${site.customer_name} · ${site.name}`,
+                    })),
+                  ]}
+                />
+              </div>
+              <SubmitButton label="המשך — הצגת יעד ההגעה" />
+            </form>
+          ) : (
+            <FormCard
+              title={`קריאה חדשה · ${
+                sites.find((site) => site.id === chosenSite)?.name ?? 'הסניף שנבחר'
+              }`}
+              description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של הסניף. בסניף שטרם היה בו ביקור אין טכנאי קבוע להסיק ממנו — הקריאה תיפתח כרגיל, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני ברשימה 'ממתינות לשיוך'."
+              action={open}
+            >
+              {preview !== null && <SosCommitmentNotice preview={preview} />}
+              <HiddenField name="site_id" value={chosenSite} />
+              {(preview?.reasons ?? []).length > 0 && (
+                <SelectField
+                  name="sos_trigger_reason_id"
+                  label="סיבת הקריאה (לא חובה)"
+                  options={[
+                    { value: '', label: 'לא צוינה' },
+                    ...(preview?.reasons ?? []).map((reason) => ({
+                      value: reason.id,
+                      label: reason.name,
+                    })),
+                  ]}
+                />
+              )}
+              <TextAreaField name="description" label="תיאור התקלה" required rows={3} />
+              <SelectField
+                name="assigned_employee_id"
+                label="טכנאי"
+                options={[
+                  { value: '', label: 'הטכנאי הקבוע של הסניף' },
+                  ...technicians.map((technician) => ({
+                    value: technician.id,
+                    label: technician.full_name,
+                  })),
+                ]}
+              />
+              <SubmitButton label="פתיחת קריאת חירום" tone="danger" />
+            </FormCard>
+          )}
+          <div className="mt-2 flex gap-3">
+            {chosenSite !== null && <RowLink href="/sos?new=1" label="החלפת סניף" />}
+            <CancelLink href="/sos" />
+          </div>
         </Section>
       )}
 

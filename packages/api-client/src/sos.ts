@@ -320,6 +320,8 @@ export interface SosArrivalCommitment {
   /** False when the call would wait for the site's window to open. */
   opened_inside_window: boolean;
   window: { source: 'default' | 'contract'; night_coverage: boolean; schedule: ServiceSchedule };
+  /** The catalog's emergency reasons, to name the call by (optional). */
+  reasons?: { id: string; name: string }[];
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   Section,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
+import { QuotaSection } from '@/components/quota-section';
 import { serverApiClient } from '@/lib/api';
 import { formatDate, formatMinutes, formatMoney, formatTime, orDash } from '@/lib/format';
 import { currentCustomer } from '@/lib/portal';
@@ -112,6 +113,9 @@ export default async function PortalPlanPage({ params }: { params: Promise<{ sit
             </Card>
           )}
         </Section>
+
+        {/* What is left of this month's hours: the actual time of completed visits (§40). */}
+        <QuotaSection siteId={siteId} />
 
         <Section title="מועדי הביקורים הקבועים">
           <DataTable

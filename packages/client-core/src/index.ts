@@ -18,5 +18,6 @@ export * from './overages.ts';
 export * from './plan.ts';
 export * from './service-areas.ts';
 export * from './site-access.ts';
+export * from './sos-commitment.ts';
 export * from './sos-field.ts';
 export * from './sos-timeline.ts';

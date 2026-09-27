@@ -29,6 +29,8 @@ export function sosTimeline(sos: SosSummary): TimelineStep[] {
     { key: 'en_route', label: 'הטכנאי בדרך', at: sos.en_route_at },
     { key: 'escalated', label: 'הקריאה הועברה לטכנאי בכיר', at: sos.escalated_at },
     { key: 'arrived', label: 'הטכנאי הגיע', at: sos.technician_arrived_at },
+    // The departure is what the call is billed to (DECISIONS.md section 39).
+    { key: 'departed', label: 'הטכנאי יצא מהסניף', at: sos.technician_departed_at ?? null },
     sos.status === 'closed_without_service'
       ? {
           // Not "handled": nobody did the work (DECISIONS.md section 33).
