@@ -6,6 +6,7 @@ import {
   JOB_NAMES,
   Router,
   allRoutes,
+  assertLiveDeliveryInProduction,
   assuranceFromAccessToken,
   bearerTokenOf,
   corsHeadersFor,
@@ -406,6 +407,10 @@ if (!DELIVERY_MODE.recognised) {
     }),
   );
 }
+// Refuses to boot rather than boot silent (night round 2026-09-28): sink is
+// for Staging and QA, and the switch is a hand-set secret with no other
+// guard against reaching Production by mistake.
+assertLiveDeliveryInProduction({ environment: ENVIRONMENT, mode: DELIVERY_MODE.mode });
 
 const notificationAdapters: NotificationAdapters =
   DELIVERY_MODE.mode === 'sink'

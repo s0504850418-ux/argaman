@@ -44,7 +44,13 @@ the function connects directly, as before.
 external messages go. `sink` records every WhatsApp, SMS, e-mail and push
 delivery in `notification_sink` and sends none — the push adapter is not even
 constructed; in-app is unchanged. Unset or `live` sends as before; any other
-value fails closed to `sink`. Recommended on Staging, never on Production. It
+value fails closed to `sink`. Recommended on Staging, never on Production — and since 2026-09-28,
+Production actively refuses it: the function fails at start-up rather than
+booting silent if `ARGAMAN_ENV=production` and the mode resolves to `sink`
+(`assertLiveDeliveryInProduction`), so a value copied from the Staging
+runbook onto the Production project by mistake is caught before the deploy
+finishes rather than discovered by the first customer nobody told a
+technician was coming. It
 is set by hand as an Edge Function secret (`STAGING_RUNBOOK.md` step 5c); the
 dispatch run records the mode it obeyed in `job_runs.detail->>'mode'`, and
 `/ready` reports it as `notification_delivery_mode`. Separately, a test SOS

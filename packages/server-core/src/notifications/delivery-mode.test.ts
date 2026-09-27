@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { notificationSinkAdapter, parseNotificationDeliveryMode } from './sink.ts';
+import {
+  assertLiveDeliveryInProduction,
+  notificationSinkAdapter,
+  parseNotificationDeliveryMode,
+} from './sink.ts';
 import type { OutboundNotification } from '../notification-service.ts';
 
 /**
@@ -26,6 +30,23 @@ describe('parseNotificationDeliveryMode', () => {
   it('fails closed to the sink on anything else, and says it did not recognise it', () => {
     for (const raw of ['Sink', 'SINK', 'snik', 'off', 'true', 'LIVE', 'production']) {
       expect(parseNotificationDeliveryMode(raw)).toEqual({ mode: 'sink', recognised: false });
+    }
+  });
+});
+
+describe('assertLiveDeliveryInProduction', () => {
+  it('refuses a production environment whose mode resolved to sink', () => {
+    expect(() =>
+      assertLiveDeliveryInProduction({ environment: 'production', mode: 'sink' }),
+    ).toThrow(/NOTIFICATION_DELIVERY_MODE=sink is refused in production/);
+  });
+
+  it('allows production when live, and allows sink everywhere but production', () => {
+    expect(() =>
+      assertLiveDeliveryInProduction({ environment: 'production', mode: 'live' }),
+    ).not.toThrow();
+    for (const environment of ['staging', 'development', null, undefined, 'unknown']) {
+      expect(() => assertLiveDeliveryInProduction({ environment, mode: 'sink' })).not.toThrow();
     }
   });
 });

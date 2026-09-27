@@ -40,6 +40,31 @@ export function parseNotificationDeliveryMode(raw: string | null | undefined): {
 }
 
 /**
+ * Refuses to start rather than start silent.
+ *
+ * `NOTIFICATION_DELIVERY_MODE` is a hand-set Edge Function secret
+ * (`docs/OPERATIONS.md` §1) with no other guard, so nothing stops the value
+ * recommended for Staging from being copied onto the Production project by
+ * mistake. There, sink would not fail loudly — every WhatsApp, SMS, e-mail
+ * and push delivery would simply stop reaching customers while the API kept
+ * answering 200. Night round 2026-09-28 closes that: the function that reads
+ * the mode at start-up calls this right after, and a production deployment
+ * with the sink never finishes booting.
+ */
+export function assertLiveDeliveryInProduction(input: {
+  environment: string | null | undefined;
+  mode: NotificationDeliveryMode;
+}): void {
+  if (input.environment === 'production' && input.mode === 'sink') {
+    throw new Error(
+      'NOTIFICATION_DELIVERY_MODE=sink is refused in production: every WhatsApp, SMS, ' +
+        'e-mail and push delivery would silently stop reaching customers. Remove the ' +
+        'secret, or set it to "live".',
+    );
+  }
+}
+
+/**
  * The sink: records what would have been sent, and sends nothing.
  *
  * It holds no provider and imports none — there is no network call in this
