@@ -5,6 +5,7 @@ import { assertAuthorized } from '../authorization.ts';
 import { SOS_LIVE_CHARGE_EXISTS_SQL } from '../billing-service.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
+import { loadOwnerAttention } from '../owner-attention.ts';
 import type { RouteDefinition } from '../router.ts';
 
 /**
@@ -27,6 +28,11 @@ import type { RouteDefinition } from '../router.ts';
  * `owner_admin` alone. This is the read half of that same screen. No
  * permission is added and none is widened: the office and the seniors land on
  * the attention board they always had, and a customer user never reaches it.
+ *
+ * Since 2026-09-27 (evening) it also carries `attention`, the first layer of
+ * the owner's home — "what needs me now": six short lists of records rather
+ * than counts, built in `owner-attention.ts` under the same matrix row. The
+ * same screen, the same one reader.
  */
 
 interface CountRow {
@@ -191,11 +197,14 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
       [monthStart, String(TIER_GAP_FLAG_RATIO)],
     );
 
+    const attention = await loadOwnerAttention(database, context);
+
     return {
       status: 200,
       body: success(
         {
           as_of: today,
+          attention,
           tickets_tier_gap: gapRows,
           customers: { active: Number(counts?.active_customers ?? '0') },
           sites: { active: Number(counts?.active_sites ?? '0') },

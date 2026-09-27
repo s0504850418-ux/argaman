@@ -173,7 +173,7 @@ technician with no signal close a job they have genuinely finished.
 
 ## Interpretations applied
 
-Sixteen places where the specification left something for implementation time.
+Eighteen places where the specification left something for implementation time.
 Each was resolved in the narrowest way consistent with every document, and each
 is marked in the code.
 
@@ -390,6 +390,37 @@ second check after the matrix rather than as a new matrix row: the matrix is a
 frozen document, and the narrowing is the owner's, recorded here so it is not
 mistaken for the matrix's own reading. The run history is read under the same
 two checks.
+
+### 17. "Work that finished and was not billed", on the owner's home
+
+The owner's home (instruction of 2026-09-27, evening) lists "עבודה שהסתיימה ולא
+חויבה" and opens "the charge". No document defines it, and unbilled work has
+no charge to open yet.
+
+Applied: what the billing run (`billing-service.ts`) would bill and has not — a
+resolved emergency call with no charge, an overage past management review, an
+accepted quote that has a site, an approved surcharge — plus a resolved call
+closed without a departure, which is billed only after management decides
+(`DECISIONS.md` §39). Left out, as the run leaves them out: a waived call, a
+call the run would price at zero, an overage inside the tolerance, a quote still
+owned by a lead, and the month's subscription, which is billed in advance (§2)
+and is not finished work. A row opens the call when the call lacks the times a
+charge is priced from, and otherwise the billing run with the site chosen,
+since that is where the charge is issued. `server-core/src/owner-attention.ts`.
+
+### 18. "A customer late in paying", on the owner's home
+
+The same list names "לקוח באיחור בתשלום". No document sets a due date: a charge
+is unpaid or paid (`STATE_MACHINES.md` §6), nothing more.
+
+Applied: a customer is late when a charge issued `PAYMENT_LATE_AFTER_DAYS` (30)
+days ago or earlier is still unpaid after the credits tied to it, and the
+customer's whole open balance (`ERD.md` §8's formula, the one the credit
+ceiling reads) is above zero — a general credit that covers the debt leaves
+nobody late. The amount shown is the overdue part, never more than the open
+balance. Thirty days is a placeholder for the owner's own term, in one constant
+(`server-core/src/owner-attention.ts`) and returned by the API so the screen
+names it.
 
 ---
 

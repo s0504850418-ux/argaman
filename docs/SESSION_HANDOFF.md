@@ -48,7 +48,7 @@ touches a float. Details in `ERD.md`, `API_CONTRACTS.md` and
 | `docs/PERMISSION_MATRIX.md` | Who may do what. Transcribed as data in `packages/shared-types/src/permissions.ts` |
 | `docs/STATE_MACHINES.md` | Every legal status transition |
 | `docs/API_CONTRACTS.md` | The endpoint surface |
-| `docs/IMPLEMENTATION_PLAN.md` | Phases, and the sixteen interpretations applied where the specs were silent |
+| `docs/IMPLEMENTATION_PLAN.md` | Phases, and the eighteen interpretations applied where the specs were silent |
 | `docs/STAGING_RUNBOOK.md` | The Staging procedure, step by step |
 | `docs/EXTERNAL_SETUP_CHECKLIST.md` | What the owner must create or connect |
 
@@ -110,7 +110,7 @@ Two tracks, independent of each other:
 2. **Never reset, revert, restore or discard work you did not write.**
    Unfinished work is not abandoned work.
 3. **Do not invent business rules.** If a document is silent, the code refuses
-   rather than guessing, and the question goes to the owner. Sixteen such
+   rather than guessing, and the question goes to the owner. Eighteen such
    places are already recorded in `IMPLEMENTATION_PLAN.md`; add to that list
    rather than resolving one quietly.
 4. **Do not touch Production** without explicit approval in the current
