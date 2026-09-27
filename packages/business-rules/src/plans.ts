@@ -10,6 +10,7 @@ import { money, multiplyByRatio, toMoneyString } from './money.ts';
 import { RULE_OK, firstFailure, ruleFailure } from './rule-result.ts';
 import type { RuleResult } from './rule-result.ts';
 import { businessDate, daysBetweenIsoDates } from './time.ts';
+import { versionInEffectOn } from './versions.ts';
 
 /**
  * Plan versioning.
@@ -168,14 +169,12 @@ export function defaultFreezeTerms(
   };
 }
 
-/** The version covering a given date, or null when the site had no plan then. */
+/**
+ * The version covering a given business date, or null when the site had no
+ * plan then — the one rule of `versions.ts`, applied to plan versions.
+ */
 export function planVersionOn(versions: readonly PlanVersion[], date: IsoDate): PlanVersion | null {
-  return (
-    versions.find(
-      (version) =>
-        version.validFrom <= date && (version.validTo === null || date < version.validTo),
-    ) ?? null
-  );
+  return versionInEffectOn(versions, date, (version) => version);
 }
 
 /**

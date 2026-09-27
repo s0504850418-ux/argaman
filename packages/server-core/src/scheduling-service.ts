@@ -12,6 +12,7 @@ import { asBranded } from '@argaman/shared-types';
 
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
 import type { Database, SqlExecutor } from './database.ts';
+import { inEffectDuringSql } from './versions-sql.ts';
 
 /**
  * Turning a plan's recurring pattern into rows in `visits`.
@@ -383,18 +384,18 @@ export async function rollVisitWindow(
 ): Promise<RollOutcome> {
   const window = generationWindow(input.now);
 
-  // Every version that overlaps the window: the one in force today, and one
-  // already agreed to start inside it. Each generates only within its own
-  // dates, so a version ending on the 1st and its successor starting on the
-  // 1st never both fill the same month.
+  // Every version in effect on some day of the window — the one rule asked of
+  // a range (`isInEffectDuring`): the one in force today, and one already
+  // agreed to start inside it. Each generates only within its own dates, so a
+  // version ending on the 1st and its successor starting on the 1st never
+  // both fill the same month.
   const plans = await database.query<{ id: string; site_id: string }>(
     `select p.id, p.site_id
        from public.site_plans p
        join public.sites s on s.id = p.site_id
       where s.deleted_at is null
         and s.status = 'active'
-        and p.valid_from <= $3::date
-        and (p.valid_to is null or p.valid_to > $1::date)
+        and ${inEffectDuringSql('p', '$1::date', '$3::date')}
         and ($2::uuid is null or p.site_id = $2::uuid)
       order by p.site_id, p.valid_from`,
     [window.from, input.siteId ?? null, window.to],

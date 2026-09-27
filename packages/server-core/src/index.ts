@@ -23,6 +23,7 @@ export * from './router.ts';
 export * from './scheduling-service.ts';
 export * from './service-areas.ts';
 export * from './storage.ts';
+export * from './versions-sql.ts';
 export * from './workbook/index.ts';
 export * from './lead-import/index.ts';
 export * from './routes/index.ts';

@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { getCustomer, getSitePlan, updateCustomer } from '@argaman/api-client';
 import type { CustomerDetail, SitePlanHistory } from '@argaman/api-client';
+import { upcomingVersionLine } from '@argaman/client-core';
 import {
   Badge,
   Button,
@@ -118,9 +119,17 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
                 value={
                   plan?.current
                     ? `${labelFor(PLAN_TYPE_LABELS, plan.current.plan_type)} · ${formatMoney(plan.current.monthly_price)} לחודש`
-                    : '—'
+                    : plan?.upcoming
+                      ? 'אין מסלול בתוקף היום'
+                      : '—'
                 }
               />
+              {/* The next version, decided by the server's rule — never the open-ended row. */}
+              {plan?.upcoming ? (
+                <Text style={styles.hint}>
+                  {`${upcomingVersionLine(plan.upcoming, 'plan')} (${formatMoney(plan.upcoming.monthly_price)} לחודש)`}
+                </Text>
+              ) : null}
               <Row label="קריאות פתוחות" value={String(site.open_tickets)} />
               <Row
                 label="הביקור הבא"

@@ -1,4 +1,4 @@
-import type { SosStatus } from '@argaman/shared-types';
+import type { SosStatus, VersionStatus } from '@argaman/shared-types';
 
 import type { ApiClient, RequestOptions } from './client.ts';
 import type { ListResult } from './resources.ts';
@@ -349,17 +349,29 @@ export interface ContractTerms {
   /** Null: the plan's SOS rate applies. */
   agreed_sos_rate: string | null;
   notes: string | null;
+  /** In effect from `valid_from` (inclusive) to `valid_to` (exclusive); null is open-ended. */
   valid_from: string;
   valid_to: string | null;
   change_reason: string | null;
   created_by_employee_id: string;
   created_by_name: string | null;
   created_at: string;
+  /**
+   * Where this version stands on the business date of the answer, decided by
+   * the server with the one rule `valid_from <= D < valid_to` (added
+   * 2026-09-27).
+   */
+  status: VersionStatus;
 }
 
 export interface SiteContractTerms {
   site_id: string;
+  /** Today in Asia/Jerusalem: the date every `status` here was decided on (added 2026-09-27). */
+  business_date: string;
+  /** The version in effect today, or null. */
   current: ContractTerms | null;
+  /** The next version to take effect after today, or null (added 2026-09-27). */
+  upcoming: ContractTerms | null;
   versions: ContractTerms[];
 }
 

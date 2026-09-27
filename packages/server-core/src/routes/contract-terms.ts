@@ -1,4 +1,4 @@
-import { businessDate } from '@argaman/business-rules';
+import { businessDate, nextVersionAfter, periodOfRow } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { SiteId } from '@argaman/shared-types';
 import {
@@ -53,16 +53,23 @@ export const listContractTermsRoute: RouteDefinition<never, never> = {
       siteId: asBranded<SiteId>(site.id),
     });
 
-    const current = await contractTermsInForce(database, site.id, businessDate(context.now));
+    // One business date for the whole answer, so `current`, `upcoming` and
+    // each version's `status` cannot straddle midnight.
+    const today = businessDate(context.now);
+    const current = await contractTermsInForce(database, site.id, today);
     const versions = await listContractTerms(database, site.id);
+    const upcoming = nextVersionAfter(versions, today, periodOfRow);
 
     return {
       status: 200,
       body: success(
         {
           site_id: site.id,
-          current: current === null ? null : serialiseContractTerms(current),
-          versions: versions.map(serialiseContractTerms),
+          business_date: today,
+          current: current === null ? null : serialiseContractTerms(current, today),
+          // Agreed and not yet in effect: announced beside the terms in force.
+          upcoming: upcoming === null ? null : serialiseContractTerms(upcoming, today),
+          versions: versions.map((version) => serialiseContractTerms(version, today)),
         },
         meta,
       ),
@@ -152,7 +159,10 @@ export const createContractTermsRoute: RouteDefinition<CreateContractTermsInput,
       return loadContractTerms(tx, id);
     });
 
-    return { status: 201, body: success(serialiseContractTerms(created!), meta) };
+    return {
+      status: 201,
+      body: success(serialiseContractTerms(created!, businessDate(context.now)), meta),
+    };
   },
 };
 

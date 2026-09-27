@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { getCustomer, getSitePlan, updateCustomer } from '@argaman/api-client';
 import type { CustomerSiteSummary, SitePlanHistory } from '@argaman/api-client';
+import { upcomingVersionLine } from '@argaman/client-core';
 
 import {
   ActionRow,
@@ -108,10 +109,21 @@ export default async function CustomerPage({
       { header: 'כתובת', cell: (site) => site.address },
       {
         header: 'מסלול בתוקף',
-        cell: (site) =>
-          site.plan?.current
-            ? `${site.plan.current.plan_type === 'frozen' ? 'מוקפא' : 'רגיל'} · ${formatMoney(site.plan.current.monthly_price)} לחודש`
-            : orDash(null),
+        // `current` is the version in effect today and `upcoming` the next one,
+        // both decided by the server with the one rule — never the open-ended row.
+        cell: (site) => {
+          const plan = site.plan;
+          if (plan === null || (plan.current === null && plan.upcoming === null)) {
+            return orDash(null);
+          }
+          const now =
+            plan.current === null
+              ? 'אין מסלול בתוקף היום'
+              : `${plan.current.plan_type === 'frozen' ? 'מוקפא' : 'רגיל'} · ${formatMoney(plan.current.monthly_price)} לחודש`;
+          return plan.upcoming === null
+            ? now
+            : `${now} · ${upcomingVersionLine(plan.upcoming, 'plan')} (${formatMoney(plan.upcoming.monthly_price)} לחודש)`;
+        },
       },
       { header: 'קריאות פתוחות', cell: (site) => String(site.open_tickets), numeric: true },
       {

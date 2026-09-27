@@ -24,7 +24,13 @@ import type {
   TicketSummary,
 } from '@argaman/api-client';
 import { businessLocalToInstant } from '@argaman/business-rules';
-import { commitmentText, describeServiceWindow } from '@argaman/client-core';
+import {
+  commitmentText,
+  describeServiceWindow,
+  upcomingVersionLine,
+  versionPeriodLabel,
+  versionStatusLabel,
+} from '@argaman/client-core';
 import {
   Badge,
   Card,
@@ -85,7 +91,7 @@ export function QuotaBlock({
         description="הזמן בפועל של כל ביקור שהסתיים נגרע מהמכסה. השעה בקטלוג היא הערכה לתכנון בלבד."
       />
       {ledger.granted_minutes === null ? (
-        <Note>אין מסלול בתוקף בחודש הזה, ולכן אין מכסה.</Note>
+        <Note>לא היה מסלול בתוקף בראשון לחודש, ולכן אין מכסה לחודש הזה.</Note>
       ) : (
         <Card>
           <Row label="מכסה חודשית" value={formatMinutes(ledger.granted_minutes)} />
@@ -137,6 +143,9 @@ export function ContractTermsBlock({ siteId }: { siteId: string }) {
   const terms = state.data ?? null;
   if (terms === null) return null;
   const current = terms.current;
+  // The form starts from the latest version agreed — the one a new version
+  // follows and closes — which is the upcoming one while one is scheduled.
+  const latest = terms.versions[0] ?? null;
 
   return (
     <>
@@ -160,15 +169,17 @@ export function ContractTermsBlock({ siteId }: { siteId: string }) {
         />
         <Row
           label="בתוקף מאז"
-          value={current === null ? 'אין תנאי חוזה' : formatIsoDate(current.valid_from)}
+          value={current === null ? 'אין תנאי חוזה בתוקף' : formatIsoDate(current.valid_from)}
         />
       </Card>
+      {terms.upcoming === null ? null : (
+        <Note>{`${upcomingVersionLine(terms.upcoming, 'terms')}.`}</Note>
+      )}
       {terms.versions.map((version) => (
         <Card key={version.id}>
-          <Row
-            label="בתוקף"
-            value={`${formatIsoDate(version.valid_from)} – ${version.valid_to === null ? 'היום' : formatIsoDate(version.valid_to)}`}
-          />
+          {/* The server's status, from the one rule — never read off a null valid_to. */}
+          <Row label="מצב" value={versionStatusLabel(version)} />
+          <Row label="תקופה" value={versionPeriodLabel(version)} />
           <Row label="חלון" value={windowText(version.service_schedule, version.night_coverage)} />
           <Row
             label="תעריף"
@@ -180,9 +191,9 @@ export function ContractTermsBlock({ siteId }: { siteId: string }) {
         </Card>
       ))}
       <ContractTermsForm
-        key={current?.id ?? 'none'}
+        key={latest?.id ?? 'none'}
         siteId={siteId}
-        current={current}
+        current={latest}
         onSaved={state.reload}
       />
     </>

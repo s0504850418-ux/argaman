@@ -22,6 +22,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
 import { loadContractTerms } from './contract-terms.ts';
 import type { SqlExecutor } from './database.ts';
 import { recordBusinessEvent } from './events.ts';
+import { inEffectOnSql } from './versions-sql.ts';
 
 /**
  * Issuing charges from the work that has already happened.
@@ -119,7 +120,12 @@ interface PlanVersionRow {
   valid_from: IsoDate;
 }
 
-/** The plan version in force on a date, or null when the site had none then. */
+/**
+ * The plan version in force on a business date, or null when the site had none
+ * then — the one rule, through its SQL shape (`versions-sql.ts`). Every
+ * charge asks by its own business date: a month by its first day, a call by
+ * the day it was opened, an overage by the day it was reviewed.
+ */
 async function planInForce(
   sql: SqlExecutor,
   siteId: string,
@@ -130,8 +136,8 @@ async function planInForce(
             hours_per_visit::text as hours_per_visit, monthly_price::text as monthly_price,
             min_visits_guaranteed, discount_notes,
             sos_hourly_rate::text as sos_hourly_rate, valid_from
-       from public.site_plans
-      where site_id = $1 and valid_from <= $2::date and (valid_to is null or valid_to > $2::date)`,
+       from public.site_plans p
+      where p.site_id = $1 and ${inEffectOnSql('p', '$2::date')}`,
     [siteId, onDate],
   );
   return rows[0] ?? null;

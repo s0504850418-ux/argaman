@@ -3,6 +3,7 @@ import type {
   CustomerUserRole,
   EmployeeRole,
   PlanType,
+  VersionStatus,
 } from '@argaman/shared-types';
 
 import type { ApiClient, RequestOptions } from './client.ts';
@@ -340,10 +341,21 @@ export interface SitePlan {
   sos_hourly_rate: string | null;
   min_visits_guaranteed: number | null;
   discount_notes: string | null;
-  /** Business dates. `valid_to` is null on the version in force. */
+  /**
+   * Business dates: in effect from `valid_from` (inclusive) to `valid_to`
+   * (exclusive). `valid_to` is null on the latest version, which is
+   * open-ended — and which starts in the future while a change is on notice,
+   * so it is not "the version in force". Read `status` for that.
+   */
   valid_from: string;
   valid_to: string | null;
   change_reason: string | null;
+  /**
+   * Where this version stands on the business date of the answer, decided by
+   * the server with the one rule `valid_from <= D < valid_to` (added
+   * 2026-09-27).
+   */
+  status: VersionStatus;
 }
 
 export interface RecurringPattern {
@@ -357,9 +369,15 @@ export interface RecurringPattern {
 }
 
 export interface SitePlanHistory {
+  /** Today in Asia/Jerusalem: the date every `status` here was decided on (added 2026-09-27). */
+  business_date: string;
+  /** The version in effect today; null when none is (a site whose first plan starts later). */
   current: SitePlan | null;
-  /** Every version, newest first, including the current one. */
+  /** The next version to take effect after today, or null (added 2026-09-27). */
+  upcoming: SitePlan | null;
+  /** Every version, newest first, including the current and the upcoming one. */
   history: SitePlan[];
+  /** The weekly rhythm of the current version — before a site's first starts, of the upcoming one. */
   patterns: RecurringPattern[];
 }
 

@@ -5,6 +5,7 @@ import { SOS_LONG_OPEN_HOURS } from '@argaman/shared-types';
 import { SOS_LIVE_CHARGE_EXISTS_SQL } from './billing-service.ts';
 import type { SqlExecutor } from './database.ts';
 import { demoFilter } from './demo.ts';
+import { businessDateSql, inEffectOnSql } from './versions-sql.ts';
 
 /**
  * "What needs me now" — the first layer of the owner's home screen (owner
@@ -199,8 +200,7 @@ export async function loadOwnerAttention(
             and coalesce((
               select p.sos_hourly_rate from public.site_plans p
                where p.site_id = s.site_id
-                 and p.valid_from <= (s.requested_at at time zone 'Asia/Jerusalem')::date
-                 and (p.valid_to is null or p.valid_to > (s.requested_at at time zone 'Asia/Jerusalem')::date)
+                 and ${inEffectOnSql('p', businessDateSql('s.requested_at'))}
                limit 1
             ), -1) = 0
           )
