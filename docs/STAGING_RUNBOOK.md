@@ -258,12 +258,13 @@ secret still in GitHub are unused and can be deleted (2026-09-24).
 environment called **`staging`**, and GitHub creates an environment the first
 time a job references one. Create it by hand only to add protection rules to it.
 
-**5c. Supabase → Project → Settings → Edge Functions → Secrets.** Two:
+**5c. Supabase → Project → Settings → Edge Functions → Secrets.** Two, and a third recommended:
 
 | Secret | Value |
 |---|---|
 | `ARGAMAN_AUTH_REDIRECT_URL` | `https://argaman-admin-web.vercel.app/auth/confirm`. Where invitations and resets land; must be in the Redirect URLs of 3e |
 | `SENTRY_DSN` | Step 10. **Leave unset for now** — failures are logged and not reported |
+| `NOTIFICATION_DELIVERY_MODE` | `sink` (recommended on Staging, 2026-09-27). Every WhatsApp, SMS, e-mail and push message is recorded in `notification_sink` instead of being sent; in-app is unchanged. The owner reads it at `/notification-sink`. Unset or `live` sends as before; any other value is treated as `sink`. Never set on Production |
 
 `ARGAMAN_ENV` and `ARGAMAN_RELEASE` are set by the pipeline itself; do not set
 them by hand. `ARGAMAN_AUTH_REDIRECT_URL` is optional to the deploy — the

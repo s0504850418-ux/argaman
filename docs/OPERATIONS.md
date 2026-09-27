@@ -40,6 +40,17 @@ it from the repository variable `SUPABASE_STAGING_POOLER_HOST`, defaulting to
 Frankfurt's `aws-0-eu-central-1.pooler.supabase.com`. Unset — the local stack —
 the function connects directly, as before.
 
+`NOTIFICATION_DELIVERY_MODE` (release gates item 25, 2026-09-27) decides where
+external messages go. `sink` records every WhatsApp, SMS, e-mail and push
+delivery in `notification_sink` and sends none — the push adapter is not even
+constructed; in-app is unchanged. Unset or `live` sends as before; any other
+value fails closed to `sink`. Recommended on Staging, never on Production. It
+is set by hand as an Edge Function secret (`STAGING_RUNBOOK.md` step 5c); the
+dispatch run records the mode it obeyed in `job_runs.detail->>'mode'`, and
+`/ready` reports it as `notification_delivery_mode`. Separately, a test SOS
+call (`test_mode`, "קריאת בדיקה") sends every one of its notifications to the
+sink on every environment, in-app included.
+
 ---
 
 ## 2. Backup and restore
