@@ -426,7 +426,10 @@ async function decideOverage(
       entityId: overage.id,
       siteId: asBranded<SiteId>(overage.site_id),
       previousValue: { status: overage.status },
-      newValue: { status: input.to, rate_at_time_of_approval: rate },
+      // The note travels with the decision (release gates, item 9): for a
+      // fallback to manual approval and for the management review it is stored
+      // nowhere else.
+      newValue: { status: input.to, rate_at_time_of_approval: rate, note: input.note },
     });
 
     await recordBusinessEvent(tx, {

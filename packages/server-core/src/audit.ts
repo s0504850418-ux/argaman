@@ -99,6 +99,18 @@ export const AUDIT_ACTIONS = {
   TENANT_BOUNDARY_OVERRIDE_USED: 'tenant_boundary.override_used',
   /** Turning the flag on or off, as distinct from using it. */
   TENANT_BOUNDARY_OVERRIDE_CHANGED: 'tenant_boundary.override_changed',
+  /*
+   * Added 2026-09-27 (release gates, item 9): management acts that changed
+   * something, or tried to, and left no trace. The expense-category list is
+   * owner-managed (DECISIONS.md §16) and its payroll flag decides what the
+   * office may see (§41); the demonstration switch decides what a person is
+   * shown (§42); and a request to turn the removed super-admin switch back on
+   * is refused (§35) but is exactly the attempt Doc 2 §19.18 wants recorded.
+   */
+  EXPENSE_CATEGORY_CREATED: 'expense_category.created',
+  EXPENSE_CATEGORY_UPDATED: 'expense_category.updated',
+  DEMO_DATA_PREFERENCE_CHANGED: 'preferences.demo_data_changed',
+  TENANT_BOUNDARY_OVERRIDE_REFUSED: 'tenant_boundary.override_refused',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

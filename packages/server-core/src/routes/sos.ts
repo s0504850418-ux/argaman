@@ -554,7 +554,9 @@ async function transitionSos(
       entityId: request.id,
       siteId: asBranded<SiteId>(request.site_id),
       previousValue: { status: request.status },
-      newValue: { status: input.to },
+      // The reason travels with the change (release gates, item 9): a closure
+      // without service is a management act, and its audit entry should say why.
+      newValue: { status: input.to, ...(input.note === null ? {} : { note: input.note }) },
     });
 
     const eventId = await recordBusinessEvent(tx, {

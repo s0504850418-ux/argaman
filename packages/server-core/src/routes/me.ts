@@ -2,6 +2,7 @@ import { API_ERROR_CODES } from '@argaman/shared-types';
 import { updateMyPreferencesSchema } from '@argaman/shared-validation';
 import type { UpdateMyPreferencesInput } from '@argaman/shared-validation';
 
+import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -116,10 +117,31 @@ export const updateMyPreferencesRoute: RouteDefinition<UpdateMyPreferencesInput,
     if (context.actor.kind !== 'employee') {
       throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'ההגדרה הזו קיימת לצוות ארגמן בלבד.');
     }
-    await database.query(`update public.employees set show_demo_data = $2 where id = $1`, [
-      context.actor.employeeId,
-      body.show_demo_data,
-    ]);
+    const employeeId = context.actor.employeeId;
+    const before = context.showDemoData !== false;
+
+    await database.transaction(async (tx) => {
+      await tx.query(`update public.employees set show_demo_data = $2 where id = $1`, [
+        employeeId,
+        body.show_demo_data,
+      ]);
+      /*
+       * Recorded when it changes (release gates, item 9). Whether a screen was
+       * showing demonstration rows is the first question when somebody reads a
+       * figure off it that does not match the books, and the switch is the one
+       * way those rows enter a count (DECISIONS.md section 42). A request that
+       * leaves it as it was changes nothing and records nothing.
+       */
+      if (before !== body.show_demo_data) {
+        await writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.DEMO_DATA_PREFERENCE_CHANGED,
+          entityType: 'employees',
+          entityId: employeeId,
+          previousValue: { show_demo_data: before },
+          newValue: { show_demo_data: body.show_demo_data },
+        });
+      }
+    });
     return { status: 200, body: success({ show_demo_data: body.show_demo_data }, meta) };
   },
 };
