@@ -206,6 +206,9 @@ export const BUSINESS_EVENT_TYPES = [
   'sos_departed',
   /** Management decided a call closed with no departure (section 39). */
   'sos_billing_decided',
+  /** A catalog surcharge waits for the customer's approval (DECISIONS.md section 40). */
+  'surcharge_approval_needed',
+  'surcharge_decided',
   'overage_approval_needed',
   'overage_customer_decided',
   'overage_management_reviewed',

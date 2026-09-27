@@ -31,10 +31,24 @@ export const createTicketSchema = z.object({
   estimated_minutes: positiveInteger('זמן משוער')
     .max(24 * 60)
     .nullish(),
+  /**
+   * The catalog tier the work is planned against (DECISIONS.md section 40):
+   * an estimate for planning and pre-approval, never what is deducted. Staff
+   * only; a customer's value is ignored.
+   */
+  maintenance_tier_id: uuidSchema.nullish(),
   client_change_id: clientChangeIdSchema.nullish(),
 });
 
 export type CreateTicketInput = z.infer<typeof createTicketSchema>;
+
+/** Plans a ticket against a catalog tier, or clears it (null). */
+export const setTicketTierSchema = z.object({
+  maintenance_tier_id: uuidSchema.nullable(),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type SetTicketTierInput = z.infer<typeof setTicketTierSchema>;
 
 export const updateTicketStatusSchema = z
   .object({

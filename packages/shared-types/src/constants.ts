@@ -47,6 +47,14 @@ export const SOS_LATE_ARRIVAL_COMPENSATION_FROM_HOUR = 4;
 export const SOS_LONG_OPEN_HOURS = 6;
 
 /**
+ * A ticket whose actual time differs from its catalog tier's hour by more than
+ * this share of the hour is flagged to management (DECISIONS.md section 40):
+ * the tier is an estimate, and a large gap says the estimate or the work
+ * needs a look.
+ */
+export const TIER_GAP_FLAG_RATIO = 0.5;
+
+/**
  * Reminders stop for good this many hours after the arrival target. The call
  * is marked as needing manual handling and management is told once
  * (DECISIONS.md section 30).

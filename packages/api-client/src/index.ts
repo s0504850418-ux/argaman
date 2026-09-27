@@ -10,5 +10,6 @@ export * from './maintenance-catalog.ts';
 export * from './plan-templates.ts';
 export * from './quotes.ts';
 export * from './sos.ts';
+export * from './catalog-work.ts';
 export * from './mutations.ts';
 export * from './resources.ts';

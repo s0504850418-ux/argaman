@@ -175,6 +175,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   tickets: 'קריאה',
   sos_requests: 'קריאת חירום',
   site_contract_terms: 'תנאי חוזה',
+  surcharge_applications: 'תוספת לעבודה',
   time_overages: 'חריגת זמן',
   quotes: 'הצעת מחיר',
   leads: 'ליד',
@@ -255,6 +256,10 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'sos.departed': 'רישום יציאת טכנאי מקריאת חירום',
   'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
   'contract_terms.created': 'גרסה חדשה של תנאי חוזה',
+  'ticket.tier_set': 'שיוך קריאה לתעריף במחירון',
+  'surcharge.requested': 'הוצעה תוספת לעבודה',
+  'surcharge.decided': 'החלטה על תוספת',
+  'import.duplicate_confirmed': 'אישור ייבוא קובץ זהה לייבוא קודם',
 };
 
 /** The event a notification was raised for. Free text for the same reason. */
@@ -278,6 +283,8 @@ export const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
   sos_manual_handling_required: 'קריאת חירום דורשת טיפול ידני',
   sos_departed: 'טכנאי יצא מקריאת חירום',
   sos_billing_decided: 'החלטת הנהלה על חיוב קריאת חירום',
+  surcharge_approval_needed: 'תוספת ממתינה לאישור הלקוח',
+  surcharge_decided: 'התקבלה החלטה על תוספת',
   overage_approval_needed: 'חריגה ממתינה לאישור',
   overage_customer_decided: 'הלקוח החליט על חריגה',
   overage_management_reviewed: 'חריגה נסקרה בהנהלה',

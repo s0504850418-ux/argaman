@@ -226,7 +226,8 @@ General conventions:
 ### `charges` (the append-only financial ledger — always a snapshot, never a live pointer)
 - `id` PK
 - `site_id` FK
-- `charge_type` ENUM: plan_monthly | sos | overage | quote_work
+- `charge_type` ENUM: plan_monthly | sos | overage | quote_work | surcharge (added 2026-09-27, `DECISIONS.md` §40)
+- `replaces_charge_id` FK NULL → `charges` (added 2026-09-27, `DECISIONS.md` §39): the fully credited charge this one corrects
 - `source_id` (polymorphic ref to site_plans/sos_requests/time_overages/quotes)
 - `amount` NUMERIC
 - `vat_amount` NUMERIC
@@ -251,6 +252,15 @@ General conventions:
 - `issued_by_employee_id` FK → employees — **`owner_admin` only**, consistent with all other financial-authorization rules in this schema
 - `issued_at`
 - Notes: this is a **technical completeness fix**, not a new business policy. It gives the already-established business rules ("לקוח מפוצה" on late SOS arrival; "ויתור מוחלט על חיוב חריגה") an actual place to be recorded, without touching the `charges`/`STATE_MACHINES.md` unpaid→paid flow at all. The exact compensation amount/percentage for any given incident remains an operational judgment call made by `owner_admin` at time of issuance (per-incident), not a stored system parameter — that is expected and does not block implementation. Net amount owed by a site = `SUM(charges.amount WHERE status='unpaid')` minus `SUM(credit_notes.amount)` for that site, computed at the financial-reporting layer, not double-stored.
+
+### `quota_ledger_entries` (added 2026-09-27, `DECISIONS.md` §40)
+- `id` PK, `site_id` FK, `visit_id` FK UNIQUE, `period_start` (first of the business month), `actual_start_at`, `actual_end_at`, `minutes`
+- One row per completed visit, written by a trigger on `visits`; the grant is the plan in force, not stored
+
+### `surcharge_applications` (added 2026-09-27, `DECISIONS.md` §40)
+- `id` PK, `site_id` FK, `surcharge_id` FK → `maintenance_surcharges`, exactly one of `ticket_id` / `visit_id` / `sos_request_id`
+- `name`, `amount` (snapshot of the catalog line, before VAT), `status` pending_approval | approved | declined | cancelled
+- `decided_at`, `approval_channel` in_app | phone | whatsapp | email | in_person, `approved_by_customer_user_id` or `approver_name` + `recorded_by_employee_id` — required for a decision; a `charges` row of type `surcharge` must point at an approved one
 
 ### `expenses`
 - `id` PK

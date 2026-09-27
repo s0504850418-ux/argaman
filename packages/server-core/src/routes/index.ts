@@ -3,6 +3,7 @@ import type { RouteDefinition } from '../router.ts';
 import { attachmentRoutes } from './attachments.ts';
 import { billingRoutes } from './billing.ts';
 import { businessSummaryRoutes } from './business-summary.ts';
+import { catalogWorkRoutes } from './catalog-work.ts';
 import { checklistRoutes } from './checklists.ts';
 import { contractTermsRoutes } from './contract-terms.ts';
 import { crmDashboardRoutes } from './crm-dashboard.ts';
@@ -35,6 +36,7 @@ import { visitRoutes } from './visits.ts';
 
 export * from './attachments.ts';
 export * from './billing.ts';
+export * from './catalog-work.ts';
 export * from './checklists.ts';
 export * from './contract-terms.ts';
 export * from './crm-dashboard.ts';
@@ -76,6 +78,7 @@ export const allRoutes = [
   ...schedulingRoutes,
   // Before sosRoutes: /sos/arrival-commitment must not be read as /sos/:id.
   ...contractTermsRoutes,
+  ...catalogWorkRoutes,
   ...sosRoutes,
   ...overageRoutes,
   ...quoteRoutes,

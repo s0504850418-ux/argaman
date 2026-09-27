@@ -20,6 +20,8 @@ import { success } from '../http.ts';
 import { LeadImportConflict, applyLeadImport, planLeadImport } from '../lead-import/index.ts';
 import type { LeadImportPlan } from '../lead-import/index.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { duplicateWarning, sha256Hex } from '../import-duplicates.ts';
+import type { DuplicateOf } from '../import-duplicates.ts';
 import type { RouteDefinition } from '../router.ts';
 
 /**
@@ -54,10 +56,24 @@ interface RunRow {
   row_results: unknown;
   created_at: Date;
   imported_at: Date | null;
+  duplicate_of_run_id: string | null;
+  duplicate_of_imported_at: Date | null;
+  duplicate_of_imported_by_name: string | null;
+  duplicate_confirmed_at: Date | null;
+  duplicate_confirmed_by_name: string | null;
 }
 
 const RUN_COLUMNS = `id, run_by_employee_id, external_source, leads_file_name, activities_file_name,
-        leads_csv, activities_csv, status, summary, row_results, created_at, imported_at`;
+        leads_csv, activities_csv, status, summary, row_results, created_at, imported_at,
+        duplicate_of_run_id,
+        (select d.imported_at from public.lead_import_runs d
+          where d.id = lead_import_runs.duplicate_of_run_id) as duplicate_of_imported_at,
+        (select e.full_name from public.lead_import_runs d
+           join public.employees e on e.id = d.run_by_employee_id
+          where d.id = lead_import_runs.duplicate_of_run_id) as duplicate_of_imported_by_name,
+        duplicate_confirmed_at,
+        (select e.full_name from public.employees e
+          where e.id = lead_import_runs.duplicate_confirmed_by_employee_id) as duplicate_confirmed_by_name`;
 
 async function loadRun(sql: SqlExecutor, id: string): Promise<RunRow> {
   const rows = await sql.query<RunRow>(
@@ -84,6 +100,24 @@ function serialiseRun(run: RunRow, includeResults: boolean) {
     ...(includeResults ? { results: run.row_results } : {}),
     created_at: toIsoString(run.created_at),
     imported_at: run.imported_at === null ? null : toIsoString(run.imported_at),
+    /** The same files were imported before (DECISIONS.md section 40): a warning, not a block. */
+    duplicate_of: duplicateOf(run),
+    duplicate_warning: (() => {
+      const duplicate = duplicateOf(run);
+      return duplicate === null ? null : duplicateWarning(duplicate);
+    })(),
+    duplicate_confirmed_at:
+      run.duplicate_confirmed_at === null ? null : toIsoString(run.duplicate_confirmed_at),
+    duplicate_confirmed_by_name: run.duplicate_confirmed_by_name,
+  };
+}
+
+function duplicateOf(run: RunRow): DuplicateOf | null {
+  if (run.duplicate_of_run_id === null || run.duplicate_of_imported_at === null) return null;
+  return {
+    id: run.duplicate_of_run_id,
+    imported_at: toIsoString(run.duplicate_of_imported_at),
+    imported_by_name: run.duplicate_of_imported_by_name,
   };
 }
 
@@ -133,11 +167,24 @@ export const previewLeadImportRoute: RouteDefinition<PreviewLeadImportInput, nev
 
     const status: LeadImportRunStatus = plan.summary.can_import ? 'previewed' : 'failed';
 
+    // The same files, byte for byte, imported before? The newest such import.
+    const fingerprint = await sha256Hex(
+      body.external_source,
+      body.leads_csv,
+      body.activities_csv ?? '',
+    );
+    const earlier = await database.query<{ id: string }>(
+      `select id from public.lead_import_runs
+        where file_sha256 = $1 and status = 'imported'
+        order by imported_at desc limit 1`,
+      [fingerprint],
+    );
+
     const rows = await database.query<RunRow>(
       `insert into public.lead_import_runs
          (run_by_employee_id, external_source, leads_file_name, activities_file_name,
-          leads_csv, activities_csv, status, summary, row_results)
-       values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb)
+          leads_csv, activities_csv, status, summary, row_results, file_sha256, duplicate_of_run_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11)
        returning ${RUN_COLUMNS}`,
       [
         employeeId,
@@ -149,6 +196,8 @@ export const previewLeadImportRoute: RouteDefinition<PreviewLeadImportInput, nev
         status,
         JSON.stringify(plan.summary),
         JSON.stringify(plan.results),
+        fingerprint,
+        earlier[0]?.id ?? null,
       ],
     );
 
@@ -166,6 +215,15 @@ export const confirmLeadImportRoute: RouteDefinition<ConfirmLeadImportInput, nev
     const run = await loadRun(database, params['id']!);
 
     assertConfirmable(run.status);
+
+    // A warning, not a block: continuing is an explicit decision, recorded.
+    const duplicate = duplicateOf(run);
+    if (duplicate !== null && body.confirm_duplicate !== true) {
+      throw new ApiError(
+        API_ERROR_CODES.IMPORT_DUPLICATE_UNCONFIRMED,
+        `${duplicateWarning(duplicate)} כדי לייבא אותו שוב יש לאשר זאת במפורש.`,
+      );
+    }
 
     let outcome: { plan: LeadImportPlan; applied: Awaited<ReturnType<typeof applyLeadImport>> };
     try {
@@ -232,12 +290,29 @@ export const confirmLeadImportRoute: RouteDefinition<ConfirmLeadImportInput, nev
         const transitioned = await tx.query<{ id: string }>(
           `update public.lead_import_runs
               set status = 'imported', imported_at = now(),
-                  summary = $2::jsonb, row_results = $3::jsonb
+                  summary = $2::jsonb, row_results = $3::jsonb,
+                  duplicate_confirmed_by_employee_id = case when $4::boolean then $5::uuid end,
+                  duplicate_confirmed_at = case when $4::boolean then now() end
             where id = $1 and status = 'previewed'
             returning id`,
-          [run.id, JSON.stringify({ ...plan.summary, applied }), JSON.stringify(plan.results)],
+          [
+            run.id,
+            JSON.stringify({ ...plan.summary, applied }),
+            JSON.stringify(plan.results),
+            duplicate !== null,
+            employeeId,
+          ],
         );
         if (transitioned.length !== 1) assertConfirmable('imported');
+
+        if (duplicate !== null) {
+          await writeAuditEntry(tx, context, {
+            action: AUDIT_ACTIONS.IMPORT_DUPLICATE_CONFIRMED,
+            entityType: 'lead_import_runs',
+            entityId: run.id,
+            newValue: { duplicate_of_run_id: duplicate.id, warning: duplicateWarning(duplicate) },
+          });
+        }
 
         await writeAuditEntry(tx, context, {
           action: AUDIT_ACTIONS.LEAD_IMPORTED,

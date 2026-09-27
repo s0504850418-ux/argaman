@@ -671,11 +671,77 @@ export interface BillingRunInput {
   sources?: readonly ChargeType[];
 }
 
+/**
+ * Approved catalog surcharges (DECISIONS.md section 40): each is its own
+ * charge, the catalog amount before VAT with VAT on top, issued only for an
+ * application whose approval is recorded — who, when, how. The database
+ * refuses a surcharge charge for anything else.
+ */
+async function billSurcharges(
+  sql: SqlExecutor,
+  context: RequestContext,
+  siteFilter: string | null,
+  outcome: BillingRunOutcome,
+): Promise<void> {
+  const rows = await sql.query<{
+    id: string;
+    site_id: string;
+    name: string;
+    amount: string;
+    decided_at: Date;
+    approval_channel: string;
+    decided_by: string | null;
+  }>(
+    `select a.id, a.site_id, a.name, a.amount::text as amount, a.decided_at, a.approval_channel,
+            coalesce(
+              (select cu.full_name from public.customer_users cu where cu.id = a.approved_by_customer_user_id),
+              a.approver_name
+            ) as decided_by
+       from public.surcharge_applications a
+      where a.status = 'approved'
+        and ($1::uuid is null or a.site_id = $1::uuid)
+        and not exists (
+          select 1 from public.charges c where c.charge_type = 'surcharge' and c.source_id = a.id
+        )
+      order by a.decided_at`,
+    [siteFilter],
+  );
+
+  const CHANNEL: Readonly<Record<string, string>> = {
+    in_app: 'באפליקציה',
+    phone: 'בטלפון',
+    whatsapp: 'בוואטסאפ',
+    email: 'בדוא"ל',
+    in_person: 'פנים אל פנים',
+  };
+
+  for (const row of rows) {
+    const plan = await planInForce(sql, row.site_id, businessDate(row.decided_at));
+    const issued = await insertCharge(sql, context, {
+      siteId: row.site_id,
+      chargeType: 'surcharge',
+      sourceId: row.id,
+      netAmount: asBranded<MoneyString>(row.amount),
+      description: `תוספת: ${row.name} — אושרה ${CHANNEL[row.approval_channel] ?? row.approval_channel} על ידי ${row.decided_by ?? 'הלקוח'} ב-${businessDate(row.decided_at)}`,
+      plan,
+      period: null,
+      details: {
+        approval_channel: row.approval_channel,
+        decided_by: row.decided_by,
+        decided_at: row.decided_at.toISOString(),
+      },
+    });
+    if (issued === null) outcome.skipped += 1;
+    else outcome.issued.push(issued);
+  }
+}
+
 export const BILLABLE_SOURCES: readonly ChargeType[] = [
   'plan_monthly',
   'overage',
   'quote_work',
   'sos',
+  'surcharge',
 ];
 
 /**
@@ -707,6 +773,9 @@ export async function runBilling(
   }
   if (sources.includes('quote_work')) {
     await billQuotes(sql, context, input.siteId, outcome);
+  }
+  if (sources.includes('surcharge')) {
+    await billSurcharges(sql, context, input.siteId, outcome);
   }
   if (sources.includes('sos')) {
     await billSosCallOuts(sql, context, input.siteId, outcome);

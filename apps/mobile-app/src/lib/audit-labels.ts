@@ -75,6 +75,10 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'sos.departed': 'רישום יציאת טכנאי מקריאת חירום',
   'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
   'contract_terms.created': 'גרסה חדשה של תנאי חוזה',
+  'ticket.tier_set': 'שיוך קריאה לתעריף במחירון',
+  'surcharge.requested': 'הוצעה תוספת לעבודה',
+  'surcharge.decided': 'החלטה על תוספת',
+  'import.duplicate_confirmed': 'אישור ייבוא קובץ זהה לייבוא קודם',
 };
 
 /**
@@ -95,6 +99,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   tickets: 'קריאה',
   sos_requests: 'קריאת חירום',
   site_contract_terms: 'תנאי חוזה',
+  surcharge_applications: 'תוספת לעבודה',
   time_overages: 'חריגת זמן',
   quotes: 'הצעת מחיר',
   leads: 'ליד',

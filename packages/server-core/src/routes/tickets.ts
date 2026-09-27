@@ -1,4 +1,5 @@
 import { businessDate, evaluateTicketTransition } from '@argaman/business-rules';
+import { TIER_GAP_FLAG_RATIO } from '@argaman/shared-types';
 import type { TransitionActor } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type {
@@ -12,16 +13,18 @@ import {
   cancelTicketSchema,
   createTicketSchema,
   listTicketsQuerySchema,
+  setTicketTierSchema,
   updateTicketStatusSchema,
 } from '@argaman/shared-validation';
 import type {
   CancelTicketInput,
   CreateTicketInput,
   ListTicketsQuery,
+  SetTicketTierInput,
   UpdateTicketStatusInput,
 } from '@argaman/shared-validation';
 
-import { assertAuthorized } from '../authorization.ts';
+import { assertAuthorized, checkAuthorization } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry, writeTicketStatusHistory } from '../audit.ts';
 import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
@@ -36,7 +39,9 @@ import {
   loadSite,
   loadTicket,
   loadVisit,
+  ticketCatalogColumns,
 } from '../repositories.ts';
+import { ticketQuotaFit } from '../quota-ledger.ts';
 import type { TicketRecord } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -78,6 +83,12 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
     });
 
     const today = businessDate(context.now);
+    // Planning against a tier is the office's and the technician's; a
+    // customer's value is ignored (DECISIONS.md section 40).
+    const tierId =
+      context.actor.kind === 'employee'
+        ? await activeTierId(database, body.maintenance_tier_id)
+        : null;
 
     const ticket = await database.transaction(async (tx) => {
       const visitId = await resolveVisitForNewTicket(tx, {
@@ -92,15 +103,16 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
         `insert into public.tickets
            (site_id, visit_id, title, description, priority, estimated_minutes, status,
             created_by_type, created_by_customer_user_id, created_by_employee_id,
-            client_change_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            client_change_id, maintenance_tier_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          returning id, site_id, visit_id, title, description, status, priority, version,
                    created_by_customer_user_id, created_by_employee_id, incomplete_reason,
                    created_at,
                    (select scheduled_date from public.visits where id = tickets.visit_id)
                      as visit_scheduled_date,
                    (select scheduled_start_time from public.visits where id = tickets.visit_id)
-                     as visit_scheduled_start_time`,
+                     as visit_scheduled_start_time,
+                   ${ticketCatalogColumns('tickets')}`,
         [
           siteId,
           visitId,
@@ -113,6 +125,7 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
           context.actor.kind === 'customer_user' ? context.actor.customerUserId : null,
           context.actor.kind === 'employee' ? context.actor.employeeId : null,
           body.client_change_id ?? null,
+          tierId,
         ],
       );
 
@@ -253,6 +266,23 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
       });
     }
 
+    /*
+     * Approval before the work (DECISIONS.md section 40): work planned against
+     * a tier whose hour does not fit in what is left of the month's quota may
+     * not start until an overage for it is approved — or was proceeded on in
+     * an emergency, which still goes to management review.
+     */
+    if (body.status === 'in_progress' && ticket.tier_quota_hours !== null) {
+      const fit = await ticketQuotaFit(database, ticket, ticket.tier_quota_hours, context.now);
+      if (fit.approval_required) {
+        throw new ApiError(
+          API_ERROR_CODES.QUOTA_APPROVAL_REQUIRED,
+          `העבודה (${ticket.tier_name ?? 'לפי המחירון'}, בערך ${String(fit.estimate_minutes)} דקות) לא נכנסת במכסה שנשארה החודש (${String(Math.max(0, fit.remaining_minutes ?? 0))} דקות). נדרש אישור חריגה לפני תחילת העבודה.`,
+          { current: { quota: fit } },
+        );
+      }
+    }
+
     const updated = await database.transaction(async (tx) => {
       const rows = await tx.query<TicketRecord>(
         `update public.tickets
@@ -280,7 +310,8 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
                     (select scheduled_date from public.visits where id = tickets.visit_id)
                       as visit_scheduled_date,
                     (select scheduled_start_time from public.visits where id = tickets.visit_id)
-                      as visit_scheduled_start_time`,
+                      as visit_scheduled_start_time,
+                    ${ticketCatalogColumns('tickets')}`,
         [
           ticket.id,
           body.status,
@@ -396,7 +427,8 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
               t.incomplete_reason, t.created_at,
               v.scheduled_date as visit_scheduled_date,
               v.scheduled_start_time as visit_scheduled_start_time,
-              false as has_after_photo
+              false as has_after_photo,
+              ${ticketCatalogColumns('t')}
          from public.tickets t
          left join public.visits v on v.id = t.visit_id
         where t.deleted_at is null
@@ -447,7 +479,11 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
       status: 200,
       body: {
         success: true,
-        data: { items: rows.map(serialiseTicket) },
+        data: {
+          items: rows.map((row) =>
+            serialiseTicket(row, context.actor.kind === 'employee' ? 'staff' : 'customer'),
+          ),
+        },
         meta: { ...meta, next_cursor: nextCursor },
       },
     };
@@ -470,7 +506,119 @@ export const getTicketRoute: RouteDefinition<never, never> = {
       ownership: { isOwnRecord: isAttached },
     });
 
-    return { status: 200, body: success(serialiseTicket(ticket), meta) };
+    // The quota is the plan's balance: shown to whoever may read the plan
+    // (the office, management, the account owner) and to the technician
+    // working the ticket, who needs to know before starting.
+    const readsQuota =
+      checkAuthorization({
+        actor: context.actor,
+        tenant: context.tenant,
+        resource: 'site_plans',
+        action: 'read',
+        siteId: asBranded<SiteId>(ticket.site_id),
+      }).allowed ||
+      (context.actor.kind === 'employee' && isAttached);
+    const quota =
+      readsQuota && ticket.tier_quota_hours !== null
+        ? await ticketQuotaFit(database, ticket, ticket.tier_quota_hours, context.now)
+        : null;
+
+    return {
+      status: 200,
+      body: success(
+        {
+          ...serialiseTicket(ticket, context.actor.kind === 'employee' ? 'staff' : 'customer'),
+          quota,
+        },
+        meta,
+      ),
+    };
+  },
+};
+
+/** A tier id that exists and is active, or null. */
+async function activeTierId(
+  sql: SqlExecutor,
+  tierId: string | null | undefined,
+): Promise<string | null> {
+  if (tierId == null) return null;
+  const rows = await sql.query<{ id: string }>(
+    `select id from public.maintenance_rate_tiers where id = $1 and is_active`,
+    [tierId],
+  );
+  if (rows[0] === undefined) {
+    throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'התעריף אינו במחירון.', {
+      field: 'maintenance_tier_id',
+    });
+  }
+  return rows[0].id;
+}
+
+/**
+ * Plans a ticket against a catalog tier (DECISIONS.md section 40).
+ *
+ * The office plans (`tickets` create_on_behalf, as it opens tickets for a
+ * customer); the technician working the ticket may set it on site
+ * (`tickets` update_status on their own). The tier is an estimate; what the
+ * work actually took is what leaves the quota.
+ */
+export const setTicketTierRoute: RouteDefinition<SetTicketTierInput, never> = {
+  method: 'PATCH',
+  pattern: '/tickets/:id/tier',
+  bodySchema: setTicketTierSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const ticket = await loadTicket(database, params['id']!);
+    const isAttached = await isAttachedToTicket(database, context, ticket);
+    const siteId = asBranded<SiteId>(ticket.site_id);
+
+    const plans = checkAuthorization({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'tickets',
+      action: 'create_on_behalf',
+      siteId,
+    });
+    if (!plans.allowed) {
+      assertAuthorized({
+        actor: context.actor,
+        tenant: context.tenant,
+        resource: 'tickets',
+        action: 'update_status',
+        siteId,
+        ownership: { isOwnRecord: isAttached },
+      });
+    }
+    if (
+      ticket.status === 'done' ||
+      ticket.status === 'incomplete' ||
+      ticket.status === 'cancelled'
+    ) {
+      throw new ApiError(
+        API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+        'הקריאה כבר נסגרה; התעריף שלה נשאר כפי שהיה.',
+      );
+    }
+
+    const tierId = await activeTierId(database, body.maintenance_tier_id);
+
+    const updated = await database.transaction(async (tx) => {
+      await tx.query(`update public.tickets set maintenance_tier_id = $2 where id = $1`, [
+        ticket.id,
+        tierId,
+      ]);
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.TICKET_TIER_SET,
+        entityType: 'tickets',
+        entityId: ticket.id,
+        siteId,
+        previousValue: { maintenance_tier_id: ticket.maintenance_tier_id },
+        newValue: { maintenance_tier_id: tierId },
+      });
+      return loadTicket(tx, ticket.id);
+    });
+
+    return { status: 200, body: success(serialiseTicket(updated), meta) };
   },
 };
 
@@ -494,7 +642,26 @@ const NOTIFICATION_TITLE_BY_STATUS: Readonly<Record<TicketStatus, string>> = {
   cancelled: 'הקריאה בוטלה',
 };
 
-function serialiseTicket(ticket: TicketRecord) {
+/**
+ * Whether the actual time differs from the tier's hour by more than the
+ * threshold (DECISIONS.md section 40). Null while either side is unknown.
+ */
+export function tierGap(ticket: Pick<TicketRecord, 'tier_quota_hours' | 'actual_minutes'>): {
+  percent: number;
+  flagged: boolean;
+} | null {
+  if (ticket.tier_quota_hours === null || ticket.actual_minutes === null) return null;
+  const [whole, fraction = '0'] = ticket.tier_quota_hours.split('.');
+  const estimate = Math.round(
+    ((Number(whole) * 100 + Number(fraction.padEnd(2, '0').slice(0, 2))) * 60) / 100,
+  );
+  if (estimate === 0) return null;
+  const ratio = (ticket.actual_minutes - estimate) / estimate;
+  return { percent: Math.round(ratio * 100), flagged: Math.abs(ratio) > TIER_GAP_FLAG_RATIO };
+}
+
+function serialiseTicket(ticket: TicketRecord, audience: 'staff' | 'customer' = 'staff') {
+  const gap = tierGap(ticket);
   return {
     id: ticket.id,
     site_id: ticket.site_id,
@@ -516,6 +683,20 @@ function serialiseTicket(ticket: TicketRecord) {
     visit_scheduled_date: ticket.visit_scheduled_date,
     visit_scheduled_start_time: ticket.visit_scheduled_start_time,
     created_at: toIsoString(ticket.created_at),
+    /** DECISIONS.md section 40: the tier (an estimate) and the time the work actually took. */
+    maintenance_tier:
+      ticket.maintenance_tier_id === null
+        ? null
+        : {
+            id: ticket.maintenance_tier_id,
+            code: ticket.tier_code,
+            name: ticket.tier_name,
+            quota_hours: ticket.tier_quota_hours,
+          },
+    actual_minutes: ticket.actual_minutes,
+    // Flagged to management; not a customer's concern.
+    tier_gap_percent: audience === 'staff' ? (gap?.percent ?? null) : null,
+    tier_gap_flagged: audience === 'staff' ? (gap?.flagged ?? false) : false,
   };
 }
 
@@ -524,5 +705,6 @@ export const ticketRoutes = [
   listTicketsRoute,
   getTicketRoute,
   updateTicketStatusRoute,
+  setTicketTierRoute,
   cancelTicketRoute,
 ];

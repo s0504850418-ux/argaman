@@ -1109,8 +1109,10 @@ decision for the owner.
 | **Recorded** | 2026-09-24 |
 | **Source** | Owner instruction, 2026-09-24 (round 1, section 5), and the owner's approval of the plan the same evening: "build the four tables; the new matrix row is approved only for read access to the catalog, and editing for management" |
 
-**The rule the catalog records.** Each tier is worth one hour of the site's
-monthly quota. What differs is how much that hour covers: tier A up to 5
+**The rule the catalog records** (lines replaced 2026-09-27, §40). Each tier
+is an **estimate** of about one hour of the site's monthly quota, for planning
+and pre-approval only; what leaves the quota is the actual time of the work.
+What differs between tiers is how much that hour covers: tier A up to 5
 items and up to 3 repairs of each, tier B up to 2 items and 2 repairs of each,
 tier C one item. The items are the owner's list, verbatim, with the limits
 written next to some of them ("עד 2 מ"ר", "עד 6 עבודות"). The surcharge "פתיחת
@@ -1280,6 +1282,62 @@ minute on the owner's instruction. The charge and the credit stay. Under the
 rules above the call has an arrival and no departure, so it is in the
 management queue with its recorded times; no new charge is made until
 management records the departure that is billed.
+
+---
+
+## 40. The maintenance catalog, stage 2: actual time leaves the quota; surcharges are approved first
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-27 |
+| **Source** | Owner instruction, 2026-09-27, part C; replaces §36 lines 1077-1078 |
+
+**Actual time takes hours off the quota; the catalog hour is an estimate.**
+"שני ספרים על אותה מכסה יסתרו זה את זה והלקוח יתקשר." A month's quota is the
+plan in force on the first of the month (visits per month, a frozen plan's
+guaranteed floor, times hours per visit). The **quota ledger**
+(`quota_ledger_entries`) holds one entry per completed visit — its actual
+time, in the business month it started — written by a trigger on `visits`,
+so every path that completes a visit writes it and a withdrawn completion
+removes it. Balance = quota - used; hours do not roll over. `GET
+/sites/:id/quota` shows it to the office, management and the account owner
+(`site_plans` (R)).
+
+**The ticket card** shows the tier (the estimate) and the actual time, from the
+ticket's own status history (in progress to done). A gap of more than 50% of
+the tier's hour (`TIER_GAP_FLAG_RATIO`) is flagged to management: on the
+ticket for staff, and on the owner's home list for the month.
+
+**Approval before the work.** A ticket planned against a tier whose hour does
+not fit what is left of the month's quota may not move to `in_progress` until
+an overage for it is approved (or proceeded on in an emergency, which still
+goes to management review) — `QUOTA_APPROVAL_REQUIRED`. The card says "בערך
+שעה, נכנסת במכסה שנשארה" or that approval is needed.
+
+**A surcharge** ("פתיחת סתימת צנרת", 400) is its own charge, VAT on top, only
+after the customer's approval is recorded: who, when and through which
+channel. The customer approves in the app (account owner only); the office
+records a decision given by telephone, WhatsApp, e-mail or in person, with the
+decider's name. The database refuses an approved status without those fields,
+and a surcharge charge for anything not approved: no recorded approval, no
+charge. Permissions ride the rows that govern the same act for overages
+(`time_overages` C / approve_customer / approve_manual / R); no row is added.
+
+**Duplicate imports are a warning.** A file identical (SHA-256) to one already
+imported is shown in the preview as "הקובץ נראה זהה לייבוא מ-<תאריך> על ידי
+<שם>", and the confirmation must say so explicitly; who confirmed and when is
+recorded and audited. Lead rows stay protected by their external ids. (The
+expense import follows the same rule; see the changelog for where it landed.)
+
+**An SOS call may record its reason** from the catalog's list
+(`sos_requests.sos_trigger_reason_id`), optional so a caller who cannot name
+it still gets through.
+
+**Interaction to know, not a contradiction.** The twenty-minute overage
+tolerance still decides whether a visit's extra time is an overage; the
+minutes inside the tolerance still leave the month's quota, because the
+quota is actual time.
 
 ---
 

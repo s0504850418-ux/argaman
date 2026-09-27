@@ -1,5 +1,5 @@
 import { businessDate } from '@argaman/business-rules';
-import { SOS_LONG_OPEN_HOURS } from '@argaman/shared-types';
+import { SOS_LONG_OPEN_HOURS, TIER_GAP_FLAG_RATIO } from '@argaman/shared-types';
 
 import { assertAuthorized } from '../authorization.ts';
 import { SOS_LIVE_CHARGE_EXISTS_SQL } from '../billing-service.ts';
@@ -150,11 +150,52 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
     );
     const oldest = oldestRows[0];
 
+    /*
+     * Tickets closed this business month whose actual time differs from their
+     * tier's hour by more than the threshold (DECISIONS.md section 40): the
+     * tier is an estimate, and a large gap is management's to look at.
+     */
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const gapRows = await database.query<{
+      id: string;
+      title: string;
+      site_id: string;
+      site_name: string;
+      tier_code: string;
+      estimate_minutes: number;
+      actual_minutes: number;
+    }>(
+      `with closed as (
+         select t.id, t.title, t.site_id, si.name as site_name, r.code as tier_code,
+                round(r.quota_hours * 60)::integer as estimate_minutes,
+                (select min(h.changed_at) from public.ticket_status_history h
+                  where h.ticket_id = t.id and h.to_status in ('done', 'incomplete')) as closed_at,
+                (select min(h.changed_at) from public.ticket_status_history h
+                  where h.ticket_id = t.id and h.to_status = 'in_progress') as started_at
+           from public.tickets t
+           join public.maintenance_rate_tiers r on r.id = t.maintenance_tier_id
+           join public.sites si on si.id = t.site_id
+          where t.deleted_at is null and t.status in ('done', 'incomplete')
+       )
+       select id, title, site_id, site_name, tier_code, estimate_minutes,
+              round(extract(epoch from (closed_at - started_at)) / 60.0)::integer as actual_minutes
+         from closed
+        where started_at is not null and closed_at is not null
+          and (closed_at at time zone 'Asia/Jerusalem')::date >= $1::date
+          and estimate_minutes > 0
+          and abs(extract(epoch from (closed_at - started_at)) / 60.0 - estimate_minutes)
+              > $2::numeric * estimate_minutes
+        order by closed_at desc
+        limit 20`,
+      [monthStart, String(TIER_GAP_FLAG_RATIO)],
+    );
+
     return {
       status: 200,
       body: success(
         {
           as_of: today,
+          tickets_tier_gap: gapRows,
           customers: { active: Number(counts?.active_customers ?? '0') },
           sites: { active: Number(counts?.active_sites ?? '0') },
           visits_today: countsByStatus(visitRows, VISIT_STATUSES),

@@ -350,6 +350,16 @@ export interface LeadImportRun {
   summary: LeadImportSummary;
   created_at: string;
   imported_at: string | null;
+  /**
+   * The same files were imported before (DECISIONS.md §40): a warning, and
+   * the confirmation must say `confirm_duplicate: true`. Optional for an
+   * older server.
+   */
+  duplicate_of?: { id: string; imported_at: string; imported_by_name: string | null } | null;
+  /** "הקובץ נראה זהה לייבוא מ-<תאריך> על ידי <שם>." */
+  duplicate_warning?: string | null;
+  duplicate_confirmed_at?: string | null;
+  duplicate_confirmed_by_name?: string | null;
 }
 
 export interface LeadImportRunDetail extends LeadImportRun {
@@ -379,7 +389,11 @@ export async function previewLeadImport(
 export async function confirmLeadImport(
   client: ApiClient,
   runId: string,
-  body: { expected_lead_rows: number; client_change_id?: string | null },
+  body: {
+    expected_lead_rows: number;
+    confirm_duplicate?: boolean | null;
+    client_change_id?: string | null;
+  },
   options: RequestOptions = {},
 ): Promise<LeadImportRun> {
   const response = await client.post<LeadImportRun>(

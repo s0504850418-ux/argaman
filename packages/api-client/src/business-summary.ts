@@ -15,6 +15,20 @@ import type { ApiClient, RequestOptions } from './client.ts';
 export interface BusinessSummary {
   /** The business date the counts are for. */
   as_of: string;
+  /**
+   * Tickets closed this month whose actual time is more than half again, or
+   * less than half, of their tier's hour (DECISIONS.md §40). Optional for an
+   * older server.
+   */
+  tickets_tier_gap?: {
+    id: string;
+    title: string;
+    site_id: string;
+    site_name: string;
+    tier_code: string;
+    estimate_minutes: number;
+    actual_minutes: number;
+  }[];
   customers: { active: number };
   sites: { active: number };
   visits_today: { scheduled: number; in_progress: number; completed: number; cancelled: number };

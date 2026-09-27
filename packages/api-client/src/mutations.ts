@@ -38,7 +38,20 @@ export interface CreateTicketBody {
   description?: string | null;
   priority?: TicketPriority;
   estimated_minutes?: number | null;
+  /** Staff only: the catalog tier the work is planned against. */
+  maintenance_tier_id?: string | null;
   client_change_id?: string | null;
+}
+
+/** Plans a ticket against a catalog tier, or clears it (DECISIONS.md §40). */
+export async function setTicketTier(
+  client: ApiClient,
+  ticketId: string,
+  body: { maintenance_tier_id: string | null },
+  options: RequestOptions = {},
+): Promise<TicketSummary> {
+  const response = await client.patch<TicketSummary>(`/tickets/${ticketId}/tier`, body, options);
+  return response.data;
 }
 
 export async function createTicket(

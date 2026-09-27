@@ -21,3 +21,4 @@ export * from './staff-records.ts';
 export * from './tickets.ts';
 export * from './visits.ts';
 export * from './contract-terms.ts';
+export * from './catalog-work.ts';

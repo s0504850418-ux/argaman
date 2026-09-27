@@ -80,7 +80,7 @@ export const runBillingSchema = z.object({
   period_start: isoDateSchema.nullish(),
   site_id: uuidSchema.nullish(),
   sources: z
-    .array(z.enum(['plan_monthly', 'overage', 'quote_work']))
+    .array(z.enum(['plan_monthly', 'overage', 'quote_work', 'surcharge']))
     .min(1)
     .nullish(),
   client_change_id: clientChangeIdSchema.nullish(),

@@ -31,6 +31,35 @@ export interface TicketSummary {
   visit_scheduled_date: string | null;
   visit_scheduled_start_time: string | null;
   created_at: string;
+  /**
+   * The catalog tier the work is planned against (DECISIONS.md §40) — an
+   * estimate. Optional for a server older than the field.
+   */
+  maintenance_tier?: {
+    id: string;
+    code: string | null;
+    name: string | null;
+    quota_hours: string | null;
+  } | null;
+  /** The time the work actually took, in-progress to done, once known. */
+  actual_minutes?: number | null;
+  /** Staff only: how far the actual time is from the tier's hour, and whether it is flagged. */
+  tier_gap_percent?: number | null;
+  tier_gap_flagged?: boolean;
+  /**
+   * On a single ticket, for those who read the plan: whether the tier's hour
+   * fits in the quota left, and whether the work needs an approval first.
+   */
+  quota?: TicketQuotaFit | null;
+}
+
+export interface TicketQuotaFit {
+  period_start: string;
+  estimate_minutes: number;
+  remaining_minutes: number | null;
+  fits: boolean;
+  approved_overage: boolean;
+  approval_required: boolean;
 }
 
 export interface VisitSummary {

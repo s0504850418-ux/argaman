@@ -475,7 +475,15 @@ describe('the confirmation', () => {
     expect(second.summary.leads).toMatchObject({ would_create: 0, would_update: 0, would_skip: 3 });
     expect(second.summary.activities).toMatchObject({ would_create: 0, would_skip: 2 });
 
-    const done = expectData<RunShape>(await confirm(ownerAdmin.authUserId, second.id, 3));
+    // The same files: the preview warns, and continuing is an explicit
+    // decision (DECISIONS.md section 40). The rows are still protected.
+    const done = expectData<RunShape>(
+      await api.post(
+        `/lead-imports/${second.id}/confirm`,
+        { expected_lead_rows: 3, confirm_duplicate: true },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
     expect(done.summary.applied).toEqual({
       leads_created: 0,
       leads_updated: 0,
@@ -670,5 +678,53 @@ describe('throttling', () => {
     }
     const confirmed = await confirm(ownerAdmin.authUserId, last!.id, 3, at);
     expect(confirmed.status).toBe(200);
+  });
+});
+
+describe('the same files imported twice (DECISIONS.md section 40)', () => {
+  it('warns in the preview, refuses without an explicit confirmation, and records the one given', async () => {
+    const first = expectData<{ id: string; duplicate_warning: string | null }>(
+      await preview(ownerAdmin.authUserId),
+    );
+    expect(first.duplicate_warning).toBeNull();
+    expectData(await confirm(ownerAdmin.authUserId, first.id, LEAD_ROWS.length));
+
+    const second = expectData<{
+      id: string;
+      duplicate_of: { id: string } | null;
+      duplicate_warning: string | null;
+    }>(await preview(ownerAdmin.authUserId));
+    expect(second.duplicate_of?.id).toBe(first.id);
+    expect(second.duplicate_warning).toMatch(
+      /^הקובץ נראה זהה לייבוא מ-\d{2}\/\d{2}\/\d{4} על ידי /,
+    );
+
+    // A warning, not a block — but continuing is a decision someone makes.
+    const unconfirmed = await confirm(ownerAdmin.authUserId, second.id, LEAD_ROWS.length);
+    expect(errorCode(unconfirmed)).toBe('IMPORT_DUPLICATE_UNCONFIRMED');
+
+    const confirmed = expectData<{ status: string; duplicate_confirmed_at: string | null }>(
+      await api.post(
+        `/lead-imports/${second.id}/confirm`,
+        { expected_lead_rows: LEAD_ROWS.length, confirm_duplicate: true },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+    expect(confirmed.status).toBe('imported');
+    expect(confirmed.duplicate_confirmed_at).not.toBeNull();
+
+    const { rows } = await pool.query<{ by: string }>(
+      `select duplicate_confirmed_by_employee_id as by from public.lead_import_runs where id = $1`,
+      [second.id],
+    );
+    expect(rows[0]!.by).toBe(ownerAdmin.employeeId);
+    const audit = await pool.query(
+      `select 1 from public.audit_log where action = 'import.duplicate_confirmed' and entity_id = $1`,
+      [second.id],
+    );
+    expect(audit.rows).toHaveLength(1);
+    // Nothing was created twice: the rows are still protected by their external ids.
+    const leads = await pool.query<{ n: number }>(`select count(*)::int as n from public.leads`);
+    expect(leads.rows[0]!.n).toBe(LEAD_ROWS.length);
   });
 });

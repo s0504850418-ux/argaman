@@ -117,6 +117,12 @@ export type PreviewLeadImportInput = z.infer<typeof previewLeadImportSchema>;
  */
 export const confirmLeadImportSchema = z.object({
   expected_lead_rows: z.number().int().min(0),
+  /**
+   * The files are identical to an earlier import and the person continues
+   * anyway, having been told (DECISIONS.md section 40). Recorded with who
+   * and when.
+   */
+  confirm_duplicate: z.boolean().nullish(),
   client_change_id: clientChangeIdSchema.nullish(),
 });
 

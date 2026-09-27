@@ -43,6 +43,32 @@ export interface TicketRecord {
   visit_scheduled_start_time: string | null;
   /** An "after" attachment exists, whether or not its upload has finished. */
   has_after_photo: boolean;
+  /** The catalog tier the work is planned against (DECISIONS.md section 40). */
+  maintenance_tier_id: string | null;
+  tier_code: string | null;
+  tier_name: string | null;
+  tier_quota_hours: string | null;
+  /** Actual time, in-progress to done, from the status history. Null until known. */
+  actual_minutes: number | null;
+}
+
+/**
+ * The columns a ticket's catalog fields are read from, for a query that
+ * names the ticket `alias`: the tier, and the actual time from its own status
+ * history — the first move into work to the first move out of it (done or
+ * incomplete). Server clock, like every other time the system records.
+ */
+export function ticketCatalogColumns(alias: string): string {
+  return `${alias}.maintenance_tier_id,
+            (select r.code from public.maintenance_rate_tiers r where r.id = ${alias}.maintenance_tier_id) as tier_code,
+            (select r.name from public.maintenance_rate_tiers r where r.id = ${alias}.maintenance_tier_id) as tier_name,
+            (select r.quota_hours::text from public.maintenance_rate_tiers r where r.id = ${alias}.maintenance_tier_id) as tier_quota_hours,
+            (select round(extract(epoch from (
+                      (select min(h.changed_at) from public.ticket_status_history h
+                        where h.ticket_id = ${alias}.id and h.to_status in ('done', 'incomplete'))
+                    - (select min(h.changed_at) from public.ticket_status_history h
+                        where h.ticket_id = ${alias}.id and h.to_status = 'in_progress')
+                    )) / 60.0)::integer) as actual_minutes`;
 }
 
 export async function loadTicket(sql: SqlExecutor, ticketId: string): Promise<TicketRecord> {
@@ -58,7 +84,8 @@ export async function loadTicket(sql: SqlExecutor, ticketId: string): Promise<Ti
                  and a.tag = 'after'
                  and a.deleted_at is null
                  and a.upload_status <> 'failed'
-            ) as has_after_photo
+            ) as has_after_photo,
+            ${ticketCatalogColumns('t')}
        from public.tickets t
        left join public.visits v on v.id = t.visit_id
       where t.id = $1 and t.deleted_at is null`,
