@@ -195,6 +195,12 @@ const PATH_RULES = [
  */
 export const ALLOWED = [
   {
+    path: 'tests/helpers/fake-gotrue.ts',
+    type: 'service_role key assigned a value',
+    reason:
+      "FAKE_SERVICE_ROLE_KEY, a made-up value the fake Supabase Auth server accepts (agent B3's MFA work, 2026-09-27); it opens nothing real",
+  },
+  {
     path: 'tests/integration/observability.test.ts',
     type: 'service_role key assigned a value',
     reason:
