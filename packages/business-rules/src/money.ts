@@ -157,12 +157,31 @@ export function sum(values: Iterable<Money | string>): Money {
   return { minorUnits: total };
 }
 
-/** Formats for display in the business locale. Never use the result in arithmetic. */
+/**
+ * Formats for display: `3776` becomes `₪3,776.00`. Never use the result in
+ * arithmetic.
+ *
+ * The same text every screen shows (`formatMoney` in the web and in
+ * mobile-core, `₪-1.50` for a negative balance), so a figure the API puts in
+ * a message reads exactly like the figure beside it on the charge. Grouped by
+ * walking the digits of the decimal string, never through a number: the
+ * `Intl.NumberFormat` this replaced took a float, which put a sum of sixteen
+ * significant digits on the wrong agora (99,999,999,999,999.99 came out as
+ * .98), and it wrote the shekel sign after the figure, between bidi marks,
+ * unlike any screen.
+ */
 export function formatForDisplay(value: Money | string, currency = 'ILS'): string {
   const asString = toMoneyString(money(value));
-  return new Intl.NumberFormat('he-IL', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: MONEY_SCALE,
-  }).format(Number(asString));
+  const negative = asString.startsWith('-');
+  const [whole = '0', fraction = ''] = (negative ? asString.slice(1) : asString).split('.');
+
+  let grouped = '';
+  for (let index = 0; index < whole.length; index += 1) {
+    const fromEnd = whole.length - index;
+    grouped += whole[index];
+    if (fromEnd > 1 && fromEnd % 3 === 1) grouped += ',';
+  }
+
+  const symbol = currency === 'ILS' ? '₪' : `${currency} `;
+  return `${symbol}${negative ? '-' : ''}${grouped}.${fraction}`;
 }
