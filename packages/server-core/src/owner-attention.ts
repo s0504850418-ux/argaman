@@ -42,12 +42,29 @@ import { demoFilter } from './demo.ts';
  *     unpaid after the credits tied to it, and the customer's whole open
  *     balance (ERD.md §8: unpaid charges with VAT less every credit) is above
  *     zero — a general credit that covers the debt leaves nobody late.
+ *     **The thirty days is a placeholder, not a decision** (owner-confirmed
+ *     2026-09-27, evening): payment terms are meant to vary by contract, and
+ *     that field does not exist yet. See the constant's own comment for where
+ *     to replace it once it does.
  */
 
 /** How many rows of each list the home screen receives. */
 export const ATTENTION_ROWS = 20;
 
-/** Days after its issue that an unpaid charge makes its customer late. */
+/**
+ * Days after its issue that an unpaid charge makes its customer late.
+ *
+ * **Temporary interpretation, owner-confirmed 2026-09-27 (evening, in answer
+ * to the navigation round's report).** No frozen document sets a payment term,
+ * and the owner's own instruction is explicit: terms vary by contract/customer
+ * and are being built separately ("תנאי תשלום לפי חוזה"); this constant is a
+ * placeholder, not a decision, and is not to be built out further here.
+ *
+ * **Replace this line** with a per-customer/per-contract field once that work
+ * lands — most likely read from `site_contract_terms` (or wherever that round
+ * puts it) instead of this one number for every customer. Until then every
+ * customer is judged by the same 30 days.
+ */
 export const PAYMENT_LATE_AFTER_DAYS = 30;
 
 interface Counted {
