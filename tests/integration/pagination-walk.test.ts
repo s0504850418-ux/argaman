@@ -136,6 +136,11 @@ const LISTS: { name: string; path: () => string; expected: () => Promise<string[
     expected: () => idsOf(`select id from public.quotes`),
   },
   {
+    name: 'the notification sink, newest first',
+    path: () => '/notification-sink',
+    expected: () => idsOf(`select id from public.notification_sink`),
+  },
+  {
     name: 'visits in a date window, by date',
     path: () => '/visits?from=2026-01-01&to=2026-03-31',
     expected: () =>

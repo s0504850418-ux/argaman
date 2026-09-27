@@ -216,6 +216,19 @@ export async function buildDataset(
     [event.rows[0]!.id, owner.employeeId, scale.notifications],
   );
 
+  // What the sink recorded instead of sending, one row per delivery above.
+  await run(
+    `insert into public.notification_sink
+       (notification_delivery_id, business_event_id, event_type, related_entity_type,
+        related_entity_id, channel, recipient_type, recipient_employee_id, title, body, attempt,
+        reason, recorded_at)
+     select d.id, d.business_event_id, 'technician_en_route', 'visits', gen_random_uuid(),
+            d.channel, d.recipient_type, d.recipient_employee_id, d.title, d.body, 1,
+            'environment', d.created_at
+       from public.notification_deliveries d where d.business_event_id = $1`,
+    [event.rows[0]!.id],
+  );
+
   const category = await pool.query<{ id: string }>(
     `insert into public.expense_categories (name) values ('דלק לבדיקת עומס') returning id`,
   );

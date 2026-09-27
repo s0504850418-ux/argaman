@@ -2,7 +2,7 @@ import { listNotificationSinkQuerySchema } from '@argaman/shared-validation';
 import type { ListNotificationSinkQuery } from '@argaman/shared-validation';
 
 import { assertAuthorized } from '../authorization.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
 
 /**
@@ -53,6 +53,10 @@ export const listNotificationSinkRoute: RouteDefinition<never, ListNotificationS
       action: 'read',
     });
 
+    // (instant, id), like every newest-first list (pagination.ts): a dispatch
+    // run records its batch within milliseconds, and an instant-only cursor
+    // skipped the rows that shared the boundary's millisecond.
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<SinkRow>(
       `select s.id, s.notification_delivery_id, s.event_type, s.related_entity_type,
               s.related_entity_id, s.channel::text as channel,
@@ -65,21 +69,26 @@ export const listNotificationSinkRoute: RouteDefinition<never, ListNotificationS
          left join public.customer_users cu on cu.id = s.recipient_customer_user_id
         where ($1::uuid is null or s.related_entity_id = $1::uuid)
           and ($2::text is null or s.reason = $2::text)
-          and ($3::timestamptz is null or s.recorded_at < $3::timestamptz)
+          and ($3::timestamptz is null or (s.recorded_at, s.id) < ($3::timestamptz, $5::uuid))
         order by s.recorded_at desc, s.id desc
         limit $4`,
       [
         query.related_entity_id ?? null,
         query.reason ?? null,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.recorded_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.notification_sink', column: 'recorded_at' },
+            last.id,
+          )
         : null;
 
     return {
