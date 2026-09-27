@@ -159,8 +159,27 @@ export default async function LeadImportRunPage({
             <Field label="מקור" value={run.external_source} />
             <Field label="הורץ" value={formatInstant(run.created_at)} />
             <Field label="יובא" value={formatInstant(run.imported_at)} />
+            {(run.duplicate_confirmed_at ?? null) !== null && (
+              <Field
+                label="ייבוא חוזר אושר"
+                value={`${formatInstant(run.duplicate_confirmed_at ?? null)} · ${orDash(run.duplicate_confirmed_by_name ?? null)}`}
+              />
+            )}
           </FieldGrid>
         </Card>
+
+        {/* The result report (Doc 2 §12): what the confirmation actually wrote. */}
+        {run.status === 'imported' && summary.applied !== undefined && (
+          <Section title="מה יובא בפועל">
+            <CardGrid>
+              <Stat label="לידים שנוצרו" value={String(summary.applied.leads_created)} />
+              <Stat label="לידים שעודכנו" value={String(summary.applied.leads_updated)} />
+              <Stat label="לידים ללא שינוי" value={String(summary.leads.would_skip)} />
+              <Stat label="פעילויות שנוספו" value={String(summary.applied.activities_created)} />
+              <Stat label="פעילויות שכבר היו" value={String(summary.activities.would_skip)} />
+            </CardGrid>
+          </Section>
+        )}
 
         <Section title="לידים">
           <CardGrid>

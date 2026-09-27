@@ -358,6 +358,11 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   PAYMENT_RECORDING_OWNER_ADMIN_ONLY: 'רישום תשלום מתבצע על ידי ההנהלה בלבד.',
   IMPORT_VALIDATION_FAILED: 'הקובץ לא עבר בדיקה. תקנו את השורות השגויות והעלו מחדש.',
   IMPORT_BATCH_NOT_CONFIRMABLE: 'לא ניתן לאשר את הייבוא במצב הנוכחי.',
+  // Both import screens meet these two (release gates, item 22); without them
+  // the person read only "הפעולה נכשלה".
+  IMPORT_DUPLICATE_UNCONFIRMED:
+    'הקובץ זהה לייבוא קודם. כדי לייבא אותו שוב יש לסמן שקראתם את האזהרה ולאשר שוב.',
+  RATE_LIMITED: 'בוצעו יותר מדי בקשות בזמן קצר. נסו שוב מאוחר יותר.',
   TICKET_PHOTO_REQUIRED: 'לא ניתן לסגור קריאה ללא תמונת סיום.',
   INCOMPLETE_REASON_REQUIRED: 'יש לציין סיבה לאי-השלמת הקריאה.',
   TICKET_REQUIRES_VISIT: 'קריאה חייבת להיות משויכת לביקור.',
