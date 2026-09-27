@@ -375,3 +375,79 @@
 7. **API_CONTRACTS.md:154, :63, :88** — הוספות (לא סתירות): `owed_total` /
    `credit_total` / `in_credit` ו-`expected_billing.next_period` בלוח הכספים;
    `status` לכל גרסה, `upcoming` ו-`business_date` במסלול ובתנאי החוזה.
+
+---
+
+# TASKS — סבב לילה 2026-09-28: ארבע החלטות בהיעדר הבעלים, חבילת מעצב, מוכנות לפרודקשן
+
+הבעלים ישן; ההוראה הייתה לקחת ברירת מחדל שמרנית על כל החלטה חסרה, לתעד,
+ולהמשיך. עבדתי ב-`../wt-night` (ענף `night-2026-09-28`, נעול). דוח מלא:
+`Claude outputs/argaman-night-2026-09-28.md`.
+
+## חלק א — החלטות עסקיות
+
+- [x] א.1 קריאת SOS ב-test_mode לעולם לא מחויבת. `issueSosCharge`
+      (`packages/server-core/src/billing-service.ts`) — נקודת התמחור
+      היחידה שהרצת החיובים והחלטת ההנהלה שתיהן קוראות לה. בדיקות עודכנו/נוספו:
+      `tests/integration/business-cycle.test.ts`, `tests/integration/sos-departure-and-terms.test.ts`.
+- [x] א.2 תשלום לעולם לא גדול מהיתרה הפתוחה. `PAYMENT_EXCEEDS_BALANCE` (422)
+      ב-`recordPaymentRoute` (`packages/server-core/src/routes/finance.ts`),
+      אותו מנעול-לקוח ואותה תקרה שזיכוי מקבל. לא שוכתבו תשלומים/זיכויים
+      קיימים. דוח read-only על Staging: לקוח אחד ביתרה שלילית (−94,848.00,
+      "מאפיית הבוקר בע״מ" — לא "טלביה"), פירוט בדוח הלילה §2.2.
+- [x] א.3 שינוי תפקיד מנתק כל session, כמו השבתה. `updateEmployeeRoute`
+      (`packages/server-core/src/routes/employees.ts`).
+- [x] א.4 אומת (לא שונה): השבתת עובד מוחקת sessions, מגבלת SOS 10/שעה,
+      חלוקה יחסית לא נבנתה (§2 נשאר).
+- [!] א.5 הצעת מחיר "רגילה" — **נעצר.** `PERMISSION_MATRIX.md:38` (קפוא)
+      נותן כבר ל-office_staff הרשאה מלאה ל"quotes (C, standard)" — בדיוק מה
+      שההוראה רצתה להגביל ל-owner_admin. סתירה בין שתי החלטות של הבעלים;
+      לא כתבתי קוד. שתי חלופות מוכנות בדוח הלילה §2.3.
+- [x] א.6 תנאי תשלום לפי חוזה (הסשן המקביל) — הגיע ל-`origin/staging`
+      במהלך הלילה (`f53e9c2`, `9131e89` וכו'). אומת read-only:
+      `owner_admin` בלבד ב-`packages/shared-types/src/permissions.ts`. מוזג
+      לענף שלי, verify רץ מחדש. לא נגעתי בקבצים שלהם.
+
+## חלק ב — חבילת מסירה למעצב
+
+- [x] ב.1 `docs/DESIGN_HANDOFF.md` + `docs/design-handoff/`: מלאי מסכים
+      (142: 70 ווב + 72 טלפון), קטלוג רכיבים (60: 38 ווב + 22 טלפון —
+      ממצא מרכזי: רכיב `Screen` בטלפון בלי שום שימוש, ו-68 מסכים ששכפלו
+      אותו ביד עם סחיפה), מלאי טקסטים (כ-2,200 מחרוזות), כללי המוצר, ומה
+      חוזר מהמעצב.
+- [!] ב.2 צילומי מסך — **לא צולמו.** אין Docker בסביבה, ולכן אין Supabase
+      מקומי, ולכן אין דרך להתחבר. פירוט מלא ב-`DESIGN_HANDOFF.md` §2.
+
+## חלק ג — מוכנות לפרודקשן
+
+- [x] ג.1 `docs/PRODUCTION_READINESS.md` עודכן: ארבע ההחלטות מהלילה,
+      והסתירה שנמצאה (א.5).
+- [x] ג.2 `docs/GO_LIVE_CHECKLIST.md` — חדש: כל צעד עד פרודקשן, לבעלים/קוד,
+      כל secret בשם מדויק ואיפה מגדירים.
+- [x] ג.3 `deploy-production.yml` כבר קיים ותואם §11-§12; חוזק:
+      `tests/unit/deploy-workflows.test.ts` מפרסר את ה-YAML של כל ה-workflows
+      ומריץ `node --check` על כל סקריפט ב-`scripts/`.
+- [x] ג.4 `NOTIFICATION_DELIVERY_MODE=sink` מסרב לעלות בפרודקשן —
+      `assertLiveDeliveryInProduction` (`packages/server-core/src/notifications/sink.ts`),
+      נקרא מ-`supabase/functions/api/index.ts`. `ARGAMAN_MFA_REQUIRED_ROLES`
+      כבר נכון בברירת המחדל — אומת, לא שונה.
+- [x] ג.5 `git log origin/main..origin/staging` — **166 commits**, מ-24.09
+      עד 27.09 (main לא זז מ-24.09 00:35). לא מוזג ל-main.
+
+## חלק ד — ניקיון (read-only)
+
+- [x] ד.1 10 תיקיות `agent-*` המקוריות: נקיות, שום עבודה לא לאבד. **4
+      תיקיות נוספות** הופיעו הלילה מתחת לאותה תיקייה, **לא רשומות ב-`git
+      worktree list`** (לא worktrees אמיתיים — 2 בלי `.git` נפרד, 2
+      שבורות). לא ממני; ככל הנראה סשן מקביל שמנסה (ונכשל) בידוד worktree
+      לסוכנים. לא נמחק דבר.
+- [x] ד.2 תנאי תשלום ועץ ראשי — סעיף א.6 למעלה ודוח הלילה §4.2. העץ הראשי
+      נשאר זהה לתחילת הלילה.
+
+## verify ו-push
+
+- [x] verify מלא, לבד, פעמיים: הרצה ראשונה (על העץ המשולב) — 2 נכשלו, שתיהן
+      בדיקות שהתבססו על תבנית ש-`PAYMENT_EXCEEDS_BALANCE` עוצר; תוקנו
+      (`c3fa154`). הרצה שנייה — **ירוקה: 179/179 קבצים, 3,527 עברו, 12
+      דולגו (3,539)**, שני ה-build.
+- [x] נדחף ל-`staging`: `9ebecfe..c3fa154`, **fast-forward**.
