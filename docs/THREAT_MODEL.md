@@ -45,21 +45,41 @@ attacker learns which e-mail addresses have accounts.
 - Identity is resolved by asking Supabase Auth on every request, not by
   decoding the token locally. A revoked token stops working immediately rather
   than at its expiry.
+- The API also checks the token's own session on every request: its
+  `session_id` claim against `auth.sessions`, one primary-key read
+  (`packages/server-core/src/session.ts`). Sign-out here or on every device, a
+  password change (Supabase ends every other session) and a disablement (the
+  API ends every session) all delete that row, so a token still inside its
+  1800 seconds is refused with `UNAUTHENTICATED` on its next request — whichever
+  way the signature is verified. Proven against the real database in
+  `tests/integration/session-revocation.test.ts`.
 - Every request then resolves the actor through `GET /me`'s own path, which
   refuses a disabled employee or customer user. A disabled account fails on its
-  *next* request, not at its next login.
+  *next* request, not at its next login. A role change applies on the next
+  request too: the token carries no role.
+- On that refusal the phone asks `GET /me` again and signs out, and a field
+  technician's unsent work is sealed on the phone, not wiped (`DECISIONS.md`
+  §23); the web's proxy finds no user and sends the browser to sign in.
 - Sign-in reports one message for every failure. "No such address" and "wrong
   password" are indistinguishable, so the form cannot be used to discover who
-  has an account.
+  has an account. Supabase's throttle is reported as such: it is per source
+  address, and says nothing about any account.
 - Supabase Auth's own rate limits cover login, password reset and OTP; the
   checklist makes them the baseline deliberately, rather than reimplementing
-  them.
+  them. Pinned in `tests/unit/auth-session-config.test.ts`; on Staging one
+  address was refused at the 40th password attempt in 19 seconds (2026-09-27).
 - Refresh-token rotation and a shortened access-token lifetime are Supabase
   project settings, listed in §7 below as configuration to confirm per project.
 
 **What is still open.** A stolen unlocked phone with a live session is not
 defended against beyond the token's lifetime and a remote disable. That is
 accepted: the mitigation is the disable path, and it works on the next request.
+Reads that go to PostgREST or Storage directly verify the signature only, so
+there a revoked token lasts until its expiry (at most 1800 seconds). The web
+signs in from a server action, so Supabase throttles web sign-ins by the
+server's address, shared by every web user; forwarding the person's address
+(`Sb-Forwarded-For`) needs a secret key in the web server, which this system
+does not hold.
 
 ---
 
@@ -286,9 +306,16 @@ customer list. A billing run triggered repeatedly.
 **What already stops it.**
 
 - Per-actor rate limits on creation, approvals, finance writes, uploads, search,
-  permission changes and the two heavy jobs. The counters are in the database,
-  not in an instance's memory, so the limit holds across a horizontally scaled
-  runtime.
+  signed download links, permission changes and the two heavy jobs. The
+  counters are in the database, not in an instance's memory, so the limit holds
+  across a horizontally scaled runtime. On an idempotent route a replay is
+  answered from the stored response and never counted, and a request the
+  schema refuses is not counted, so an emergency call resent by a failing
+  phone cannot use up the allowance for the next, genuine one; the SOS refusal
+  tells the person to telephone the office. There is no export endpoint (no
+  CSV, XLSX or PDF is produced, and every list is paginated with a ceiling);
+  signing attachment links is the only bulk-download surface, and it is
+  limited. Proven in `tests/integration/sensitive-endpoint-limits.test.ts`.
 - Idempotency keys on everything that creates a financial or business-critical
   record. A double submit produces one record and one stored response.
 - Every list is paginated with a hard ceiling, and PostgREST enforces its own

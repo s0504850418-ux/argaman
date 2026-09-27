@@ -115,10 +115,10 @@ earns the customer no compensation, only the flag that tells management
 | RLS per table per matrix | **Complete.** Proven against real PostgreSQL, generated from the matrix |
 | API authorization middleware | **Complete.** Independent second layer, generated tests |
 | Tenant isolation, cross-tenant negatives | **Complete.** Every resource, not only the obvious ones |
-| Disabled account rejected on next request | **Complete** |
-| "Logout all devices" | **Complete as of this phase.** It was listed as decided and was implemented nowhere; the Admin web had no sign-out at all |
-| Shortened token lifetime, refresh rotation | **Blocked externally.** Supabase project settings, and there is no project |
-| Rate limiting | **Complete as of this phase.** Per-actor, durable counters, on creation, approvals, finance, uploads, search, permission changes and the heavy jobs |
+| Disabled account rejected on next request | **Complete.** Since 2026-09-27 a disablement also ends every session the account holds |
+| "Logout all devices" | **Complete.** Since 2026-09-27 the API checks each token's session against `auth.sessions` on every request, so a signed-out device — every device, a password changed elsewhere, a disablement — is refused on its next request rather than at its token's expiry (`tests/integration/session-revocation.test.ts`) |
+| Shortened token lifetime, refresh rotation | **Configured and pinned locally** (`tests/unit/auth-session-config.test.ts`: 1800 s, rotation, 10 s reuse, no time-box). On Staging the owner set them by hand (STAGING_RUNBOOK.md step 3); the live values are not readable without the Management API |
+| Rate limiting | **Complete.** Per-actor, durable counters, on creation, approvals, finance, uploads, signed downloads, search, permission changes and the heavy jobs; a replay is never counted. Sign-in is Supabase Auth's throttle (Staging: refused at the 40th attempt from one address, 2026-09-27). There is no export endpoint |
 | Input validation at every entry point | **Complete.** Zod, shared with the clients |
 | Upload security | **Complete**, with a stated limitation: the API never holds the bytes, so content sniffing beyond the declared type is the bucket's allow-list |
 | Audit logging, server-side only | **Complete.** Append-only enforced by grant, not by policy |
