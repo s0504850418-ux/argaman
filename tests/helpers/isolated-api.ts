@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import type { Pool, PoolClient } from 'pg';
 
-import { Router, allRoutes } from '@argaman/server-core';
+import { Router, allRoutes, assuranceFromAccessToken, bearerTokenOf } from '@argaman/server-core';
 import type { Database, IdentityPort, SqlExecutor } from '@argaman/server-core';
 
-import { recordingStorage } from './api.ts';
+import { callerFromBearer, recordingStorage } from './api.ts';
 import type { ApiCall, RecordedStorage } from './api.ts';
 
 /**
@@ -127,6 +127,14 @@ export async function createIsolatedApi(pool: Pool): Promise<IsolatedApi> {
     },
     sendPasswordReset: () => Promise.resolve(),
     setUserDisabled: () => Promise.resolve(),
+    // As the main harness does: Supabase Auth removes the factor row in this
+    // same database. On the pinned connection, so it rolls back too.
+    deleteMfaFactor: async (input) => {
+      await raw(`delete from auth.mfa_factors where id = $1 and user_id = $2`, [
+        input.factorId,
+        input.authUserId,
+      ]);
+    },
   };
 
   const storage = recordingStorage();
@@ -136,11 +144,16 @@ export async function createIsolatedApi(pool: Pool): Promise<IsolatedApi> {
     database,
     storage,
     identity,
+    // The same identity resolution as the main harness (api.ts): a bare id
+    // is the id, a JWT is read for `sub` and `session_id`, and the assurance
+    // level comes from the token the way production decodes it (mfa.ts).
     authenticate: (headers) => {
-      const header = headers.get('Authorization');
-      if (!header?.startsWith('Bearer ')) return Promise.resolve(null);
-      const token = header.slice('Bearer '.length);
-      return Promise.resolve(token === '' ? null : token);
+      const token = bearerTokenOf(headers);
+      return Promise.resolve(token === null ? null : callerFromBearer(token));
+    },
+    assurance: (headers) => {
+      const token = bearerTokenOf(headers);
+      return Promise.resolve(token === null ? 'aal1' : assuranceFromAccessToken(token));
     },
     newRequestId: () => randomUUID(),
     log: (entry) => logs.push(entry),
