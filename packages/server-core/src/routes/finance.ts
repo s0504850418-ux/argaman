@@ -29,7 +29,7 @@ import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { recordBusinessEvent } from '../events.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import { loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -145,13 +145,14 @@ export const listSiteChargesRoute: RouteDefinition<never, ListChargesQuery> = {
      * Jerusalem fell into the previous month. The day is turned into its
      * Jerusalem midnight here, as the financial dashboard does.
      */
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<ChargeRow>(
       `select ${CHARGE_COLUMNS} from public.charges
         where site_id = $1
           and ($2::text is null or status::text = $2::text)
           and ($3::timestamptz is null or created_at >= $3::timestamptz)
           and ($4::timestamptz is null or created_at < $4::timestamptz)
-          and ($5::timestamptz is null or created_at < $5::timestamptz)
+          and ($5::timestamptz is null or (created_at, id) < ($5::timestamptz, $7::uuid))
         order by created_at desc, id desc
         limit $6`,
       [
@@ -163,8 +164,9 @@ export const listSiteChargesRoute: RouteDefinition<never, ListChargesQuery> = {
         query.to == null
           ? null
           : businessLocalToInstant(addDaysToIsoDate(asBranded<IsoDate>(query.to), 1)).toISOString(),
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
@@ -192,7 +194,11 @@ export const listSiteChargesRoute: RouteDefinition<never, ListChargesQuery> = {
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.charges', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     return {

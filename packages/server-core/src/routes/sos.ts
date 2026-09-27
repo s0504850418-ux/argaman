@@ -45,7 +45,7 @@ import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import { loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -746,6 +746,7 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
         ? context.actor.employeeId
         : null;
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<SosRow>(
       `select ${SOS_COLUMNS}
          from public.sos_requests s
@@ -766,7 +767,7 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
             or s.claimed_by_employee_id = $6::uuid
             or s.escalated_to_employee_id = $6::uuid
           )
-          and ($7::timestamptz is null or s.requested_at < $7::timestamptz)
+          and ($7::timestamptz is null or (s.requested_at, s.id) < ($7::timestamptz, $11::uuid))
           -- Closed with an arrival and no departure, not yet decided by
           -- management (DECISIONS.md section 39), and with no live charge.
           and (
@@ -788,17 +789,22 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
         context.tenant.allSites,
         context.tenant.allSites ? [] : context.tenant.siteIds,
         technicianId,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
         query.unassigned ?? null,
         query.awaiting_billing_decision ?? null,
+        cursor?.id ?? null,
       ],
     );
 
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.requested_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.sos_requests', column: 'requested_at' },
+            last.id,
+          )
         : null;
 
     return {

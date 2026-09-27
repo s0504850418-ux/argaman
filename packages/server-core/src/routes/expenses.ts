@@ -27,7 +27,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { ApiError } from '../errors.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import type { SqlExecutor } from '../database.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -189,6 +189,7 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
       action: 'read',
     });
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<ExpenseRow>(
       `${EXPENSE_SELECT}
         where e.deleted_at is null${demoFilter(context, 'e')}
@@ -203,7 +204,7 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
           and ($9::uuid is null or e.customer_id = $9::uuid)
           and ($10::uuid is null or e.site_id = $10::uuid)
           and ($11::uuid is null or e.visit_id = $11::uuid)
-          and ($12::timestamptz is null or e.created_at < $12::timestamptz)
+          and ($12::timestamptz is null or (e.created_at, e.id) < ($12::timestamptz, $14::uuid))
         order by e.created_at desc, e.id desc
         limit $13`,
       [
@@ -218,15 +219,20 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
         query.customer_id ?? null,
         query.site_id ?? null,
         query.visit_id ?? null,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.expenses', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     return {

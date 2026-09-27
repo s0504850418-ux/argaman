@@ -11,7 +11,7 @@ import type {
 
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
 import { listNotificationSinkRoute } from './notification-sink.ts';
 
@@ -95,6 +95,7 @@ export const listNotificationsRoute: RouteDefinition<never, ListNotificationsQue
   handle: async ({ context, database, query, meta }) => {
     const recipient = recipientOf(context);
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<NotificationRow>(
       `select d.id, e.event_type::text as event_type, e.related_entity_type,
               e.related_entity_id, e.site_id, d.title, d.body,
@@ -105,15 +106,16 @@ export const listNotificationsRoute: RouteDefinition<never, ListNotificationsQue
           and ($1::uuid is not null and d.recipient_employee_id = $1::uuid
                or $2::uuid is not null and d.recipient_customer_user_id = $2::uuid)
           and ($3::boolean is not true or d.read_at is null)
-          and ($4::timestamptz is null or d.created_at < $4::timestamptz)
+          and ($4::timestamptz is null or (d.created_at, d.id) < ($4::timestamptz, $6::uuid))
         order by d.created_at desc, d.id desc
         limit $5`,
       [
         recipient.employeeId,
         recipient.customerUserId,
         query.unread_only ?? null,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
@@ -129,7 +131,11 @@ export const listNotificationsRoute: RouteDefinition<never, ListNotificationsQue
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.notification_deliveries', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     return {
