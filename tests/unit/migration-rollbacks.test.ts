@@ -87,6 +87,9 @@ describe('supabase/rollbacks', () => {
       for (const column of header.losesColumns) {
         expect(column, rollback.filename).toMatch(/^[a-z_]+\.[a-z_0-9]+\.[a-z_0-9]+$/);
       }
+      for (const table of header.losesTables) {
+        expect(table, rollback.filename).toMatch(/^[a-z_]+\.[a-z_0-9]+$/);
+      }
       for (const column of header.losesRowsWhere) {
         expect(column, rollback.filename).toMatch(/^[a-z_][a-z_0-9]*$/);
       }
@@ -152,6 +155,7 @@ describe('the header parser', () => {
       reason: 'drops a column whose values cannot come back',
       losesColumns: ['public.t.c'],
       losesRowsWhere: [],
+      losesTables: [],
       refusesWhen: [],
     });
   });
@@ -178,6 +182,7 @@ describe('the rollback plan', () => {
       reason: policy === 'forward-fix-only' ? 'why' : null,
       losesColumns: [],
       losesRowsWhere: [],
+      losesTables: [],
       refusesWhen: [],
     },
   });

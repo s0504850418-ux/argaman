@@ -14,7 +14,8 @@
  *   - each down script opens with a header saying what it undoes and what it
  *     costs: `policy: reversible` or `policy: forward-fix-only` (with a
  *     `reason:`), `loses-column: schema.table.column` for a value that does
- *     not come back, `loses-rows-where: <boolean column>` for rows it
+ *     not come back, `loses-table: schema.table` for a table it drops with
+ *     its rows, `loses-rows-where: <boolean column>` for rows it
  *     removes, and `refuses-when:` for the condition under which it raises
  *     and changes nothing;
  *   - `downUpCheck` takes a database, finds the newest run of applied
@@ -71,12 +72,7 @@ export const ROLLBACK_CUTOFF_VERSION = '20260927300000';
  * (checkablePrefix).
  */
 export const AWAITING_DOWN_SCRIPT = {
-  20260927400000: 'release-gates agent A (plan versions, credit balance, billing)',
-  20260927410000: 'release-gates agent B1 (role matrix, RLS per tenant, override audit)',
-  20260927430000: 'release-gates agent B3 (owner MFA)',
-  20260927440000: 'release-gates agent C (DST, rounding and VAT, double billing)',
   20260927460000: 'release-gates agent D2 (health, retries, secrets, load)',
-  20260927490000: 'release-gates agent G (notification sink, SOS test mode)',
 };
 
 /**
@@ -121,6 +117,7 @@ export function parseRollbackHeader(sql) {
     reason: null,
     losesColumns: [],
     losesRowsWhere: [],
+    losesTables: [],
     refusesWhen: [],
   };
   for (const raw of sql.split(/\r?\n/)) {
@@ -140,6 +137,9 @@ export function parseRollbackHeader(sql) {
         break;
       case 'loses-column':
         header.losesColumns.push(value);
+        break;
+      case 'loses-table':
+        header.losesTables.push(value);
         break;
       case 'loses-rows-where':
         header.losesRowsWhere.push(value);
@@ -490,6 +490,8 @@ function quoteIdent(name) {
  *                   count: those no header declares lost, or only those.
  *   losesRowsWhere  boolean column names; a table that has one of them
  *                   splits its rows on it.
+ *   excludeTables   'schema.table' values left out altogether (a table a
+ *                   down script drops, whose rows do not come back).
  *   excludeColumns  'schema.table.column' values left out of the hash (a
  *                   value a header declares lost).
  *   excludeVolatileDefaults  leave out columns whose default is a fresh
@@ -535,14 +537,17 @@ async function hashTables(client, schemas, options) {
   const {
     rows: which = 'all',
     losesRowsWhere = [],
+    excludeTables = [],
     excludeColumns = [],
     excludeVolatileDefaults = false,
     onlyColumns = null,
   } = options;
   const excluded = new Set(excludeColumns);
+  const excludedTables = new Set(excludeTables);
   const tables = {};
   for (const table of await tablesWithColumns(client, schemas)) {
     const key = `${table.schema}.${table.name}`;
+    if (excludedTables.has(key)) continue;
     const allColumns = table.columns.map((column) => column.name);
     let columns = table.columns.filter((column) => !excluded.has(`${key}.${column.name}`));
     if (excludeVolatileDefaults) {
@@ -717,7 +722,13 @@ export async function downUpCheck(client, options = {}) {
   const losesRowsWhere = [
     ...new Set(plan.run.flatMap((step) => step.rollback.header.losesRowsWhere)),
   ];
-  const kept = { rows: 'kept', losesRowsWhere, excludeColumns: losesColumns };
+  const losesTables = [...new Set(plan.run.flatMap((step) => step.rollback.header.losesTables))];
+  const kept = {
+    rows: 'kept',
+    losesRowsWhere,
+    excludeColumns: losesColumns,
+    excludeTables: losesTables,
+  };
   const lost = { rows: 'lost', losesRowsWhere, excludeVolatileDefaults: true };
 
   log(`down/up over ${plan.run.map((step) => step.migration.version).join(', ')}`);
@@ -820,7 +831,7 @@ export async function downUpCheck(client, options = {}) {
     planned: plan.run.map((step) => step.migration.version),
     stoppedAt: plan.stoppedAt,
     refused,
-    declaredLoss: { columns: losesColumns, rowsWhere: losesRowsWhere },
+    declaredLoss: { columns: losesColumns, rowsWhere: losesRowsWhere, tables: losesTables },
     schema: {
       equal: schemaDiff.length === 0,
       before: schemaBefore.hash,

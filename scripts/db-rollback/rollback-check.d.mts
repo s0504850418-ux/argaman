@@ -23,6 +23,7 @@ export interface RollbackHeader {
   reason: string | null;
   losesColumns: string[];
   losesRowsWhere: string[];
+  losesTables: string[];
   refusesWhen: string[];
 }
 
@@ -87,6 +88,7 @@ export interface DataDifference {
 export interface DataFingerprintOptions {
   rows?: 'all' | 'kept' | 'lost';
   losesRowsWhere?: string[];
+  excludeTables?: string[];
   excludeColumns?: string[];
   excludeVolatileDefaults?: boolean;
   onlyColumns?: Record<string, string[]> | null;
@@ -125,7 +127,7 @@ export interface DownUpResult {
   stoppedAt?: StoppedAt | null;
   unknownVersions?: string[];
   refused?: { version: string | null; message: string } | null;
-  declaredLoss?: { columns: string[]; rowsWhere: string[] };
+  declaredLoss?: { columns: string[]; rowsWhere: string[]; tables: string[] };
   schema?: {
     equal: boolean;
     before: string;
