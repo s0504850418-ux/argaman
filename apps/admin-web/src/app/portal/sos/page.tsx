@@ -1,8 +1,9 @@
 import { listSos } from '@argaman/api-client';
 import type { SosSummary } from '@argaman/api-client';
-import { SOS_ARRIVAL_SLA_HOURS } from '@argaman/shared-types';
+import { SOS_ARRIVAL_SLA_HOURS, SOS_TEST_CALL_LABEL } from '@argaman/shared-types';
 
 import {
+  Badge,
   DataTable,
   ErrorPanel,
   LinkButton,
@@ -38,7 +39,17 @@ export default async function PortalSosPage() {
   const columns: readonly Column<SosSummary>[] = [
     {
       header: 'סניף',
-      cell: (sos) => <RowLink href={`/portal/sos/${sos.id}`} label={sos.site_name} />,
+      cell: (sos) => (
+        <>
+          <RowLink href={`/portal/sos/${sos.id}`} label={sos.site_name} />
+          {sos.test_mode === true && (
+            <>
+              {' '}
+              <Badge label={SOS_TEST_CALL_LABEL} tone="warning" />
+            </>
+          )}
+        </>
+      ),
     },
     { header: 'נפתחה', cell: (sos) => formatInstant(sos.requested_at) },
     { header: 'יעד הגעה', cell: (sos) => formatInstant(sos.arrival_target_at) },

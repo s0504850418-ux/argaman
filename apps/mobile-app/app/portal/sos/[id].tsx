@@ -16,7 +16,13 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { SOS_ARRIVAL_SLA_HOURS, SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import {
+  SOS_ARRIVAL_SLA_HOURS,
+  SOS_STATUS_LABELS,
+  SOS_TEST_CALL_EXPLANATION,
+  SOS_TEST_CALL_LABEL,
+  labelFor,
+} from '@argaman/shared-types';
 
 import { missedArrivalTarget, sosTimeline } from '@argaman/client-core';
 
@@ -63,6 +69,8 @@ export default function SosDetailScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>{sos.site_name}</Text>
       <Badge label={labelFor(SOS_STATUS_LABELS, sos.status)} />
+      {sos.test_mode === true ? <Badge label={SOS_TEST_CALL_LABEL} /> : null}
+      {sos.test_mode === true ? <Text style={styles.body}>{SOS_TEST_CALL_EXPLANATION}</Text> : null}
 
       <Card>
         <Row label="נפתחה" value={formatInstant(sos.requested_at)} />
