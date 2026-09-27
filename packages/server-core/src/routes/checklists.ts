@@ -270,6 +270,28 @@ export const listVisitChecklistsRoute: RouteDefinition<never, never> = {
       action: 'read',
     });
 
+    /*
+     * And read as this visit, for whose visit it is.
+     *
+     * The template row is `all` for every member of staff, so on its own it
+     * let a technician read the filled checklist of any visit in the company
+     * (found 2026-09-27 by tests/permissions/api-route-matrix.test.ts). What
+     * was checked on somebody else's job is part of that job: `visits` (R)
+     * gives a technician their own visits only, and the RLS policy on
+     * visit_checklist_instances already says the same.
+     */
+    const isAssigned =
+      context.actor.kind === 'employee' &&
+      (await isAssignedToVisit(database, visit.id, context.actor.employeeId));
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'visits',
+      action: 'read',
+      siteId: asBranded<SiteId>(visit.site_id),
+      ownership: { isOwnRecord: isAssigned },
+    });
+
     const rows = await database.query<InstanceRow>(
       `select ${INSTANCE_COLUMNS}
          from public.visit_checklist_instances i
