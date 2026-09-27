@@ -636,6 +636,48 @@ if (customerSite !== null) {
   } else {
     record('forged token', 'a technician token to rewrite', 'present', 'absent');
   }
+
+  // The data plane asks what the API asks (20260927495000): a token whose
+  // session has ended reads nothing, and an account with a second factor reads
+  // nothing at aal1. A second sign-in of the site employee is made and signed
+  // out on purpose; the persona's own session above is untouched.
+  try {
+    const spare = await signIn('site_employee');
+    const before = await rest(spare, 'sites?select=id');
+    const logout = await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, {
+      method: 'POST',
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${spare}` },
+    });
+    record('site_employee', 'a spare session signs out', true, logout.ok, String(logout.status));
+    const after = await rest(spare, 'sites?select=id');
+    record(
+      'site_employee',
+      'PostgREST with a signed-out token: nothing (it read before)',
+      'rows before, none after',
+      `${Array.isArray(before.body) && before.body.length > 0 ? 'rows' : 'none'} before, ${
+        (Array.isArray(after.body) && after.body.length === 0) || [401, 403].includes(after.status)
+          ? 'none'
+          : 'rows'
+      } after`,
+      `(status ${String(after.status)})`,
+    );
+    const viaApi = await api(spare, 'GET', '/me');
+    record('site_employee', 'API with a signed-out token', 401, viaApi.status);
+  } catch (error) {
+    record('site_employee', 'a spare session to sign out', 'ok', String(error).slice(0, 80));
+  }
+  if (tokens.owner !== null) {
+    const mfa = (await api(tokens.owner, 'GET', '/me/mfa')).body?.data ?? null;
+    const ownerRows = await rest(tokens.owner, 'sites?select=id&limit=1');
+    const reads = Array.isArray(ownerRows.body) && ownerRows.body.length > 0;
+    record(
+      'owner',
+      'PostgREST at aal1 (password only): reads only if no second factor is enrolled',
+      mfa?.enrolled === true ? 'none' : 'rows',
+      reads ? 'rows' : 'none',
+      `(enrolled ${String(mfa?.enrolled)}, assurance ${String(mfa?.assurance)})`,
+    );
+  }
 }
 
 // --- the photograph: upload, confirm, signed download, close ----------------
