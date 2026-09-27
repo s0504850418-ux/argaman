@@ -56,6 +56,41 @@ export const ROLLBACKS_DIR = path.join(REPO_ROOT, 'supabase', 'rollbacks');
  */
 export const ROLLBACK_CUTOFF_VERSION = '20260927300000';
 
+/**
+ * Migrations past the cutoff that are known to be arriving without a down
+ * script yet: the other branches of the release-gates round, written in
+ * parallel with this rule. tests/unit/migration-rollbacks.test.ts tolerates a
+ * missing down script for exactly these versions and no others, and fails
+ * once a listed version has one (the line is then stale and goes).
+ *
+ * At integration each gets `supabase/rollbacks/<version>_<name>.down.sql` -
+ * reversible, or forward-fix-only with its reason - and its line here is
+ * deleted. The list must be empty before a release (docs/RELEASE.md section
+ * 4). While one of them is the newest migration, the down/up check cannot
+ * reach below it; the integration test then checks the migrations before it
+ * (checkablePrefix).
+ */
+export const AWAITING_DOWN_SCRIPT = {
+  20260927400000: 'release-gates agent A (plan versions, credit balance, billing)',
+  20260927410000: 'release-gates agent B1 (role matrix, RLS per tenant, override audit)',
+  20260927430000: 'release-gates agent B3 (owner MFA)',
+  20260927440000: 'release-gates agent C (DST, rounding and VAT, double billing)',
+  20260927460000: 'release-gates agent D2 (health, retries, secrets, load)',
+  20260927490000: 'release-gates agent G (notification sink, SOS test mode)',
+};
+
+/**
+ * The migrations up to, not including, the first one still awaiting its
+ * down script: the longest prefix of the checkout whose head the down/up
+ * check can reach.
+ */
+export function checkablePrefix(migrations, awaiting = AWAITING_DOWN_SCRIPT) {
+  const index = migrations.findIndex(
+    (migration) => migration.version !== null && migration.version in awaiting,
+  );
+  return index === -1 ? migrations : migrations.slice(0, index);
+}
+
 const MIGRATION_FILE = /^(\d{14})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sql$/;
 const ROLLBACK_FILE = /^(\d{14})_([a-z0-9]+(?:_[a-z0-9]+)*)\.down\.sql$/;
 
@@ -168,7 +203,9 @@ export function rollbackPlan({ migrations, rollbacks, appliedVersions = null }) 
         reason:
           migration.version !== null && migration.version < ROLLBACK_CUTOFF_VERSION
             ? 'before the rollback cutoff: forward-fix only by policy'
-            : 'no down script',
+            : migration.version !== null && migration.version in AWAITING_DOWN_SCRIPT
+              ? 'awaiting its down script (AWAITING_DOWN_SCRIPT)'
+              : 'no down script',
       };
       break;
     }
@@ -461,6 +498,40 @@ function quoteIdent(name) {
  *                   given (the columns that existed at an earlier moment).
  */
 export async function dataFingerprint(client, schemas, options = {}) {
+  return withSessionSettings(
+    client,
+    { TimeZone: 'UTC', DateStyle: 'ISO, YMD', extra_float_digits: '3' },
+    () => hashTables(client, schemas, options),
+  );
+}
+
+/**
+ * Runs `work` with session settings changed, and puts them back afterwards.
+ * Back, not merely changed: a migration applied later on the same connection
+ * renders timestamps into text and jsonb in the session's time zone (the
+ * demonstration month's charge snapshots do), so a fingerprint that left the
+ * session in UTC would make the migration it is checking write different
+ * rows.
+ */
+export async function withSessionSettings(client, settings, work) {
+  const names = Object.keys(settings);
+  const { rows } = await client.query(
+    `select name, current_setting(name) as value from unnest($1::text[]) as name`,
+    [names],
+  );
+  for (const [name, value] of Object.entries(settings)) {
+    await client.query(`select set_config($1, $2, false)`, [name, value]);
+  }
+  try {
+    return await work();
+  } finally {
+    for (const row of rows) {
+      await client.query(`select set_config($1, $2, false)`, [row.name, row.value]);
+    }
+  }
+}
+
+async function hashTables(client, schemas, options) {
   const {
     rows: which = 'all',
     losesRowsWhere = [],
@@ -468,9 +539,6 @@ export async function dataFingerprint(client, schemas, options = {}) {
     excludeVolatileDefaults = false,
     onlyColumns = null,
   } = options;
-  await client.query(`select set_config('TimeZone', 'UTC', false),
-                             set_config('DateStyle', 'ISO, YMD', false),
-                             set_config('extra_float_digits', '3', false)`);
   const excluded = new Set(excludeColumns);
   const tables = {};
   for (const table of await tablesWithColumns(client, schemas)) {

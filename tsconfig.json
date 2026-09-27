@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["*.ts", "*.mts", "scripts/**/*.ts"]
+  "include": ["*.ts", "*.mts", "scripts/**/*.ts", "scripts/**/*.mts"]
 }

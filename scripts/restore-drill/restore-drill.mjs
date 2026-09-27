@@ -72,6 +72,7 @@ import {
   diffFingerprints,
   downUpCheck,
   schemaFingerprint,
+  withSessionSettings,
 } from '../db-rollback/rollback-check.mjs';
 
 export const DUMPED_SCHEMAS = ['public', 'supabase_migrations'];
@@ -279,15 +280,16 @@ const INVARIANTS = [
 ];
 
 async function invariants(client) {
-  await client.query(`select set_config('TimeZone', 'UTC', false)`);
-  const values = {};
-  for (const [label, table, query] of INVARIANTS) {
-    const { rows } = await client.query(`select to_regclass($1) is not null as present`, [table]);
-    if (!rows[0]?.present) continue;
-    const result = await client.query(query);
-    values[label] = String(result.rows[0]?.v);
-  }
-  return values;
+  return withSessionSettings(client, { TimeZone: 'UTC' }, async () => {
+    const values = {};
+    for (const [label, table, query] of INVARIANTS) {
+      const { rows } = await client.query(`select to_regclass($1) is not null as present`, [table]);
+      if (!rows[0]?.present) continue;
+      const result = await client.query(query);
+      values[label] = String(result.rows[0]?.v);
+    }
+    return values;
+  });
 }
 
 /** Every value in public that a foreign key into auth.users holds. */
