@@ -109,7 +109,7 @@ export async function deepHealth(
   options: {
     now?: Date;
     clock?: () => number;
-    /** The channels this deployment has adapters for; the rest wait by design. */
+    /** Where a delivery can go this run: the adapters, or every channel in sink mode. */
     channels?: readonly NotificationChannel[];
   } = {},
 ): Promise<HealthReport> {
@@ -158,7 +158,7 @@ export async function deepHealth(
         where status = 'failed' and updated_at >= $1::timestamptz - interval '24 hours'
      ),
      pending as (
-       select channel from public.notification_deliveries
+       select channel, test_mode from public.notification_deliveries
         where status = 'pending' and created_at < $1::timestamptz - make_interval(mins => $2)
      )
      select
@@ -166,10 +166,13 @@ export async function deepHealth(
        (select count(*)::int from failed where next_retry_at is null) as undeliverable_last_24h,
        (select count(*)::int from failed where next_retry_at is null and failure_reason = $4)
          as undeliverable_no_device_last_24h,
+       -- A test call's delivery always has somewhere to go, the sink, so it
+       -- is overdue on any channel (notification-service.ts, claimDue).
        (select count(*)::int from pending
-         where channel = any($3::public.notification_channel[])) as pending_overdue,
+         where channel = any($3::public.notification_channel[]) or test_mode) as pending_overdue,
        (select count(*)::int from pending
-         where channel <> all($3::public.notification_channel[])) as pending_unconfigured`,
+         where channel <> all($3::public.notification_channel[]) and not test_mode)
+         as pending_unconfigured`,
     [now.toISOString(), PENDING_OVERDUE_MINUTES, channels, new NoRegisteredDeviceError().message],
   );
 

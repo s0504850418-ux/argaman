@@ -30,7 +30,7 @@ import type {
   StoragePort,
   VerifiedCaller,
 } from '@argaman/server-core';
-import { routePathFromFunctionPath } from '@argaman/shared-types';
+import { NOTIFICATION_CHANNELS, routePathFromFunctionPath } from '@argaman/shared-types';
 import type { NotificationChannel } from '@argaman/shared-types';
 
 import { supabaseIdentity } from './identity.ts';
@@ -649,13 +649,23 @@ async function handle(request: Request): Promise<Response> {
       return json(deepHealthCache.status, deepHealthCache.body);
     }
     try {
+      // In sink mode every external channel has somewhere to go — the sink —
+      // whether or not it has an adapter, so a backlog on any of them is one.
       const report = await deepHealth(database, {
-        channels: Object.keys(notificationAdapters) as NotificationChannel[],
+        channels:
+          DELIVERY_MODE.mode === 'sink'
+            ? [...NOTIFICATION_CHANNELS]
+            : (Object.keys(notificationAdapters) as NotificationChannel[]),
       });
       const status = report.status === 'ok' ? 200 : 503;
       const body = {
         success: true,
-        data: { ...report, environment: ENVIRONMENT, release: RELEASE },
+        data: {
+          ...report,
+          notification_delivery_mode: DELIVERY_MODE.mode,
+          environment: ENVIRONMENT,
+          release: RELEASE,
+        },
         meta: {},
       };
       deepHealthCache = { status, body, at: Date.now() };

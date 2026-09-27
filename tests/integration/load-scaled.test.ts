@@ -8,7 +8,7 @@ import type { Pool } from 'pg';
 import { Router, allRoutes, deepHealth } from '@argaman/server-core';
 import type { Database, SqlExecutor } from '@argaman/server-core';
 
-import { pgDatabase, recordingStorage } from '../helpers/api.ts';
+import { callerFromBearer, pgDatabase, recordingStorage } from '../helpers/api.ts';
 import { REPO_ROOT, createPool } from '../helpers/database.ts';
 import { createEmployee, truncateAll } from '../helpers/factories.ts';
 import { LOAD_SCALE, buildDataset } from '../helpers/scaled-dataset.ts';
@@ -128,8 +128,11 @@ describe.skipIf(!ENABLED)('the hot endpoints at the comfortable ceiling', () => 
     router = new Router({
       database: countingDatabase(real),
       storage: recordingStorage(),
-      authenticate: (headers) =>
-        Promise.resolve(headers.get('Authorization')?.slice('Bearer '.length) ?? null),
+      // The harness's bare-id bearer, as tests/helpers/api.ts reads it.
+      authenticate: (headers) => {
+        const token = headers.get('Authorization')?.slice('Bearer '.length) ?? '';
+        return Promise.resolve(token === '' ? null : callerFromBearer(token));
+      },
       newRequestId: () => randomUUID(),
       now: () => clock ?? new Date(),
     });
