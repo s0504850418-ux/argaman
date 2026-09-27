@@ -73,7 +73,20 @@ export async function findStoredResponse(
   return { status: stored.response_status, body: stored.response_body };
 }
 
-/** Claims the key before the handler runs, so a concurrent replay collides here. */
+/**
+ * Claims the key before the handler runs, so a concurrent replay collides here.
+ *
+ * A row whose expiry has passed is taken over rather than collided with. A key
+ * stops being consulted at its expiry (the lookup ignores it) but is deleted
+ * only by the daily prune, and until 2026-09-27 the insert met that row on
+ * the unique constraint, the re-read ignored it too, and every replay of the
+ * key answered 500 until the prune ran (found by the offline suite). Now an
+ * expired key is unseen: the claim replaces its row. A live row is left alone
+ * and the claim throws, exactly as the unique violation did, so the caller's
+ * re-read turns it into a replay or an in-flight conflict — and two requests
+ * racing for one expired key still produce one write, because the second
+ * waits for the first's row lock and then finds the row live.
+ */
 export async function claimKey(
   sql: SqlExecutor,
   context: RequestContext,
@@ -81,10 +94,19 @@ export async function claimKey(
 ): Promise<void> {
   if (context.idempotencyKey === null) return;
 
-  await sql.query(
+  const claimed = await sql.query<{ id: string }>(
     `insert into public.idempotency_keys
        (key, actor_type, actor_id, endpoint, request_fingerprint, expires_at)
-     values ($1, $2, $3, $4, $5, now() + ($6 || ' hours')::interval)`,
+     values ($1, $2, $3, $4, $5, now() + ($6 || ' hours')::interval)
+     on conflict on constraint idempotency_keys_unique do update
+        set request_fingerprint = excluded.request_fingerprint,
+            response_status = null,
+            response_body = null,
+            completed_at = null,
+            created_at = now(),
+            expires_at = excluded.expires_at
+      where public.idempotency_keys.expires_at <= now()
+     returning id`,
     [
       context.idempotencyKey,
       context.actor.kind,
@@ -94,6 +116,9 @@ export async function claimKey(
       String(IDEMPOTENCY_RETENTION_HOURS),
     ],
   );
+  if (claimed.length === 0) {
+    throw new Error(`idempotency key ${context.idempotencyKey} is already claimed`);
+  }
 }
 
 export async function storeResponse(

@@ -743,6 +743,47 @@ describe('a state-changing request replayed with its key', () => {
       await count(`select count(*)::int as n from public.tickets where site_id = $1`, [siteId]),
     ).toBe(1);
   });
+
+  it('treats a key past its expiry as unseen, not as a 500, until the prune removes it', async () => {
+    /*
+     * Found by agent F (offline) on 2026-09-27. A key stops being consulted at
+     * its expiry but is deleted only by the daily prune, and in between the
+     * claim collided with the expired row on the unique constraint, the
+     * re-read ignored expired rows, and the request answered 500 — every
+     * replay of that key, until 01:00. An expired key is now treated as
+     * unseen: the request runs, once, and the expired row is replaced.
+     */
+    const key = randomUUID();
+    const body = { ...expense, category_id: categoryId };
+    const first = await api.post('/expenses', body, { as: owner.authUserId, idempotencyKey: key });
+    expect(first.status).toBe(201);
+    await pool.query(
+      `update public.idempotency_keys
+          set created_at = now() - interval '3 days', expires_at = now() - interval '1 hour'
+        where key = $1`,
+      [key],
+    );
+
+    // Four at once with the expired key: one runs, the rest replay or wait.
+    const answers = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        api.post('/expenses', body, { as: owner.authUserId, idempotencyKey: key }),
+      ),
+    );
+
+    for (const answer of answers) {
+      expect([201, 409], JSON.stringify(answer.body).slice(0, 200)).toContain(answer.status);
+    }
+    const created = answers.filter((answer) => answer.status === 201);
+    expect(new Set(created.map((answer) => expectData<{ id: string }>(answer).id)).size).toBe(1);
+    expect(await count(`select count(*)::int as n from public.expenses`)).toBe(2);
+
+    // And from here the key is live again: a replay is a replay.
+    const replay = await api.post('/expenses', body, { as: owner.authUserId, idempotencyKey: key });
+    expect(replay.status).toBe(201);
+    expect((replay.body as { meta: { replayed?: boolean } }).meta.replayed).toBe(true);
+    expect(await count(`select count(*)::int as n from public.expenses`)).toBe(2);
+  });
 });
 
 describe('which writes carry a key', () => {
