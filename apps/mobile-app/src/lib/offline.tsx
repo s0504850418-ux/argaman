@@ -21,6 +21,7 @@ import {
   guardPhotoUpload,
   handOffOtherOwnersWork,
   readUnsentWork,
+  runSyncPass,
 } from '@argaman/offline-core';
 import type {
   LocalStore,
@@ -251,24 +252,26 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   }, [engine, store]);
 
   /**
-   * Sends the queue, then the photos, then refreshes the cache.
+   * Registers the photos' records, sends the queue, then the photos' bytes,
+   * then refreshes the cache (`runSyncPass`, `@argaman/offline-core`).
    *
-   * In that order for a reason: pulling before the queue drains would overwrite
-   * the local copy of a change that has not been sent, and the technician would
-   * watch their own work disappear.
+   * In that order for a reason: a `done` needs its photo's record on the
+   * server first; pulling before the queue drains would overwrite the local
+   * copy of a change that has not been sent, and the technician would watch
+   * their own work disappear.
    */
   const syncNow = useCallback(async (): Promise<SyncReport | null> => {
     if (engine === null || syncing.current) return null;
     syncing.current = true;
 
     try {
-      const report = await engine.drain();
-
-      // Guarded (`@argaman/offline-core`, photo-upload.ts): abandoned at a
-      // deadline so a stalled upload cannot hold this pass and every later
-      // one, and an object already at the key — this photo's own bytes from
-      // an attempt whose confirmation was lost — counts as delivered.
-      await engine.uploadPhotos(
+      // The uploader is guarded (`@argaman/offline-core`, photo-upload.ts):
+      // abandoned at a deadline so a stalled upload cannot hold this pass and
+      // every later one, and an object already at the key — this photo's own
+      // bytes from an attempt whose confirmation was lost — counts as
+      // delivered.
+      const { changes: report } = await runSyncPass(
+        engine,
         guardPhotoUpload(
           (photo) =>
             supabase.storage

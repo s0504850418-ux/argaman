@@ -524,6 +524,55 @@ export class SyncEngine {
     return report;
   }
 
+  /**
+   * Registers the record of every queued photo that has none yet — the small
+   * request, not the bytes — so it is on the server before the change queue
+   * is sent.
+   *
+   * STATE_MACHINES.md §1 lets a ticket reach `done` only with an "after"
+   * photo, and the server counts the attachment record, not the upload. A
+   * technician who photographed and closed a job with no signal queued both;
+   * sent in queue order, the `done` reached the server before the record and
+   * was refused, a permanent failed item for work that was done correctly.
+   * §6 keeps the bytes off the status path; the record is small and is not.
+   *
+   * The same request, with the same idempotency key, as `uploadPhotos` sends,
+   * so that pass is answered with this record rather than making a second.
+   * Anything that fails here is left to `uploadPhotos`, which owns the retry,
+   * the backoff and the message. `unreachable` says a request never got an
+   * answer, so a `done` behind it should wait for the next pass rather than be
+   * sent to be refused.
+   */
+  async registerPhotos(): Promise<{ registered: number; unreachable: boolean }> {
+    let registered = 0;
+
+    for (const photo of await this.store.listPhotos()) {
+      if (photo.attachmentId !== null || photo.status === 'failed') continue;
+      try {
+        const attachment = await createTicketAttachment(
+          this.options.api,
+          photo.ticketId,
+          {
+            file_name: `${photo.tag}.jpg`,
+            declared_mime_type: photo.mimeType,
+            file_size_bytes: photo.sizeBytes,
+            tag: photo.tag,
+            client_change_id: photo.clientChangeId,
+          },
+          { idempotencyKey: photo.clientChangeId },
+        );
+        await this.store.updatePhoto(photo.id, { attachmentId: attachment.id });
+        registered += 1;
+      } catch (thrown: unknown) {
+        if (thrown instanceof ApiClientError && thrown.code === 'NETWORK_ERROR') {
+          return { registered, unreachable: true };
+        }
+      }
+    }
+
+    return { registered, unreachable: false };
+  }
+
   /** The dates the cache covers: today plus the next two (§2). */
   windowDates(): string[] {
     const today = businessDate(this.options.now());
