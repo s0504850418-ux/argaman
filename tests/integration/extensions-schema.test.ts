@@ -80,7 +80,11 @@ async function constraintDefinition(client: Client): Promise<string | null> {
 }
 
 /** The schemas of the operator classes the constraint's index is built on. */
-async function constraintOpclassSchemas(client: Client): Promise<string[]> {
+async function constraintOpclassSchemas(
+  client: Client,
+  table = 'public.site_plans',
+  name = CONSTRAINT,
+): Promise<string[]> {
   const { rows } = await client.query<{ schema: string }>(
     `select distinct n.nspname as schema
        from pg_constraint c
@@ -88,9 +92,9 @@ async function constraintOpclassSchemas(client: Client): Promise<string[]> {
        join unnest(i.indclass) as oc(opclass) on true
        join pg_opclass o on o.oid = oc.opclass
        join pg_namespace n on n.oid = o.opcnamespace
-      where c.conrelid = 'public.site_plans'::regclass and c.conname = $1
+      where c.conrelid = $2::regclass and c.conname = $1
       order by 1`,
-    [CONSTRAINT],
+    [name, table],
   );
   return rows.map((row) => row.schema);
 }
@@ -169,6 +173,29 @@ describe('the migration that recreates btree_gist in extensions', () => {
         `alter table public.site_contract_terms add constraint ${LATER_CONSTRAINT}
            exclude using gist (site_id with =, daterange(valid_from, valid_to, '[)') with &&)`,
       );
+    } finally {
+      await client.end();
+    }
+  }, 180_000);
+
+  it('builds the contract terms constraint on btree_gist in extensions, on a database made fresh from every migration', async () => {
+    // DECISIONS.md section 37: site_contract_terms (20260927100100) is the
+    // second exclusion constraint on btree_gist. On a database built from
+    // nothing, its operator classes must come from `extensions`, never
+    // `public` — the state the 20260915120000 migration exists to reach.
+    const name = await freshDatabase();
+    await applySchema(onSameServer(name), inject('databaseProvisioning'));
+    const client = new Client({ connectionString: onSameServer(name) });
+    await client.connect();
+    try {
+      expect(await extensionSchema(client, 'btree_gist')).toBe('extensions');
+      const schemas = await constraintOpclassSchemas(
+        client,
+        'public.site_contract_terms',
+        LATER_CONSTRAINT,
+      );
+      expect(schemas).toContain('extensions');
+      expect(schemas).not.toContain('public');
     } finally {
       await client.end();
     }

@@ -47,6 +47,7 @@ import {
 import type { TicketStatus } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
+import { SurchargesBlock, TicketCatalogBlock } from '@/components/catalog-work';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, siteLabel, useAction } from '@/lib/staff';
 
@@ -306,6 +307,9 @@ function TicketBody({
       </FormCard>
 
       <RaiseOverage source={{ kind: 'ticket', id: ticket.id }} isOwnWork />
+
+      <TicketCatalogBlock ticket={ticket} mayPlan reload={reload} />
+      <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork />
 
       <Button label="חזרה לרשימה" tone="secondary" onPress={() => router.push('/staff/tickets')} />
     </ScrollView>

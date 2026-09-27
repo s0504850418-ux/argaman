@@ -30,7 +30,7 @@ export interface MaintenanceTier {
   max_items: number | null;
   /** How many repairs of each item; null when not limited separately. */
   max_repairs_per_item: number | null;
-  /** Hours of the monthly quota one use is worth, e.g. `1.00`. */
+  /** The tier's hour as an estimate for planning and pre-approval, e.g. `1.00`; the actual time is what leaves the quota (DECISIONS.md §40). */
   quota_hours: string;
   sort_order: number;
   is_active: boolean;

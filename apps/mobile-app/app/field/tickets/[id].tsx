@@ -30,6 +30,7 @@ import {
 import type { IsoDate } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
+import { SurchargesBlock, TicketCatalogBlock } from '@/components/catalog-work';
 import { SyncBanner } from '@/components/sync-banner';
 import { useOffline } from '@/lib/offline';
 import { capturePhoto, preparePhoto } from '@/lib/photos';
@@ -337,6 +338,9 @@ export default function TicketScreen() {
        * is not offered the form: the matrix gives them no overage row.
        */}
       <RaiseOverage source={{ kind: 'ticket', id: ticket.id }} isOwnWork />
+
+      <TicketCatalogBlock ticket={ticket} mayPlan reload={state.reload} />
+      <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork />
     </ScrollView>
   );
 }

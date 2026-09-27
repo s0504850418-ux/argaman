@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
@@ -13,6 +13,7 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
   Note,
   Row,
   formatInstant,
@@ -97,6 +98,7 @@ function BatchBody({
   const parse = useAction();
   const preview = useAction();
   const confirm = useAction();
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -166,6 +168,8 @@ function BatchBody({
             // parse, which the API refuses rather than importing unseen.
             const result = await confirmImportBatch(api, batch.id, {
               expected_row_count: batch.row_count ?? 0,
+              // Only when the person chose to, after reading the warning (§40).
+              confirm_duplicate: confirmDuplicate,
             });
             reload();
             return `הייבוא הושלם: ${String(result.rows_imported)} הוצאות נרשמו, סך ${formatMoney(result.total_amount)}.`;
@@ -177,6 +181,18 @@ function BatchBody({
             ? 'יש לבדוק את הקובץ תחילה.'
             : `אישור ייבוא של ${String(batch.row_count)} שורות.`}
         </Text>
+        {(batch.duplicate_warning ?? null) === null ? null : (
+          <>
+            <Note>
+              {batch.duplicate_warning} אם תמשיכו, ההוצאות ייכתבו פעם נוספת, וההחלטה נרשמת.
+            </Note>
+            <Chip
+              label="קראתי, ואני מייבא את הקובץ הזה שוב"
+              active={confirmDuplicate}
+              onPress={() => setConfirmDuplicate((value) => !value)}
+            />
+          </>
+        )}
       </FormCard>
 
       <Heading

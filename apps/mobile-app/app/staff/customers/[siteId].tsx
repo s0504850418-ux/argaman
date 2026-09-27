@@ -33,6 +33,8 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
+
+import { ContractTermsBlock, QuotaBlock } from '@/components/catalog-work';
 import {
   CUSTOMER_USER_ROLE_LABELS,
   PLAN_TYPE_LABELS,
@@ -94,6 +96,7 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
   const { api } = useSession();
   const router = useRouter();
   const { site, plan, notes, users } = page;
+  const { actor } = useSession();
 
   const noteAction = useAction();
   const editAction = useAction();
@@ -157,6 +160,14 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
       />
 
       <PlanSection plan={plan} />
+
+      {/* The month's quota: plan hours less the actual time of completed visits (§40). */}
+      <QuotaBlock siteId={site.id} showEntries={false} />
+
+      {/* The site's contract terms: management only (§37). */}
+      {actor?.actor_type === 'employee' && actor.role === 'owner_admin' ? (
+        <ContractTermsBlock siteId={site.id} />
+      ) : null}
       <Button
         label="מסלול הסניף, שינוי והקפאה"
         tone="secondary"

@@ -66,6 +66,12 @@ export default function SosDetailScreen() {
 
       <Card>
         <Row label="נפתחה" value={formatInstant(sos.requested_at)} />
+        {sos.commitment_starts_at !== undefined && sos.commitment_starts_at !== sos.requested_at ? (
+          <Row
+            label="תחילת ההתחייבות"
+            value={`${formatInstant(sos.commitment_starts_at)} — פתיחת חלון השירות של הסניף`}
+          />
+        ) : null}
         <Row label="יעד הגעה" value={formatInstant(sos.arrival_target_at)} />
       </Card>
 

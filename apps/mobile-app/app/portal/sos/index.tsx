@@ -54,7 +54,8 @@ export default function SosListScreen() {
       />
       <Note>
         קריאת חירום מיועדת לתקלה שאינה יכולה להמתין לביקור הבא. היעד להגעה הוא{' '}
-        {String(SOS_ARRIVAL_SLA_HOURS)} שעות ממועד הפתיחה.
+        {String(SOS_ARRIVAL_SLA_HOURS)} שעות מתחילת ההתחייבות: מרגע הפתיחה בשעות השירות של הסניף,
+        ומחוץ להן — מפתיחת חלון השירות הבא. היעד המדויק מוצג לפני שליחת הקריאה.
       </Note>
 
       <FlatList<SosSummary>

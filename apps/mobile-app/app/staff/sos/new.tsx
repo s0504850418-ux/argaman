@@ -6,6 +6,7 @@ import { createSos, listEmployees } from '@argaman/api-client';
 import type { EmployeeSummary } from '@argaman/api-client';
 import { Field, newClientChangeId, useAsync, useSession } from '@argaman/mobile-core';
 
+import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/components/catalog-work';
 import { FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { siteLabel, useAction, useSites } from '@/lib/staff';
 
@@ -40,6 +41,10 @@ function NewSosForm() {
   const [siteId, setSiteId] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [technicianId, setTechnicianId] = useState<string | null>(null);
+  const [reasonId, setReasonId] = useState<string | null>(null);
+  // What the customer is promised, computed now for the chosen site — shown
+  // before the call is sent (DECISIONS.md §38).
+  const preview = useSosCommitment(siteId);
 
   const submit = () => {
     if (siteId === null) return;
@@ -50,6 +55,7 @@ function NewSosForm() {
           site_id: siteId,
           description: description.trim(),
           assigned_employee_id: technicianId,
+          sos_trigger_reason_id: reasonId,
           client_change_id: changeId,
         },
         { idempotencyKey: changeId },
@@ -76,6 +82,8 @@ function NewSosForm() {
           onChange={setSiteId}
           disabled={action.busy}
         />
+        {siteId === null ? null : <SosCommitmentNotice preview={preview} />}
+        <SosReasonPicker preview={preview} value={reasonId} onChange={setReasonId} />
         <Field
           label="תיאור התקלה"
           value={description}

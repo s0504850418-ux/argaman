@@ -18,6 +18,8 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
+
+import { QuotaBlock } from '@/components/catalog-work';
 import { PLAN_TYPE_LABELS, labelFor } from '@argaman/shared-types';
 
 import {
@@ -129,6 +131,8 @@ export default function PlanDetailScreen() {
           ))}
         </>
       )}
+
+      {mayRead ? <QuotaBlock siteId={siteId} /> : null}
 
       <Note>
         שינוי מסלול הוא שדרוג בלבד ובהודעה מראש, והקפאה נקבעת מול המשרד. שתי הפעולות נרשמות כגרסה

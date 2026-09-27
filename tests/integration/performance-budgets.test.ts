@@ -207,6 +207,8 @@ describe('every list is bounded', () => {
       'app/portal/plan/index.tsx': "the customer's own sites, bounded by their contract",
       'app/portal/finance/index.tsx':
         "the customer's own sites, each with one charge read for its balance, not a list of charges",
+      'src/components/catalog-work.tsx':
+        'the surcharges on one ticket, visit or call: a handful per piece of work, read with the work (DECISIONS.md §40)',
     };
 
     const calls = new RegExp(`\\b(${paginated.join('|')})\\(`);

@@ -24,6 +24,7 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 import { RaiseOverage } from '@/components/raise-overage';
+import { SurchargesBlock } from '@/components/catalog-work';
 import { SyncBanner } from '@/components/sync-banner';
 import { VisitChecklists } from '@/components/visit-checklists';
 import { useOffline } from '@/lib/offline';
@@ -200,6 +201,7 @@ export default function VisitScreen() {
 
       {/* A technician reads only visits they are assigned to, so this one is theirs. */}
       <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />
+      <SurchargesBlock kind="visit" sourceId={visit.id} isOwnWork />
     </ScrollView>
   );
 }

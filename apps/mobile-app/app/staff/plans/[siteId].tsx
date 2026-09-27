@@ -31,6 +31,8 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
+
+import { QuotaBlock } from '@/components/catalog-work';
 import {
   PLAN_TYPES,
   PLAN_TYPE_LABELS,
@@ -174,6 +176,8 @@ function PlanBody({
           <Row label="הערות הנחה" value={orDash(current.discount_notes)} />
         </Card>
       )}
+
+      <QuotaBlock siteId={site.id} />
 
       <Heading title="שינוי המסלול" />
       <ChangeForm

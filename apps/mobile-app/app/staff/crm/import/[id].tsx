@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
@@ -8,6 +8,8 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
+  Note,
   Row,
   formatInstant,
   useAsync,
@@ -82,6 +84,7 @@ function RunBody({ run, reload }: { run: LeadImportRunDetail; reload: () => void
   const { api } = useSession();
   const router = useRouter();
   const confirm = useAction();
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false);
   const { summary } = run;
   const errors = run.results.filter((row) => row.action === 'error');
   const planned = run.results.filter((row) => row.action !== 'error');
@@ -90,7 +93,11 @@ function RunBody({ run, reload }: { run: LeadImportRunDetail; reload: () => void
     confirm.run(async () => {
       // The row count the person saw, so a file that changed since the
       // preview is refused rather than imported.
-      await confirmLeadImport(api, run.id, { expected_lead_rows: summary.leads.total });
+      await confirmLeadImport(api, run.id, {
+        expected_lead_rows: summary.leads.total,
+        // Only when the person chose to, after reading the warning (§40).
+        confirm_duplicate: confirmDuplicate,
+      });
       reload();
     }, 'הייבוא בוצע.');
   };
@@ -159,7 +166,22 @@ function RunBody({ run, reload }: { run: LeadImportRunDetail; reload: () => void
           action={confirm}
           submitLabel="ייבוא"
           onSubmit={submit}
-        />
+          disabled={(run.duplicate_warning ?? null) !== null && !confirmDuplicate}
+        >
+          {(run.duplicate_warning ?? null) === null ? null : (
+            <>
+              <Note>
+                {run.duplicate_warning} אפשר להמשיך — לידים שכבר יובאו לא ייווצרו שוב — אבל ההחלטה
+                נרשמת.
+              </Note>
+              <Chip
+                label="קראתי, ואני מייבא את הקבצים האלה שוב"
+                active={confirmDuplicate}
+                onPress={() => setConfirmDuplicate((value) => !value)}
+              />
+            </>
+          )}
+        </FormCard>
       ) : run.status === 'imported' ? (
         <Card>
           <Text style={styles.body}>

@@ -10,6 +10,7 @@ import {
   getSos,
   listEmployees,
   markSosArrived,
+  markSosDeparted,
   updateSosStatus,
 } from '@argaman/api-client';
 import type { EmployeeSummary, SosDetail } from '@argaman/api-client';
@@ -29,6 +30,7 @@ import {
 import { SOS_STATUSES, SOS_STATUS_LABELS, isSosClosed, labelFor } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
+import { SosBillingBlock, SurchargesBlock } from '@/components/catalog-work';
 import { RaiseOverage } from '@/components/raise-overage';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
@@ -50,6 +52,8 @@ const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
   assigned: 'שויך טכנאי',
   manual_handling_required: 'התזכורות הופסקו — דורשת טיפול ידני',
   closed_without_service: 'נסגרה מנהלית ללא ביצוע',
+  departed: 'הטכנאי יצא מהסניף',
+  billing_decided: 'החלטת הנהלה על החיוב',
 };
 
 export default function StaffSosDetailScreen() {
@@ -97,6 +101,7 @@ function SosBody({
   const assign = useAction();
   const claim = useAction();
   const arrived = useAction();
+  const departed = useAction();
   const escalate = useAction();
   const status = useAction();
   const close = useAction();
@@ -136,8 +141,28 @@ function SosBody({
 
       <Card onPress={() => router.push(`/staff/customers/${call.site_id}`)}>
         <Row label="נפתחה" value={formatInstant(call.requested_at)} />
+        <Row
+          label="תחילת ההתחייבות"
+          value={
+            call.commitment_starts_at === undefined ||
+            call.commitment_starts_at === call.requested_at
+              ? 'מרגע הפתיחה'
+              : `${formatInstant(call.commitment_starts_at)} — מחוץ לחלון השירות`
+          }
+        />
         <Row label="יעד הגעה" value={formatInstant(call.arrival_target_at)} />
         <Row label="הגעה בפועל" value={formatInstant(call.technician_arrived_at)} />
+        <Row
+          label="יציאה מהסניף"
+          value={
+            call.technician_departed_at == null
+              ? '—'
+              : `${formatInstant(call.technician_departed_at)}${call.departure_source === 'management' ? ' · בהחלטת הנהלה' : ''}`
+          }
+        />
+        {call.sos_trigger_reason_name == null ? null : (
+          <Row label="סיבת הקריאה" value={call.sos_trigger_reason_name} />
+        )}
         <Row label="נלקחה" value={formatInstant(call.claimed_at)} />
         <Row label="יציאה לדרך" value={formatInstant(call.en_route_at)} />
         <Row label="הוסלמה" value={formatInstant(call.escalated_at)} />
@@ -167,6 +192,8 @@ function SosBody({
           סכום הפיצוי אינו נקבע כאן. הוא החלטה של ההנהלה לכל מקרה לגופו, ונרשם כזיכוי במסך הכספים.
         </Note>
       ) : null}
+
+      <SosBillingBlock call={call} reload={reload} />
 
       <Heading title="יומן הקריאה" description="מה קרה, ומתי. היומן אינו ניתן לעריכה." />
       {call.events.length === 0 ? (
@@ -291,6 +318,23 @@ function SosBody({
         }}
       />
 
+      {call.technician_arrived_at !== null &&
+      call.technician_departed_at == null &&
+      !isSosClosed(call.status) ? (
+        <FormCard
+          title="רישום יציאה"
+          description="שעת היציאה נרשמת ברגע הלחיצה. החיוב נמדד מההגעה עד היציאה; סגירת הקריאה אינה מחייבת."
+          action={departed}
+          submitLabel="יצאתי מהסניף"
+          onSubmit={() => {
+            departed.run(async () => {
+              await markSosDeparted(api, call.id);
+              reload();
+            }, 'היציאה נרשמה.');
+          }}
+        />
+      ) : null}
+
       <FormCard
         title="הסלמה"
         description="העברת הקריאה לטכנאי בכיר."
@@ -351,6 +395,8 @@ function SosBody({
       </FormCard>
 
       <RaiseOverage source={{ kind: 'sos_request', id: call.id }} isOwnWork={isOwnWork} />
+
+      <SurchargesBlock kind="sos" sourceId={call.id} isOwnWork={isOwnWork} />
 
       <Button label="חזרה ללוח" tone="secondary" onPress={() => router.push('/staff/sos')} />
     </ScrollView>

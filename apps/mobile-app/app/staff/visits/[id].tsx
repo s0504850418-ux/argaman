@@ -37,6 +37,7 @@ import {
 import type { VisitStatus } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
+import { SurchargesBlock } from '@/components/catalog-work';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
@@ -270,6 +271,7 @@ function VisitBody({
       </FormCard>
 
       <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />
+      <SurchargesBlock kind="visit" sourceId={visit.id} isOwnWork />
 
       <Button label="חזרה ללוח" tone="secondary" onPress={() => router.push('/staff/visits')} />
     </ScrollView>

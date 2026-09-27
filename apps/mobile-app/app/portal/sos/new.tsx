@@ -17,8 +17,9 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { SOS_ARRIVAL_SLA_HOURS } from '@argaman/shared-types';
 import { createSosSchema } from '@argaman/shared-validation';
+
+import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/components/catalog-work';
 
 /**
  * Raising an emergency.
@@ -60,6 +61,10 @@ export default function NewSosScreen() {
 
   const available = sites.data?.items ?? [];
   const chosen = siteId ?? (available.length === 1 ? (available[0]?.id ?? null) : null);
+  const [reasonId, setReasonId] = useState<string | null>(null);
+  // The commitment for a call opened now at the chosen branch, shown before
+  // sending (DECISIONS.md §38): the date and hour, from the server.
+  const preview = useSosCommitment(chosen);
 
   const submit = () => {
     if (busy) return;
@@ -71,7 +76,11 @@ export default function NewSosScreen() {
       return;
     }
 
-    const parsed = createSosSchema.safeParse({ site_id: chosen, description });
+    const parsed = createSosSchema.safeParse({
+      site_id: chosen,
+      description,
+      sos_trigger_reason_id: reasonId,
+    });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'הטופס אינו תקין.');
       return;
@@ -81,6 +90,7 @@ export default function NewSosScreen() {
     createSos(api, {
       site_id: parsed.data.site_id,
       description: parsed.data.description,
+      sos_trigger_reason_id: parsed.data.sos_trigger_reason_id ?? null,
       client_change_id: clientChangeId,
     })
       .then((sos) => {
@@ -140,7 +150,10 @@ export default function NewSosScreen() {
         </Text>
       )}
 
+      {chosen === null ? null : <SosCommitmentNotice preview={preview} />}
+
       <SectionTitle>מה קרה</SectionTitle>
+      <SosReasonPicker preview={preview} value={reasonId} onChange={setReasonId} />
       <Field
         label="תיאור התקלה"
         value={description}
@@ -151,10 +164,7 @@ export default function NewSosScreen() {
         placeholder="לדוגמה: המקרר הפסיק לקרר והסחורה בסכנה"
       />
 
-      <Note>
-        לאחר הפתיחה נשלחת התראה לטכנאי האחראי ולהנהלה. היעד להגעה הוא{' '}
-        {String(SOS_ARRIVAL_SLA_HOURS)} שעות, ומצב הקריאה יופיע במסך הקריאה.
-      </Note>
+      <Note>לאחר הפתיחה נשלחת התראה לטכנאי האחראי ולהנהלה, ומצב הקריאה יופיע במסך הקריאה.</Note>
 
       <Button
         label={busy ? 'שולח…' : 'פתיחת קריאת חירום'}

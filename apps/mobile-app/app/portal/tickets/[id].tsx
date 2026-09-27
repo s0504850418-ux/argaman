@@ -28,6 +28,8 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
+
+import { SurchargesBlock, TicketCatalogBlock } from '@/components/catalog-work';
 import {
   ATTACHMENT_TAG_LABELS,
   TICKET_PRIORITY_LABELS,
@@ -205,6 +207,10 @@ export default function TicketDetailScreen() {
         // than a button that refuses.
         <Note>{cancellationWindow.message}</Note>
       )}
+
+      {/* The tier (an estimate) and the actual time; a surcharge waits for the account owner (§40). */}
+      <TicketCatalogBlock ticket={ticket} mayPlan={false} reload={state.reload} />
+      <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork={false} />
 
       <Button label="חזרה לרשימה" tone="secondary" onPress={() => router.push('/portal/tickets')} />
     </ScrollView>

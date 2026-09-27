@@ -38,6 +38,7 @@ import {
   Row,
   SectionTitle,
   formatInstant,
+  formatMinutes,
   formatIsoDateLong,
   formatLocalTime,
   formatMoney,
@@ -262,6 +263,29 @@ function OwnerHome() {
         )
       ) : (
         <>
+          {/* Open six hours past the commitment start: on the list the same day (§39). */}
+          {(summary.sos_open.long_open ?? []).length === 0 ? null : (
+            <>
+              <Heading
+                title={`קריאות חירום פתוחות מעל ${String(summary.sos_open.long_open_hours ?? 6)} שעות`}
+                description="עדיין פתוחות, שש שעות ומעלה מתחילת ההתחייבות. לבדוק עכשיו — לפני שהן נסגרות ומגיעות לחיוב."
+              />
+              {(summary.sos_open.long_open ?? []).map((call) => (
+                <Tile
+                  key={call.id}
+                  label={call.site_name}
+                  value={formatInstant(call.commitment_starts_at)}
+                  hint={
+                    call.technician_arrived_at === null
+                      ? 'ההתחייבות התחילה · טרם נרשמה הגעה'
+                      : `ההתחייבות התחילה · הגעה ${formatInstant(call.technician_arrived_at)}`
+                  }
+                  danger
+                  onPress={() => router.push(`/staff/sos/${call.id}`)}
+                />
+              ))}
+            </>
+          )}
           <BusinessRow summary={summary} finance={finance} />
           <TodayRow summary={summary} today={data.today} isOverdue={isOverdue} />
         </>
@@ -287,10 +311,27 @@ function OwnerHome() {
         <HourCostRow hourCost={data.hourCost.value} />
       )}
 
-      {data.overages.value === null && data.quotes.value === null ? null : (
+      {data.overages.value === null && data.quotes.value === null && summary === null ? null : (
         <>
           <SectionTitle>ממתין להחלטה</SectionTitle>
           <TileRow>
+            {summary === null ? null : (
+              <Tile
+                label="קריאות חירום בלי חתימת יציאה"
+                value={String(summary.sos_open.awaiting_billing_decision ?? 0)}
+                hint="לא יחויבו עד שתקבעו מועד יציאה או תוותרו"
+                danger={(summary.sos_open.awaiting_billing_decision ?? 0) > 0}
+                onPress={() => router.push('/staff/sos')}
+              />
+            )}
+            {summary === null ? null : (
+              <Tile
+                label="פער מעל 50% מהדרג"
+                value={String((summary.tickets_tier_gap ?? []).length)}
+                hint="קריאות שנסגרו החודש, רחוק מהערכת הדרג"
+                onPress={() => router.push('/staff/tickets')}
+              />
+            )}
             {data.overages.value === null ? null : (
               <Tile
                 label="חריגות זמן ממתינות"
@@ -308,6 +349,24 @@ function OwnerHome() {
               />
             )}
           </TileRow>
+        </>
+      )}
+
+      {summary === null || (summary.tickets_tier_gap ?? []).length === 0 ? null : (
+        <>
+          <Heading
+            title="פער בין הדרג לזמן בפועל"
+            description="הדרג הוא הערכה. פער של יותר מחצי השעה מסומן כאן לבדיקה: ההערכה או העבודה."
+          />
+          {(summary.tickets_tier_gap ?? []).map((ticket) => (
+            <Tile
+              key={ticket.id}
+              label={`${ticket.title} · ${ticket.site_name}`}
+              value={`${formatMinutes(ticket.actual_minutes)} בפועל`}
+              hint={`דרג ${ticket.tier_code}: בערך ${formatMinutes(ticket.estimate_minutes)}`}
+              onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
+            />
+          ))}
         </>
       )}
 

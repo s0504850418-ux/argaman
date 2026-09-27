@@ -8,6 +8,7 @@ import {
   escalateSos,
   getSos,
   markSosArrived,
+  markSosDeparted,
   updateSosStatus,
 } from '@argaman/api-client';
 import type { SosSummary } from '@argaman/api-client';
@@ -43,6 +44,7 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
+import { SurchargesBlock } from '@/components/catalog-work';
 import { RaiseOverage } from '@/components/raise-overage';
 import { useOffline } from '@/lib/offline';
 
@@ -173,6 +175,9 @@ export default function FieldSosScreen() {
 
       <Card>
         <Row label="נפתחה" value={formatInstant(sos.requested_at)} />
+        {sos.commitment_starts_at !== undefined && sos.commitment_starts_at !== sos.requested_at ? (
+          <Row label="תחילת ההתחייבות" value={formatInstant(sos.commitment_starts_at)} />
+        ) : null}
         <Row label="יעד הגעה" value={formatInstant(sos.arrival_target_at)} />
         {sos.technician_arrived_at === null && !isSosClosed(sos.status) ? (
           <Row
@@ -227,6 +232,15 @@ export default function FieldSosScreen() {
         <Button
           label={busy ? 'מעדכן…' : 'הגעתי לסניף'}
           onPress={() => act('ההגעה נרשמה.', () => markSosArrived(api, sos.id))}
+          disabled={disabled}
+        />
+      ) : null}
+
+      {/* Its own signature, before closing: the call is billed to it (DECISIONS.md §39). */}
+      {actions.departed.offered ? (
+        <Button
+          label={busy ? 'מעדכן…' : 'יצאתי מהסניף'}
+          onPress={() => act('היציאה נרשמה.', () => markSosDeparted(api, sos.id))}
           disabled={disabled}
         />
       ) : null}
@@ -290,6 +304,19 @@ export default function FieldSosScreen() {
           }
         />
       )}
+
+      <SurchargesBlock
+        kind="sos"
+        sourceId={sos.id}
+        isOwnWork={
+          actor !== null &&
+          [
+            sos.assigned_employee_id,
+            sos.claimed_by_employee_id,
+            sos.escalated_to_employee_id,
+          ].includes(actor.id)
+        }
+      />
 
       <Button label="רענון" tone="secondary" onPress={state.reload} disabled={busy} />
     </ScrollView>

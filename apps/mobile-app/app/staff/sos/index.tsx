@@ -33,6 +33,7 @@ type Filter =
   | { kind: 'all' }
   | { kind: 'open' }
   | { kind: 'unassigned' }
+  | { kind: 'decision' }
   | { kind: 'status'; status: SosStatus };
 
 export default function StaffSosScreen() {
@@ -55,6 +56,7 @@ function SosBoard() {
         limit: PAGE_LIMIT,
         ...(filter.kind === 'open' ? { open_only: true as const } : {}),
         ...(filter.kind === 'unassigned' ? { unassigned: true as const } : {}),
+        ...(filter.kind === 'decision' ? { awaiting_billing_decision: true as const } : {}),
         ...(filter.kind === 'status' ? { status: filter.status } : {}),
       }),
     [api, filter],
@@ -68,8 +70,9 @@ function SosBoard() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>
-        יעד ההגעה הוא שלוש שעות מפתיחת הקריאה. קריאה מסניף שעדיין לא היה בו ביקור נפתחת בלי טכנאי —
-        פתחו אותה ושייכו מי יוצא.
+        יעד ההגעה הוא שלוש שעות מתחילת ההתחייבות: מרגע הפתיחה בשעות השירות של הסניף, ומחוץ להן —
+        מפתיחת חלון השירות הבא. קריאה מסניף שעדיין לא היה בו ביקור נפתחת בלי טכנאי — פתחו אותה
+        ושייכו מי יוצא.
       </Text>
 
       <Button
@@ -93,6 +96,11 @@ function SosBoard() {
           label="ממתינות לשיוך"
           active={filter.kind === 'unassigned'}
           onPress={() => setFilter({ kind: 'unassigned' })}
+        />
+        <Chip
+          label="ממתינות להחלטת הנהלה"
+          active={filter.kind === 'decision'}
+          onPress={() => setFilter({ kind: 'decision' })}
         />
         {SOS_STATUSES.map((value) => (
           <Chip
