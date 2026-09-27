@@ -12,7 +12,7 @@ import { customerRoutes } from './customers.ts';
 import { deviceTokenRoutes } from './device-tokens.ts';
 import { employeeRoutes } from './employees.ts';
 import { expenseImportRoutes } from './expense-imports.ts';
-import { expenseRoutes } from './expenses.ts';
+import { expenseReadRoutes, expenseRoutes } from './expenses.ts';
 import { financeRoutes } from './finance.ts';
 import { financialDashboardRoutes } from './financial-dashboard.ts';
 import { identityRoutes } from './identity.ts';
@@ -31,6 +31,7 @@ import { searchRoutes } from './search.ts';
 import { siteRoutes } from './sites.ts';
 import { staffRecordRoutes } from './staff-records.ts';
 import { sosRoutes } from './sos.ts';
+import { technicianHourCostRoutes } from './technician-hour-cost.ts';
 import { ticketRoutes } from './tickets.ts';
 import { visitRoutes } from './visits.ts';
 
@@ -64,6 +65,7 @@ export * from './search.ts';
 export * from './sites.ts';
 export * from './staff-records.ts';
 export * from './sos.ts';
+export * from './technician-hour-cost.ts';
 export * from './tickets.ts';
 export * from './visits.ts';
 
@@ -96,6 +98,9 @@ export const allRoutes = [
   ...billingRoutes,
   ...expenseRoutes,
   ...expenseImportRoutes,
+  // After the import routes: `/expenses/:id` would otherwise answer `/expenses/imports`.
+  ...expenseReadRoutes,
+  ...technicianHourCostRoutes,
   ...financialDashboardRoutes,
   ...businessSummaryRoutes,
   ...ticketRoutes,

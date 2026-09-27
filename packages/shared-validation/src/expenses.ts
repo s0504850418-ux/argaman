@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { EXPENSE_IMPORT_MIME_TYPES } from '@argaman/shared-types';
+import {
+  EXPENSE_COST_CLASSES,
+  EXPENSE_FIXED_KINDS,
+  EXPENSE_IMPORT_MIME_TYPES,
+} from '@argaman/shared-types';
 
 import {
   clientChangeIdSchema,
@@ -17,18 +21,75 @@ import {
  * Expenses, their categories, and the workbook import.
  *
  * Expenses are Argaman's own operating costs, not something billed to a
- * customer: `expenses` in ERD.md section 8 has no `site_id`, unlike every
- * other financial table, and the permission matrix gives the whole resource to
- * `owner_admin` alone. Nothing here is tenant-scoped, and nothing should be.
+ * customer. Since 2026-09-27 (DECISIONS.md §41) a direct cost may name the
+ * customer, site or visit it was spent for — an attribution for the owner's
+ * reckoning, never a charge — and the office records expenses too, never
+ * payroll. Nothing here is tenant-scoped: the office and management read
+ * across every site.
  */
 
-export const createExpenseSchema = z.object({
-  category_id: uuidSchema,
-  date: isoDateSchema,
-  amount: moneySchema,
-  description: optionalText(1000),
-  client_change_id: clientChangeIdSchema.nullish(),
-});
+/**
+ * A fixed cost carries its second mark; a direct cost carries none. Checked
+ * the same way on an expense and on a category's default, and again by the
+ * database (DECISIONS.md §41).
+ */
+function classificationIsWhole(
+  value: { cost_class?: string | null | undefined; fixed_kind?: string | null | undefined },
+  context: z.RefinementCtx,
+  classField: string,
+  kindField: string,
+): void {
+  if (value.cost_class == null) {
+    if (value.fixed_kind != null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'סימון צוות שטח או תקורה שייך להוצאה קבועה בלבד.',
+        path: [classField],
+      });
+    }
+    return;
+  }
+  if (value.cost_class === 'fixed' && value.fixed_kind == null) {
+    context.addIssue({
+      code: 'custom',
+      message: 'הוצאה קבועה מסומנת כצוות שטח או כתקורה.',
+      path: [kindField],
+    });
+  }
+  if (value.cost_class === 'direct' && value.fixed_kind != null) {
+    context.addIssue({
+      code: 'custom',
+      message: 'סימון צוות שטח או תקורה שייך להוצאה קבועה בלבד.',
+      path: [kindField],
+    });
+  }
+}
+
+/**
+ * Recording an expense.
+ *
+ * The classification is required on the row (DECISIONS.md §41). A client
+ * that sends none — an app installed before the field existed, or an entry
+ * that keeps the category's preselection — gets the category's default, so
+ * the row is never unclassified and v1 stays additive. The attribution to a
+ * customer, site or visit is optional and belongs to a direct cost only.
+ */
+export const createExpenseSchema = z
+  .object({
+    category_id: uuidSchema,
+    date: isoDateSchema,
+    amount: moneySchema,
+    description: optionalText(1000),
+    cost_class: z.enum(EXPENSE_COST_CLASSES).nullish(),
+    fixed_kind: z.enum(EXPENSE_FIXED_KINDS).nullish(),
+    customer_id: uuidSchema.nullish(),
+    site_id: uuidSchema.nullish(),
+    visit_id: uuidSchema.nullish(),
+    client_change_id: clientChangeIdSchema.nullish(),
+  })
+  .superRefine((value, context) => {
+    classificationIsWhole(value, context, 'cost_class', 'fixed_kind');
+  });
 
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 
@@ -39,6 +100,11 @@ export const listExpensesQuerySchema = paginationSchema.extend({
   /** Manual entry or an import — useful when reconciling a batch. */
   source: z.enum(['manual', 'excel_import']).nullish(),
   import_batch_id: uuidSchema.nullish(),
+  cost_class: z.enum(EXPENSE_COST_CLASSES).nullish(),
+  fixed_kind: z.enum(EXPENSE_FIXED_KINDS).nullish(),
+  customer_id: uuidSchema.nullish(),
+  site_id: uuidSchema.nullish(),
+  visit_id: uuidSchema.nullish(),
 });
 
 export type ListExpensesQuery = z.infer<typeof listExpensesQuerySchema>;
@@ -50,10 +116,27 @@ export type ListExpensesQuery = z.infer<typeof listExpensesQuerySchema>;
  * a fixed enum, editable by management", so it is managed rather than seeded
  * and frozen.
  */
-export const createExpenseCategorySchema = z.object({
-  name: nonEmptyText(120, 'שם קטגוריה'),
-  client_change_id: clientChangeIdSchema.nullish(),
-});
+export const createExpenseCategorySchema = z
+  .object({
+    name: nonEmptyText(120, 'שם קטגוריה'),
+    /**
+     * The classification an expense in this category starts with. Omitted,
+     * the category is "other": fixed, overhead.
+     */
+    default_cost_class: z.enum(EXPENSE_COST_CLASSES).nullish(),
+    default_fixed_kind: z.enum(EXPENSE_FIXED_KINDS).nullish(),
+    /** Payroll: closed to the office, and never reopened once set. */
+    is_payroll: z.boolean().nullish(),
+    client_change_id: clientChangeIdSchema.nullish(),
+  })
+  .superRefine((value, context) => {
+    classificationIsWhole(
+      { cost_class: value.default_cost_class, fixed_kind: value.default_fixed_kind },
+      context,
+      'default_cost_class',
+      'default_fixed_kind',
+    );
+  });
 
 export const updateExpenseCategorySchema = z
   .object({
@@ -66,10 +149,26 @@ export const updateExpenseCategorySchema = z
      * keeps the history readable and takes the category out of the picker.
      */
     is_active: z.boolean().nullish(),
+    default_cost_class: z.enum(EXPENSE_COST_CLASSES).nullish(),
+    default_fixed_kind: z.enum(EXPENSE_FIXED_KINDS).nullish(),
+    /** Only ever turned on: a payroll category stays payroll (DECISIONS.md §41). */
+    is_payroll: z.boolean().nullish(),
   })
-  .refine((value) => value.name != null || value.is_active != null, {
-    message: 'לא נמסר שינוי.',
-    path: ['name'],
+  .refine(
+    (value) =>
+      value.name != null ||
+      value.is_active != null ||
+      value.default_cost_class != null ||
+      value.is_payroll != null,
+    { message: 'לא נמסר שינוי.', path: ['name'] },
+  )
+  .superRefine((value, context) => {
+    classificationIsWhole(
+      { cost_class: value.default_cost_class, fixed_kind: value.default_fixed_kind },
+      context,
+      'default_cost_class',
+      'default_fixed_kind',
+    );
   });
 
 export type CreateExpenseCategoryInput = z.infer<typeof createExpenseCategorySchema>;
@@ -114,3 +213,33 @@ export const listImportBatchesQuerySchema = paginationSchema.extend({
 });
 
 export type ListImportBatchesQuery = z.infer<typeof listImportBatchesQuerySchema>;
+
+/** A calendar month, `YYYY-MM`. The technician hour cost is a monthly figure. */
+export const monthSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'חודש חייב להיות בפורמט YYYY-MM.');
+
+/**
+ * The technician hour cost for a month (DECISIONS.md §41). Omitted, the
+ * current month in Jerusalem.
+ */
+export const technicianHourCostQuerySchema = z.object({
+  month: monthSchema.nullish(),
+});
+
+export type TechnicianHourCostQuery = z.infer<typeof technicianHourCostQuerySchema>;
+
+/**
+ * A figure typed in by management for one month.
+ *
+ * The reason is required: an input shown beside a computed figure has to say
+ * why it is there. A new figure is a new row; nothing entered is ever edited.
+ */
+export const createHourCostOverrideSchema = z.object({
+  month: monthSchema,
+  amount: moneySchema.refine((value) => /[1-9]/.test(value), 'הסכום חייב להיות גדול מאפס.'),
+  reason: nonEmptyText(500, 'סיבה'),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type CreateHourCostOverrideInput = z.infer<typeof createHourCostOverrideSchema>;

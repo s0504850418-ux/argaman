@@ -5,6 +5,9 @@ import type {
   CustomerUserRole,
   DevicePlatform,
   EmployeeRole,
+  ExpenseCostClass,
+  ExpenseFixedKind,
+  HourCostInsufficientReason,
   LeadActivityType,
   LeadCallOutcome,
   LeadSource,
@@ -18,6 +21,10 @@ import type {
   VisitAssignmentRole,
   VisitStatus,
 } from './enums.ts';
+import {
+  TECHNICIAN_HOUR_COST_MIN_FIELD_CREW_EXPENSES,
+  TECHNICIAN_HOUR_COST_MIN_WORKED_HOURS,
+} from './constants.ts';
 
 /**
  * What each enum value is called in the interface.
@@ -201,6 +208,36 @@ export const LEAD_CALL_OUTCOME_LABELS: Readonly<Record<LeadCallOutcome, string>>
   answered: 'נענה',
   no_answer: 'לא נענה',
   call_back: 'ביקש לחזור אליו',
+};
+
+// ---------------------------------------------------------------------------
+// Expenses (DECISIONS.md §41)
+// ---------------------------------------------------------------------------
+
+export const EXPENSE_COST_CLASS_LABELS: Readonly<Record<ExpenseCostClass, string>> = {
+  direct: 'ישירה',
+  fixed: 'קבועה',
+};
+
+export const EXPENSE_FIXED_KIND_LABELS: Readonly<Record<ExpenseFixedKind, string>> = {
+  field_crew: 'צוות שטח',
+  overhead: 'תקורה',
+};
+
+/** One classification in words: "ישירה", or "קבועה · צוות שטח". */
+export function expenseClassificationLabel(
+  costClass: string,
+  fixedKind: string | null | undefined,
+): string {
+  const head = labelFor(EXPENSE_COST_CLASS_LABELS, costClass);
+  return fixedKind == null ? head : `${head} · ${labelFor(EXPENSE_FIXED_KIND_LABELS, fixedKind)}`;
+}
+
+export const HOUR_COST_INSUFFICIENT_REASON_LABELS: Readonly<
+  Record<HourCostInsufficientReason, string>
+> = {
+  too_few_field_crew_expenses: `נרשמו פחות מ-${String(TECHNICIAN_HOUR_COST_MIN_FIELD_CREW_EXPENSES)} הוצאות צוות שטח בחודש`,
+  too_few_worked_hours: `פחות מ-${String(TECHNICIAN_HOUR_COST_MIN_WORKED_HOURS)} שעות עבודה בפועל בחודש (ביקורים שהסתיימו וקריאות חירום עם הגעה ועזיבה)`,
 };
 
 export const DEVICE_PLATFORM_LABELS: Readonly<Record<DevicePlatform, string>> = {

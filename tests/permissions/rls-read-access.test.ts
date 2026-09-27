@@ -7,7 +7,7 @@ import type { EmployeeRole } from '@argaman/shared-types';
 import { createPool } from '../helpers/database.ts';
 import { buildPermissionWorld } from '../helpers/permission-fixture.ts';
 import type { PermissionWorld, TenantFixture } from '../helpers/permission-fixture.ts';
-import { visibleIds } from '../helpers/rls.ts';
+import { asAuthUser, visibleIds } from '../helpers/rls.ts';
 
 /**
  * The data-layer half of PERMISSION_MATRIX.md, proven against real RLS
@@ -291,6 +291,106 @@ describe('RLS read access, generated from the permission matrix', () => {
 function expectedForCustomer(visibility: Visibility, ownId: string): string[] {
   return visibility === 'none' ? [] : [ownId];
 }
+
+/*
+ * Payroll at the data layer (owner instruction 2026-09-27, part D.3;
+ * DECISIONS.md §41). The office reads expenses since that day — every row but
+ * payroll. "האכיפה במסד, לא רק בממשק": a signed-in office employee querying
+ * the tables directly, the way PostgREST would let them, sees neither a
+ * salary row nor the payroll category itself.
+ */
+describe('payroll, read straight from the tables', () => {
+  let payrollCategoryId: string;
+  let ordinaryCategoryId: string;
+  let salaryId: string;
+  let fuelId: string;
+
+  beforeAll(async () => {
+    const owner = world.employees.owner_admin.employeeId;
+    const insertCategory = async (name: string, isPayroll: boolean) =>
+      (
+        await pool.query<{ id: string }>(
+          `insert into public.expense_categories (name, default_cost_class, default_fixed_kind, is_payroll)
+           values ($1, 'fixed', 'field_crew', $2) returning id`,
+          [name, isPayroll],
+        )
+      ).rows[0]!.id;
+    payrollCategoryId = await insertCategory('שכר — בדיקת הרשאות', true);
+    ordinaryCategoryId = await insertCategory('דלק — בדיקת הרשאות', false);
+
+    const insertExpense = async (categoryId: string, amount: string) =>
+      (
+        await pool.query<{ id: string }>(
+          `insert into public.expenses
+             (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind)
+           values ($1, '2026-09-10', $2, $3, 'fixed', 'field_crew') returning id`,
+          [categoryId, amount, owner],
+        )
+      ).rows[0]!.id;
+    salaryId = await insertExpense(payrollCategoryId, '12500.00');
+    fuelId = await insertExpense(ordinaryCategoryId, '200.00');
+  });
+
+  const expected: Record<EmployeeRole, 'both' | 'ordinary' | 'none'> = {
+    owner_admin: 'both',
+    office_staff: 'ordinary',
+    senior_technician: 'none',
+    technician: 'none',
+  };
+
+  for (const role of EMPLOYEE_ROLES) {
+    it(`${role} sees ${expected[role]} of the expenses and their categories`, async () => {
+      const authUserId = world.employees[role].authUserId;
+      const expenses = await visibleIds(pool, authUserId, 'expenses', [salaryId, fuelId]);
+      const categories = await visibleIds(pool, authUserId, 'expense_categories', [
+        payrollCategoryId,
+        ordinaryCategoryId,
+      ]);
+
+      switch (expected[role]) {
+        case 'both':
+          expect(expenses).toEqual([salaryId, fuelId].sort());
+          expect(categories).toEqual([payrollCategoryId, ordinaryCategoryId].sort());
+          break;
+        case 'ordinary':
+          expect(expenses).toEqual([fuelId]);
+          expect(categories).toEqual([ordinaryCategoryId]);
+          break;
+        case 'none':
+          expect(expenses).toEqual([]);
+          expect(categories).toEqual([]);
+          break;
+      }
+    });
+  }
+
+  it('gives the office no aggregate that includes payroll either', async () => {
+    // A sum over the table is a summary; under RLS it can only ever add up
+    // the rows the office may read.
+    const total = await asAuthUser(
+      pool,
+      world.employees.office_staff.authUserId,
+      async (client) => {
+        const { rows } = await client.query<{ total: string | null }>(
+          `select sum(amount)::text as total from public.expenses where id = any($1::uuid[])`,
+          [[salaryId, fuelId]],
+        );
+        return rows[0]?.total ?? null;
+      },
+    );
+    expect(total).toBe('200.00');
+  });
+
+  it('shows payroll to no customer role and to nobody signed out', async () => {
+    for (const authUserId of [
+      world.tenantA.accountOwner.authUserId,
+      world.tenantA.siteEmployee.authUserId,
+      null,
+    ]) {
+      expect(await visibleIds(pool, authUserId, 'expenses', [salaryId, fuelId])).toEqual([]);
+    }
+  });
+});
 
 describe('scope edges', () => {
   it('shows a technician with no assignments nothing at all', async () => {

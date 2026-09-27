@@ -150,6 +150,33 @@ export type ChargeStatus = (typeof CHARGE_STATUSES)[number];
 export const EXPENSE_SOURCES = ['manual', 'excel_import'] as const;
 export type ExpenseSource = (typeof EXPENSE_SOURCES)[number];
 
+/**
+ * An expense's cost classification (DECISIONS.md §41, owner instruction
+ * 2026-09-27, part D.5). Required on every expense. `direct` belongs to a job
+ * — parts, a subcontractor — and may be attributed to a customer, site or
+ * visit; `fixed` belongs to no customer and carries a second mark.
+ */
+export const EXPENSE_COST_CLASSES = ['direct', 'fixed'] as const;
+export type ExpenseCostClass = (typeof EXPENSE_COST_CLASSES)[number];
+
+/**
+ * The second mark on a fixed cost: `field_crew` (technician pay, vehicle,
+ * fuel, equipment) — what the technician hour cost is computed from — or
+ * `overhead` (office pay, rent, communications).
+ */
+export const EXPENSE_FIXED_KINDS = ['field_crew', 'overhead'] as const;
+export type ExpenseFixedKind = (typeof EXPENSE_FIXED_KINDS)[number];
+
+/**
+ * Why a month has no technician hour cost (DECISIONS.md §41). Either or both;
+ * the rule and its floors are `TECHNICIAN_HOUR_COST_MIN_*` in constants.ts.
+ */
+export const HOUR_COST_INSUFFICIENT_REASONS = [
+  'too_few_field_crew_expenses',
+  'too_few_worked_hours',
+] as const;
+export type HourCostInsufficientReason = (typeof HOUR_COST_INSUFFICIENT_REASONS)[number];
+
 export const IMPORT_BATCH_STATUSES = [
   'uploaded',
   'validated',

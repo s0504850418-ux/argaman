@@ -451,13 +451,25 @@ export const confirmExpenseImportRoute: RouteDefinition<ConfirmExpenseImportInpu
       );
 
       for (const row of outcome.rows) {
-        await tx.query(
+        // An imported row takes its category's default classification
+        // (DECISIONS.md §41): a workbook has no classification column, and a
+        // row is never left unclassified.
+        const inserted = await tx.query<{ id: string }>(
           `insert into public.expenses
              (category_id, date, amount, description, source, import_batch_id,
-              recorded_by_employee_id)
-           values ($1, $2::date, $3::numeric, $4, 'excel_import', $5, $6)`,
+              recorded_by_employee_id, cost_class, fixed_kind)
+           select c.id, $2::date, $3::numeric, $4, 'excel_import', $5, $6,
+                  c.default_cost_class, c.default_fixed_kind
+             from public.expense_categories c
+            where c.id = $1
+           returning id`,
           [row.categoryId, row.date, row.amount, row.description, batch.id, employeeId],
         );
+        if (inserted.length !== 1) {
+          // Re-validated just above, so this is a category that vanished in
+          // between; all or nothing still holds because the transaction ends.
+          throw new Error(`expense import: category ${row.categoryId} disappeared mid-import`);
+        }
       }
 
       await tx.query(
@@ -505,11 +517,14 @@ export const getExpenseImportRoute: RouteDefinition<never, never> = {
   method: 'GET',
   pattern: '/expenses/import/:id',
   handle: async ({ context, database, params, meta }) => {
+    // The import is management's alone, its history included. Since
+    // 2026-09-27 `expenses` (R) also admits the office (DECISIONS.md §41),
+    // so the batches are read under the import row, which did not change.
     assertAuthorized({
       actor: context.actor,
       tenant: context.tenant,
       resource: 'expenses',
-      action: 'read',
+      action: 'import',
     });
 
     const batch = await loadBatch(database, params['id']!);
@@ -522,11 +537,14 @@ export const listExpenseImportsRoute: RouteDefinition<never, ListImportBatchesQu
   pattern: '/expenses/imports',
   querySchema: listImportBatchesQuerySchema,
   handle: async ({ context, database, query, meta }) => {
+    // The import is management's alone, its history included. Since
+    // 2026-09-27 `expenses` (R) also admits the office (DECISIONS.md §41),
+    // so the batches are read under the import row, which did not change.
     assertAuthorized({
       actor: context.actor,
       tenant: context.tenant,
       resource: 'expenses',
-      action: 'read',
+      action: 'import',
     });
 
     const rows = await database.query<BatchRow>(

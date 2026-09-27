@@ -211,13 +211,24 @@ values
    'biweekly', 2, '09:30', 60, date_trunc('month', now() - interval '1 month')::date, true)
 on conflict (id) do nothing;
 
-insert into public.expense_categories (id, name)
+-- Each category carries the classification an expense in it starts with
+-- (DECISIONS.md section 41). The migration 20260927200000 already creates the
+-- owner's ready categories, so a name that exists is skipped rather than
+-- refused: `on conflict do nothing` covers the unique name as well as the id.
+insert into public.expense_categories (id, name, default_cost_class, default_fixed_kind, is_payroll)
 values
-  ('80000000-0000-4000-8000-000000000001', 'דלק'),
-  ('80000000-0000-4000-8000-000000000002', 'חלפים'),
-  ('80000000-0000-4000-8000-000000000003', 'ביטוח'),
-  ('80000000-0000-4000-8000-000000000004', 'שכר')
-on conflict (id) do nothing;
+  ('80000000-0000-4000-8000-000000000001', 'דלק', 'fixed', 'field_crew', false),
+  ('80000000-0000-4000-8000-000000000002', 'חלפים', 'direct', null, false),
+  ('80000000-0000-4000-8000-000000000003', 'ביטוח', 'fixed', 'overhead', false),
+  ('80000000-0000-4000-8000-000000000004', 'שכר', 'fixed', 'field_crew', true),
+  ('80000000-0000-4000-8000-000000000005', 'שכירות', 'fixed', 'overhead', false),
+  ('80000000-0000-4000-8000-000000000006', 'רכב ודלק', 'fixed', 'field_crew', false),
+  ('80000000-0000-4000-8000-000000000007', 'חלקים וחומרים', 'direct', null, false),
+  ('80000000-0000-4000-8000-000000000008', 'קבלני משנה', 'direct', null, false),
+  ('80000000-0000-4000-8000-000000000009', 'ציוד', 'fixed', 'field_crew', false),
+  ('80000000-0000-4000-8000-000000000010', 'תקשורת', 'fixed', 'overhead', false),
+  ('80000000-0000-4000-8000-000000000011', 'אחר', 'fixed', 'overhead', false)
+on conflict do nothing;
 
 insert into public.maintenance_checklist_templates (id, name, items, created_by_employee_id)
 values
@@ -275,6 +286,61 @@ values
    'a0000000-0000-4000-8000-000000000003',
    'רעש חריג מהמדחס', 'רעש מתכתי שמתחיל אחרי כשעה של פעילות.',
    'normal', 'assigned_to_visit', 'customer_user', '50000000-0000-4000-8000-000000000003')
+on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- This month's costs and worked time, so the owner's dashboard has a cash
+-- flow and a technician hour cost to show (DECISIONS.md section 41). Five
+-- field-crew rows and eight completed visits of three hours: 24 worked hours,
+-- above both floors. Dated from the first of the current month, never later
+-- than today. Categories are found by name, because on a database the
+-- migrations built first the ready categories carry their own ids.
+-- ---------------------------------------------------------------------------
+insert into public.visits (
+  id, site_id, site_plan_id, scheduled_date, scheduled_start_time,
+  planned_duration_minutes, status, actual_start_at, actual_end_at
+)
+select v.id::uuid, '40000000-0000-4000-8000-000000000001', '60000000-0000-4000-8000-000000000001',
+       d.day, '07:00', 180, 'completed',
+       (d.day + time '07:00') at time zone 'Asia/Jerusalem',
+       (d.day + time '10:00') at time zone 'Asia/Jerusalem'
+  from (values
+    ('a1000000-0000-4000-8000-000000000001', 0), ('a1000000-0000-4000-8000-000000000002', 1),
+    ('a1000000-0000-4000-8000-000000000003', 2), ('a1000000-0000-4000-8000-000000000004', 3),
+    ('a1000000-0000-4000-8000-000000000005', 4), ('a1000000-0000-4000-8000-000000000006', 5),
+    ('a1000000-0000-4000-8000-000000000007', 6), ('a1000000-0000-4000-8000-000000000008', 7)
+  ) as v(id, offset_days)
+ cross join lateral (
+   select least(date_trunc('month', current_date)::date + v.offset_days, current_date) as day
+ ) d
+on conflict (id) do nothing;
+
+insert into public.expenses (
+  id, category_id, date, amount, description, recorded_by_employee_id, cost_class, fixed_kind,
+  customer_id, site_id
+)
+select e.id::uuid, c.id, date_trunc('month', current_date)::date, e.amount::numeric,
+       e.description, e.recorded_by::uuid, c.default_cost_class, c.default_fixed_kind,
+       e.customer_id::uuid, e.site_id::uuid
+  from (values
+    ('82000000-0000-4000-8000-000000000001', 'שכר', 9000.00, 'נתוני בדיקה: שכר טכנאי',
+     '10000000-0000-4000-8000-000000000001', null, null),
+    ('82000000-0000-4000-8000-000000000002', 'שכר', 7000.00, 'נתוני בדיקה: שכר טכנאי',
+     '10000000-0000-4000-8000-000000000001', null, null),
+    ('82000000-0000-4000-8000-000000000003', 'רכב ודלק', 850.00, 'נתוני בדיקה: תדלוק',
+     '10000000-0000-4000-8000-000000000002', null, null),
+    ('82000000-0000-4000-8000-000000000004', 'רכב ודלק', 420.00, 'נתוני בדיקה: טיפול רכב',
+     '10000000-0000-4000-8000-000000000002', null, null),
+    ('82000000-0000-4000-8000-000000000005', 'ציוד', 1200.00, 'נתוני בדיקה: מד לחץ',
+     '10000000-0000-4000-8000-000000000002', null, null),
+    ('82000000-0000-4000-8000-000000000006', 'שכירות', 6000.00, 'נתוני בדיקה: שכירות משרד',
+     '10000000-0000-4000-8000-000000000001', null, null),
+    ('82000000-0000-4000-8000-000000000007', 'חלקים וחומרים', 380.00, 'נתוני בדיקה: אטם דלת',
+     '10000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000001',
+     '40000000-0000-4000-8000-000000000001')
+  ) as e(id, category_name, amount, description, recorded_by, customer_id, site_id)
+  join public.expense_categories c
+    on lower(btrim(c.name)) = lower(btrim(e.category_name)) and c.deleted_at is null
 on conflict (id) do nothing;
 
 insert into public.internal_notes (site_id, body, created_by_employee_id)

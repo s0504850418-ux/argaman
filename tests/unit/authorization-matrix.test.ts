@@ -306,7 +306,7 @@ describe('financial authorization, stated directly', () => {
     });
     expect(canManageSites.allowed).toBe(true);
 
-    for (const resource of ['charges', 'payments', 'expenses', 'financial_dashboard'] as const) {
+    for (const resource of ['charges', 'payments', 'financial_dashboard'] as const) {
       const result = checkAuthorization({
         actor: employeeActor('office_staff'),
         tenant: employeeTenant,
@@ -316,6 +316,35 @@ describe('financial authorization, stated directly', () => {
       });
       expect(result.allowed, `office_staff must not read ${resource}`).toBe(false);
     }
+
+    // Expenses are open entry and closed financial view (2026-09-27, part D):
+    // the office reads and records rows, never the totals.
+    const expenseFinancials = checkAuthorization({
+      actor: employeeActor('office_staff'),
+      tenant: employeeTenant,
+      resource: 'expenses',
+      action: 'view_financials',
+    });
+    expect(expenseFinancials.allowed).toBe(false);
+  });
+
+  it('lets office_staff read and record expenses (owner instruction 2026-09-27, part D.4)', () => {
+    for (const action of ['read', 'create'] as const) {
+      const result = checkAuthorization({
+        actor: employeeActor('office_staff'),
+        tenant: employeeTenant,
+        resource: 'expenses',
+        action,
+      });
+      expect(result.allowed, `office_staff expenses.${action}`).toBe(true);
+    }
+    const imports = checkAuthorization({
+      actor: employeeActor('office_staff'),
+      tenant: employeeTenant,
+      resource: 'expenses',
+      action: 'import',
+    });
+    expect(imports.allowed).toBe(false);
   });
 
   it('lets office_staff record a manual overage approval but never the management review', () => {

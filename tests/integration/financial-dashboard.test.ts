@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
-import { createTestApi, expectData } from '../helpers/api.ts';
+import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
 import type { TestApi } from '../helpers/api.ts';
 import { createPool } from '../helpers/database.ts';
 import {
@@ -378,5 +378,294 @@ describe('expected billing', () => {
       ['Beta', true],
       ['Cold', false],
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Owner instruction 2026-09-27, part D (DECISIONS.md §41): the cash flow, and
+// the technician hour cost with its "not enough data" and its manual input.
+// ---------------------------------------------------------------------------
+
+async function category(
+  name: string,
+  costClass: 'direct' | 'fixed',
+  fixedKind: 'field_crew' | 'overhead' | null,
+  isPayroll = false,
+): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into public.expense_categories (name, default_cost_class, default_fixed_kind, is_payroll)
+     values ($1, $2, $3, $4) returning id`,
+    [name, costClass, fixedKind, isPayroll],
+  );
+  return rows[0]!.id;
+}
+
+async function expense(categoryId: string, date: string, amount: string): Promise<string> {
+  return expectData<{ id: string }>(
+    await api.post(
+      '/expenses',
+      { category_id: categoryId, date, amount },
+      { as: ownerAdmin.authUserId },
+    ),
+  ).id;
+}
+
+/** A visit that was actually worked, clock to clock. */
+async function workedVisit(
+  status: 'completed' | 'in_progress' | 'scheduled',
+  start: string | null,
+  end: string | null,
+): Promise<void> {
+  await pool.query(
+    `insert into public.visits
+       (site_id, site_plan_id, scheduled_date, scheduled_start_time, planned_duration_minutes,
+        status, actual_start_at, actual_end_at)
+     values ($1, $2, '2026-03-10', '09:00', 600, $3, $4::timestamptz, $5::timestamptz)`,
+    [siteA, planA, status, start, end],
+  );
+}
+
+/** An emergency call a technician attended, arrival to departure. */
+async function attendedSos(arrived: string, departed: string | null): Promise<void> {
+  await pool.query(
+    `insert into public.sos_requests
+       (site_id, assigned_employee_id, claimed_by_employee_id, created_by_employee_id,
+        requested_at, commitment_starts_at, arrival_target_at, status, resolved_at,
+        technician_arrived_at, technician_departed_at, departure_source,
+        departure_recorded_by_employee_id)
+     values ($1, $2, $2, $3,
+             $4::timestamptz - interval '1 hour', $4::timestamptz - interval '1 hour',
+             $4::timestamptz + interval '2 hours',
+             case when $5::timestamptz is null then 'claimed' else 'resolved' end::public.sos_status,
+             $5::timestamptz, $4::timestamptz, $5::timestamptz,
+             case when $5::timestamptz is null then null else 'technician' end,
+             case when $5::timestamptz is null then null else $2::uuid end)`,
+    [siteA, technician.employeeId, ownerAdmin.employeeId, arrived, departed],
+  );
+}
+
+interface HourCost {
+  month: string;
+  from: string;
+  to: string;
+  computed: { status: string; amount: string | null; reasons: string[] };
+  derivation: {
+    field_crew_total: string;
+    field_crew_expense_count: number;
+    worked_hours: string;
+    visit_count: number;
+    visit_hours: string;
+    sos_count: number;
+    sos_hours: string;
+  };
+  thresholds: { min_field_crew_expenses: number; min_worked_hours: number };
+  override: { amount: string; reason: string; set_by_name: string; set_at: string } | null;
+  overrides: { amount: string; reason: string }[];
+}
+
+async function hourCost(month: string): Promise<HourCost> {
+  return expectData<HourCost>(
+    await api.get(`/technician-hour-cost?month=${month}`, { as: ownerAdmin.authUserId }),
+  );
+}
+
+describe('cash flow (תזרים)', () => {
+  it('sets money in, gross as received, against money out as recorded — and never calls it profit', async () => {
+    const chargeA = await addCharge(siteA, planA, { amount: '2400.00', vat: '432.00' });
+    await pool.query(`update public.charges set status = 'paid', paid_at = $2 where id = $1`, [
+      chargeA,
+      '2026-03-10T09:00:00Z',
+    ]);
+    await pool.query(
+      `insert into public.payments (charge_id, amount, method, recorded_by_employee_id, paid_at)
+       values ($1, 2832.00, 'transfer', $2, '2026-03-10T09:00:00Z')`,
+      [chargeA, ownerAdmin.employeeId],
+    );
+
+    const payroll = await category('שכר', 'fixed', 'field_crew', true);
+    const rent = await category('שכירות', 'fixed', 'overhead');
+    await expense(payroll, '2026-03-05', '1500.00');
+    await expense(rent, '2026-03-01', '500.50');
+    await expense(rent, '2026-04-01', '999.00');
+
+    const data = (await dashboard(
+      ownerAdmin.authUserId,
+      '?from=2026-03-01&to=2026-03-31',
+    )) as Dashboard & { cash_flow: Record<string, unknown> };
+
+    expect(data.cash_flow).toEqual({
+      money_in: '2832.00',
+      money_in_includes_vat: true,
+      payment_count: 1,
+      // Payroll included: this is management's view.
+      money_out: '2000.50',
+      expense_count: 2,
+      difference: '831.50',
+    });
+    expect(Object.keys(data.cash_flow).join(' ')).not.toMatch(/profit/);
+  });
+
+  it('reports a month that spent more than it received as a negative difference', async () => {
+    const rent = await category('שכירות', 'fixed', 'overhead');
+    await expense(rent, '2026-03-01', '700.00');
+
+    const data = (await dashboard(
+      ownerAdmin.authUserId,
+      '?from=2026-03-01&to=2026-03-31',
+    )) as Dashboard & { cash_flow: { money_in: string; difference: string } };
+
+    expect(data.cash_flow.money_in).toBe('0.00');
+    expect(data.cash_flow.difference).toBe('-700.00');
+  });
+});
+
+describe('the technician hour cost', () => {
+  it('says there is not enough data on an empty month, and gives no number', async () => {
+    const data = await hourCost('2026-06');
+
+    expect(data).toMatchObject({ month: '2026-06', from: '2026-06-01', to: '2026-06-30' });
+    expect(data.computed).toEqual({
+      status: 'insufficient_data',
+      amount: null,
+      reasons: ['too_few_field_crew_expenses', 'too_few_worked_hours'],
+    });
+    expect(data.derivation).toMatchObject({
+      field_crew_total: '0.00',
+      field_crew_expense_count: 0,
+      worked_hours: '0.00',
+      visit_count: 0,
+      sos_count: 0,
+    });
+    expect(data.thresholds).toEqual({ min_field_crew_expenses: 5, min_worked_hours: 20 });
+    expect(data.override).toBeNull();
+  });
+
+  it('computes a number from field-crew costs and hours actually worked, and nothing else', async () => {
+    const payroll = await category('שכר', 'fixed', 'field_crew', true);
+    const vehicle = await category('רכב ודלק', 'fixed', 'field_crew');
+    const rent = await category('שכירות', 'fixed', 'overhead');
+    const parts = await category('חלקים וחומרים', 'direct', null);
+
+    // Five field-crew rows in March: 10,000.00.
+    await expense(payroll, '2026-03-01', '6000.00');
+    await expense(payroll, '2026-03-31', '2000.00');
+    await expense(vehicle, '2026-03-05', '1000.00');
+    await expense(vehicle, '2026-03-12', '600.00');
+    await expense(vehicle, '2026-03-19', '400.00');
+    // Not field crew, or not March: none of these count.
+    await expense(rent, '2026-03-01', '5000.00');
+    await expense(parts, '2026-03-02', '300.00');
+    await expense(vehicle, '2026-02-28', '777.00');
+    await expense(vehicle, '2026-04-01', '888.00');
+
+    // Seven completed visits of three hours: 21 hours. The first starts at
+    // 00:30 on 1 March in Jerusalem, which is still 28 February in UTC.
+    await workedVisit('completed', '2026-02-28T22:30:00Z', '2026-03-01T01:30:00Z');
+    for (const day of ['02', '03', '04', '05', '06', '07']) {
+      await workedVisit('completed', `2026-03-${day}T07:00:00Z`, `2026-03-${day}T10:00:00Z`);
+    }
+    // Planned time is never worked time; nor is a visit still under way, nor
+    // one that started in another month.
+    await workedVisit('scheduled', null, null);
+    await workedVisit('in_progress', '2026-03-08T07:00:00Z', null);
+    await workedVisit('completed', '2026-02-27T07:00:00Z', '2026-02-27T17:00:00Z');
+
+    // Two attended emergencies of two hours: 4 hours. One still on site has
+    // no departure and counts nothing.
+    await attendedSos('2026-03-10T08:00:00Z', '2026-03-10T10:00:00Z');
+    await attendedSos('2026-03-11T08:00:00Z', '2026-03-11T10:00:00Z');
+    await attendedSos('2026-03-12T08:00:00Z', null);
+
+    const data = await hourCost('2026-03');
+
+    // 10,000.00 over 25 hours.
+    expect(data.computed).toEqual({ status: 'computed', amount: '400.00', reasons: [] });
+    expect(data.derivation).toEqual({
+      field_crew_total: '10000.00',
+      field_crew_expense_count: 5,
+      worked_hours: '25.00',
+      visit_count: 7,
+      visit_hours: '21.00',
+      sos_count: 2,
+      sos_hours: '4.00',
+    });
+  });
+
+  it('shows a figure typed in beside the computed one, marked as an input, latest in force', async () => {
+    const first = expectData<{ month: string; amount: string; set_by_name: string }>(
+      await api.post(
+        '/technician-hour-cost/overrides',
+        { month: '2026-06', amount: '350.00', reason: 'לפי רואה החשבון' },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+    expect(first).toMatchObject({ month: '2026-06', amount: '350.00' });
+    expect(first.set_by_name).toBe('owner_admin fixture');
+
+    await api.post(
+      '/technician-hour-cost/overrides',
+      { month: '2026-06', amount: '365.00', reason: 'תיקון אחרי סגירת החודש' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    const data = await hourCost('2026-06');
+    // The computed side still says what it says: no number.
+    expect(data.computed.status).toBe('insufficient_data');
+    expect(data.computed.amount).toBeNull();
+    expect(data.override).toMatchObject({ amount: '365.00', reason: 'תיקון אחרי סגירת החודש' });
+    expect(data.overrides.map((row) => row.amount)).toEqual(['365.00', '350.00']);
+
+    // Another month is untouched.
+    expect((await hourCost('2026-07')).override).toBeNull();
+  });
+
+  it('refuses an input without a reason, or of nothing', async () => {
+    for (const body of [
+      { month: '2026-06', amount: '350.00', reason: '  ' },
+      { month: '2026-06', amount: '0.00', reason: 'ניסיון' },
+      { month: '2026-13', amount: '350.00', reason: 'ניסיון' },
+    ]) {
+      const response = await api.post('/technician-hour-cost/overrides', body, {
+        as: ownerAdmin.authUserId,
+      });
+      expect(errorCode(response), JSON.stringify(body)).toBe('VALIDATION_FAILED');
+    }
+  });
+
+  it('never rewrites an input: rows are only ever added', async () => {
+    await api.post(
+      '/technician-hour-cost/overrides',
+      { month: '2026-06', amount: '350.00', reason: 'לפי רואה החשבון' },
+      { as: ownerAdmin.authUserId },
+    );
+    await expect(
+      pool.query(`update public.technician_hour_cost_overrides set amount = 1`),
+    ).rejects.toMatchObject({ code: '23001' });
+    await expect(
+      pool.query(`delete from public.technician_hour_cost_overrides`),
+    ).rejects.toMatchObject({ code: '23001' });
+  });
+
+  it('is management alone, both the figure and the input', async () => {
+    for (const actor of [officeStaff, technician, accountOwner]) {
+      expect((await api.get('/technician-hour-cost', { as: actor.authUserId })).status).toBe(403);
+      const response = await api.post(
+        '/technician-hour-cost/overrides',
+        { month: '2026-06', amount: '350.00', reason: 'ניסיון' },
+        { as: actor.authUserId },
+      );
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it('answers for the current month in Jerusalem when none is named', async () => {
+    const data = expectData<HourCost>(
+      await api.get('/technician-hour-cost', {
+        as: ownerAdmin.authUserId,
+        // 21:30 UTC on 30 September is 00:30 on 1 October in Israel.
+        now: new Date('2026-09-30T21:30:00Z'),
+      }),
+    );
+    expect(data.month).toBe('2026-10');
   });
 });

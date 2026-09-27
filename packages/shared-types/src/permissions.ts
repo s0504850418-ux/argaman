@@ -432,12 +432,19 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
   {
     resource: 'expenses',
     action: 'read',
-    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note:
+      'changed 2026-09-27 on the owner instruction (part D.4, DECISIONS.md §41): office_staff ' +
+      'reads every expense except the payroll category, which is excluded in the API and in ' +
+      'the database (RLS and a trigger). The office has no totals: those are view_financials',
   },
   {
     resource: 'expenses',
     action: 'create',
-    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note:
+      'changed 2026-09-27 on the owner instruction (part D.4): every office employee records an ' +
+      'expense; a payroll-category expense is refused to anybody but owner_admin',
   },
   {
     resource: 'expenses',

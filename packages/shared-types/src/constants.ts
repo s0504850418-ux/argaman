@@ -125,6 +125,26 @@ export const EXPENSE_IMPORT_MIME_TYPES = [
   'text/csv',
 ] as const;
 export type ExpenseImportMimeType = (typeof EXPENSE_IMPORT_MIME_TYPES)[number];
+
+/**
+ * The technician hour cost: when a month has enough data to say one
+ * (DECISIONS.md §41, owner instruction 2026-09-27, part D.6).
+ *
+ * The figure is field-crew costs in the month divided by the hours actually
+ * worked in it. "בחודש בלי מספיק נתונים — תגיד שאין. אל תציג מספר שנראה אמין
+ * ומבוסס על שתי שורות." So below either floor the API returns no number and
+ * the reason, and the screen says "אין מספיק נתונים":
+ *
+ *   * fewer than 5 field-crew expense rows dated in the month — a month whose
+ *     costs are one salary line and a fuel bill has not been recorded yet;
+ *   * fewer than 20 worked hours — a handful of visits makes any division
+ *     look precise and mean nothing.
+ *
+ * Both floors are policy, stated here so they are changed on purpose and
+ * under test, never tuned quietly.
+ */
+export const TECHNICIAN_HOUR_COST_MIN_FIELD_CREW_EXPENSES = 5;
+export const TECHNICIAN_HOUR_COST_MIN_WORKED_HOURS = 20;
 export const ALLOWED_UPLOAD_MIME_TYPES = [
   'image/jpeg',
   'image/png',

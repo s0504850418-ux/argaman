@@ -6,6 +6,8 @@ import {
   CHARGE_STATUSES,
   CHARGE_TYPES,
   EMPLOYEE_ROLES,
+  EXPENSE_COST_CLASSES,
+  EXPENSE_FIXED_KINDS,
   OFFLINE_RECONCILIATION_STATUSES,
   OVERAGE_STATUSES,
   SOS_STATUSES,
@@ -154,6 +156,8 @@ describe('schema — enums match their TypeScript twins', () => {
     ['charge_type', CHARGE_TYPES],
     ['employee_role', EMPLOYEE_ROLES],
     ['offline_reconciliation_status', OFFLINE_RECONCILIATION_STATUSES],
+    ['expense_cost_class', EXPENSE_COST_CLASSES],
+    ['expense_fixed_kind', EXPENSE_FIXED_KINDS],
   ];
 
   it.each(PAIRS)('%s', async (typeName, expected) => {
@@ -180,6 +184,7 @@ describe('schema — money is never a float', () => {
     ['credit_notes', 'amount'],
     ['expenses', 'amount'],
     ['maintenance_surcharges', 'amount'],
+    ['technician_hour_cost_overrides', 'amount'],
   ];
 
   it.each(MONEY_COLUMNS)('%s.%s is numeric(12,2)', async (table, column) => {
@@ -275,6 +280,7 @@ describe('schema — soft delete and append-only', () => {
     'business_events',
     'payments',
     'credit_notes',
+    'technician_hour_cost_overrides',
   ];
 
   it.each(APPEND_ONLY)('%s refuses update and delete', async (table) => {

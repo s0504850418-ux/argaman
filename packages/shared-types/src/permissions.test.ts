@@ -72,7 +72,9 @@ describe('permission matrix data', () => {
       ['charges', 'read'],
       ['charges', 'view_financials'],
       ['payments', 'record_payment'],
-      ['expenses', 'read'],
+      // Not `expenses` (R) or (C): since 2026-09-27 the office records and
+      // reads expenses (below). The financial view of them stays management's.
+      ['expenses', 'view_financials'],
       ['expenses', 'import'],
       ['credit_notes', 'create'],
       ['financial_dashboard', 'read'],
@@ -86,6 +88,29 @@ describe('permission matrix data', () => {
           `${role} must not have ${resource}:${action}`,
         ).toBe('none');
       }
+    }
+  });
+
+  it('opens expense entry to the office and keeps the financial view closed (2026-09-27, part D.4)', () => {
+    // Exactly the approved change: read and create gain office_staff; view_financials,
+    // import and the financial dashboard do not.
+    for (const action of ['read', 'create'] as const) {
+      expect(employeePermissionScope('owner_admin', 'expenses', action)).toBe('all');
+      expect(employeePermissionScope('office_staff', 'expenses', action)).toBe('all');
+      expect(employeePermissionScope('senior_technician', 'expenses', action)).toBe('none');
+      expect(employeePermissionScope('technician', 'expenses', action)).toBe('none');
+    }
+    for (const [resource, action] of [
+      ['expenses', 'view_financials'],
+      ['expenses', 'import'],
+      ['financial_dashboard', 'read'],
+      ['financial_dashboard', 'view_financials'],
+    ] as const) {
+      expect(employeePermissionScope('office_staff', resource, action)).toBe('none');
+    }
+    for (const role of CUSTOMER_USER_ROLES) {
+      expect(customerPermissionScope(role, 'expenses', 'read')).toBe('none');
+      expect(customerPermissionScope(role, 'expenses', 'create')).toBe('none');
     }
   });
 

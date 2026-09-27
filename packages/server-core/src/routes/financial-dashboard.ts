@@ -4,6 +4,7 @@ import {
   businessLocalToInstant,
   isBillableAmount,
   outstandingBalance,
+  subtract,
   sum,
   toMoneyString,
 } from '@argaman/business-rules';
@@ -36,10 +37,18 @@ import type { RouteDefinition } from '../router.ts';
  *     status, expenses grouped by category, credits issued. These are the
  *     ledger read back, not derived measures.
  *
+ * And, since 2026-09-27, **the cash flow** the owner asked for by that name
+ * (DECISIONS.md §41): money that came in — the payments ledger, gross, as
+ * received — against money that went out — the expenses recorded, as
+ * recorded — and the difference. It is not called profit and is not one:
+ * the first figure carries VAT and the second is whatever was typed in.
+ *
  * What is absent is absent on purpose: no revenue recognition, no margin, no
- * profit, no month-on-month trend, no forecast. Each would need a definition
- * nobody has given, and a dashboard figure nobody specified is a figure nobody
- * can check.
+ * profit, no break-even, no client profitability, no month-on-month trend, no
+ * forecast. Each would need a definition nobody has given — break-even and
+ * client profitability have their inputs recorded now (the classification
+ * and the attribution of each expense) and are not built — and a dashboard
+ * figure nobody specified is a figure nobody can check.
  *
  * Tenant-wide, because the only role that can see it — `owner_admin` — is not
  * scoped to one site.
@@ -206,6 +215,11 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
       total: row.total,
       expense_count: Number(row.count),
     }));
+    const expensesTotal = toMoneyString(sum(expensesByCategory.map((entry) => entry.total)));
+    const expenseCount = expensesByCategory.reduce(
+      (total, entry) => total + entry.expense_count,
+      0,
+    );
 
     /*
      * Receipts: money that actually arrived, inside the window.
@@ -277,6 +291,8 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
     );
     const billablePlans = planRows.filter((row) => isBillableAmount(row.monthly_price));
 
+    const receiptsTotal = toMoneyString(sum(paymentRows.map((row) => row.amount)));
+
     return {
       status: 200,
       body: success(
@@ -303,7 +319,7 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
             })),
           },
           expenses: {
-            total: toMoneyString(sum(expensesByCategory.map((entry) => entry.total))),
+            total: expensesTotal,
             by_category: expensesByCategory,
           },
           credit_notes: {
@@ -319,7 +335,7 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
              * so a screen that shows every figure before VAT can show this one
              * the same way and say what the gross was.
              */
-            total: toMoneyString(sum(paymentRows.map((row) => row.amount))),
+            total: receiptsTotal,
             net_total: toMoneyString(sum(paymentRows.map((row) => row.net_amount))),
             vat_total: toMoneyString(sum(paymentRows.map((row) => row.vat_amount))),
             payment_count: paymentRows.length,
@@ -342,6 +358,22 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
               method: row.method,
               paid_at: row.paid_at.toISOString(),
             })),
+          },
+          /*
+           * תזרים — money in against money out, for the window. Never "profit"
+           * (owner instruction 2026-09-27, part D.9): what came in is gross,
+           * with VAT, exactly as received; what went out is the expenses as
+           * recorded, which carry no VAT split. The two are reported side by
+           * side with their difference, and each is the same figure the row
+           * above it already shows.
+           */
+          cash_flow: {
+            money_in: receiptsTotal,
+            money_in_includes_vat: true,
+            payment_count: paymentRows.length,
+            money_out: expensesTotal,
+            expense_count: expenseCount,
+            difference: toMoneyString(subtract(receiptsTotal, expensesTotal)),
           },
           expected_billing: {
             as_of: asOf,

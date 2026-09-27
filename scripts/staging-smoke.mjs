@@ -219,7 +219,28 @@ if (customerSite !== null) {
   await expectStatus(tokens.office, 'office', 'GET', '/customers', 200);
   await expectStatus(tokens.office, 'office', 'GET', '/financial-dashboard', 403);
   await expectStatus(tokens.office, 'office', 'GET', '/business-summary', 403);
-  await expectStatus(tokens.office, 'office', 'GET', '/expenses', 403);
+  // Open entry, closed financial view (DECISIONS.md §41, 2026-09-27): the
+  // office reads expense rows, never payroll, and no total of any kind.
+  const officeExpenses = await expectStatus(tokens.office, 'office', 'GET', '/expenses', 200);
+  const officeCategories = await expectStatus(
+    tokens.office,
+    'office',
+    'GET',
+    '/expense-categories',
+    200,
+  );
+  record(
+    'office',
+    'expense list and categories carry no payroll',
+    true,
+    Array.isArray(officeExpenses.body?.data?.items) &&
+      Array.isArray(officeCategories.body?.data?.items) &&
+      officeCategories.body.data.items.every((category) => category.is_payroll !== true),
+  );
+  await expectStatus(tokens.office, 'office', 'GET', '/expenses/totals', 403);
+  await expectStatus(tokens.office, 'office', 'GET', '/expenses/imports', 403);
+  await expectStatus(tokens.office, 'office', 'GET', '/technician-hour-cost', 403);
+  await expectStatus(tokens.owner, 'owner', 'GET', '/technician-hour-cost', 200);
   const dashboard = await expectStatus(tokens.owner, 'owner', 'GET', '/financial-dashboard', 200);
   record(
     'owner',

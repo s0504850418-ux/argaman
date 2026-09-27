@@ -1,3 +1,9 @@
+import type {
+  ExpenseCostClass,
+  ExpenseFixedKind,
+  HourCostInsufficientReason,
+} from '@argaman/shared-types';
+
 import type { ApiClient, RequestOptions } from './client.ts';
 import type { ListResult } from './resources.ts';
 
@@ -23,7 +29,21 @@ export interface ExpenseSummary {
   source: string;
   import_batch_id: string | null;
   recorded_by_employee_id: string;
+  /** Who recorded it, shown on the row itself (DECISIONS.md §41). */
+  recorded_by_name: string;
+  /** When it was recorded: an instant. */
   created_at: string;
+  /** Required on every row; `fixed_kind` is present exactly when it is `fixed`. */
+  cost_class: ExpenseCostClass;
+  fixed_kind: ExpenseFixedKind | null;
+  /** The optional attribution of a direct cost. */
+  customer_id: string | null;
+  customer_name: string | null;
+  site_id: string | null;
+  site_name: string | null;
+  visit_id: string | null;
+  /** The attributed visit's scheduled business date. */
+  visit_date: string | null;
 }
 
 export interface ExpenseCategory {
@@ -31,6 +51,11 @@ export interface ExpenseCategory {
   name: string;
   /** Retired categories are still listed: old expenses still point at them. */
   is_active: boolean;
+  /** What the entry form preselects for an expense in this category. */
+  default_cost_class: ExpenseCostClass;
+  default_fixed_kind: ExpenseFixedKind | null;
+  /** Payroll: never listed to the office at all. */
+  is_payroll: boolean;
 }
 
 export interface ListExpensesParams {
@@ -39,6 +64,11 @@ export interface ListExpensesParams {
   to?: string | undefined;
   source?: string | undefined;
   import_batch_id?: string | undefined;
+  cost_class?: ExpenseCostClass | undefined;
+  fixed_kind?: ExpenseFixedKind | undefined;
+  customer_id?: string | undefined;
+  site_id?: string | undefined;
+  visit_id?: string | undefined;
   cursor?: string | null | undefined;
   limit?: number | undefined;
 }
@@ -62,6 +92,13 @@ export interface CreateExpenseBody {
   /** Money, as a decimal string. */
   amount: string;
   description?: string | null;
+  /** Omitted, the category's default classification. */
+  cost_class?: ExpenseCostClass | null;
+  fixed_kind?: ExpenseFixedKind | null;
+  /** A direct cost only; a visit names its site, a site its customer. */
+  customer_id?: string | null;
+  site_id?: string | null;
+  visit_id?: string | null;
   client_change_id?: string | null;
 }
 
@@ -71,6 +108,16 @@ export async function createExpense(
   options: RequestOptions = {},
 ): Promise<ExpenseSummary> {
   const response = await client.post<ExpenseSummary>('/expenses', body, options);
+  return response.data;
+}
+
+/** One expense. A payroll row is "not found" to anybody who may not see payroll. */
+export async function getExpense(
+  client: ApiClient,
+  expenseId: string,
+  options: RequestOptions = {},
+): Promise<ExpenseSummary> {
+  const response = await client.get<ExpenseSummary>(`/expenses/${expenseId}`, options);
   return response.data;
 }
 
@@ -108,7 +155,13 @@ export async function listExpenseCategories(
 
 export async function createExpenseCategory(
   client: ApiClient,
-  body: { name: string; client_change_id?: string | null },
+  body: {
+    name: string;
+    default_cost_class?: ExpenseCostClass | null;
+    default_fixed_kind?: ExpenseFixedKind | null;
+    is_payroll?: boolean | null;
+    client_change_id?: string | null;
+  },
   options: RequestOptions = {},
 ): Promise<ExpenseCategory> {
   const response = await client.post<ExpenseCategory>('/expense-categories', body, options);
@@ -118,7 +171,14 @@ export async function createExpenseCategory(
 export async function updateExpenseCategory(
   client: ApiClient,
   categoryId: string,
-  body: { name?: string | null; is_active?: boolean | null },
+  body: {
+    name?: string | null;
+    is_active?: boolean | null;
+    default_cost_class?: ExpenseCostClass | null;
+    default_fixed_kind?: ExpenseFixedKind | null;
+    /** Only ever turned on: a payroll category stays payroll. */
+    is_payroll?: boolean | null;
+  },
   options: RequestOptions = {},
 ): Promise<ExpenseCategory> {
   const response = await client.patch<ExpenseCategory>(
@@ -280,6 +340,72 @@ export async function confirmImportBatch(
 ): Promise<ConfirmResult> {
   const response = await client.post<ConfirmResult>(
     `/expenses/import/${batchId}/confirm`,
+    body,
+    options,
+  );
+  return response.data;
+}
+
+// ---------------------------------------------------------------------------
+// The technician hour cost (DECISIONS.md §41)
+// ---------------------------------------------------------------------------
+
+export interface HourCostOverride {
+  id: string;
+  /** `YYYY-MM`. */
+  month: string;
+  amount: string;
+  reason: string;
+  set_by_employee_id: string;
+  set_by_name: string;
+  set_at: string;
+}
+
+export interface TechnicianHourCost {
+  /** `YYYY-MM`, bounded by Jerusalem. */
+  month: string;
+  from: string;
+  to: string;
+  /** Computed, never typed: a number, or no number and why. */
+  computed:
+    | { status: 'computed'; amount: string; reasons: [] }
+    | { status: 'insufficient_data'; amount: null; reasons: HourCostInsufficientReason[] };
+  /** Where the number comes from, shown beside it. */
+  derivation: {
+    field_crew_total: string;
+    field_crew_expense_count: number;
+    worked_hours: string;
+    visit_count: number;
+    visit_hours: string;
+    sos_count: number;
+    sos_hours: string;
+  };
+  thresholds: { min_field_crew_expenses: number; min_worked_hours: number };
+  /** The figure typed in for the month and in force: shown beside, never instead. */
+  override: HourCostOverride | null;
+  /** Every figure typed in for the month, newest first. */
+  overrides: HourCostOverride[];
+}
+
+export async function getTechnicianHourCost(
+  client: ApiClient,
+  params: { month?: string | undefined } = {},
+  options: RequestOptions = {},
+): Promise<TechnicianHourCost> {
+  const response = await client.get<TechnicianHourCost>('/technician-hour-cost', {
+    ...options,
+    query: { ...params },
+  });
+  return response.data;
+}
+
+export async function createHourCostOverride(
+  client: ApiClient,
+  body: { month: string; amount: string; reason: string; client_change_id?: string | null },
+  options: RequestOptions = {},
+): Promise<HourCostOverride> {
+  const response = await client.post<HourCostOverride>(
+    '/technician-hour-cost/overrides',
     body,
     options,
   );

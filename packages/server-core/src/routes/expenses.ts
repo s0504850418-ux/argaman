@@ -1,4 +1,10 @@
-import { API_ERROR_CODES } from '@argaman/shared-types';
+import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
+import type {
+  ExpenseCostClass,
+  ExpenseFixedKind,
+  RequestContext,
+  SiteId,
+} from '@argaman/shared-types';
 import { sum, toMoneyString } from '@argaman/business-rules';
 import {
   createExpenseCategorySchema,
@@ -14,29 +20,40 @@ import type {
 } from '@argaman/shared-validation';
 import type { z } from 'zod';
 
-import { assertAuthorized } from '../authorization.ts';
+import { assertAuthorized, checkAuthorization } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import type { SqlExecutor } from '../database.ts';
 import type { RouteDefinition } from '../router.ts';
 
 /**
  * Expenses — Argaman's own operating costs.
  *
- * Not tenant-scoped, and deliberately so: `expenses` in ERD.md section 8 is
- * the one financial table with no `site_id`, because a rent bill or a van
- * service is a cost of the business rather than of a customer. Nothing here
- * takes a site, and none of it is reachable by a customer role.
+ * Open entry, closed financial view (owner instruction 2026-09-27, part D;
+ * DECISIONS.md §41). Every office employee records an expense and reads the
+ * list; only management sees totals, and the dashboard figures built on them.
+ * The two are separate rights in the matrix — `expenses` (R, C) for the office
+ * and management, `expenses` (VF) for management alone — and this file keeps
+ * them separate.
  *
- * `owner_admin` alone, like every financial row in PERMISSION_MATRIX.md —
- * office_staff explicitly included in the exclusion.
+ * **Payroll is closed to the office completely.** A salary row is personal
+ * information about an employee. Whoever lacks `expenses` (VF) is never shown
+ * the payroll category, never shown a row in it by any read here — the list,
+ * a filter on it, a read by id — and cannot record into it. The same rule is
+ * enforced twice more in the database: RLS hides payroll rows from a direct
+ * read, and a trigger refuses a payroll row recorded by anybody but
+ * owner_admin, on every connection including this one.
  *
- * The category list is managed under the same authority. The matrix names no
- * `expense_categories` resource, and inventing one would be a permission the
- * documents do not describe; the list exists only to serve expenses, one role
- * holds every expense right, and so the category endpoints are authorized as
- * the expense actions they support.
+ * Not tenant-scoped: a rent bill or a van service is a cost of the business.
+ * A direct cost may name the customer, site or visit it was spent for; that is
+ * an attribution for the owner's reckoning, not a charge to anybody.
+ *
+ * The category list is managed by the owner alone (DECISIONS.md §16). The
+ * matrix names no `expense_categories` resource, so the category writes are
+ * authorized as the expense action that belongs to management alone —
+ * `view_financials` — and the category read as the expense read.
  */
 
 interface ExpenseRow {
@@ -49,12 +66,36 @@ interface ExpenseRow {
   source: string;
   import_batch_id: string | null;
   recorded_by_employee_id: string;
+  recorded_by_name: string;
   created_at: Date;
+  cost_class: ExpenseCostClass;
+  fixed_kind: ExpenseFixedKind | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  site_id: string | null;
+  site_name: string | null;
+  visit_id: string | null;
+  visit_date: string | null;
 }
 
-const EXPENSE_COLUMNS = `e.id, e.category_id, c.name as category_name, e.date,
-        e.amount::text as amount, e.description, e.source::text as source, e.import_batch_id,
-        e.recorded_by_employee_id, e.created_at`;
+/**
+ * One row, with the names the screens show beside it: who recorded it (on the
+ * row itself, not only in the audit log — owner instruction D.2), and the
+ * customer, site and visit a direct cost was attributed to.
+ */
+const EXPENSE_SELECT = `
+  select e.id, e.category_id, c.name as category_name, e.date,
+         e.amount::text as amount, e.description, e.source::text as source, e.import_batch_id,
+         e.recorded_by_employee_id, r.full_name as recorded_by_name, e.created_at,
+         e.cost_class::text as cost_class, e.fixed_kind::text as fixed_kind,
+         e.customer_id, cu.name as customer_name, e.site_id, s.name as site_name,
+         e.visit_id, v.scheduled_date as visit_date
+    from public.expenses e
+    join public.expense_categories c on c.id = e.category_id
+    join public.employees r on r.id = e.recorded_by_employee_id
+    left join public.customers cu on cu.id = e.customer_id
+    left join public.sites s on s.id = e.site_id
+    left join public.visits v on v.id = e.visit_id`;
 
 function serialiseExpense(expense: ExpenseRow) {
   return {
@@ -67,8 +108,47 @@ function serialiseExpense(expense: ExpenseRow) {
     source: expense.source,
     import_batch_id: expense.import_batch_id,
     recorded_by_employee_id: expense.recorded_by_employee_id,
+    recorded_by_name: expense.recorded_by_name,
     created_at: toIsoString(expense.created_at),
+    cost_class: expense.cost_class,
+    fixed_kind: expense.fixed_kind,
+    customer_id: expense.customer_id,
+    customer_name: expense.customer_name,
+    site_id: expense.site_id,
+    site_name: expense.site_name,
+    visit_id: expense.visit_id,
+    visit_date: expense.visit_date,
   };
+}
+
+/**
+ * Whether this caller may see payroll at all.
+ *
+ * Tied to the financial view rather than to a role name: the owner's rule is
+ * that data entry is open and the financial picture is not, and a salary is
+ * part of the picture. Today that is owner_admin alone.
+ */
+function seesPayroll(context: RequestContext): boolean {
+  return checkAuthorization({
+    actor: context.actor,
+    tenant: context.tenant,
+    resource: 'expenses',
+    action: 'view_financials',
+  }).allowed;
+}
+
+async function readExpense(
+  sql: SqlExecutor,
+  expenseId: string,
+  includePayroll: boolean,
+): Promise<ExpenseRow | undefined> {
+  const rows = await sql.query<ExpenseRow>(
+    `${EXPENSE_SELECT}
+      where e.id = $1 and e.deleted_at is null
+        and ($2::boolean or not c.is_payroll)`,
+    [expenseId, includePayroll],
+  );
+  return rows[0];
 }
 
 export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
@@ -84,24 +164,34 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
     });
 
     const rows = await database.query<ExpenseRow>(
-      `select ${EXPENSE_COLUMNS}
-         from public.expenses e
-         join public.expense_categories c on c.id = e.category_id
+      `${EXPENSE_SELECT}
         where e.deleted_at is null
-          and ($1::uuid is null or e.category_id = $1::uuid)
-          and ($2::date is null or e.date >= $2::date)
-          and ($3::date is null or e.date <= $3::date)
-          and ($4::text is null or e.source::text = $4::text)
-          and ($5::uuid is null or e.import_batch_id = $5::uuid)
-          and ($6::timestamptz is null or e.created_at < $6::timestamptz)
+          and ($1::boolean or not c.is_payroll)
+          and ($2::uuid is null or e.category_id = $2::uuid)
+          and ($3::date is null or e.date >= $3::date)
+          and ($4::date is null or e.date <= $4::date)
+          and ($5::text is null or e.source::text = $5::text)
+          and ($6::uuid is null or e.import_batch_id = $6::uuid)
+          and ($7::text is null or e.cost_class::text = $7::text)
+          and ($8::text is null or e.fixed_kind::text = $8::text)
+          and ($9::uuid is null or e.customer_id = $9::uuid)
+          and ($10::uuid is null or e.site_id = $10::uuid)
+          and ($11::uuid is null or e.visit_id = $11::uuid)
+          and ($12::timestamptz is null or e.created_at < $12::timestamptz)
         order by e.created_at desc, e.id desc
-        limit $7`,
+        limit $13`,
       [
+        seesPayroll(context),
         query.category_id ?? null,
         query.from ?? null,
         query.to ?? null,
         query.source ?? null,
         query.import_batch_id ?? null,
+        query.cost_class ?? null,
+        query.fixed_kind ?? null,
+        query.customer_id ?? null,
+        query.site_id ?? null,
+        query.visit_id ?? null,
         decodeSingleCursor(query.cursor),
         query.limit,
       ],
@@ -124,6 +214,99 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
   },
 };
 
+/**
+ * One expense.
+ *
+ * A payroll row read by somebody who may not see payroll is "not found" —
+ * the same answer as an id that does not exist, so the refusal does not even
+ * confirm the row is there.
+ */
+export const getExpenseRoute: RouteDefinition<never, never> = {
+  method: 'GET',
+  pattern: '/expenses/:id',
+  handle: async ({ context, database, params, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'expenses',
+      action: 'read',
+    });
+
+    const expense = await readExpense(database, params['id']!, seesPayroll(context));
+    if (expense === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'ההוצאה לא נמצאה.');
+    }
+    return { status: 200, body: success(serialiseExpense(expense), meta) };
+  },
+};
+
+interface Attribution {
+  customerId: string | null;
+  siteId: string | null;
+  visitId: string | null;
+}
+
+/**
+ * The customer, site and visit a direct cost names, made whole.
+ *
+ * A visit names its site and a site its customer, so whatever the caller left
+ * out is filled in from the child, and a parent that contradicts its child is
+ * refused in words here — the database trigger refuses it too, but as a
+ * fault rather than as a sentence somebody can act on.
+ */
+async function resolveAttribution(
+  sql: SqlExecutor,
+  body: CreateExpenseInput,
+): Promise<Attribution> {
+  let customerId = body.customer_id ?? null;
+  let siteId = body.site_id ?? null;
+  const visitId = body.visit_id ?? null;
+
+  if (visitId !== null) {
+    const visits = await sql.query<{ site_id: string }>(
+      `select site_id from public.visits where id = $1 and deleted_at is null`,
+      [visitId],
+    );
+    const visit = visits[0];
+    if (visit === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הביקור לא נמצא.', { field: 'visit_id' });
+    }
+    if (siteId !== null && siteId !== visit.site_id) {
+      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הביקור שייך לאתר אחר.', {
+        field: 'visit_id',
+      });
+    }
+    siteId = visit.site_id;
+  }
+
+  if (siteId !== null) {
+    const sites = await sql.query<{ customer_id: string }>(
+      `select customer_id from public.sites where id = $1 and deleted_at is null`,
+      [siteId],
+    );
+    const site = sites[0];
+    if (site === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'האתר לא נמצא.', { field: 'site_id' });
+    }
+    if (customerId !== null && customerId !== site.customer_id) {
+      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'האתר שייך ללקוח אחר.', {
+        field: 'site_id',
+      });
+    }
+    customerId = site.customer_id;
+  } else if (customerId !== null) {
+    const customers = await sql.query<{ id: string }>(
+      `select id from public.customers where id = $1 and deleted_at is null`,
+      [customerId],
+    );
+    if (customers[0] === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הלקוח לא נמצא.', { field: 'customer_id' });
+    }
+  }
+
+  return { customerId, siteId, visitId };
+}
+
 export const createExpenseRoute: RouteDefinition<CreateExpenseInput, never> = {
   method: 'POST',
   pattern: '/expenses',
@@ -141,14 +324,25 @@ export const createExpenseRoute: RouteDefinition<CreateExpenseInput, never> = {
       throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
     }
     const employeeId = context.actor.employeeId;
+    const includePayroll = seesPayroll(context);
 
-    const categories = await database.query<{ id: string; is_active: boolean }>(
-      `select id, is_active from public.expense_categories
+    const categories = await database.query<{
+      id: string;
+      is_active: boolean;
+      is_payroll: boolean;
+      default_cost_class: ExpenseCostClass;
+      default_fixed_kind: ExpenseFixedKind | null;
+    }>(
+      `select id, is_active, is_payroll, default_cost_class::text as default_cost_class,
+              default_fixed_kind::text as default_fixed_kind
+         from public.expense_categories
         where id = $1 and deleted_at is null`,
       [body.category_id],
     );
     const category = categories[0];
-    if (category === undefined) {
+    // Payroll does not exist for somebody who may not see it: the same answer
+    // as a category that is not there, never "you may not".
+    if (category === undefined || (category.is_payroll && !includePayroll)) {
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקטגוריה לא נמצאה.');
     }
     if (!category.is_active) {
@@ -159,25 +353,67 @@ export const createExpenseRoute: RouteDefinition<CreateExpenseInput, never> = {
       });
     }
 
+    // The classification is required on the row; a request that names none
+    // keeps the category's preselection.
+    const costClass: ExpenseCostClass = body.cost_class ?? category.default_cost_class;
+    const fixedKind: ExpenseFixedKind | null =
+      body.cost_class == null ? category.default_fixed_kind : (body.fixed_kind ?? null);
+
+    const attributed = body.customer_id != null || body.site_id != null || body.visit_id != null;
+    if (attributed && costClass !== 'direct') {
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'שיוך ללקוח, לאתר או לביקור אפשרי רק בהוצאה ישירה.',
+        {
+          field:
+            body.visit_id != null ? 'visit_id' : body.site_id != null ? 'site_id' : 'customer_id',
+        },
+      );
+    }
+
     const created = await database.transaction(async (tx) => {
-      const rows = await tx.query<ExpenseRow>(
+      const attribution = attributed
+        ? await resolveAttribution(tx, body)
+        : { customerId: null, siteId: null, visitId: null };
+
+      const inserted = await tx.query<{ id: string }>(
         `insert into public.expenses
-           (category_id, date, amount, description, source, recorded_by_employee_id)
-         values ($1, $2::date, $3::numeric, $4, 'manual', $5)
-         returning id, category_id, date, amount::text as amount, description,
-                   source::text as source, import_batch_id, recorded_by_employee_id, created_at,
-                   (select name from public.expense_categories where id = $1) as category_name`,
-        [body.category_id, body.date, body.amount, body.description, employeeId],
+           (category_id, date, amount, description, source, recorded_by_employee_id,
+            cost_class, fixed_kind, customer_id, site_id, visit_id)
+         values ($1, $2::date, $3::numeric, $4, 'manual', $5,
+                 $6::public.expense_cost_class, $7::public.expense_fixed_kind, $8, $9, $10)
+         returning id`,
+        [
+          body.category_id,
+          body.date,
+          body.amount,
+          body.description,
+          employeeId,
+          costClass,
+          fixedKind,
+          attribution.customerId,
+          attribution.siteId,
+          attribution.visitId,
+        ],
       );
 
-      const expense = rows[0]!;
+      const expense = (await readExpense(tx, inserted[0]!.id, true))!;
 
       await writeAuditEntry(tx, context, {
         action: AUDIT_ACTIONS.EXPENSE_RECORDED,
         entityType: 'expenses',
         entityId: expense.id,
-        siteId: null,
-        newValue: { amount: expense.amount, date: expense.date, category_id: expense.category_id },
+        siteId: attribution.siteId === null ? null : asBranded<SiteId>(attribution.siteId),
+        newValue: {
+          amount: expense.amount,
+          date: expense.date,
+          category_id: expense.category_id,
+          cost_class: expense.cost_class,
+          fixed_kind: expense.fixed_kind,
+          customer_id: expense.customer_id,
+          site_id: expense.site_id,
+          visit_id: expense.visit_id,
+        },
       });
 
       return expense;
@@ -191,7 +427,13 @@ interface CategoryRow {
   id: string;
   name: string;
   is_active: boolean;
+  default_cost_class: ExpenseCostClass;
+  default_fixed_kind: ExpenseFixedKind | null;
+  is_payroll: boolean;
 }
+
+const CATEGORY_COLUMNS = `id, name, is_active, default_cost_class::text as default_cost_class,
+       default_fixed_kind::text as default_fixed_kind, is_payroll`;
 
 export const listExpenseCategoriesRoute: RouteDefinition<never, never> = {
   method: 'GET',
@@ -204,9 +446,12 @@ export const listExpenseCategoriesRoute: RouteDefinition<never, never> = {
       action: 'read',
     });
 
+    // The office is never handed the payroll category, not even its name.
     const rows = await database.query<CategoryRow>(
-      `select id, name, is_active from public.expense_categories
-        where deleted_at is null order by name`,
+      `select ${CATEGORY_COLUMNS} from public.expense_categories
+        where deleted_at is null and ($1::boolean or not is_payroll)
+        order by name`,
+      [seesPayroll(context)],
     );
 
     return {
@@ -216,17 +461,32 @@ export const listExpenseCategoriesRoute: RouteDefinition<never, never> = {
   },
 };
 
+/** The default classification a category write asks for, made whole. */
+function categoryDefaults(body: {
+  default_cost_class?: ExpenseCostClass | null | undefined;
+  default_fixed_kind?: ExpenseFixedKind | null | undefined;
+}): { costClass: ExpenseCostClass; fixedKind: ExpenseFixedKind | null } | null {
+  if (body.default_cost_class == null) return null;
+  return {
+    costClass: body.default_cost_class,
+    fixedKind: body.default_cost_class === 'fixed' ? (body.default_fixed_kind ?? null) : null,
+  };
+}
+
 export const createExpenseCategoryRoute: RouteDefinition<CreateExpenseCategoryInput, never> = {
   method: 'POST',
   pattern: '/expense-categories',
   bodySchema: createExpenseCategorySchema,
   idempotent: true,
   handle: async ({ context, database, body, meta }) => {
+    // Owner-managed (DECISIONS.md §16). `expenses` (C) now includes the
+    // office, so the list is written under the one expense action that is
+    // still management's alone.
     assertAuthorized({
       actor: context.actor,
       tenant: context.tenant,
       resource: 'expenses',
-      action: 'create',
+      action: 'view_financials',
     });
 
     const existing = await database.query<{ id: string }>(
@@ -238,10 +498,15 @@ export const createExpenseCategoryRoute: RouteDefinition<CreateExpenseCategoryIn
       throw new ApiError(API_ERROR_CODES.CONFLICT, 'קטגוריה בשם זה כבר קיימת.', { field: 'name' });
     }
 
+    // Nothing named: "other" — fixed, overhead.
+    const defaults = categoryDefaults(body) ?? { costClass: 'fixed', fixedKind: 'overhead' };
+
     const rows = await database.query<CategoryRow>(
-      `insert into public.expense_categories (name) values ($1)
-       returning id, name, is_active`,
-      [body.name],
+      `insert into public.expense_categories
+         (name, default_cost_class, default_fixed_kind, is_payroll)
+       values ($1, $2::public.expense_cost_class, $3::public.expense_fixed_kind, $4)
+       returning ${CATEGORY_COLUMNS}`,
+      [body.name, defaults.costClass, defaults.fixedKind, body.is_payroll ?? false],
     );
 
     return { status: 201, body: success(rows[0]!, meta) };
@@ -257,8 +522,25 @@ export const updateExpenseCategoryRoute: RouteDefinition<UpdateExpenseCategoryIn
       actor: context.actor,
       tenant: context.tenant,
       resource: 'expenses',
-      action: 'create',
+      action: 'view_financials',
     });
+
+    const current = await database.query<{ is_payroll: boolean }>(
+      `select is_payroll from public.expense_categories where id = $1 and deleted_at is null`,
+      [params['id']],
+    );
+    if (current[0] === undefined) {
+      throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקטגוריה לא נמצאה.');
+    }
+    if (current[0].is_payroll && body.is_payroll === false) {
+      // "חסומה למשרד לחלוטין": clearing the flag would hand the office every
+      // salary row recorded under it. The database refuses it as well.
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'קטגוריית שכר נשארת חסומה למשרד ואינה הופכת לקטגוריה רגילה.',
+        { field: 'is_payroll' },
+      );
+    }
 
     if (body.name != null) {
       // The unique index would refuse this anyway, but a constraint violation
@@ -276,13 +558,30 @@ export const updateExpenseCategoryRoute: RouteDefinition<UpdateExpenseCategoryIn
       }
     }
 
+    const defaults = categoryDefaults(body);
+
     const rows = await database.query<CategoryRow>(
       `update public.expense_categories
           set name = coalesce($2, name),
-              is_active = coalesce($3, is_active)
+              is_active = coalesce($3, is_active),
+              default_cost_class = case when $4::boolean
+                                        then $5::public.expense_cost_class
+                                        else default_cost_class end,
+              default_fixed_kind = case when $4::boolean
+                                        then $6::public.expense_fixed_kind
+                                        else default_fixed_kind end,
+              is_payroll = is_payroll or coalesce($7::boolean, false)
         where id = $1 and deleted_at is null
-        returning id, name, is_active`,
-      [params['id'], body.name ?? null, body.is_active ?? null],
+        returning ${CATEGORY_COLUMNS}`,
+      [
+        params['id'],
+        body.name ?? null,
+        body.is_active ?? null,
+        defaults !== null,
+        defaults?.costClass ?? null,
+        defaults?.fixedKind ?? null,
+        body.is_payroll ?? null,
+      ],
     );
 
     const category = rows[0];
@@ -297,10 +596,9 @@ export const updateExpenseCategoryRoute: RouteDefinition<UpdateExpenseCategoryIn
 /**
  * Expenses summed by category over a window.
  *
- * The only aggregation over expenses the documents make possible: they define
- * the table and its category, and nothing else. No margin, no comparison to
- * revenue, no trend — none of those is defined anywhere, and a dashboard
- * figure nobody specified is a figure nobody can check.
+ * A summary is the financial view, so it is management's alone: the office
+ * records and reads rows, and gets no total of any kind (owner instruction
+ * 2026-09-27, part D.1).
  */
 export const expenseTotalsRoute: RouteDefinition<never, z.infer<typeof listExpensesQuerySchema>> = {
   method: 'GET',
@@ -364,3 +662,9 @@ export const expenseRoutes = [
   createExpenseCategoryRoute,
   updateExpenseCategoryRoute,
 ];
+
+/**
+ * Registered after the import routes: the router takes the first pattern that
+ * matches, and `/expenses/:id` would otherwise answer `/expenses/imports`.
+ */
+export const expenseReadRoutes = [getExpenseRoute];

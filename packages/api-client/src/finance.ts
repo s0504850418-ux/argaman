@@ -243,6 +243,19 @@ export interface FinancialDashboard {
       paid_at: string;
     }[];
   };
+  /**
+   * תזרים: money in against money out for the window (DECISIONS.md §41).
+   * Never "profit": what came in is gross, with VAT, as received; what went
+   * out is the expenses as recorded.
+   */
+  cash_flow: {
+    money_in: string;
+    money_in_includes_vat: true;
+    payment_count: number;
+    money_out: string;
+    expense_count: number;
+    difference: string;
+  };
   /** What the plans in force today bill each month. Never leads or quotes. */
   expected_billing: {
     as_of: string;

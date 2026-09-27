@@ -43,6 +43,7 @@ interface Rows {
   audit: { a: string; b: string };
   expenses: { a: string; b: string };
   expenseCategories: { a: string; b: string };
+  hourCostOverrides: { a: string; b: string };
   importBatches: { a: string; b: string };
   planTemplates: { a: string; b: string };
   maintenanceTiers: { a: string; b: string };
@@ -149,15 +150,31 @@ async function buildRows(): Promise<Rows> {
     ),
     expenseCategories,
     importBatches,
+    hourCostOverrides: {
+      a: await one(
+        `insert into public.technician_hour_cost_overrides
+           (period_month, amount, reason, set_by_employee_id)
+         values ('2026-01-01', 350, 'probe A', $1) returning id`,
+        [owner],
+      ),
+      b: await one(
+        `insert into public.technician_hour_cost_overrides
+           (period_month, amount, reason, set_by_employee_id)
+         values ('2026-02-01', 360, 'probe B', $1) returning id`,
+        [owner],
+      ),
+    },
     expenses: {
       a: await one(
-        `insert into public.expenses (category_id, date, amount, recorded_by_employee_id)
-         values ($1, '2026-03-01', 100, $2) returning id`,
+        `insert into public.expenses
+           (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind)
+         values ($1, '2026-03-01', 100, $2, 'fixed', 'overhead') returning id`,
         [expenseCategories.a, owner],
       ),
       b: await one(
-        `insert into public.expenses (category_id, date, amount, recorded_by_employee_id)
-         values ($1, '2026-03-01', 200, $2) returning id`,
+        `insert into public.expenses
+           (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind)
+         values ($1, '2026-03-01', 200, $2, 'fixed', 'overhead') returning id`,
         [expenseCategories.b, owner],
       ),
     },
@@ -422,14 +439,22 @@ const CASES: readonly TableCase[] = [
   {
     table: 'expenses',
     probe: () => [rows.expenses.a, rows.expenses.b],
-    expected: staffOnly(() => rows.expenses, ['owner_admin']),
-    why: 'expenses(R) is owner_admin alone',
+    // Both probe rows are in ordinary categories. Payroll, which the office
+    // never reads, is proved row by row in rls-read-access.test.ts.
+    expected: staffOnly(() => rows.expenses, ['owner_admin', 'office_staff']),
+    why: 'expenses(R) is owner and office since 2026-09-27 (DECISIONS.md §41), never payroll for the office',
   },
   {
     table: 'expense_categories',
     probe: () => [rows.expenseCategories.a, rows.expenseCategories.b],
-    expected: staffOnly(() => rows.expenseCategories, ['owner_admin']),
-    why: 'part of the expenses resource, owner_admin alone',
+    expected: staffOnly(() => rows.expenseCategories, ['owner_admin', 'office_staff']),
+    why: 'part of the expenses resource: owner and office, the payroll category never to the office',
+  },
+  {
+    table: 'technician_hour_cost_overrides',
+    probe: () => [rows.hourCostOverrides.a, rows.hourCostOverrides.b],
+    expected: staffOnly(() => rows.hourCostOverrides, ['owner_admin']),
+    why: 'a financial figure typed in by management (DECISIONS.md §41): owner_admin alone',
   },
   {
     table: 'excel_import_batches',
@@ -561,6 +586,7 @@ describe('reads, table by table', () => {
       ['audit_log', [rows.audit.a, rows.audit.b]],
       ['expenses', [rows.expenses.a, rows.expenses.b]],
       ['expense_categories', [rows.expenseCategories.a, rows.expenseCategories.b]],
+      ['technician_hour_cost_overrides', [rows.hourCostOverrides.a, rows.hourCostOverrides.b]],
       ['excel_import_batches', [rows.importBatches.a, rows.importBatches.b]],
       ['customer_users', Object.values(rows.customerUsers)],
     ] as const) {

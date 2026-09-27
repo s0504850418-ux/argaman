@@ -9,6 +9,8 @@ import {
   createCustomerUser,
   createEmployee,
   createSite,
+  createSitePlan,
+  createVisit,
   truncateAll,
 } from '../helpers/factories.ts';
 import { buildXlsx, isoDateToExcelSerial } from '../helpers/xlsx-writer.ts';
@@ -21,6 +23,12 @@ import { buildXlsx, isoDateToExcelSerial } from '../helpers/xlsx-writer.ts';
  * about the stages refusing to be skipped, and about the import being all or
  * nothing — a half-imported spreadsheet of costs is a set of numbers nobody
  * can reconcile.
+ *
+ * Since 2026-09-27 (owner instruction, part D; DECISIONS.md §41): open entry,
+ * closed financial view. The office records and reads expenses, never a
+ * payroll row and never a total — proved below through every read the API
+ * has, and through the database itself — and every expense carries its cost
+ * classification and, for a direct cost, an optional attribution.
  */
 
 interface Batch {
@@ -48,6 +56,8 @@ let accountOwner: { customerUserId: string; authUserId: string };
 
 let fuelId: string;
 let rentId: string;
+let customerId: string;
+let siteId: string;
 
 const HEADER = ['category', 'date', 'amount', 'description'];
 
@@ -131,8 +141,8 @@ beforeEach(async () => {
   officeStaff = await createEmployee(pool, 'office_staff');
   technician = await createEmployee(pool, 'technician');
 
-  const customerId = await createCustomer(pool, 'Bakery');
-  await createSite(pool, customerId, 'Bakery branch');
+  customerId = await createCustomer(pool, 'Bakery');
+  siteId = await createSite(pool, customerId, 'Bakery branch');
   accountOwner = await createCustomerUser(pool, customerId, 'primary_account_owner');
 
   fuelId = await createCategory('דלק');
@@ -248,8 +258,8 @@ describe('recording an expense by hand', () => {
     expect(response.status).toBe(404);
   });
 
-  it('belongs to management alone, office staff included', async () => {
-    for (const actor of [officeStaff, technician, accountOwner]) {
+  it('is open to the office and to management, and to nobody else (2026-09-27, part D.4)', async () => {
+    for (const actor of [technician, accountOwner]) {
       const response = await api.post(
         '/expenses',
         { category_id: fuelId, date: '2026-03-01', amount: '10.00' },
@@ -257,6 +267,13 @@ describe('recording an expense by hand', () => {
       );
       expect(response.status).toBe(403);
     }
+
+    const byOffice = await api.post(
+      '/expenses',
+      { category_id: fuelId, date: '2026-03-01', amount: '10.00' },
+      { as: officeStaff.authUserId },
+    );
+    expect(byOffice.status).toBe(201);
   });
 
   it('totals by category over a window', async () => {
@@ -544,5 +561,619 @@ describe('the import flow, stage by stage', () => {
 
     expect(listed.items).toHaveLength(1);
     expect(listed.items[0]).toMatchObject({ status: 'imported', row_count: 1 });
+  });
+
+  it('gives every imported row its category’s default classification', async () => {
+    await pool.query(
+      `update public.expense_categories
+          set default_cost_class = 'fixed', default_fixed_kind = 'field_crew'
+        where id = $1`,
+      [fuelId],
+    );
+    const preview = await uploadAndPreview(
+      csv([HEADER, ['דלק', '2026-03-01', '10', ''], ['שכירות', '2026-03-01', '20', '']]),
+    );
+    await api.post(
+      `/expenses/import/${preview.batch_id!}/confirm`,
+      { expected_row_count: 2 },
+      { as: ownerAdmin.authUserId },
+    );
+
+    const { rows } = await pool.query<{ amount: string; cost_class: string; fixed_kind: string }>(
+      `select amount::text as amount, cost_class::text as cost_class, fixed_kind::text as fixed_kind
+         from public.expenses order by amount`,
+    );
+    expect(rows).toEqual([
+      { amount: '10.00', cost_class: 'fixed', fixed_kind: 'field_crew' },
+      // שכירות was created with nothing but a name: "other", fixed / overhead.
+      { amount: '20.00', cost_class: 'fixed', fixed_kind: 'overhead' },
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Open entry, closed financial view (owner instruction 2026-09-27, part D)
+// ---------------------------------------------------------------------------
+
+interface ExpenseRow {
+  id: string;
+  category_id: string;
+  category_name: string;
+  amount: string;
+  description: string | null;
+  recorded_by_employee_id: string;
+  recorded_by_name: string;
+  created_at: string;
+  cost_class: string;
+  fixed_kind: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  site_id: string | null;
+  site_name: string | null;
+  visit_id: string | null;
+  visit_date: string | null;
+}
+
+async function createPayrollCategory(name = 'שכר'): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into public.expense_categories (name, default_cost_class, default_fixed_kind, is_payroll)
+     values ($1, 'fixed', 'field_crew', true) returning id`,
+    [name],
+  );
+  return rows[0]!.id;
+}
+
+async function createPartsCategory(): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into public.expense_categories (name, default_cost_class, default_fixed_kind)
+     values ('חלקים וחומרים', 'direct', null) returning id`,
+  );
+  return rows[0]!.id;
+}
+
+async function listAs(as: string, query = ''): Promise<ExpenseRow[]> {
+  return expectData<{ items: ExpenseRow[] }>(await api.get(`/expenses${query}`, { as })).items;
+}
+
+describe('the office records expenses', () => {
+  it('records one, and the row names who recorded it and when', async () => {
+    const before = Date.now();
+    const created = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        { category_id: fuelId, date: '2026-09-10', amount: '310.40', description: 'תדלוק ואן' },
+        { as: officeStaff.authUserId },
+      ),
+    );
+
+    expect(created.recorded_by_employee_id).toBe(officeStaff.employeeId);
+    expect(created.recorded_by_name).toBe('office_staff fixture');
+    expect(new Date(created.created_at).getTime()).toBeGreaterThanOrEqual(before - 1000);
+
+    // On the row in the list, for both roles — not only in the audit log.
+    for (const as of [officeStaff.authUserId, ownerAdmin.authUserId]) {
+      const [row] = await listAs(as);
+      expect(row).toMatchObject({
+        id: created.id,
+        recorded_by_name: 'office_staff fixture',
+        created_at: created.created_at,
+      });
+    }
+  });
+
+  it('gets no summary of any kind', async () => {
+    await api.post(
+      '/expenses',
+      { category_id: fuelId, date: '2026-09-10', amount: '10.00' },
+      { as: officeStaff.authUserId },
+    );
+
+    for (const path of [
+      '/expenses/totals',
+      '/financial-dashboard',
+      '/technician-hour-cost',
+      '/business-summary',
+    ]) {
+      const response = await api.get(path, { as: officeStaff.authUserId });
+      expect(response.status, path).toBe(403);
+    }
+  });
+
+  it('never manages the category list, which stays the owner’s', async () => {
+    const created = await api.post(
+      '/expense-categories',
+      { name: 'חדשה' },
+      { as: officeStaff.authUserId },
+    );
+    expect(created.status).toBe(403);
+
+    const renamed = await api.patch(
+      `/expense-categories/${fuelId}`,
+      { name: 'שם אחר' },
+      { as: officeStaff.authUserId },
+    );
+    expect(renamed.status).toBe(403);
+  });
+
+  it('never imports, nor reads the import history, which stays the owner’s', async () => {
+    const started = await startImport(ownerAdmin.authUserId);
+
+    const listed = await api.get('/expenses/imports', { as: officeStaff.authUserId });
+    expect(listed.status).toBe(403);
+    const one = await api.get(`/expenses/import/${started.batch_id!}`, {
+      as: officeStaff.authUserId,
+    });
+    expect(one.status).toBe(403);
+    const start = await api.post(
+      '/expenses/import',
+      { file_name: 'x.csv', declared_mime_type: 'text/csv', file_size_bytes: 10 },
+      { as: officeStaff.authUserId },
+    );
+    expect(start.status).toBe(403);
+
+    // Management still reads both.
+    expect((await api.get('/expenses/imports', { as: ownerAdmin.authUserId })).status).toBe(200);
+    expect(
+      (await api.get(`/expenses/import/${started.batch_id!}`, { as: ownerAdmin.authUserId }))
+        .status,
+    ).toBe(200);
+  });
+
+  it('is refused to a senior technician, a technician and every customer role', async () => {
+    const siteEmployee = await createCustomerUser(pool, customerId, 'site_employee', {
+      siteIds: [siteId],
+    });
+    const senior = await createEmployee(pool, 'senior_technician');
+    for (const actor of [senior, technician, accountOwner, siteEmployee]) {
+      expect((await api.get('/expenses', { as: actor.authUserId })).status).toBe(403);
+      expect((await api.get('/expense-categories', { as: actor.authUserId })).status).toBe(403);
+    }
+  });
+});
+
+describe('payroll is closed to the office, by every way of asking', () => {
+  let payrollId: string;
+  let salary: ExpenseRow;
+  let fuel: ExpenseRow;
+
+  beforeEach(async () => {
+    payrollId = await createPayrollCategory();
+    salary = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        {
+          category_id: payrollId,
+          date: '2026-09-10',
+          amount: '12500.00',
+          description: 'משכורת ספטמבר — ישראל ישראלי',
+        },
+        { as: ownerAdmin.authUserId, idempotencyKey: '5a1a0000-0000-4000-8000-000000000001' },
+      ),
+    );
+    fuel = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        { category_id: fuelId, date: '2026-09-10', amount: '200.00' },
+        { as: officeStaff.authUserId },
+      ),
+    );
+  });
+
+  it('lets management record and read it', async () => {
+    expect(salary.cost_class).toBe('fixed');
+    expect(salary.fixed_kind).toBe('field_crew');
+    expect((await listAs(ownerAdmin.authUserId)).map((row) => row.id)).toContain(salary.id);
+    expect(
+      expectData<ExpenseRow>(await api.get(`/expenses/${salary.id}`, { as: ownerAdmin.authUserId }))
+        .amount,
+    ).toBe('12500.00');
+  });
+
+  it('leaves it out of the office’s list', async () => {
+    const ids = (await listAs(officeStaff.authUserId)).map((row) => row.id);
+    expect(ids).toEqual([fuel.id]);
+  });
+
+  it('answers a direct read by id as not found — the same as an id that does not exist', async () => {
+    const response = await api.get(`/expenses/${salary.id}`, { as: officeStaff.authUserId });
+    expect(response.status).toBe(404);
+    expect(errorCode(response)).toBe('NOT_FOUND');
+    expect(JSON.stringify(response.body)).not.toContain('12500');
+
+    const missing = await api.get('/expenses/00000000-0000-4000-8000-000000000000', {
+      as: officeStaff.authUserId,
+    });
+    expect(missing.body).toMatchObject({ success: false, error: { code: 'NOT_FOUND' } });
+    expect((response.body as { error: { message: string } }).error.message).toBe(
+      (missing.body as { error: { message: string } }).error.message,
+    );
+
+    // Its own rows the office reads by id as usual.
+    expect((await api.get(`/expenses/${fuel.id}`, { as: officeStaff.authUserId })).status).toBe(
+      200,
+    );
+  });
+
+  it('returns nothing for a filter on the payroll category, or on its classification', async () => {
+    for (const query of [
+      `?category_id=${payrollId}`,
+      '?cost_class=fixed&fixed_kind=field_crew',
+      '?from=2026-09-10&to=2026-09-10',
+      '?source=manual',
+    ]) {
+      const ids = (await listAs(officeStaff.authUserId, query)).map((row) => row.id);
+      expect(ids, query).not.toContain(salary.id);
+    }
+    expect(await listAs(officeStaff.authUserId, `?category_id=${payrollId}`)).toEqual([]);
+  });
+
+  it('never hands the office the payroll category, not even its name', async () => {
+    const officeCategories = expectData<{ items: { id: string; name: string }[] }>(
+      await api.get('/expense-categories', { as: officeStaff.authUserId }),
+    ).items;
+    expect(officeCategories.map((category) => category.id)).not.toContain(payrollId);
+
+    const ownerCategories = expectData<{ items: { id: string; is_payroll: boolean }[] }>(
+      await api.get('/expense-categories', { as: ownerAdmin.authUserId }),
+    ).items;
+    expect(ownerCategories.find((category) => category.id === payrollId)?.is_payroll).toBe(true);
+  });
+
+  it('refuses the office a payroll expense as a category that does not exist, and writes nothing', async () => {
+    const response = await api.post(
+      '/expenses',
+      { category_id: payrollId, date: '2026-09-11', amount: '1.00' },
+      { as: officeStaff.authUserId },
+    );
+    expect(response.status).toBe(404);
+
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from public.expenses where category_id = $1`,
+      [payrollId],
+    );
+    expect(rows[0]!.n).toBe(1);
+  });
+
+  it('does not replay management’s stored response to the office under the same key', async () => {
+    // Idempotency is keyed on the actor, so the owner's key in the office's
+    // hands is a new request — and a refused one.
+    const response = await api.post(
+      '/expenses',
+      {
+        category_id: payrollId,
+        date: '2026-09-10',
+        amount: '12500.00',
+        description: 'משכורת ספטמבר — ישראל ישראלי',
+      },
+      { as: officeStaff.authUserId, idempotencyKey: '5a1a0000-0000-4000-8000-000000000001' },
+    );
+    expect(response.status).toBe(404);
+    expect(JSON.stringify(response.body)).not.toContain(salary.id);
+  });
+
+  it('appears in no other read the office can make', async () => {
+    const search = await api.get(`/search?q=${encodeURIComponent('ישראל ישראלי')}`, {
+      as: officeStaff.authUserId,
+    });
+    expect(search.status).toBe(200);
+    expect(JSON.stringify(search.body)).not.toContain('12500');
+    expect(JSON.stringify(search.body)).not.toContain(salary.id);
+
+    // The audit trail, where the recording is written, is management's alone.
+    expect((await api.get('/audit-log', { as: officeStaff.authUserId })).status).toBe(403);
+  });
+
+  it('is refused by the database when the office is named as its recorder, whoever connects', async () => {
+    // Straight through the privileged connection the server itself uses,
+    // which RLS does not see: the trigger is what holds.
+    await expect(
+      pool.query(
+        `insert into public.expenses (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind)
+         values ($1, '2026-09-12', 1, $2, 'fixed', 'field_crew')`,
+        [payrollId, officeStaff.employeeId],
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Nor may an office row be moved into payroll afterwards.
+    await expect(
+      pool.query(
+        `update public.expenses set category_id = $1, cost_class = 'fixed', fixed_kind = 'field_crew' where id = $2`,
+        [payrollId, fuel.id],
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Management, through the same connection, may.
+    await pool.query(
+      `insert into public.expenses (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind)
+       values ($1, '2026-09-12', 1, $2, 'fixed', 'field_crew')`,
+      [payrollId, ownerAdmin.employeeId],
+    );
+  });
+
+  it('keeps a payroll category payroll: the flag is never cleared', async () => {
+    const response = await api.patch(
+      `/expense-categories/${payrollId}`,
+      { is_payroll: false },
+      { as: ownerAdmin.authUserId },
+    );
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+
+    await expect(
+      pool.query(`update public.expense_categories set is_payroll = false where id = $1`, [
+        payrollId,
+      ]),
+    ).rejects.toMatchObject({ code: '23001' });
+
+    // Marking another category payroll is allowed, and closes it at once.
+    const marked = await api.patch(
+      `/expense-categories/${fuelId}`,
+      { is_payroll: true },
+      { as: ownerAdmin.authUserId },
+    );
+    expect(marked.status).toBe(200);
+    expect(await listAs(officeStaff.authUserId)).toEqual([]);
+  });
+});
+
+describe('cost classification', () => {
+  it('takes the category’s default when the entry names none', async () => {
+    const partsId = await createPartsCategory();
+    const parts = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        { category_id: partsId, date: '2026-09-10', amount: '80.00' },
+        { as: officeStaff.authUserId },
+      ),
+    );
+    expect(parts).toMatchObject({ cost_class: 'direct', fixed_kind: null });
+
+    const rent = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        { category_id: rentId, date: '2026-09-10', amount: '5000.00' },
+        { as: officeStaff.authUserId },
+      ),
+    );
+    expect(rent).toMatchObject({ cost_class: 'fixed', fixed_kind: 'overhead' });
+  });
+
+  it('lets the entry change the preselection', async () => {
+    const created = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        {
+          category_id: rentId,
+          date: '2026-09-10',
+          amount: '900.00',
+          cost_class: 'fixed',
+          fixed_kind: 'field_crew',
+        },
+        { as: officeStaff.authUserId },
+      ),
+    );
+    expect(created).toMatchObject({ cost_class: 'fixed', fixed_kind: 'field_crew' });
+  });
+
+  it('refuses a fixed cost without its second mark, and a direct cost with one', async () => {
+    for (const body of [
+      { cost_class: 'fixed' },
+      { cost_class: 'fixed', fixed_kind: null },
+      { cost_class: 'direct', fixed_kind: 'overhead' },
+      { fixed_kind: 'overhead' },
+      { cost_class: 'variable' },
+    ]) {
+      const response = await api.post(
+        '/expenses',
+        { category_id: fuelId, date: '2026-09-10', amount: '1.00', ...body },
+        { as: officeStaff.authUserId },
+      );
+      expect(errorCode(response), JSON.stringify(body)).toBe('VALIDATION_FAILED');
+    }
+  });
+
+  it('is required by the database, whoever writes', async () => {
+    await expect(
+      pool.query(
+        `insert into public.expenses (category_id, date, amount, recorded_by_employee_id)
+         values ($1, '2026-09-10', 1, $2)`,
+        [fuelId, ownerAdmin.employeeId],
+      ),
+    ).rejects.toMatchObject({ code: '23502' });
+    await expect(
+      pool.query(
+        `insert into public.expenses (category_id, date, amount, recorded_by_employee_id, cost_class)
+         values ($1, '2026-09-10', 1, $2, 'fixed')`,
+        [fuelId, ownerAdmin.employeeId],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      pool.query(
+        `insert into public.expenses (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind)
+         values ($1, '2026-09-10', 1, $2, 'direct', 'overhead')`,
+        [fuelId, ownerAdmin.employeeId],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('gives a category a default the owner chooses, "other" when none is named', async () => {
+    const direct = expectData<{ default_cost_class: string; default_fixed_kind: string | null }>(
+      await api.post(
+        '/expense-categories',
+        { name: 'קבלני משנה', default_cost_class: 'direct' },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+    expect(direct).toMatchObject({ default_cost_class: 'direct', default_fixed_kind: null });
+
+    const other = expectData<{ default_cost_class: string; default_fixed_kind: string | null }>(
+      await api.post('/expense-categories', { name: 'שונות' }, { as: ownerAdmin.authUserId }),
+    );
+    expect(other).toMatchObject({ default_cost_class: 'fixed', default_fixed_kind: 'overhead' });
+
+    const changed = expectData<{ default_cost_class: string; default_fixed_kind: string | null }>(
+      await api.patch(
+        `/expense-categories/${fuelId}`,
+        { default_cost_class: 'fixed', default_fixed_kind: 'field_crew' },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+    expect(changed).toMatchObject({
+      default_cost_class: 'fixed',
+      default_fixed_kind: 'field_crew',
+    });
+
+    const incomplete = await api.post(
+      '/expense-categories',
+      { name: 'חסרה', default_cost_class: 'fixed' },
+      { as: ownerAdmin.authUserId },
+    );
+    expect(errorCode(incomplete)).toBe('VALIDATION_FAILED');
+  });
+});
+
+describe('attributing a direct cost', () => {
+  let partsId: string;
+  let planId: string;
+  let visitId: string;
+  let otherCustomerId: string;
+  let otherSiteId: string;
+
+  beforeEach(async () => {
+    partsId = await createPartsCategory();
+    planId = await createSitePlan(pool, siteId, ownerAdmin.employeeId);
+    visitId = await createVisit(pool, siteId, planId, { scheduledDate: '2026-09-08' });
+    otherCustomerId = await createCustomer(pool, 'Deli');
+    otherSiteId = await createSite(pool, otherCustomerId, 'Deli branch');
+  });
+
+  it('fills the site and the customer from the visit', async () => {
+    const created = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        { category_id: partsId, date: '2026-09-08', amount: '450.00', visit_id: visitId },
+        { as: officeStaff.authUserId },
+      ),
+    );
+    expect(created).toMatchObject({
+      visit_id: visitId,
+      visit_date: '2026-09-08',
+      site_id: siteId,
+      site_name: 'Bakery branch',
+      customer_id: customerId,
+      customer_name: 'Bakery',
+    });
+
+    const bySite = await listAs(ownerAdmin.authUserId, `?site_id=${siteId}`);
+    expect(bySite.map((row) => row.id)).toEqual([created.id]);
+    const byCustomer = await listAs(ownerAdmin.authUserId, `?customer_id=${otherCustomerId}`);
+    expect(byCustomer).toEqual([]);
+  });
+
+  it('takes a customer alone, or a site alone', async () => {
+    const toCustomer = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        { category_id: partsId, date: '2026-09-08', amount: '1.00', customer_id: otherCustomerId },
+        { as: officeStaff.authUserId },
+      ),
+    );
+    expect(toCustomer).toMatchObject({ customer_id: otherCustomerId, site_id: null });
+
+    const toSite = expectData<ExpenseRow>(
+      await api.post(
+        '/expenses',
+        { category_id: partsId, date: '2026-09-08', amount: '1.00', site_id: otherSiteId },
+        { as: officeStaff.authUserId },
+      ),
+    );
+    expect(toSite).toMatchObject({ customer_id: otherCustomerId, site_id: otherSiteId });
+  });
+
+  it('refuses a parent that contradicts its child', async () => {
+    const wrongSite = await api.post(
+      '/expenses',
+      {
+        category_id: partsId,
+        date: '2026-09-08',
+        amount: '1.00',
+        visit_id: visitId,
+        site_id: otherSiteId,
+      },
+      { as: officeStaff.authUserId },
+    );
+    expect(errorCode(wrongSite)).toBe('VALIDATION_FAILED');
+
+    const wrongCustomer = await api.post(
+      '/expenses',
+      {
+        category_id: partsId,
+        date: '2026-09-08',
+        amount: '1.00',
+        site_id: siteId,
+        customer_id: otherCustomerId,
+      },
+      { as: officeStaff.authUserId },
+    );
+    expect(errorCode(wrongCustomer)).toBe('VALIDATION_FAILED');
+
+    const unknownVisit = await api.post(
+      '/expenses',
+      {
+        category_id: partsId,
+        date: '2026-09-08',
+        amount: '1.00',
+        visit_id: '00000000-0000-4000-8000-000000000000',
+      },
+      { as: officeStaff.authUserId },
+    );
+    expect(unknownVisit.status).toBe(404);
+  });
+
+  it('belongs to a direct cost only', async () => {
+    const response = await api.post(
+      '/expenses',
+      { category_id: fuelId, date: '2026-09-08', amount: '1.00', site_id: siteId },
+      { as: officeStaff.authUserId },
+    );
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+
+    await expect(
+      pool.query(
+        `insert into public.expenses
+           (category_id, date, amount, recorded_by_employee_id, cost_class, fixed_kind, site_id)
+         values ($1, '2026-09-08', 1, $2, 'fixed', 'overhead', $3)`,
+        [fuelId, ownerAdmin.employeeId, siteId],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('is kept consistent by the database, whoever writes', async () => {
+    // Only the visit: the trigger fills the rest.
+    const { rows } = await pool.query<{ site_id: string; customer_id: string }>(
+      `insert into public.expenses
+         (category_id, date, amount, recorded_by_employee_id, cost_class, visit_id)
+       values ($1, '2026-09-08', 1, $2, 'direct', $3)
+       returning site_id, customer_id`,
+      [partsId, ownerAdmin.employeeId, visitId],
+    );
+    expect(rows[0]).toEqual({ site_id: siteId, customer_id: customerId });
+
+    // A contradiction is refused.
+    await expect(
+      pool.query(
+        `insert into public.expenses
+           (category_id, date, amount, recorded_by_employee_id, cost_class, visit_id, site_id)
+         values ($1, '2026-09-08', 1, $2, 'direct', $3, $4)`,
+        [partsId, ownerAdmin.employeeId, visitId, otherSiteId],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      pool.query(
+        `insert into public.expenses
+           (category_id, date, amount, recorded_by_employee_id, cost_class, site_id, customer_id)
+         values ($1, '2026-09-08', 1, $2, 'direct', $3, $4)`,
+        [partsId, ownerAdmin.employeeId, siteId, otherCustomerId],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
   });
 });
