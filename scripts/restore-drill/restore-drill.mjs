@@ -449,6 +449,21 @@ export async function runDrill(options = {}) {
     await target.connect();
     await target.query(readFileSync(BOOTSTRAP_SQL, 'utf8'));
 
+    // The bootstrap gives the copy the platform's default privileges: on a
+    // Supabase project every table the migration role creates in `public`
+    // hands anon and authenticated TRUNCATE, REFERENCES, TRIGGER and MAINTAIN.
+    // A restore creates every table anew, and the dump's grants are written
+    // relative to a table's bare default, so those four would land on every
+    // restored table on top of them - a copy less locked down than its source
+    // (20260927410000 took them away there). They are cleared first; the
+    // dump's own default-privilege entries then restore the source's. The
+    // same holds for a logical restore into a real Supabase project
+    // (docs/OPERATIONS.md section 2.4).
+    await target.query(`alter default privileges in schema public
+                          revoke all on tables from anon, authenticated;
+                        alter default privileges in schema public
+                          revoke all on sequences from anon, authenticated`);
+
     for (const extension of snapshot.extensions) {
       if (
         ['plpgsql', 'pg_net', 'pg_stat_statements', 'pg_graphql', 'supabase_vault'].includes(
@@ -580,18 +595,23 @@ export async function runDrill(options = {}) {
     const privileges = diffFingerprints(snapshot.schema, copySchema).filter((difference) =>
       difference.component.endsWith('_privileges'),
     );
+    // Failed, not merely reported: a copy that grants a client role more than
+    // its source is a restore that reopened what a migration closed (the
+    // first local run after 20260927410000 showed exactly that).
     report.privilegesEqual = privileges.length === 0;
-    if (privileges.length > 0) {
-      report.notes.push(
-        `privileges differ from the source (reported, not failed): ${privileges
-          .map(
-            (difference) =>
-              `${difference.component} ${JSON.stringify(difference.onlyBefore.slice(0, 2))} / ${JSON.stringify(difference.onlyAfter.slice(0, 2))}`,
-          )
-          .join(' | ')
-          .slice(0, 1500)}`,
-      );
-    }
+    check(
+      'privileges (tables, columns, functions, schemas) equal the source',
+      privileges.length === 0,
+      privileges.length === 0
+        ? copySchema.aclHash.slice(0, 16)
+        : privileges
+            .map(
+              (difference) =>
+                `${difference.component}: only on the source ${JSON.stringify(difference.onlyBefore.slice(0, 2))} / only on the copy ${JSON.stringify(difference.onlyAfter.slice(0, 2))}`,
+            )
+            .join(' | ')
+            .slice(0, 1500),
+    );
     report.authPlaceholders = {
       count: snapshot.authIds.ids.length,
       from: snapshot.authIds.sources,

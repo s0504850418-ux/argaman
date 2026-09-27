@@ -132,11 +132,20 @@ describe('restore-drill.mjs', () => {
     expect(SCRIPT).toContain("'begin isolation level repeatable read read only'");
     const writes =
       SCRIPT.match(/\b(insert into|update |delete from|truncate |drop |alter )/gi) ?? [];
-    // The two writes in the file go to the copy: the placeholder identities
-    // and nothing else; the report goes through the filing function.
-    expect(writes.map((write) => write.toLowerCase())).toEqual(['insert into']);
+    // Every write in the file goes to the copy - clearing the platform's
+    // default privileges before the restore, then the placeholder identities -
+    // and the report goes through the filing function.
+    expect(writes.map((write) => write.toLowerCase())).toEqual(['alter ', 'alter ', 'insert into']);
+    expect(SCRIPT).toContain('await target.query(`alter default privileges in schema public');
     expect(SCRIPT).toContain('insert into auth.users (id) select unnest($1::uuid[])');
     expect(SCRIPT).toContain('select staging_e2e.file_report($1, $2, $3) as id');
+  });
+
+  it('fails a copy whose privileges differ from its source', () => {
+    // A restore that hands a client role more than the source did reopens
+    // what a migration closed; that is a failed restore, not a note.
+    expect(SCRIPT).toContain("'privileges (tables, columns, functions, schemas) equal the source'");
+    expect(SCRIPT).not.toContain('reported, not failed): ${privileges');
   });
 
   it('refuses to restore anywhere but this machine', async () => {
