@@ -1,3 +1,4 @@
+import { businessDate } from '@argaman/business-rules';
 import { asBranded } from '@argaman/shared-types';
 import type { RequestContext, SiteId } from '@argaman/shared-types';
 import { listCustomersQuerySchema, updateCustomerSchema } from '@argaman/shared-validation';
@@ -156,13 +157,21 @@ export const getCustomerRoute: RouteDefinition<never, never> = {
                   and t.status in ('open', 'assigned_to_visit', 'in_progress'))::text as open_tickets,
               (select min(v.scheduled_date)::text from public.visits v
                 where v.site_id = s.id and v.deleted_at is null and v.status = 'scheduled'
-                  and v.scheduled_date >= current_date) as next_visit_date
+                  -- Today in Jerusalem, from the server's clock: the database's
+                  -- current_date is UTC, which between 00:00 and 03:00 Israel
+                  -- time is still yesterday and offered yesterday's visit.
+                  and v.scheduled_date >= $4::date) as next_visit_date
          from public.sites s
         where s.customer_id = $1 and s.deleted_at is null
           -- A customer user sees only the sites their access list allows.
           and ($2::boolean or s.id = any($3::uuid[]))
         order by lower(s.name), s.id`,
-      [customer.id, context.tenant.allSites, context.tenant.allSites ? [] : context.tenant.siteIds],
+      [
+        customer.id,
+        context.tenant.allSites,
+        context.tenant.allSites ? [] : context.tenant.siteIds,
+        businessDate(context.now),
+      ],
     );
 
     return {
