@@ -127,6 +127,20 @@ The `OFFLINE_SYNC_SPEC.md` §9 scenario harness. Queued changes colliding with
 online edits, replay ordering, and conflict handling — questions that only exist
 where the engine and the database meet, so a stub cannot answer them.
 
+Added 2026-09-27 (release gates, item 23), with the network simulated on the
+wire (`tests/helpers/offline.ts`: a request dropped, an answer dropped after the
+server committed, a stalled connection with and without a commit) and the app
+killed before or after any store write (`tests/helpers/killable-store.ts`):
+`network-faults` (re-sync without duplicates), `photo-retry` (one attachment,
+bytes present), `close-offline` (a job photographed and closed with no signal
+reaches `done`), `conflicts` (§5 as written: status surfaced, checklist items
+merged where safe, retry and discard that settle), `session-change` (a drain
+never continues under the next person's token; a revoked session seals) and
+`log-content` (the device log never carries what the technician wrote).
+What only a device build can prove — SQLCipher encrypting the file on disk, the
+key in the Keychain/Keystore — is not covered here: see `offline-database.test.ts`
+for the model and its stated limits.
+
 ---
 
 ## How the database-backed suites get a database
