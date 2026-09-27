@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
+import { ApiClient, ApiClientError, getMe } from '@argaman/api-client';
 import { disposeOnSessionEnd } from '@argaman/offline-core';
 import { SIGN_OUT_SCOPE } from '@argaman/shared-types';
 
@@ -11,12 +12,17 @@ import {
   readAuthLink,
   setNewPassword,
 } from '../../apps/admin-web/src/lib/auth-flow.ts';
-import { signOutOfDevice } from '../../packages/mobile-core/src/auth-restore.ts';
+import {
+  resolveLaunchIdentity,
+  signOutOfDevice,
+} from '../../packages/mobile-core/src/auth-restore.ts';
+import { createBootstrapStore } from '../../packages/mobile-core/src/bootstrap.ts';
 import {
   createChunkedStore,
   createMemoryStore,
 } from '../../packages/mobile-core/src/chunked-storage.ts';
 import type { KeyValueStore } from '../../packages/mobile-core/src/chunked-storage.ts';
+import { refusalAwareFetch } from '../../packages/mobile-core/src/session-refusal.ts';
 import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
 import type { ApiCall, TestApi } from '../helpers/api.ts';
 import { createPool } from '../helpers/database.ts';
@@ -392,6 +398,59 @@ describe('a role change', () => {
     expect(errorCode(refused)).toBe('ROLE_NOT_PERMITTED');
     const now = expectData<{ actor_type: string; role: string }>(await me(officeBrowser.token));
     expect(now.role).toBe('technician');
+  });
+});
+
+describe('the phone, when its session ends elsewhere mid-shift', () => {
+  it('notices on its next request and, asking /me, is told to sign out', async () => {
+    const phone = await signedInDevice(technician.authUserId);
+    const officeBrowser = await signedInDevice(technician.authUserId);
+    let refusals = 0;
+    // The installed app's client: the provider's token, and the provider's fetch.
+    const client = new ApiClient({
+      baseUrl: 'http://api.test/functions/v1/api',
+      getAccessToken: () => phone.token,
+      fetch: refusalAwareFetch(
+        () => api.fetch,
+        () => {
+          refusals += 1;
+        },
+      ),
+    });
+    expect((await getMe(client)).actor_type).toBe('employee');
+
+    await signOutOfDevice(
+      officeBrowser.client.auth,
+      officeBrowser.storage,
+      FAKE_STORAGE_KEY,
+      SIGN_OUT_SCOPE.everywhere,
+    );
+    await mirror();
+
+    // Any screen's next request is refused, and the provider is told.
+    const thrown = await client.get('/visits').catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(ApiClientError);
+    expect((thrown as ApiClientError).code).toBe('UNAUTHENTICATED');
+    expect(refusals).toBe(1);
+
+    // What the provider then does: ask the server who this is.
+    const decided = await resolveLaunchIdentity({
+      auth: phone.client.auth,
+      storage: phone.storage,
+      storageKey: FAKE_STORAGE_KEY,
+      bootstrap: createBootstrapStore(createMemoryStore()),
+      session: (await phone.client.auth.getSession()).data.session,
+      authUserId: technician.authUserId,
+      isReachable: () => Promise.resolve(true),
+      fetchMe: () => getMe(client),
+      now: new Date(),
+    });
+    expect(decided).toEqual({
+      kind: 'identity',
+      outcome: { kind: 'sign_out', reason: 'revoked' },
+    });
+    // The identity check's own refusal is its answer, not another trigger.
+    expect(refusals).toBe(1);
   });
 });
 

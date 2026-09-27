@@ -28,6 +28,7 @@ import type { BootstrapStore } from './bootstrap.ts';
 import { displayMessage } from './errors.ts';
 import { newClientChangeId } from './ids.ts';
 import { createSecureSessionStore } from './secure-storage.ts';
+import { refusalAwareFetch } from './session-refusal.ts';
 import { createMobileSupabaseClient } from './supabase.ts';
 import type { MobileSupabaseClient } from './supabase.ts';
 
@@ -182,6 +183,9 @@ export function SessionProvider(props: SessionProviderProps) {
     [supabaseUrl, supabaseAnonKey, authStorage],
   );
 
+  // Set once the state below exists: a refused session re-asks the server.
+  const onSessionRefused = useRef<() => void>(() => undefined);
+
   const api = useMemo(
     () =>
       new ApiClient({
@@ -195,6 +199,12 @@ export function SessionProvider(props: SessionProviderProps) {
         // missing idempotency key is a rejected request rather than a
         // degraded one.
         newIdempotencyKey: newClientChangeId,
+        // A request refused because the session ended elsewhere sends the
+        // provider back to `GET /me`, whose answer signs out (session-refusal.ts).
+        fetch: refusalAwareFetch(
+          () => globalThis.fetch,
+          () => onSessionRefused.current(),
+        ),
       }),
     [apiBaseUrl, supabase],
   );
@@ -212,6 +222,7 @@ export function SessionProvider(props: SessionProviderProps) {
   const [identitySource, setIdentitySource] = useState<IdentitySource | null>(null);
   const [actorError, setActorError] = useState<string | null>(null);
   const [actorAttempt, setActorAttempt] = useState(0);
+  onSessionRefused.current = () => setActorAttempt((value) => value + 1);
 
   const clearIdentity = useCallback(() => {
     setActor(null);

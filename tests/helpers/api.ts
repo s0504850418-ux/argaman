@@ -235,6 +235,8 @@ export interface TestApi {
    * through a hand-written request that could disagree with it.
    */
   client: (as: string | null) => ApiClient;
+  /** `fetch`, answered by this router: for building a client the way an app does. */
+  fetch: typeof globalThis.fetch;
   logs: Record<string, unknown>[];
   /**
    * What would have gone to Sentry.
@@ -358,6 +360,7 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
   return {
     logs,
     reports,
+    fetch: routerFetch,
     failNextQuery: (pattern) => {
       failOn = pattern;
     },
