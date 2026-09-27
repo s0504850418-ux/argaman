@@ -24,6 +24,7 @@ import { loadContractTerms } from './contract-terms.ts';
 import { paymentTermsForCharge } from './customer-payment-terms.ts';
 import type { SqlExecutor } from './database.ts';
 import { recordBusinessEvent } from './events.ts';
+import { inEffectOnSql } from './versions-sql.ts';
 
 /**
  * Issuing charges from the work that has already happened.
@@ -98,13 +99,73 @@ export interface ChargeIssued {
   compensationDue: boolean;
 }
 
+/**
+ * A source this run found already billed, and the charge that billed it.
+ *
+ * The existing charge's amount is reported as it stands, so a rerun after a
+ * plan change shows the month was already issued — at the terms it started
+ * on — rather than leaving anyone to wonder why the new price did not bill.
+ */
+export interface SkippedSource {
+  chargeType: ChargeType;
+  siteId: string;
+  /** What this run would have billed from: for a month, the plan version in force now. */
+  sourceId: string;
+  existingChargeId: string | null;
+  existingAmount: MoneyString | null;
+}
+
 export interface BillingRunOutcome {
   period: BillingPeriod;
   issued: ChargeIssued[];
   /** Sources that were already billed. Reported so a rerun is visibly a no-op. */
   skipped: number;
+  /** The same sources, one by one, with the charge already standing for each. */
+  skippedSources: SkippedSource[];
   /** Sources that could not be billed, with the reason. Never silent. */
   problems: { chargeType: ChargeType; sourceId: string; reason: string }[];
+}
+
+/**
+ * Counts a source the unique indexes turned away, and names the charge that
+ * already stands for it.
+ *
+ * Read after the refused insert, so when two runs raced the charge found is
+ * the one the other run committed: `on conflict do nothing` waits for it.
+ * A month is found by its calendar month, the key of
+ * `charges_one_plan_charge_per_month`; a one-off source by itself, the live
+ * end of its chain.
+ */
+async function recordSkip(
+  sql: SqlExecutor,
+  outcome: BillingRunOutcome,
+  input: { chargeType: ChargeType; siteId: string; sourceId: string; period: BillingPeriod | null },
+): Promise<void> {
+  const rows =
+    input.chargeType === 'plan_monthly' && input.period !== null
+      ? await sql.query<{ id: string; amount: string }>(
+          `select id, amount::text as amount from public.charges
+            where charge_type = 'plan_monthly' and site_id = $1
+              and date_trunc('month', billing_period_start::timestamp) = $2::date::timestamp
+            order by created_at limit 1`,
+          [input.siteId, input.period.start],
+        )
+      : await sql.query<{ id: string; amount: string }>(
+          `select c.id, c.amount::text as amount from public.charges c
+            where c.charge_type = $1::public.charge_type and c.source_id = $2
+              and not exists (select 1 from public.charges r where r.replaces_charge_id = c.id)
+            order by c.created_at desc limit 1`,
+          [input.chargeType, input.sourceId],
+        );
+  const existing = rows[0];
+  outcome.skipped += 1;
+  outcome.skippedSources.push({
+    chargeType: input.chargeType,
+    siteId: input.siteId,
+    sourceId: input.sourceId,
+    existingChargeId: existing?.id ?? null,
+    existingAmount: existing === undefined ? null : asBranded<MoneyString>(existing.amount),
+  });
 }
 
 interface PlanVersionRow {
@@ -121,7 +182,12 @@ interface PlanVersionRow {
   valid_from: IsoDate;
 }
 
-/** The plan version in force on a date, or null when the site had none then. */
+/**
+ * The plan version in force on a business date, or null when the site had none
+ * then — the one rule, through its SQL shape (`versions-sql.ts`). Every
+ * charge asks by its own business date: a month by its first day, a call by
+ * the day it was opened, an overage by the day it was reviewed.
+ */
 async function planInForce(
   sql: SqlExecutor,
   siteId: string,
@@ -132,8 +198,8 @@ async function planInForce(
             hours_per_visit::text as hours_per_visit, monthly_price::text as monthly_price,
             min_visits_guaranteed, discount_notes,
             sos_hourly_rate::text as sos_hourly_rate, valid_from
-       from public.site_plans
-      where site_id = $1 and valid_from <= $2::date and (valid_to is null or valid_to > $2::date)`,
+       from public.site_plans p
+      where p.site_id = $1 and ${inEffectOnSql('p', '$2::date')}`,
     [siteId, onDate],
   );
   return rows[0] ?? null;
@@ -327,8 +393,14 @@ async function billPlans(
       period,
     });
 
-    if (issued === null) outcome.skipped += 1;
-    else outcome.issued.push(issued);
+    if (issued === null) {
+      await recordSkip(sql, outcome, {
+        chargeType: 'plan_monthly',
+        siteId: site.id,
+        sourceId: plan.id,
+        period,
+      });
+    } else outcome.issued.push(issued);
   }
 }
 
@@ -394,8 +466,14 @@ async function billOverages(
       period: null,
     });
 
-    if (issued === null) outcome.skipped += 1;
-    else outcome.issued.push(issued);
+    if (issued === null) {
+      await recordSkip(sql, outcome, {
+        chargeType: 'overage',
+        siteId: overage.site_id,
+        sourceId: overage.id,
+        period: null,
+      });
+    } else outcome.issued.push(issued);
   }
 }
 
@@ -470,8 +548,14 @@ async function billQuotes(
       period: null,
     });
 
-    if (issued === null) outcome.skipped += 1;
-    else outcome.issued.push(issued);
+    if (issued === null) {
+      await recordSkip(sql, outcome, {
+        chargeType: 'quote_work',
+        siteId: quote.site_id,
+        sourceId: quote.id,
+        period: null,
+      });
+    } else outcome.issued.push(issued);
   }
 }
 
@@ -644,8 +728,8 @@ async function billSosCallOuts(
   siteFilter: string | null,
   outcome: BillingRunOutcome,
 ): Promise<void> {
-  const requests = await sql.query<{ id: string }>(
-    `select s.id
+  const requests = await sql.query<{ id: string; site_id: string }>(
+    `select s.id, s.site_id
        from public.sos_requests s
       where s.status = 'resolved'
         and s.deleted_at is null
@@ -664,7 +748,12 @@ async function billSosCallOuts(
     if (result.ok) {
       outcome.issued.push(result.issued);
     } else if (result.alreadyBilled === true) {
-      outcome.skipped += 1;
+      await recordSkip(sql, outcome, {
+        chargeType: 'sos',
+        siteId: request.site_id,
+        sourceId: request.id,
+        period: null,
+      });
     } else if (result.nothingToBill === true) {
       // Nothing to invoice, and an invoice for zero is noise a customer reads.
       continue;
@@ -742,8 +831,14 @@ async function billSurcharges(
         decided_at: row.decided_at.toISOString(),
       },
     });
-    if (issued === null) outcome.skipped += 1;
-    else outcome.issued.push(issued);
+    if (issued === null) {
+      await recordSkip(sql, outcome, {
+        chargeType: 'surcharge',
+        siteId: row.site_id,
+        sourceId: row.id,
+        period: null,
+      });
+    } else outcome.issued.push(issued);
   }
 }
 
@@ -771,6 +866,7 @@ export async function runBilling(
     period: input.period,
     issued: [],
     skipped: 0,
+    skippedSources: [],
     problems: [],
   };
 

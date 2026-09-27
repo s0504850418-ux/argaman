@@ -22,6 +22,7 @@ import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
+import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isAssignedToVisit, loadVisit } from '../repositories.ts';
 import type { VisitRecord } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -38,6 +39,32 @@ function transitionActor(context: RequestContext, isAssigned: boolean): Transiti
   return context.actor.kind === 'employee'
     ? { kind: 'employee', role: context.actor.role, isAssignedToRecord: isAssigned }
     : { kind: 'customer_user', role: context.actor.role };
+}
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_PATTERN = /^\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$/;
+const VISIT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Where the next page of a visit list starts: the last row's date, start time
+ * and id, the order the list is sorted in.
+ *
+ * Until 2026-09-27 this list had no cursor at all. It answered one page of at
+ * most 200, ordered by date, with `next_cursor: null` — so a window holding
+ * more than a page (a busy week at the scale PERFORMANCE.md section 6 plans
+ * for is thousands of visits) was cut off with nothing to say so. A caller
+ * that reads one page sees exactly what it saw before; one that follows
+ * `next_cursor` now reaches the end. Anything malformed starts from the
+ * beginning, like every other list.
+ */
+function decodeVisitCursor(
+  cursor: string | null | undefined,
+): { date: string; time: string; id: string } | null {
+  const parts = decodeCursor(cursor, 3);
+  if (parts === null) return null;
+  const [date = '', time = '', id = ''] = parts;
+  const valid = DATE_PATTERN.test(date) && TIME_PATTERN.test(time) && VISIT_ID_PATTERN.test(id);
+  return valid ? { date, time, id } : null;
 }
 
 interface VisitListRow {
@@ -116,6 +143,7 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
       ownership: { isOwnRecord: true },
     });
 
+    const cursor = decodeVisitCursor(query.cursor);
     const rows = await database.query<VisitListRow>(
       `select v.id, v.site_id, s.name as site_name, s.address as site_address,
               v.scheduled_date, v.scheduled_start_time, v.planned_duration_minutes,
@@ -135,6 +163,8 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
                where va.visit_id = v.id and va.employee_id = $7::uuid and va.deleted_at is null
             )
           )
+          and ($9::date is null
+               or (v.scheduled_date, v.scheduled_start_time, v.id) > ($9::date, $10::time, $11::uuid))
         order by v.scheduled_date, v.scheduled_start_time, v.id
         limit $8`,
       [
@@ -146,15 +176,24 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
         context.tenant.allSites ? [] : context.tenant.siteIds,
         technicianScopeId(context),
         query.limit,
+        cursor?.date ?? null,
+        cursor?.time ?? null,
+        cursor?.id ?? null,
       ],
     );
+
+    const last = rows[rows.length - 1];
+    const nextCursor =
+      rows.length === query.limit && last !== undefined
+        ? encodeCursor(last.scheduled_date, last.scheduled_start_time, last.id)
+        : null;
 
     return {
       status: 200,
       body: {
         success: true,
         data: { items: rows.map(serialiseVisit) },
-        meta: { ...meta, next_cursor: null },
+        meta: { ...meta, next_cursor: nextCursor },
       },
     };
   },

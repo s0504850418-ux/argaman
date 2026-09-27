@@ -31,7 +31,7 @@ import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import {
   findNextScheduledVisit,
   findNotifiableCustomerUsers,
@@ -422,6 +422,7 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
       ownership: { isOwnRecord: true },
     });
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<TicketRecord & { total_count: string }>(
       `select t.id, t.site_id, t.visit_id, t.title, t.description, t.status, t.priority,
               t.version, t.created_by_customer_user_id, t.created_by_employee_id,
@@ -454,7 +455,7 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
           )
           -- Descending order, so the next page is everything older than the
           -- cursor. A tie on created_at is broken by id, matching the sort.
-          and ($7::timestamptz is null or t.created_at < $7::timestamptz)
+          and ($7::timestamptz is null or (t.created_at, t.id) < ($7::timestamptz, $9::uuid))
         order by t.created_at desc, t.id desc
         limit $8`,
       [
@@ -466,14 +467,19 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
         context.actor.kind === 'employee' && context.actor.role === 'technician'
           ? context.actor.employeeId
           : null,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
     const nextCursor =
       rows.length === query.limit
-        ? encodeCursor(toIsoString(rows[rows.length - 1]!.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.tickets', column: 'created_at' },
+            rows[rows.length - 1]!.id,
+          )
         : null;
 
     return {

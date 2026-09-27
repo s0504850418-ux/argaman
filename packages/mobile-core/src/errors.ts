@@ -40,3 +40,22 @@ export function isSessionEnded(error: unknown): boolean {
 export function isOffline(error: unknown): boolean {
   return error instanceof ApiClientError && error.code === 'NETWORK_ERROR';
 }
+
+/**
+ * What a failed sign-in tells the person.
+ *
+ * One message for every wrong address or password, so the form cannot say who
+ * has an account (Doc 2 section 19.2). Supabase Auth's throttle — 429
+ * `over_request_rate_limit`, per source address whatever the account — is
+ * said as such: it reveals nobody, and "wrong password" would only send the
+ * person to type it again and stay throttled.
+ */
+export function signInFailureMessage(error: {
+  status?: number | undefined;
+  code?: string | undefined;
+}): string {
+  if (error.status === 429 || error.code === 'over_request_rate_limit') {
+    return 'בוצעו יותר מדי ניסיונות כניסה. נסו שוב בעוד מספר דקות.';
+  }
+  return 'הפרטים שהוזנו אינם נכונים.';
+}

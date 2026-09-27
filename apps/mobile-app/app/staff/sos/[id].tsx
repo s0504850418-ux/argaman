@@ -27,7 +27,14 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { SOS_STATUSES, SOS_STATUS_LABELS, isSosClosed, labelFor } from '@argaman/shared-types';
+import {
+  SOS_STATUSES,
+  SOS_STATUS_LABELS,
+  SOS_TEST_CALL_EXPLANATION,
+  SOS_TEST_CALL_LABEL,
+  isSosClosed,
+  labelFor,
+} from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import { SosBillingBlock, SurchargesBlock } from '@/components/catalog-work';
@@ -131,6 +138,10 @@ function SosBody({
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>קריאת חירום · {call.site_name}</Text>
       <Badge label={labelFor(SOS_STATUS_LABELS, call.status)} />
+      {call.test_mode === true ? <Badge label={SOS_TEST_CALL_LABEL} /> : null}
+      {call.test_mode === true ? (
+        <Text style={styles.testNote}>{SOS_TEST_CALL_EXPLANATION}</Text>
+      ) : null}
       {late ? <Badge label="חלף היעד" /> : null}
       {manual === null ? null : (
         <Note>
@@ -409,4 +420,5 @@ const styles = StyleSheet.create({
   heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
   body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  testNote: { fontSize: 14, textAlign: 'right', color: '#92400e', lineHeight: 20 },
 });

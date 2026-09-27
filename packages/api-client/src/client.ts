@@ -78,6 +78,23 @@ export interface ApiClientOptions {
   fetch?: typeof globalThis.fetch;
   /** Generates idempotency keys. Overridable so tests can make them stable. */
   newIdempotencyKey?: () => string;
+  /**
+   * How long one request may take, from sending it to reading the whole
+   * answer, before it is abandoned as a network failure (`NETWORK_ERROR`).
+   * Unset: no deadline of the client's own, which is how every client was
+   * built before this option and how the web app still is.
+   *
+   * Set through `withTimeout` for the offline sync engine. A technician with
+   * one bar of signal is often not offline but half-online: the request
+   * leaves and nothing comes back, and React Native's Android networking sets
+   * no timeout of its own. Without a deadline that request is awaited for as
+   * long as the app stays open, and every later sync waits behind it.
+   * Abandoning it is safe for exactly the requests the engine sends: each
+   * carries its `client_change_id` as the idempotency key, so if the server
+   * did commit, the retry is answered from the stored response instead of
+   * running twice.
+   */
+  timeoutMs?: number;
 }
 
 export interface RequestOptions {
@@ -96,6 +113,39 @@ export class ApiClient {
 
   constructor(options: ApiClientOptions) {
     this.options = options;
+  }
+
+  /**
+   * The same client — same base URL, same token source, same transport — with
+   * a deadline on every request. A new client rather than a mutation, so the
+   * screens sharing the original keep theirs as it was.
+   */
+  withTimeout(timeoutMs: number): ApiClient {
+    return new ApiClient({ ...this.options, timeoutMs });
+  }
+
+  /**
+   * The same client, sending the token only while `accepts` says it is still
+   * the right one — otherwise the request goes without it and the server
+   * answers UNAUTHENTICATED.
+   *
+   * For work that belongs to one person rather than to whoever is signed in
+   * now. The offline sync engine drains one person's queue; the token source
+   * follows the phone's session. A sign-out and a second person's sign-in
+   * while a drain was still running sent the rest of the first person's
+   * queue under the second person's name. Bound to the queue's owner, the
+   * drain stops at the change of hands with the rest sealed (DECISIONS.md
+   * §23), exactly as it does for a revoked session.
+   */
+  withTokenGuard(accepts: (token: string) => boolean): ApiClient {
+    const source = this.options.getAccessToken;
+    return new ApiClient({
+      ...this.options,
+      getAccessToken: async () => {
+        const token = await source();
+        return token !== null && token !== '' && accepts(token) ? token : null;
+      },
+    });
   }
 
   async get<T>(
@@ -156,21 +206,41 @@ export class ApiClient {
 
     const init: RequestInit = { method, headers };
     if (body !== undefined) init.body = JSON.stringify(body);
-    if (options.signal !== undefined) init.signal = options.signal;
 
+    // The deadline, when there is one, covers the whole exchange: a body that
+    // stalls after the headers arrived is as dead as a request that never left.
+    const deadline = startDeadline(this.options.timeoutMs, options.signal);
+    if (deadline.signal !== undefined) init.signal = deadline.signal;
+
+    try {
+      return await this.exchange<T>(doFetch, this.buildUrl(path, options.query), init, deadline);
+    } finally {
+      deadline.clear();
+    }
+  }
+
+  private async exchange<T>(
+    doFetch: typeof globalThis.fetch,
+    url: string,
+    init: RequestInit,
+    deadline: Deadline,
+  ): Promise<{ data: T; meta: ResponseMeta }> {
     let response: Response;
     try {
-      response = await doFetch(this.buildUrl(path, options.query), init);
+      response = await doFetch(url, init);
     } catch {
       // A transport failure is not an API error and has no code of its own, so
       // it gets one here rather than surfacing as an unhandled exception.
-      throw new ApiClientError('NETWORK_ERROR', 'לא ניתן להתחבר לשרת. בדקו את החיבור לרשת.');
+      throw networkError(deadline);
     }
 
     let parsed: unknown;
     try {
       parsed = await response.json();
     } catch {
+      // Cut off mid-body by the deadline or by the caller: the network failed,
+      // the server did not answer with nonsense.
+      if (deadline.signal?.aborted === true) throw networkError(deadline);
       throw new ApiClientError('MALFORMED_RESPONSE', 'תשובת השרת אינה תקינה.', {
         status: response.status,
       });
@@ -209,5 +279,82 @@ export class ApiClient {
 
   private newKey(): string {
     return this.options.newIdempotencyKey?.() ?? crypto.randomUUID();
+  }
+}
+
+/** One request's deadline: the signal the transport is given, and how it ended. */
+interface Deadline {
+  /** What the transport is handed; the caller's own signal when there is no deadline. */
+  signal: AbortSignal | undefined;
+  /** True once the deadline, not the caller, ended the request. */
+  expired: () => boolean;
+  /** Stops the timer and lets go of the caller's signal. Always called. */
+  clear: () => void;
+}
+
+function startDeadline(
+  timeoutMs: number | undefined,
+  callerSignal: AbortSignal | undefined,
+): Deadline {
+  if (timeoutMs === undefined || !(timeoutMs > 0)) {
+    return { signal: callerSignal, expired: () => false, clear: () => undefined };
+  }
+
+  const controller = new AbortController();
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort();
+  }, timeoutMs);
+  // A caller that aborts first still ends the request at once.
+  const forward = () => {
+    controller.abort();
+  };
+  if (callerSignal?.aborted === true) controller.abort();
+  else callerSignal?.addEventListener('abort', forward, { once: true });
+
+  return {
+    signal: controller.signal,
+    expired: () => expired,
+    clear: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', forward);
+    },
+  };
+}
+
+function networkError(deadline: Deadline): ApiClientError {
+  return new ApiClientError(
+    'NETWORK_ERROR',
+    deadline.expired()
+      ? 'השרת לא ענה בזמן. בדקו את החיבור לרשת.'
+      : 'לא ניתן להתחבר לשרת. בדקו את החיבור לרשת.',
+  );
+}
+
+/**
+ * The auth user a Supabase access token was issued to — its `sub` claim — or
+ * null for anything that is not a readable JWT.
+ *
+ * Read, not verified: the signature is the server's to check, and is checked
+ * on every request. This answers only "whose token is this?" on the device,
+ * for `withTokenGuard`, where a wrong answer can only withhold a token.
+ */
+export function accessTokenSubject(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1]!.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    // Parsed as the decoded bytes, one character each, without TextDecoder
+    // (not every React Native engine has one). Non-ASCII claims — a Hebrew
+    // name in the metadata — come out garbled but still valid JSON, because no
+    // UTF-8 byte is a JSON control character; `sub` is an ASCII uuid.
+    const payload: unknown = JSON.parse(atob(padded));
+    if (typeof payload !== 'object' || payload === null) return null;
+    const subject = (payload as { sub?: unknown }).sub;
+    return typeof subject === 'string' && subject !== '' ? subject : null;
+  } catch {
+    return null;
   }
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Redirect } from 'expo-router';
 
-import { Loading, surfaceFor, useSession } from '@argaman/mobile-core';
+import { Loading, mfaStepOf, surfaceFor, useSession } from '@argaman/mobile-core';
 import type { MobileSurface } from '@argaman/mobile-core';
 
 /**
@@ -24,6 +24,8 @@ export function SurfaceGate({
 
   if (actor === null) return <Loading />;
   if (surfaceFor(actor) !== surface) return <Redirect href="/" />;
+  // A second factor still to answer or to set up: the landing handles it.
+  if (mfaStepOf(actor) !== 'none') return <Redirect href="/" />;
 
   return <>{children}</>;
 }

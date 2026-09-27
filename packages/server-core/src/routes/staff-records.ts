@@ -6,7 +6,7 @@ import type { CreateInternalNoteInput, ListAuditLogQuery } from '@argaman/shared
 import { assertAuthorized } from '../authorization.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import { loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -158,6 +158,7 @@ export const listAuditLogRoute: RouteDefinition<never, ListAuditLogQuery> = {
       ...(query.site_id ? { siteId: asBranded<SiteId>(query.site_id) } : {}),
     });
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<AuditRow>(
       `select a.id, a.actor_type::text as actor_type, a.actor_employee_id,
               a.actor_customer_user_id,
@@ -182,7 +183,7 @@ export const listAuditLogRoute: RouteDefinition<never, ListAuditLogQuery> = {
           and ($7::date is null
                or (a.occurred_at at time zone $11::text)::date <= $7::date)
           and ($8::boolean is not true or a.tenant_boundary_override_used)
-          and ($9::timestamptz is null or a.occurred_at < $9::timestamptz)
+          and ($9::timestamptz is null or (a.occurred_at, a.id) < ($9::timestamptz, $12::uuid))
         order by a.occurred_at desc, a.id desc
         limit $10`,
       [
@@ -194,16 +195,21 @@ export const listAuditLogRoute: RouteDefinition<never, ListAuditLogQuery> = {
         query.from ?? null,
         query.to ?? null,
         query.override_used ?? null,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
         BUSINESS_TIMEZONE,
+        cursor?.id ?? null,
       ],
     );
 
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.occurred_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.audit_log', column: 'occurred_at' },
+            last.id,
+          )
         : null;
 
     return {

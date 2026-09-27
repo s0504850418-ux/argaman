@@ -42,7 +42,7 @@ export async function QuotaSection({
       description="הזמן בפועל של כל ביקור שהסתיים נגרע מהמכסה. השעה בקטלוג היא הערכה לתכנון בלבד. שעות אינן עוברות לחודש הבא."
     >
       {ledger.granted_minutes === null ? (
-        <Note>אין מסלול בתוקף בחודש הזה, ולכן אין מכסה.</Note>
+        <Note>לא היה מסלול בתוקף בראשון לחודש, ולכן אין מכסה לחודש הזה.</Note>
       ) : (
         <FieldGrid>
           <Field label="מכסה חודשית" value={formatMinutes(ledger.granted_minutes)} />

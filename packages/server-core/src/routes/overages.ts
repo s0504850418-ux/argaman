@@ -38,7 +38,7 @@ import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import {
   findNotifiableCustomerUsers,
   isAssignedToVisit,
@@ -426,7 +426,10 @@ async function decideOverage(
       entityId: overage.id,
       siteId: asBranded<SiteId>(overage.site_id),
       previousValue: { status: overage.status },
-      newValue: { status: input.to, rate_at_time_of_approval: rate },
+      // The note travels with the decision (release gates, item 9): for a
+      // fallback to manual approval and for the management review it is stored
+      // nowhere else.
+      newValue: { status: input.to, rate_at_time_of_approval: rate, note: input.note },
     });
 
     await recordBusinessEvent(tx, {
@@ -552,6 +555,7 @@ export const listOveragesRoute: RouteDefinition<never, ListOveragesQuery> = {
         ? context.actor.employeeId
         : null;
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<OverageRow>(
       `select ${OVERAGE_COLUMNS} from public.time_overages
         where ($1::uuid is null or site_id = $1::uuid)${demoFilter(context, 'time_overages')}
@@ -561,7 +565,7 @@ export const listOveragesRoute: RouteDefinition<never, ListOveragesQuery> = {
           and ($4::boolean or site_id = any($5::uuid[]))
           -- A technician sees the overages they raised, and no others.
           and ($6::uuid is null or created_by_employee_id = $6::uuid)
-          and ($7::timestamptz is null or created_at < $7::timestamptz)
+          and ($7::timestamptz is null or (created_at, id) < ($7::timestamptz, $9::uuid))
         order by created_at desc, id desc
         limit $8`,
       [
@@ -571,15 +575,20 @@ export const listOveragesRoute: RouteDefinition<never, ListOveragesQuery> = {
         context.tenant.allSites,
         context.tenant.allSites ? [] : context.tenant.siteIds,
         technicianId,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.time_overages', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     const deciders = context.actor.kind === 'employee' ? await loadDeciders(database, rows) : null;

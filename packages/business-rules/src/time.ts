@@ -85,34 +85,64 @@ export function businessMonthBounds(instant: Date): { from: IsoDate; to: IsoDate
   };
 }
 
+/** The wall clock an instant shows in the business timezone, as if it were UTC. */
+function wallClockAsUtc(instant: number): number {
+  const local = toBusinessLocal(new Date(instant));
+  return Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, local.second);
+}
+
+/** The zone's offset from UTC at an instant, in milliseconds (+3h in summer). */
+function offsetAt(instant: number): number {
+  return wallClockAsUtc(instant) - instant;
+}
+
+const DAY_MS = 86_400_000;
+
 /**
  * The UTC instant of a wall-clock time in the business timezone.
  *
- * Solved by trial rather than by an offset table: guess UTC, see what wall
- * clock that produces locally, and correct by the difference. Two passes
- * settle it even across a DST boundary, where the offset used for the guess is
- * not the offset that ends up applying.
+ * Two nights a year a wall-clock time is not one instant, and the answer is a
+ * rule, stated here and pinned by `tests/unit/dst-transitions.test.ts`:
+ *
+ *   * **Repeated** — the last Sunday of October, 02:00 summer time becomes
+ *     01:00 winter time, so 01:00-01:59 happens twice. The **first** of the
+ *     two is meant: 01:30 on 2026-10-25 is 22:30 UTC, not 23:30. That is the
+ *     iCalendar rule (RFC 5545, section 3.3.5) and the default of
+ *     `Temporal`, and for the one place a person types a time that can land
+ *     there — management's departure time on an emergency call — it is the
+ *     reading that never bills an hour that may not have been worked.
+ *   * **Skipped** — the Friday before the last Sunday of March, 02:00 winter
+ *     time becomes 03:00 summer time, so 02:00-02:59 never happens. It is
+ *     read with the offset in force before the gap, which lands it the same
+ *     distance past the change: 02:30 on 2027-03-26 is 03:30 summer time.
+ *     The same rule, RFC 5545 again.
+ *
+ * Every other wall-clock time has exactly one instant, and this returns it.
+ * The offset is never assumed: it is read from the IANA database for the
+ * instants either side of the wall clock, through Intl.
  */
 export function businessLocalToInstant(date: IsoDate, hour = 0, minute = 0, second = 0): Date {
   const [year, month, day] = date.split('-').map(Number) as [number, number, number];
   const target = Date.UTC(year, month - 1, day, hour, minute, second);
 
-  let guess = new Date(target);
-  for (let pass = 0; pass < 2; pass += 1) {
-    const local = toBusinessLocal(guess);
-    const producedUtc = Date.UTC(
-      local.year,
-      local.month - 1,
-      local.day,
-      local.hour,
-      local.minute,
-      local.second,
-    );
-    const drift = target - producedUtc;
-    if (drift === 0) break;
-    guess = new Date(guess.getTime() + drift);
-  }
-  return guess;
+  // Israel's clock changes are months apart, so a day either side of the wall
+  // clock sees every offset that could apply to it: one, or the two of a change.
+  const offsetBefore = offsetAt(target - DAY_MS);
+  const offsetAfter = offsetAt(target + DAY_MS);
+
+  // Each offset gives a candidate instant; a candidate counts only if that
+  // instant really shows this wall clock. Earliest first: a repeated time is
+  // its first occurrence.
+  const candidates = [...new Set([offsetBefore, offsetAfter])]
+    .map((offset) => target - offset)
+    .filter((instant) => wallClockAsUtc(instant) === target)
+    .sort((left, right) => left - right);
+
+  const first = candidates[0];
+  if (first !== undefined) return new Date(first);
+
+  // No instant shows it: a skipped time, read with the offset before the gap.
+  return new Date(target - offsetBefore);
 }
 
 export function addDaysToIsoDate(date: IsoDate, days: number): IsoDate {

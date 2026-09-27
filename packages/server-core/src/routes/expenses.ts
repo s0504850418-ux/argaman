@@ -27,7 +27,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { ApiError } from '../errors.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import type { SqlExecutor } from '../database.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -189,6 +189,7 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
       action: 'read',
     });
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<ExpenseRow>(
       `${EXPENSE_SELECT}
         where e.deleted_at is null${demoFilter(context, 'e')}
@@ -203,7 +204,7 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
           and ($9::uuid is null or e.customer_id = $9::uuid)
           and ($10::uuid is null or e.site_id = $10::uuid)
           and ($11::uuid is null or e.visit_id = $11::uuid)
-          and ($12::timestamptz is null or e.created_at < $12::timestamptz)
+          and ($12::timestamptz is null or (e.created_at, e.id) < ($12::timestamptz, $14::uuid))
         order by e.created_at desc, e.id desc
         limit $13`,
       [
@@ -218,15 +219,20 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
         query.customer_id ?? null,
         query.site_id ?? null,
         query.visit_id ?? null,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.expenses', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     return {
@@ -555,15 +561,29 @@ export const createExpenseCategoryRoute: RouteDefinition<CreateExpenseCategoryIn
     // Nothing named: "other" — fixed, overhead.
     const defaults = categoryDefaults(body) ?? { costClass: 'fixed', fixedKind: 'overhead' };
 
-    const rows = await database.query<CategoryRow>(
-      `insert into public.expense_categories
-         (name, default_cost_class, default_fixed_kind, is_payroll)
-       values ($1, $2::public.expense_cost_class, $3::public.expense_fixed_kind, $4)
-       returning ${CATEGORY_COLUMNS}`,
-      [body.name, defaults.costClass, defaults.fixedKind, body.is_payroll ?? false],
-    );
+    // Written with its audit entry, in one transaction (release gates, item
+    // 9): the list is owner-managed, and a payroll category decides what the
+    // office may see, so who added which category has an answer.
+    const created = await database.transaction(async (tx) => {
+      const rows = await tx.query<CategoryRow>(
+        `insert into public.expense_categories
+           (name, default_cost_class, default_fixed_kind, is_payroll)
+         values ($1, $2::public.expense_cost_class, $3::public.expense_fixed_kind, $4)
+         returning ${CATEGORY_COLUMNS}`,
+        [body.name, defaults.costClass, defaults.fixedKind, body.is_payroll ?? false],
+      );
+      const row = rows[0]!;
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.EXPENSE_CATEGORY_CREATED,
+        entityType: 'expense_categories',
+        entityId: row.id,
+        previousValue: null,
+        newValue: row,
+      });
+      return row;
+    });
 
-    return { status: 201, body: success(rows[0]!, meta) };
+    return { status: 201, body: success(created, meta) };
   },
 };
 
@@ -614,31 +634,51 @@ export const updateExpenseCategoryRoute: RouteDefinition<UpdateExpenseCategoryIn
 
     const defaults = categoryDefaults(body);
 
-    const rows = await database.query<CategoryRow>(
-      `update public.expense_categories
-          set name = coalesce($2, name),
-              is_active = coalesce($3, is_active),
-              default_cost_class = case when $4::boolean
-                                        then $5::public.expense_cost_class
-                                        else default_cost_class end,
-              default_fixed_kind = case when $4::boolean
-                                        then $6::public.expense_fixed_kind
-                                        else default_fixed_kind end,
-              is_payroll = is_payroll or coalesce($7::boolean, false)
-        where id = $1 and deleted_at is null
-        returning ${CATEGORY_COLUMNS}`,
-      [
-        params['id'],
-        body.name ?? null,
-        body.is_active ?? null,
-        defaults !== null,
-        defaults?.costClass ?? null,
-        defaults?.fixedKind ?? null,
-        body.is_payroll ?? null,
-      ],
-    );
+    const category = await database.transaction(async (tx) => {
+      const before = await tx.query<CategoryRow>(
+        `select ${CATEGORY_COLUMNS} from public.expense_categories
+          where id = $1 and deleted_at is null`,
+        [params['id']],
+      );
+      const rows = await tx.query<CategoryRow>(
+        `update public.expense_categories
+            set name = coalesce($2, name),
+                is_active = coalesce($3, is_active),
+                default_cost_class = case when $4::boolean
+                                          then $5::public.expense_cost_class
+                                          else default_cost_class end,
+                default_fixed_kind = case when $4::boolean
+                                          then $6::public.expense_fixed_kind
+                                          else default_fixed_kind end,
+                is_payroll = is_payroll or coalesce($7::boolean, false)
+          where id = $1 and deleted_at is null
+          returning ${CATEGORY_COLUMNS}`,
+        [
+          params['id'],
+          body.name ?? null,
+          body.is_active ?? null,
+          defaults !== null,
+          defaults?.costClass ?? null,
+          defaults?.fixedKind ?? null,
+          body.is_payroll ?? null,
+        ],
+      );
+      const after = rows[0];
+      if (after === undefined || before[0] === undefined) return undefined;
 
-    const category = rows[0];
+      // With what it was before (release gates, item 9): renaming, retiring
+      // and, above all, marking a category as payroll change what the office
+      // sees, and each is management's decision to answer for.
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.EXPENSE_CATEGORY_UPDATED,
+        entityType: 'expense_categories',
+        entityId: after.id,
+        previousValue: before[0],
+        newValue: after,
+      });
+      return after;
+    });
+
     if (category === undefined) {
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקטגוריה לא נמצאה.');
     }

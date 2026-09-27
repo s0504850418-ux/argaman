@@ -25,7 +25,7 @@ import {
   usePagedList,
   useSession,
 } from '@argaman/mobile-core';
-import { SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import { SOS_STATUS_LABELS, SOS_TEST_CALL_LABEL, labelFor } from '@argaman/shared-types';
 
 import { useOffline } from '@/lib/offline';
 
@@ -123,6 +123,7 @@ function Section({
           <Card key={sos.id} onPress={() => onOpen(sos)}>
             <Text style={styles.siteName}>{sos.site_name}</Text>
             <Badge label={labelFor(SOS_STATUS_LABELS, sos.status)} />
+            {sos.test_mode === true ? <Badge label={SOS_TEST_CALL_LABEL} /> : null}
             <Row label="נפתחה" value={formatInstant(sos.requested_at)} />
             <Row
               label="יעד הגעה"

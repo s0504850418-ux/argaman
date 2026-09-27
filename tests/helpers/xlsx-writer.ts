@@ -182,6 +182,15 @@ const columnLetter = (index: number): string => {
  */
 export type Cell = string | number | null;
 
+export interface BuildXlsxOptions {
+  /**
+   * Further parts in the archive, the way a real workbook carries a pasted
+   * picture or a thumbnail that the sheet reader never opens. Lets a test
+   * build a file of a chosen size without a sheet of that size.
+   */
+  extraParts?: readonly ZipEntry[];
+}
+
 /**
  * A single-sheet workbook.
  *
@@ -189,7 +198,10 @@ export type Cell = string | number | null;
  * `sharedStrings.xml` and a worksheet — and omits empty cells entirely, which
  * is the behaviour that makes reading by cell reference necessary.
  */
-export async function buildXlsx(rows: readonly (readonly Cell[])[]): Promise<Uint8Array> {
+export async function buildXlsx(
+  rows: readonly (readonly Cell[])[],
+  options: BuildXlsxOptions = {},
+): Promise<Uint8Array> {
   const shared: string[] = [];
   const sharedIndex = new Map<string, number>();
 
@@ -254,6 +266,7 @@ export async function buildXlsx(rows: readonly (readonly Cell[])[]): Promise<Uin
         `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
         `<sheetData>${sheetRows}</sheetData></worksheet>`,
     },
+    ...(options.extraParts ?? []),
   ]);
 }
 

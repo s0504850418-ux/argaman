@@ -12,6 +12,7 @@ import {
   Section,
   StatusBadge,
 } from '@/components/ui';
+import { SosTestCallNotice } from '@/components/sos-test-call-notice';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
 import { SOS_STATUS_LABELS } from '@/lib/labels';
@@ -45,6 +46,8 @@ export default async function PortalSosDetailPage({ params }: { params: Promise<
           backLabel="חזרה לקריאות החירום"
           actions={<StatusBadge status={sos.status} label={SOS_STATUS_LABELS[sos.status]} />}
         />
+
+        <SosTestCallNotice testMode={sos.test_mode} />
 
         <Card>
           <FieldGrid>

@@ -1,4 +1,6 @@
 import {
+  addDaysToIsoDate,
+  businessLocalToInstant,
   compare,
   creditCeiling,
   formatForDisplay,
@@ -9,7 +11,7 @@ import {
   toMoneyString,
 } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
-import type { ChargeStatus, ChargeType, MoneyString, SiteId } from '@argaman/shared-types';
+import type { ChargeStatus, ChargeType, IsoDate, MoneyString, SiteId } from '@argaman/shared-types';
 import {
   createCreditNoteSchema,
   listChargesQuerySchema,
@@ -27,7 +29,7 @@ import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { recordBusinessEvent } from '../events.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import { loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -136,22 +138,35 @@ export const listSiteChargesRoute: RouteDefinition<never, ListChargesQuery> = {
       ownership: { isOwnRecord: true },
     });
 
+    /*
+     * `from` and `to` are business days; `created_at` is an instant. Comparing
+     * the two in SQL lets Postgres read the date at midnight of the session's
+     * timezone, which is UTC, so a charge issued at 00:30 on the first in
+     * Jerusalem fell into the previous month. The day is turned into its
+     * Jerusalem midnight here, as the financial dashboard does.
+     */
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<ChargeRow>(
       `select ${CHARGE_COLUMNS} from public.charges
         where site_id = $1
           and ($2::text is null or status::text = $2::text)
-          and ($3::date is null or created_at >= $3::date)
-          and ($4::date is null or created_at < ($4::date + interval '1 day'))
-          and ($5::timestamptz is null or created_at < $5::timestamptz)
+          and ($3::timestamptz is null or created_at >= $3::timestamptz)
+          and ($4::timestamptz is null or created_at < $4::timestamptz)
+          and ($5::timestamptz is null or (created_at, id) < ($5::timestamptz, $7::uuid))
         order by created_at desc, id desc
         limit $6`,
       [
         siteId,
         query.status ?? null,
-        query.from ?? null,
-        query.to ?? null,
-        decodeSingleCursor(query.cursor),
+        query.from == null
+          ? null
+          : businessLocalToInstant(asBranded<IsoDate>(query.from)).toISOString(),
+        query.to == null
+          ? null
+          : businessLocalToInstant(addDaysToIsoDate(asBranded<IsoDate>(query.to), 1)).toISOString(),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
@@ -179,7 +194,11 @@ export const listSiteChargesRoute: RouteDefinition<never, ListChargesQuery> = {
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.charges', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     return {

@@ -32,6 +32,18 @@ import { useOffline } from '@/lib/offline';
 type ChecklistWrite = Record<string, { result: ChecklistItemResult; note: string | null }>;
 
 /**
+ * What each touched item showed on the phone before the write — null for one
+ * not yet checked. Kept with the queued entry so a version conflict can be
+ * merged item by item where nobody else touched the item
+ * (OFFLINE_SYNC_SPEC.md §5, `fieldMergeBase` in `@argaman/offline-core`).
+ */
+type ChecklistBase = Record<string, { result: ChecklistItemResult; note: string | null } | null>;
+
+function baseOf(row: ChecklistRowView): ChecklistBase {
+  return { [row.key]: row.result === null ? null : { result: row.result, note: row.note } };
+}
+
+/**
  * The checklists on one visit, filled in one item at a time.
  *
  * Every change is queued on its own as a partial write — only the item that
@@ -76,6 +88,7 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
       instance: ChecklistInstance | undefined,
       results: ChecklistWrite,
       completed: boolean,
+      baseResults: ChecklistBase,
     ) => {
       if (engine === null) return;
       setActionError(null);
@@ -84,7 +97,13 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
         await engine.queueChange({
           entity: 'checklist',
           entityId: checklistEntityId(visitId, template.id),
-          operation: { kind: 'checklist_results', templateId: template.id, results, completed },
+          operation: {
+            kind: 'checklist_results',
+            templateId: template.id,
+            results,
+            completed,
+            baseResults,
+          },
           // Zero when the row does not exist yet: the first write creates it.
           localBaseVersion: instance?.version ?? 0,
           clientChangeId: newClientChangeId(),
@@ -187,8 +206,8 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
                 change.operation.kind === 'checklist_results' ? change.operation.results : {},
               )}
             disabled={engine === null}
-            onChange={(results) => void queue(template, instance, results, false)}
-            onComplete={() => void queue(template, instance, {}, true)}
+            onChange={(results, base) => void queue(template, instance, results, false, base)}
+            onComplete={() => void queue(template, instance, {}, true, {})}
           />
         );
       })}
@@ -208,7 +227,7 @@ function ChecklistCard({
   instance: ChecklistInstance | undefined;
   queued: readonly Readonly<Record<string, ChecklistEntry>>[];
   disabled: boolean;
-  onChange: (results: ChecklistWrite) => void;
+  onChange: (results: ChecklistWrite, base: ChecklistBase) => void;
   onComplete: () => void;
 }) {
   const rows = mergeChecklistRows({
@@ -232,10 +251,13 @@ function ChecklistCard({
           key={row.key}
           row={row}
           disabled={disabled}
-          onResult={(result) => onChange({ [row.key]: { result, note: row.note } })}
+          onResult={(result) => onChange({ [row.key]: { result, note: row.note } }, baseOf(row))}
           onNote={(note) => {
             if (row.result === null) return;
-            onChange({ [row.key]: { result: row.result, note: note === '' ? null : note } });
+            onChange(
+              { [row.key]: { result: row.result, note: note === '' ? null : note } },
+              baseOf(row),
+            );
           }}
         />
       ))}

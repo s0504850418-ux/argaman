@@ -45,21 +45,47 @@ attacker learns which e-mail addresses have accounts.
 - Identity is resolved by asking Supabase Auth on every request, not by
   decoding the token locally. A revoked token stops working immediately rather
   than at its expiry.
+- The API also checks the token's own session on every request: its
+  `session_id` claim against `auth.sessions`, one primary-key read
+  (`packages/server-core/src/session.ts`). Sign-out here or on every device, a
+  password change (Supabase ends every other session) and a disablement (the
+  API ends every session) all delete that row, so a token still inside its
+  1800 seconds is refused with `UNAUTHENTICATED` on its next request — whichever
+  way the signature is verified. Proven against the real database in
+  `tests/integration/session-revocation.test.ts`.
 - Every request then resolves the actor through `GET /me`'s own path, which
   refuses a disabled employee or customer user. A disabled account fails on its
-  *next* request, not at its next login.
+  *next* request, not at its next login. A role change applies on the next
+  request too: the token carries no role.
+- On that refusal the phone asks `GET /me` again and signs out, and a field
+  technician's unsent work is sealed on the phone, not wiped (`DECISIONS.md`
+  §23); the web's proxy finds no user and sends the browser to sign in.
 - Sign-in reports one message for every failure. "No such address" and "wrong
   password" are indistinguishable, so the form cannot be used to discover who
-  has an account.
+  has an account. Supabase's throttle is reported as such: it is per source
+  address, and says nothing about any account.
 - Supabase Auth's own rate limits cover login, password reset and OTP; the
   checklist makes them the baseline deliberately, rather than reimplementing
-  them.
+  them. Pinned in `tests/unit/auth-session-config.test.ts`; on Staging one
+  address was refused at the 40th password attempt in 19 seconds (2026-09-27).
 - Refresh-token rotation and a shortened access-token lifetime are Supabase
   project settings, listed in §7 below as configuration to confirm per project.
+- A stolen management password is not enough (Doc 2 §19.2): once an
+  `owner_admin` account has a TOTP factor, the API refuses every request whose
+  verified token is below `aal2` (`MFA_REQUIRED`), and Production requires
+  management to enrol one (`OPERATIONS.md` §6a). The way back in when the
+  authenticator is lost is a one-time recovery code, stored only as a salted
+  hash, rate-limited and audited, or another owner's audited reset.
 
 **What is still open.** A stolen unlocked phone with a live session is not
 defended against beyond the token's lifetime and a remote disable. That is
 accepted: the mitigation is the disable path, and it works on the next request.
+Reads that go to PostgREST or Storage directly verify the signature only, so
+there a revoked token lasts until its expiry (at most 1800 seconds). The web
+signs in from a server action, so Supabase throttles web sign-ins by the
+server's address, shared by every web user; forwarding the person's address
+(`Sb-Forwarded-For`) needs a secret key in the web server, which this system
+does not hold.
 
 ---
 
@@ -194,8 +220,13 @@ another app on a rooted device.
   schedule. A lost phone exposes three days of one technician's work, not the
   business.
 - A day's cache is purged automatically 48 hours after that day has passed and
-  synced, and everything is wiped on logout or when a remote disable is
-  detected.
+  synced. On logout or when a remote disable is detected the cached days are
+  wiped; unsent changes and photos are **sealed** in that person's own
+  encrypted database, not wiped (`DECISIONS.md` §23), and go to the office
+  queue when somebody else signs in on the phone.
+- A sync pass belongs to the person whose queue it drains: its requests carry
+  that person's token or none, never the token of whoever signed in since
+  (2026-09-27, `tests/offline/session-change.test.ts`).
 - Beside the session, the platform secure store holds one small record for a
   field role: the auth user id, the employee id, a name and the role
   (`DECISIONS.md` §22). It lets a technician who signed in once open the
@@ -210,7 +241,13 @@ another app on a rooted device.
 
 **What is still open.** A rooted or jailbroken device is not defended against
 and cannot be; the keychain is the boundary. Remote wipe depends on the device
-reaching the network to learn it has been disabled.
+reaching the network to learn it has been disabled. A photo taken offline is a
+JPEG in the app's cache directory until it uploads (`OFFLINE_SYNC_SPEC.md` §6
+keeps photos on the filesystem, referenced by path), protected by the
+operating system's file encryption and not by the database key; the file is
+not deleted after the upload, nor when unsent work is sealed or handed over.
+That SQLCipher really encrypts the file on disk, and that the key stays in the
+Keychain/Keystore, is proven only on a device build.
 
 ---
 
@@ -286,9 +323,16 @@ customer list. A billing run triggered repeatedly.
 **What already stops it.**
 
 - Per-actor rate limits on creation, approvals, finance writes, uploads, search,
-  permission changes and the two heavy jobs. The counters are in the database,
-  not in an instance's memory, so the limit holds across a horizontally scaled
-  runtime.
+  signed download links, permission changes and the two heavy jobs. The
+  counters are in the database, not in an instance's memory, so the limit holds
+  across a horizontally scaled runtime. On an idempotent route a replay is
+  answered from the stored response and never counted, and a request the
+  schema refuses is not counted, so an emergency call resent by a failing
+  phone cannot use up the allowance for the next, genuine one; the SOS refusal
+  tells the person to telephone the office. There is no export endpoint (no
+  CSV, XLSX or PDF is produced, and every list is paginated with a ceiling);
+  signing attachment links is the only bulk-download surface, and it is
+  limited. Proven in `tests/integration/sensitive-endpoint-limits.test.ts`.
 - Idempotency keys on everything that creates a financial or business-critical
   record. A double submit produces one record and one stored response.
 - Every list is paginated with a hard ceiling, and PostgREST enforces its own

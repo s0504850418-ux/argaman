@@ -2,6 +2,7 @@ import { API_ERROR_CODES } from '@argaman/shared-types';
 import { updateMyPreferencesSchema } from '@argaman/shared-validation';
 import type { UpdateMyPreferencesInput } from '@argaman/shared-validation';
 
+import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -37,8 +38,19 @@ interface CustomerRow {
 export const getMeRoute: RouteDefinition<never, never> = {
   method: 'GET',
   pattern: '/me',
+  // Reachable before the second factor is answered or enrolled: who is
+  // signed in, and what they must do next, is how a client knows to ask for
+  // the code (routes/mfa.ts). It reveals nothing the person does not know.
+  mfa: 'challenge',
   handle: async ({ context, database, meta }) => {
     const { actor, tenant } = context;
+    // Additive (API_CONTRACTS.md §7): the second-factor step the server
+    // resolved for this request (mfa.ts). `applies` is false for every role
+    // but management.
+    const mfa = {
+      applies: context.mfa?.applies ?? false,
+      step: context.mfa?.step ?? ('none' as const),
+    };
 
     if (actor.kind === 'employee') {
       return {
@@ -59,6 +71,7 @@ export const getMeRoute: RouteDefinition<never, never> = {
             site_ids: tenant.siteIds,
             // The "הצג נתוני הדגמה" switch (DECISIONS.md section 42).
             show_demo_data: context.showDemoData !== false,
+            mfa,
           },
           meta,
         ),
@@ -82,6 +95,7 @@ export const getMeRoute: RouteDefinition<never, never> = {
           customer_name: rows[0]?.customer_name ?? null,
           all_sites: tenant.allSites,
           site_ids: tenant.siteIds,
+          mfa,
         },
         meta,
       ),
@@ -103,10 +117,31 @@ export const updateMyPreferencesRoute: RouteDefinition<UpdateMyPreferencesInput,
     if (context.actor.kind !== 'employee') {
       throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'ההגדרה הזו קיימת לצוות ארגמן בלבד.');
     }
-    await database.query(`update public.employees set show_demo_data = $2 where id = $1`, [
-      context.actor.employeeId,
-      body.show_demo_data,
-    ]);
+    const employeeId = context.actor.employeeId;
+    const before = context.showDemoData !== false;
+
+    await database.transaction(async (tx) => {
+      await tx.query(`update public.employees set show_demo_data = $2 where id = $1`, [
+        employeeId,
+        body.show_demo_data,
+      ]);
+      /*
+       * Recorded when it changes (release gates, item 9). Whether a screen was
+       * showing demonstration rows is the first question when somebody reads a
+       * figure off it that does not match the books, and the switch is the one
+       * way those rows enter a count (DECISIONS.md section 42). A request that
+       * leaves it as it was changes nothing and records nothing.
+       */
+      if (before !== body.show_demo_data) {
+        await writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.DEMO_DATA_PREFERENCE_CHANGED,
+          entityType: 'employees',
+          entityId: employeeId,
+          previousValue: { show_demo_data: before },
+          newValue: { show_demo_data: body.show_demo_data },
+        });
+      }
+    });
     return { status: 200, body: success({ show_demo_data: body.show_demo_data }, meta) };
   },
 };

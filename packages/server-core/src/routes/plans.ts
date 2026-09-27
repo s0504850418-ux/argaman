@@ -1,4 +1,13 @@
-import { buildPlanChange, checkPlanChange, defaultFreezeTerms } from '@argaman/business-rules';
+import {
+  buildPlanChange,
+  businessDate,
+  checkPlanChange,
+  defaultFreezeTerms,
+  nextVersionAfter,
+  periodOfRow,
+  versionInEffectOn,
+  versionStatusOn,
+} from '@argaman/business-rules';
 import type { PlanTerms, PlanVersion } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { IsoDate, MoneyString, PlanType, SiteId } from '@argaman/shared-types';
@@ -70,8 +79,14 @@ function toPlanVersion(row: SitePlanRow): PlanVersion {
   };
 }
 
-function serialisePlan(row: SitePlanRow) {
+/**
+ * The wire shape of one version. With `onDate`, it carries `status` — where
+ * the version stands on that business date (`in_effect` / `upcoming` /
+ * `ended`), from the one rule — so no screen derives it from `valid_to`.
+ */
+function serialisePlan(row: SitePlanRow, onDate?: IsoDate) {
   return {
+    ...(onDate === undefined ? {} : { status: versionStatusOn(periodOfRow(row), onDate) }),
     id: row.id,
     site_id: row.site_id,
     based_on_template_id: row.based_on_template_id,
@@ -97,8 +112,17 @@ async function loadPlanVersions(sql: SqlExecutor, siteId: string): Promise<SiteP
   );
 }
 
-/** The open-ended version, which is the one in force from its start date on. */
-function currentVersion(rows: readonly SitePlanRow[]): SitePlanRow | null {
+/**
+ * The latest version: the open-ended one, which a new change or freeze
+ * follows and closes (the database allows one per site). It is **not** the
+ * version in force — for the thirty days' notice every change takes, the
+ * latest version starts in the future — and nothing that shows or prices a
+ * plan reads it; they ask `versionInEffectOn` (release-gates round,
+ * 2026-09-27). A change is checked against it because the new version comes
+ * after it: upgrade-only compares with the terms being superseded, and the
+ * start date must follow the last one agreed.
+ */
+function latestVersion(rows: readonly SitePlanRow[]): SitePlanRow | null {
   return rows.find((row) => row.valid_to === null) ?? null;
 }
 
@@ -120,11 +144,24 @@ export const getSitePlanRoute: RouteDefinition<never, never> = {
       ownership: { isOwnRecord: true },
     });
 
+    /*
+     * Which version is "current" is the one rule (`versions.ts`): the version
+     * in effect on today's business date in Asia/Jerusalem. Not the
+     * open-ended row — on 27.09 a site whose new terms start on 01.10 has its
+     * September terms in force, and the card, the portal and the quota on the
+     * same screen must all say so. The next version to start is `upcoming`,
+     * and every version carries its `status` on the same date.
+     */
+    const today = businessDate(context.now);
     const versions = await loadPlanVersions(database, siteId);
-    const current = currentVersion(versions);
+    const current = versionInEffectOn(versions, today, periodOfRow);
+    const upcoming = nextVersionAfter(versions, today, periodOfRow);
 
+    // The weekly rhythm of the version in force; before a site's first
+    // version starts, the one it will follow.
+    const patternsOf = current ?? upcoming;
     const patterns =
-      current === null
+      patternsOf === null
         ? []
         : await database.query<{
             id: string;
@@ -140,17 +177,19 @@ export const getSitePlanRoute: RouteDefinition<never, never> = {
                from public.recurring_visit_patterns
               where site_plan_id = $1 and deleted_at is null and active
               order by day_of_week`,
-            [current.id],
+            [patternsOf.id],
           );
 
     return {
       status: 200,
       body: success(
         {
-          current: current === null ? null : serialisePlan(current),
+          business_date: today,
+          current: current === null ? null : serialisePlan(current, today),
+          upcoming: upcoming === null ? null : serialisePlan(upcoming, today),
           // Versioned reads, per API_CONTRACTS.md section 4: the history is
           // what makes a past charge explicable.
-          history: versions.map(serialisePlan),
+          history: versions.map((version) => serialisePlan(version, today)),
           patterns,
         },
         meta,
@@ -318,7 +357,9 @@ export const changeSitePlanRoute: RouteDefinition<ChangePlanInput, never> = {
     });
 
     const versions = await loadPlanVersions(database, siteId);
-    const current = currentVersion(versions);
+    // The version this one follows and closes: the latest agreed, which may
+    // not be in effect yet (`latestVersion`). Never the version in force.
+    const current = latestVersion(versions);
 
     const proposed: PlanTerms = {
       planType: body.plan_type,
@@ -362,7 +403,7 @@ export const changeSitePlanRoute: RouteDefinition<ChangePlanInput, never> = {
       status: 201,
       body: success(
         {
-          plan: serialisePlan(result.plan),
+          plan: serialisePlan(result.plan, businessDate(context.now)),
           visits_withdrawn: result.withdrawn,
           visits_created: result.created,
         },
@@ -390,7 +431,9 @@ export const freezeSitePlanRoute: RouteDefinition<FreezePlanInput, never> = {
     });
 
     const versions = await loadPlanVersions(database, siteId);
-    const current = currentVersion(versions);
+    // The version this one follows and closes: the latest agreed, which may
+    // not be in effect yet (`latestVersion`). Never the version in force.
+    const current = latestVersion(versions);
 
     if (current === null) {
       throw new ApiError(API_ERROR_CODES.CONFLICT, 'אין מסלול פעיל להקפאה.');
@@ -455,7 +498,7 @@ export const freezeSitePlanRoute: RouteDefinition<FreezePlanInput, never> = {
       status: 201,
       body: success(
         {
-          plan: serialisePlan(result.plan),
+          plan: serialisePlan(result.plan, businessDate(context.now)),
           visits_withdrawn: result.withdrawn,
           visits_created: result.created,
         },

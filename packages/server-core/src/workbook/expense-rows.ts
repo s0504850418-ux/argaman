@@ -1,3 +1,5 @@
+import { EXPENSE_DESCRIPTION_MAX_CHARS, moneySchema } from '@argaman/shared-validation';
+
 import { excelSerialToIsoDate } from './xlsx.ts';
 
 /**
@@ -5,9 +7,11 @@ import { excelSerialToIsoDate } from './xlsx.ts';
  *
  * Doc 2 section 12 names Validate and Errors as their own stages of the
  * mandatory flow but says nothing about what is validated — so the rules here
- * are exactly the `expenses` columns in ERD.md section 8 and the constraints
- * the table already carries, and nothing more. No rule is invented about what
- * an expense may be; only about whether a cell can be read as one.
+ * are exactly the `expenses` columns in ERD.md section 8, the constraints the
+ * table already carries, and the limits the manual entry already applies to
+ * the same columns (the amount's ceiling, the description's length), and
+ * nothing more. No rule is invented about what an expense may be; only about
+ * whether a cell can be read as one.
  *
  * Everything is refused rather than guessed. A date this cannot read with
  * certainty becomes an error a person fixes in the file, because an import of
@@ -226,6 +230,32 @@ export function readExpenseSheet(
         column: 'amount',
         code: 'INVALID_AMOUNT',
         message: 'סכום אינו תקין. יש להזין מספר חיובי עם עד שתי ספרות אחרי הנקודה.',
+      });
+      failed = true;
+    } else if (!moneySchema.safeParse(amount).success) {
+      /*
+       * A sum the ledger cannot hold (release gates, item 22). `expenses.amount`
+       * is numeric(12, 2), and the manual entry refuses the same sum through
+       * this same schema ("הסכום גדול מדי"). Without this the row passed the
+       * preview and the confirmation failed on the insert with a server error.
+       */
+      errors.push({
+        row: rowNumber,
+        column: 'amount',
+        code: 'INVALID_AMOUNT',
+        message: 'הסכום גדול מדי.',
+      });
+      failed = true;
+    }
+
+    // The same ceiling the manual entry keeps (createExpenseSchema): a row the
+    // import lets in must be one the correction form can take back out.
+    if (description.length > EXPENSE_DESCRIPTION_MAX_CHARS) {
+      errors.push({
+        row: rowNumber,
+        column: 'description',
+        code: 'TOO_LONG',
+        message: `התיאור ארוך מדי (עד ${String(EXPENSE_DESCRIPTION_MAX_CHARS)} תווים).`,
       });
       failed = true;
     }

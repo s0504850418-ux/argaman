@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { Shell, ShellIdentity } from '@/components/shell';
 import { StaffNavLinks, staffIdentity } from '@/components/staff-nav';
 import { asEmployee, currentActor } from '@/lib/actor';
+import { mfaDetourFor } from '@/lib/mfa-flow';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Sending them there beats a wall of refusals from the API, which would be
   // correct but unreadable.
   if (actor !== null && employee === null) redirect('/portal');
+
+  // The second factor (Doc 2 §19.2): a management session the API is holding
+  // at the code, or at enrolment, is sent there rather than shown a shell of
+  // screens that would each be refused with MFA_REQUIRED.
+  const detour = mfaDetourFor(employee?.mfa?.step);
+  if (detour !== null) redirect(detour);
 
   return (
     <Shell

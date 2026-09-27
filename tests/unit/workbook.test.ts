@@ -151,6 +151,33 @@ describe('parseWorkbook', () => {
 
     expect(rows[1]).toEqual(['fuel', '10']);
   });
+
+  it('refuses a binary file declared as CSV instead of reading it as a sheet', async () => {
+    // A picture's header: bytes no text file contains. PostgreSQL stores no
+    // NUL in text or jsonb, so letting one through ended in a server error.
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+
+    await expect(parseWorkbook(png, 'text/csv')).rejects.toBeInstanceOf(UnsupportedWorkbookError);
+  });
+
+  it('refuses a workbook whose cell decodes to a NUL', async () => {
+    // Written by hand: the writer escapes "&", and this cell must reach the
+    // reader as the character reference itself.
+    const bytes = await buildZip([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content:
+          '<worksheet><sheetData>' +
+          '<row r="1"><c r="A1" t="inlineStr"><is><t>category</t></is></c></row>' +
+          '<row r="2"><c r="A2" t="inlineStr"><is><t>fuel&#0;</t></is></c></row>' +
+          '</sheetData></worksheet>',
+      },
+    ]);
+
+    await expect(
+      parseWorkbook(bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    ).rejects.toBeInstanceOf(UnsupportedWorkbookError);
+  });
 });
 
 describe('normaliseAmount', () => {
@@ -297,6 +324,35 @@ describe('readExpenseSheet', () => {
     const result = readExpenseSheet([header, ['fuel', '2026-03-01', '10', '  ']], CATEGORIES);
 
     expect(result.rows[0]?.description).toBeNull();
+  });
+
+  it('refuses an amount the ledger cannot hold, as the manual entry does', () => {
+    // numeric(12, 2): ten digits before the point, the same ceiling as moneySchema.
+    const result = readExpenseSheet(
+      [header, ['fuel', '2026-03-01', '9999999999.99'], ['fuel', '2026-03-01', '10000000000']],
+      CATEGORIES,
+    );
+
+    expect(result.rows.map((row) => row.amount)).toEqual(['9999999999.99']);
+    expect(result.errors).toEqual([
+      expect.objectContaining({ row: 3, column: 'amount', code: 'INVALID_AMOUNT' }),
+    ]);
+  });
+
+  it('refuses a description longer than the manual entry takes', () => {
+    const result = readExpenseSheet(
+      [
+        header,
+        ['fuel', '2026-03-01', '10', 'x'.repeat(1000)],
+        ['fuel', '2026-03-01', '10', 'x'.repeat(1001)],
+      ],
+      CATEGORIES,
+    );
+
+    expect(result.rows.map((row) => row.row)).toEqual([2]);
+    expect(result.errors).toEqual([
+      expect.objectContaining({ row: 3, column: 'description', code: 'TOO_LONG' }),
+    ]);
   });
 
   it('calls an empty file empty', () => {

@@ -184,6 +184,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   charges: 'חיוב',
   credit_notes: 'זיכוי',
   expenses: 'הוצאה',
+  expense_categories: 'קטגוריית הוצאה',
   excel_import_batches: 'ייבוא הוצאות',
   technician_hour_cost_overrides: 'עלות שעת טכנאי',
   employees: 'עובד',
@@ -235,6 +236,10 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'customer_user.access_changed': 'שינוי הרשאות סניפים',
   'tenant_boundary.override_used': 'שימוש בגישת-על חריגה',
   'tenant_boundary.override_changed': 'הדלקה או כיבוי של גישת-על חריגה',
+  'tenant_boundary.override_refused': 'ניסיון נדחה להדליק גישת-על חריגה',
+  'expense_category.created': 'נוספה קטגוריית הוצאה',
+  'expense_category.updated': 'עודכנה קטגוריית הוצאה',
+  'preferences.demo_data_changed': 'שינוי הצגת נתוני הדגמה',
   'lead.created': 'נוצר ליד',
   'lead.updated': 'עודכנו פרטי ליד',
   'lead.assigned': 'שינוי אחראי לליד',
@@ -255,6 +260,11 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'offline_work.resolved': 'טיפול בעבודה שלא סונכרנה',
   'customer_user.invited': 'הזמנת משתמש לקוח',
   'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
+  'mfa.recovery_codes_generated': 'הונפקו קודי שחזור לאימות הדו-שלבי',
+  'mfa.recovery_code_used': 'שימוש בקוד שחזור — האימות הדו-שלבי הוסר',
+  'mfa.recovery_code_rejected': 'ניסיון כושל בקוד שחזור',
+  'mfa.factor_removed': 'הסרת אימות דו-שלבי',
+  'mfa.reset': 'איפוס אימות דו-שלבי לעובד',
   'sos.assigned': 'שיוך טכנאי לקריאת חירום',
   'sos.departed': 'רישום יציאת טכנאי מקריאת חירום',
   'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
@@ -319,6 +329,9 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   INVALID_STATUS_TRANSITION: 'לא ניתן לבצע את המעבר הזה.',
   MISSING_IDEMPOTENCY_KEY: 'הבקשה נשלחה ללא מפתח ייחודיות.',
   INTERNAL_ERROR: 'אירעה שגיאה. נסו שוב.',
+  // The second factor (Doc 2 §19.2): a session that has not answered it yet.
+  MFA_REQUIRED: 'נדרש קוד אימות מאפליקציית האימות. היכנסו שוב למערכת.',
+  MFA_ENROLLMENT_REQUIRED: 'יש להגדיר אימות דו-שלבי לחשבון לפני שממשיכים.',
   IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD: 'הבקשה נשלחה שוב עם תוכן שונה. רעננו ונסו שוב.',
 
   // Business refusals a person will actually meet. Each one is a rule
@@ -347,6 +360,11 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   PAYMENT_RECORDING_OWNER_ADMIN_ONLY: 'רישום תשלום מתבצע על ידי ההנהלה בלבד.',
   IMPORT_VALIDATION_FAILED: 'הקובץ לא עבר בדיקה. תקנו את השורות השגויות והעלו מחדש.',
   IMPORT_BATCH_NOT_CONFIRMABLE: 'לא ניתן לאשר את הייבוא במצב הנוכחי.',
+  // Both import screens meet these two (release gates, item 22); without them
+  // the person read only "הפעולה נכשלה".
+  IMPORT_DUPLICATE_UNCONFIRMED:
+    'הקובץ זהה לייבוא קודם. כדי לייבא אותו שוב יש לסמן שקראתם את האזהרה ולאשר שוב.',
+  RATE_LIMITED: 'בוצעו יותר מדי בקשות בזמן קצר. נסו שוב מאוחר יותר.',
   TICKET_PHOTO_REQUIRED: 'לא ניתן לסגור קריאה ללא תמונת סיום.',
   INCOMPLETE_REASON_REQUIRED: 'יש לציין סיבה לאי-השלמת הקריאה.',
   TICKET_REQUIRES_VISIT: 'קריאה חייבת להיות משויכת לביקור.',

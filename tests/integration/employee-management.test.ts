@@ -226,7 +226,10 @@ describe('the tenant-boundary override', () => {
       `select count(*)::int as enabled from public.employees where tenant_boundary_override_enabled`,
     );
     expect(rows[0]!.enabled).toBe(0);
-    expect(await auditFor(secondAdmin.employeeId)).toEqual([]);
+    // Refused, and the refused attempt is on the record (release gates,
+    // 2026-09-27, item 9; Doc 2 §19.18 "תיעוד Audit מלא").
+    expect(await auditFor(secondAdmin.employeeId)).toEqual(['tenant_boundary.override_refused']);
+    expect(await auditFor(officeStaff.employeeId)).toEqual(['tenant_boundary.override_refused']);
   });
 
   it('turns off a flag set before the removal, and says so in the log', async () => {

@@ -17,6 +17,7 @@ import type {
   SitePlan,
   SitePlanHistory,
 } from '@argaman/api-client';
+import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
 
 import {
   Card,
@@ -28,6 +29,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  Note,
   PageHeader,
   PhoneLink,
   RowLink,
@@ -282,11 +284,15 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
     );
   }
 
+  // The status is the server's, from the one rule (valid_from <= today <
+  // valid_to); a null valid_to only means no end date has been set.
   const historyColumns: readonly Column<SitePlan>[] = [
+    { header: 'מצב', cell: (version) => versionStatusLabel(version) },
     { header: 'בתוקף מ־', cell: (version) => formatDate(version.valid_from) },
     {
       header: 'בתוקף עד',
-      cell: (version) => (version.valid_to === null ? 'בתוקף כעת' : formatDate(version.valid_to)),
+      cell: (version) =>
+        version.valid_to === null ? versionEndLabel(version) : formatDate(version.valid_to),
     },
     { header: 'סוג', cell: (version) => (version.plan_type === 'frozen' ? 'מוקפא' : 'רגיל') },
     { header: 'ביקורים בחודש', cell: (version) => String(version.visits_per_month), numeric: true },
@@ -314,12 +320,15 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
         {plan.current === null ? (
           <Card>
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              לסניף זה אין מסלול בתוקף. עד שייקבע מסלול לא ייווצרו לו ביקורים ולא יונפק חיוב חודשי.
+              {plan.upcoming === null
+                ? 'לסניף זה אין מסלול בתוקף. עד שייקבע מסלול לא ייווצרו לו ביקורים ולא יונפק חיוב חודשי.'
+                : 'לסניף זה אין מסלול בתוקף היום.'}
             </p>
           </Card>
         ) : (
           <Card>
             <FieldGrid>
+              <Field label="מצב" value={versionStatusLabel(plan.current)} />
               <Field label="סוג" value={plan.current.plan_type === 'frozen' ? 'מוקפא' : 'רגיל'} />
               <Field label="ביקורים בחודש" value={String(plan.current.visits_per_month)} />
               <Field label="שעות לביקור" value={plan.current.hours_per_visit} />
@@ -332,6 +341,13 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
               <Field label="הערות הנחה" value={orDash(plan.current.discount_notes)} />
             </FieldGrid>
           </Card>
+        )}
+        {plan.upcoming !== null && (
+          <div className="mt-3">
+            <Note>
+              {`${upcomingVersionLine(plan.upcoming, 'plan')}: ${String(plan.upcoming.visits_per_month)} ביקורים בחודש, ${plan.upcoming.hours_per_visit} שעות לביקור, ${formatMoney(plan.upcoming.monthly_price)} לחודש.`}
+            </Note>
+          </div>
         )}
       </Section>
 

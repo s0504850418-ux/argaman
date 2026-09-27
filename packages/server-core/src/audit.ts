@@ -65,6 +65,16 @@ export const AUDIT_ACTIONS = {
   OFFLINE_WORK_RESOLVED: 'offline_work.resolved',
   CUSTOMER_USER_INVITED: 'customer_user.invited',
   PASSWORD_RESET_SENT: 'identity.password_reset_sent',
+  /** A new set of one-time recovery codes for the second factor; the old set is void (Doc 2 §19.2). */
+  MFA_RECOVERY_CODES_GENERATED: 'mfa.recovery_codes_generated',
+  /** A recovery code accepted: used up, and the account's factors removed. */
+  MFA_RECOVERY_CODE_USED: 'mfa.recovery_code_used',
+  /** A recovery code refused. Written even though the request fails. */
+  MFA_RECOVERY_CODE_REJECTED: 'mfa.recovery_code_rejected',
+  /** A person removing their own second factor. */
+  MFA_FACTOR_REMOVED: 'mfa.factor_removed',
+  /** Management resetting somebody's second factor, for a person locked out. */
+  MFA_RESET: 'mfa.reset',
   SOS_ASSIGNED: 'sos.assigned',
   SOS_DEPARTED: 'sos.departed',
   SOS_BILLING_DECIDED: 'sos.billing_decided',
@@ -90,6 +100,18 @@ export const AUDIT_ACTIONS = {
   TENANT_BOUNDARY_OVERRIDE_USED: 'tenant_boundary.override_used',
   /** Turning the flag on or off, as distinct from using it. */
   TENANT_BOUNDARY_OVERRIDE_CHANGED: 'tenant_boundary.override_changed',
+  /*
+   * Added 2026-09-27 (release gates, item 9): management acts that changed
+   * something, or tried to, and left no trace. The expense-category list is
+   * owner-managed (DECISIONS.md §16) and its payroll flag decides what the
+   * office may see (§41); the demonstration switch decides what a person is
+   * shown (§42); and a request to turn the removed super-admin switch back on
+   * is refused (§35) but is exactly the attempt Doc 2 §19.18 wants recorded.
+   */
+  EXPENSE_CATEGORY_CREATED: 'expense_category.created',
+  EXPENSE_CATEGORY_UPDATED: 'expense_category.updated',
+  DEMO_DATA_PREFERENCE_CHANGED: 'preferences.demo_data_changed',
+  TENANT_BOUNDARY_OVERRIDE_REFUSED: 'tenant_boundary.override_refused',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

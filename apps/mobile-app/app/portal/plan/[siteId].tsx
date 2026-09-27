@@ -26,6 +26,9 @@ import {
   ACCOUNT_OWNER_ONLY,
   hoursToMinutes,
   isAccountOwner,
+  upcomingVersionLine,
+  versionPeriodLabel,
+  versionStatusLabel,
   weekdayName,
 } from '@argaman/client-core';
 
@@ -74,14 +77,20 @@ export default function PlanDetailScreen() {
     );
   }
 
-  const { current, history, patterns } = state.data;
-  const earlier = history.filter((version) => version.id !== current?.id);
+  const { current, upcoming, history, patterns } = state.data;
+  // Versions that have ended, by the server's status — never "every row but
+  // the open-ended one", which listed next month's plan as a previous one.
+  const earlier = history.filter((version) => version.status === 'ended');
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <SectionTitle>המסלול הנוכחי</SectionTitle>
       {current === null ? (
-        <Note>לא הוגדר מסלול לסניף זה. פנו למשרד.</Note>
+        <Note>
+          {upcoming === null
+            ? 'לא הוגדר מסלול לסניף זה. פנו למשרד.'
+            : 'אין לסניף מסלול בתוקף היום.'}
+        </Note>
       ) : (
         <Card>
           <Badge label={labelFor(PLAN_TYPE_LABELS, current.plan_type)} />
@@ -92,10 +101,16 @@ export default function PlanDetailScreen() {
             <Row label="מינימום מובטח" value={String(current.min_visits_guaranteed)} />
           )}
           <Row label="בתוקף מ־" value={formatIsoDate(current.valid_from)} />
+          <Row label="מצב" value={versionStatusLabel(current)} />
           {current.discount_notes === null || current.discount_notes === '' ? null : (
             <Text style={styles.body}>{current.discount_notes}</Text>
           )}
         </Card>
+      )}
+      {upcoming === null ? null : (
+        <Note>
+          {`${upcomingVersionLine(upcoming, 'plan')}: ${String(upcoming.visits_per_month)} ביקורים בחודש, משך ביקור ${visitLength(upcoming.hours_per_visit)}, ${formatMoney(upcoming.monthly_price)} לחודש.`}
+        </Note>
       )}
 
       <SectionTitle>מועדי הביקורים הקבועים</SectionTitle>
@@ -116,12 +131,8 @@ export default function PlanDetailScreen() {
           <SectionTitle>מסלולים קודמים</SectionTitle>
           {earlier.map((version) => (
             <Card key={version.id}>
-              <Row
-                label="תקופה"
-                value={`${formatIsoDate(version.valid_from)} – ${
-                  version.valid_to === null ? 'היום' : formatIsoDate(version.valid_to)
-                }`}
-              />
+              <Row label="תקופה" value={versionPeriodLabel(version)} />
+              <Row label="מצב" value={versionStatusLabel(version)} />
               <Row label="ביקורים בחודש" value={String(version.visits_per_month)} />
               <Row label="מחיר חודשי" value={formatMoney(version.monthly_price)} />
               {version.change_reason === null || version.change_reason === '' ? null : (

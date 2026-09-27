@@ -20,6 +20,7 @@ import { identityRoutes } from './identity.ts';
 import { leadImportRoutes } from './lead-imports.ts';
 import { leadRoutes } from './leads.ts';
 import { meRoutes } from './me.ts';
+import { mfaRoutes } from './mfa.ts';
 import { notificationRoutes } from './notifications.ts';
 import { offlineReconciliationRoutes } from './offline-reconciliation.ts';
 import { overageRoutes } from './overages.ts';
@@ -55,6 +56,7 @@ export * from './identity.ts';
 export * from './lead-imports.ts';
 export * from './leads.ts';
 export * from './me.ts';
+export * from './mfa.ts';
 export * from './notifications.ts';
 export * from './offline-reconciliation.ts';
 export * from './overages.ts';
@@ -74,6 +76,7 @@ export * from './visits.ts';
 /** Every route the /api/v1 surface exposes. */
 export const allRoutes = [
   ...meRoutes,
+  ...mfaRoutes,
   ...siteRoutes,
   ...customerRoutes,
   ...planRoutes,

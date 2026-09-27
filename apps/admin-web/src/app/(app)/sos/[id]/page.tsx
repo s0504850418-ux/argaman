@@ -37,6 +37,7 @@ import {
   TextAreaField,
 } from '@/components/ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
+import { SosTestCallNotice } from '@/components/sos-test-call-notice';
 import { SurchargesSection } from '@/components/surcharges-section';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -269,6 +270,8 @@ export default async function SosDetailPage({
 
         <FormError code={error} />
         <FormSuccess message={done === '1' ? 'הפעולה בוצעה.' : undefined} />
+
+        <SosTestCallNotice testMode={call.test_mode} />
 
         {manual !== null && !isSosClosed(call.status) && (
           <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">

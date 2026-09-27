@@ -12,7 +12,13 @@ import {
   SectionTitle,
   formatInstant,
 } from '@argaman/mobile-core';
-import { decideSignOut, discardConfirmation, unsentSignOutWarning } from '@argaman/offline-core';
+import {
+  decideSignOut,
+  discardConfirmation,
+  dropChange,
+  keepChange,
+  unsentSignOutWarning,
+} from '@argaman/offline-core';
 import type { ConflictRecord, QueuedOperation } from '@argaman/offline-core';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
@@ -49,7 +55,9 @@ export default function SyncStatusScreen() {
 
   const loadConflicts = useCallback(async () => {
     if (store === null) return;
-    setConflicts(await store.listConflicts());
+    // Only the ones still waiting for a decision; a decided conflict stays in
+    // the log (§5) but no longer asks for attention.
+    setConflicts((await store.listConflicts()).filter((conflict) => !conflict.acknowledged));
   }, [store]);
 
   useEffect(() => {
@@ -91,8 +99,10 @@ export default function SyncStatusScreen() {
    *
    * A conflicted or rejected change is put back as pending, which is the only
    * honest "try again": the technician has read what went wrong and decided
-   * their change still stands. The server judges it afresh — against the
-   * version it holds now — and refuses again if it should.
+   * their change still stands. A conflicted one goes back against the version
+   * they were shown (`keepChange`, `@argaman/offline-core`) — sent against its
+   * old base it was the same conflict for ever — and the server judges it
+   * afresh, refusing again if it should.
    */
   const retryOne = (id: string) => {
     if (busy || store === null) return;
@@ -100,12 +110,7 @@ export default function SyncStatusScreen() {
 
     void (async () => {
       try {
-        await store.updateChange(id, {
-          status: 'pending',
-          attempts: 0,
-          nextAttemptAt: null,
-          lastError: null,
-        });
+        await keepChange(store, id);
         await refresh();
         await syncNow();
         await loadConflicts();
@@ -120,8 +125,11 @@ export default function SyncStatusScreen() {
     setBusy(true);
     void (async () => {
       try {
-        await store.removeChange(id);
+        // Settles the conflict it caused, too: a dropped change is not unsent
+        // work, and is not handed to the office.
+        await dropChange(store, id);
         await refresh();
+        await loadConflicts();
       } finally {
         setBusy(false);
       }

@@ -43,7 +43,7 @@ export async function parseWorkbook(
 ): Promise<string[][]> {
   if (looksLikeZip(bytes)) {
     const sheet = await parseXlsx(bytes);
-    return sheet.rows;
+    return refuseNul(sheet.rows, 'בקובץ יש תו שאינו טקסט (NUL). יש לשמור אותו מחדש ב-Excel.');
   }
 
   if (declaredMimeType === XLSX_MIME) {
@@ -56,5 +56,26 @@ export async function parseWorkbook(
     );
   }
 
+  /*
+   * A text file has no NUL byte; a picture, a PDF or a UTF-16 export almost
+   * always has one (release gates, item 22). Without this a binary file
+   * renamed .csv was "read" as a sheet with the wrong columns, and a NUL that
+   * reached an error message or a row failed in PostgreSQL — which stores no
+   * NUL in text or jsonb — as a server error instead of a file error.
+   */
+  if (bytes.includes(0)) {
+    throw new UnsupportedWorkbookError(
+      'הקובץ אינו קובץ CSV תקין. יש לשמור אותו כ-CSV בקידוד UTF-8 או כ-xlsx.',
+    );
+  }
+
   return parseCsv(new TextDecoder('utf-8').decode(bytes));
+}
+
+/** The same refusal for a workbook whose cells decode to a NUL (`&#0;`). */
+function refuseNul(rows: string[][], message: string): string[][] {
+  if (rows.some((row) => row.some((cell) => cell.includes('\u0000')))) {
+    throw new UnsupportedWorkbookError(message);
+  }
+  return rows;
 }

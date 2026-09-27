@@ -9,6 +9,7 @@ import type {
 
 import type { SqlExecutor } from './database.ts';
 import { ApiError } from './errors.ts';
+import { inEffectOnSql } from './versions-sql.ts';
 
 /**
  * Reads the handlers need before they can decide anything.
@@ -204,7 +205,7 @@ export async function isAttachedToTicket(
   return isAssignedToVisit(sql, ticket.visit_id, context.actor.employeeId);
 }
 
-/** The plan version in force for a site on a given date. */
+/** The plan version in force for a site on a given business date — the one rule (`versions-sql.ts`). */
 export async function loadActiveSitePlan(
   sql: SqlExecutor,
   siteId: string,
@@ -212,8 +213,8 @@ export async function loadActiveSitePlan(
 ): Promise<{ id: string; monthly_price: string; visits_per_month: number } | null> {
   const rows = await sql.query<{ id: string; monthly_price: string; visits_per_month: number }>(
     `select id, monthly_price, visits_per_month
-       from public.site_plans
-      where site_id = $1 and valid_from <= $2 and (valid_to is null or valid_to > $2)`,
+       from public.site_plans p
+      where p.site_id = $1 and ${inEffectOnSql('p', '$2::date')}`,
     [siteId, onDate],
   );
   return rows[0] ?? null;

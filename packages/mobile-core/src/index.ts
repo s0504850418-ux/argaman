@@ -6,6 +6,7 @@ export * from './chunked-storage.ts';
 export * from './errors.ts';
 export * from './format.ts';
 export * from './ids.ts';
+export * from './mfa.ts';
 export * from './offline-database.ts';
 export * from './paging.ts';
 export * from './push.ts';

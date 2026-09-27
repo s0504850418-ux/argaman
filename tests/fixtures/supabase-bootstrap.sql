@@ -126,6 +126,69 @@ create table if not exists auth.identities (
   primary key (provider, provider_id)
 );
 
+-- The sessions Supabase Auth issues tokens for. A signed-in device holds one
+-- row here; signing out, a password change and "every device" delete rows,
+-- and the refresh tokens go with them (GoTrue v2.197.0, the version on
+-- Staging: `models.Logout`, `LogoutSession`, `LogoutAllExceptMe`). The API
+-- checks the token's `session_id` claim against this table on every request
+-- (packages/server-core/src/session.ts), so the suite needs it. The column set
+-- is Supabase's own minus the OAuth-server columns nothing here reads, and the
+-- level type is the enum Supabase declares.
+do $$
+begin
+  if not exists (
+    select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace
+     where n.nspname = 'auth' and t.typname = 'aal_level'
+  ) then
+    create type auth.aal_level as enum ('aal1', 'aal2', 'aal3');
+  end if;
+end
+$$;
+
+create table if not exists auth.sessions (
+  id uuid primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  factor_id uuid,
+  aal auth.aal_level,
+  not_after timestamptz,
+  refreshed_at timestamp,
+  user_agent text,
+  ip inet,
+  tag text
+);
+
+create index if not exists sessions_user_id_idx on auth.sessions (user_id);
+
+-- Supabase Auth's second factors (Doc 2 §19.2). The server reads this table to
+-- decide whether a management session at aal1 must answer a factor
+-- (packages/server-core/src/mfa.ts). Modelled with Supabase's own enum types
+-- and values, as seen on Staging on 2026-09-27, and with the non-credential
+-- columns only: the application never selects `secret`, so a fixture that
+-- has none cannot hide a query that would.
+do $$
+begin
+  if to_regtype('auth.factor_type') is null then
+    create type auth.factor_type as enum ('totp', 'webauthn', 'phone', 'recovery_code');
+  end if;
+  if to_regtype('auth.factor_status') is null then
+    create type auth.factor_status as enum ('unverified', 'verified');
+  end if;
+end
+$$;
+
+create table if not exists auth.mfa_factors (
+  id uuid primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  friendly_name text,
+  factor_type auth.factor_type not null,
+  status auth.factor_status not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists mfa_factors_user_id_idx on auth.mfa_factors (user_id);
+
 -- ---------------------------------------------------------------------------
 -- Claim helpers, matching Supabase's definitions.
 --
@@ -181,3 +244,27 @@ grant execute on function auth.jwt() to anon, authenticated, service_role;
 grant execute on function auth.uid() to anon, authenticated, service_role;
 grant execute on function auth.role() to anon, authenticated, service_role;
 grant execute on function auth.email() to anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- The platform's default privileges on new tables
+--
+-- A hosted Supabase project hands both client roles four privileges on every
+-- table the migration role creates in `public`. Read on Staging, 2026-09-27:
+--   pg_default_acl (postgres, public, tables) =
+--     {anon=Dxtm/postgres, authenticated=Dxtm/postgres, service_role=arwdDxtm/postgres}
+-- i.e. TRUNCATE, REFERENCES, TRIGGER and (PostgreSQL 17) MAINTAIN. Without
+-- this a fresh test database starts with none of them, and a migration that
+-- forgets to take them back passes here and ships them. Granted by the
+-- connecting role for itself, which is the role that then runs the
+-- migrations, exactly as on the platform.
+-- ---------------------------------------------------------------------------
+alter default privileges in schema public
+  grant truncate, references, trigger on tables to anon, authenticated;
+
+do $$
+begin
+  if current_setting('server_version_num')::integer >= 170000 then
+    execute 'alter default privileges in schema public grant maintain on tables to anon, authenticated';
+  end if;
+end
+$$;

@@ -1,0 +1,125 @@
+name: Restore drill
+
+# docs/OPERATIONS.md section 2.5: an untested backup is a hope. This restores
+# Staging's data into an isolated database inside the runner, verifies it
+# against the same snapshot it was dumped from, runs the down/up check of the
+# newest reversible migrations on the copy, measures every stage, and files
+# the result in staging_e2e.reports as kind `restore-drill`, keyed by the
+# commit (scripts/restore-drill/restore-drill.mjs).
+#
+# It never writes to Staging except that one report row: the source
+# transaction is read-only, pg_dump only reads, and the copy lives in a
+# Supabase started inside the runner, the way ci.yml's database job starts
+# one. The copy is discarded with the runner.
+#
+# Not here, and never automatic: restoring anything INTO Staging or
+# Production. That overwrites the project and is the owner's decision
+# (docs/OPERATIONS.md section 2.6).
+
+on:
+  workflow_dispatch:
+  # Weekly, Monday 03:17 UTC (06:17 in Israel in summer), when nobody deploys.
+  # GitHub runs schedules from the default branch's copy of this file; the
+  # checkout below still takes `staging`, whose code matches Staging's schema.
+  schedule:
+    - cron: '17 3 * * 1'
+  # Once when the drill itself changes, so a change is proven on the next push.
+  push:
+    branches: [staging]
+    paths:
+      - '.github/workflows/restore-drill.yml'
+      - 'scripts/restore-drill/**'
+      - 'scripts/db-rollback/**'
+
+concurrency:
+  # Its own group. Sharing deploy-staging's would let a queued drill cancel a
+  # queued deploy (a concurrency group keeps one pending run). The snapshot
+  # makes the drill consistent even while a deploy migrates.
+  group: restore-drill
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '9.15.4'
+  POSTGRES_CLIENT_MAJOR: '17'
+
+jobs:
+  drill:
+    name: Restore Staging into an isolated database
+    runs-on: ubuntu-latest
+    # The Staging database password lives with the staging environment's
+    # secrets, as in deploy-staging.yml.
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'staging' || github.sha }}
+
+      - name: Name the release the report is filed under
+        run: echo "DRILL_RELEASE=$(git rev-parse HEAD)" >> "${GITHUB_ENV}"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # pg_dump must be at least the server's major version (Staging runs
+      # PostgreSQL 17); the runner image ships an older client. PGDG's own
+      # repository-setup script, then the client only.
+      - name: Install the PostgreSQL client
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq "postgresql-client-${POSTGRES_CLIENT_MAJOR}"
+          echo "PG_BIN=/usr/lib/postgresql/${POSTGRES_CLIENT_MAJOR}/bin" >> "${GITHUB_ENV}"
+          "/usr/lib/postgresql/${POSTGRES_CLIENT_MAJOR}/bin/pg_dump" --version
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # The isolated database server: Supabase's own Postgres image with its
+      # roles and extensions, exactly as ci.yml's database job starts it. The
+      # drill restores into a brand-new database on it, not into `postgres`.
+      - name: Start local Supabase
+        run: supabase start --exclude studio,realtime,storage-api,imgproxy,mailpit,edge-runtime
+
+      - name: Dump, restore, verify, down/up check, file the report
+        env:
+          SUPABASE_STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+          SUPABASE_STAGING_DB_PASSWORD: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}
+          SUPABASE_STAGING_POOLER_HOST: ${{ vars.SUPABASE_STAGING_POOLER_HOST || 'aws-0-eu-central-1.pooler.supabase.com' }}
+          DRILL_TARGET_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          DRILL_LABEL: Staging (argaman-staging, through the pooler)
+          DRILL_FILE_REPORT: '1'
+          DRILL_REPORT_FILE: test-reports/restore-drill.md
+        run: node scripts/restore-drill/restore-drill.mjs
+
+      - name: Put the report on the run's summary
+        if: always()
+        run: |
+          if [ -f test-reports/restore-drill.md ]; then
+            cat test-reports/restore-drill.md >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      # Numbers and catalog lines only; no row of data is in either file.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restore-drill-report
+          path: test-reports/restore-drill.*
+          retention-days: 30
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup

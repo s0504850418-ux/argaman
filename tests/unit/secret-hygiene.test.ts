@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -206,4 +207,183 @@ describe('the service role key', () => {
 
     expect(offenders).toEqual([]);
   });
+});
+
+/**
+ * The scan of every tracked file and of history, `scripts/scan-secrets.mjs`.
+ *
+ * The cases above hold the files secrets are *supposed* to live in. These
+ * hold everything else: a key pasted into a test, a connection string with a
+ * password in a doc, a token in a workflow. CI runs the same script over the
+ * whole history (`ci.yml`, job `secrets`); this file runs the detectors and
+ * the tracked-tree scan, which need no history and so run everywhere.
+ *
+ * The samples are assembled at run time, piece by piece, so this file holds
+ * none of them literally — otherwise the tree scan would find its own test
+ * data, and an allow-list entry for this file would excuse a real key pasted
+ * into it later.
+ */
+describe('the secret scan', () => {
+  const SCANNER = join(ROOT, 'scripts', 'scan-secrets.mjs');
+
+  interface Finding {
+    line: number;
+    type: string;
+    severity: 'secret' | 'public' | 'allowed';
+  }
+
+  function scan(text: string): { findings: Finding[]; output: string; status: number | null } {
+    const result = spawnSync(process.execPath, [SCANNER, '--stdin'], {
+      input: text,
+      encoding: 'utf8',
+    });
+    const findings = result.stdout
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => JSON.parse(line) as Finding);
+    return { findings, output: result.stdout + result.stderr, status: result.status };
+  }
+
+  const base64Url = (value: unknown): string =>
+    Buffer.from(JSON.stringify(value)).toString('base64url');
+  const jwt = (claims: Record<string, unknown>): string =>
+    [base64Url({ alg: 'HS256', typ: 'JWT' }), base64Url(claims), 'q'.repeat(43)].join('.');
+  const repeat = (unit: string, times: number): string => unit.repeat(times);
+
+  const SAMPLES: [string, string, string, 'secret' | 'public'][] = [
+    [
+      'a service_role JWT',
+      jwt({ iss: 'supabase', ref: 'abcdefghijklmnop', role: 'service_role' }),
+      'jwt (service_role key)',
+      'secret',
+    ],
+    [
+      'the anon JWT',
+      jwt({ iss: 'supabase', ref: 'abcdefghijklmnop', role: 'anon' }),
+      'jwt (anon key)',
+      'public',
+    ],
+    [
+      'a Supabase secret key',
+      `sb_${'secret'}_${repeat('Ab1', 12)}`,
+      'supabase secret key (sb_secret_)',
+      'secret',
+    ],
+    [
+      'a Supabase publishable key',
+      `sb_${'publishable'}_${repeat('Ab1', 12)}`,
+      'supabase publishable key (sb_publishable_)',
+      'public',
+    ],
+    ['a live Stripe key', `sk_${'live'}_${repeat('Ab1', 10)}`, 'stripe live key', 'secret'],
+    ['a test Stripe key', `sk_${'test'}_${repeat('Ab1', 10)}`, 'stripe test key', 'secret'],
+    ['a private key', `-----BEGIN RSA ${'PRIVATE'} KEY-----`, 'private key block', 'secret'],
+    ['an AWS access key id', `AKIA${repeat('Q7', 8)}`, 'aws access key id', 'secret'],
+    [
+      'a database password in a pooler URL',
+      `postgresql://postgres.abcdefghijklmnop:${repeat('Zq9', 6)}@aws-0-eu-central-1.pooler.supabase.com:6543/postgres`,
+      'password in a connection url',
+      'secret',
+    ],
+    ['an EAS token', `EXPO_${'TOKEN'}=${repeat('Ab1', 14)}`, 'expo / eas token', 'secret'],
+    ['a GitHub token', `gh${'p'}_${repeat('Ab1', 12)}`, 'github token', 'secret'],
+    [
+      'a raw service role key in an assignment',
+      `SUPABASE_SERVICE_ROLE_KEY=${repeat('Ab1', 12)}`,
+      'service_role key assigned a value',
+      'secret',
+    ],
+  ];
+
+  it.each(SAMPLES)('finds %s, and never prints it', (_label, sample, type, severity) => {
+    const { findings, output, status } = scan(`const value = '${sample}';\n`);
+
+    expect(findings).toContainEqual({ line: 1, type, severity });
+    // The report is a location and a type. A scanner whose output is itself
+    // the leak would be worse than none.
+    expect(output).not.toContain(sample);
+    expect(status).toBe(severity === 'secret' ? 1 : 0);
+  });
+
+  it('leaves placeholders and local defaults alone', () => {
+    const { findings, status } = scan(
+      [
+        'SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres',
+        'DATABASE_URL: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}',
+        'postgres://user:${DB_PASSWORD}@db.internal/argaman',
+        'https://user:hunter2@x.example.com',
+        'SUPABASE_SERVICE_ROLE_KEY=',
+        '// the service_role key never leaves the Edge Functions runtime',
+      ].join('\n'),
+    );
+
+    expect(findings).toEqual([]);
+    expect(status).toBe(0);
+  });
+
+  it('finds no secret in any tracked file', () => {
+    // The same scan CI runs, over the tree as it is now. Public keys and the
+    // reviewed allow-list entries are listed; only a secret fails it.
+    const result = spawnSync(process.execPath, [SCANNER, '--tracked'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+
+    const secrets = result.stdout.split('\n').filter((line) => line.startsWith('SECRET'));
+    expect(secrets).toEqual([]);
+    expect(result.stdout).toMatch(/findings: 0 secret/);
+    expect(result.status).toBe(0);
+  });
+});
+
+describe('the workflows', () => {
+  const WORKFLOWS = ['ci.yml', 'deploy-staging.yml', 'deploy-production.yml'];
+
+  /** The workflow without its comments, which quote commands on purpose. */
+  const code = (file: string): string[] =>
+    read(`.github/workflows/${file}`)
+      .split('\n')
+      .map((line) => line.replace(/\r$/, ''))
+      .filter((line) => !line.trimStart().startsWith('#'));
+
+  it.each(WORKFLOWS)('%s reads a secret only as one step variable', (file) => {
+    // Any use of the secrets context — not a file that happens to be named
+    // scan-secrets.mjs.
+    for (const line of code(file).filter((it) => /(^|[^\w-])secrets\.[A-Za-z_]/.test(it))) {
+      // No fallback, no string-building, no secret inside a `run:` script:
+      // a secret reaches a step as one environment variable, which GitHub
+      // masks in the log, and the script reads the variable.
+      expect(line).toMatch(/^\s+[A-Z0-9_]+: \$\{\{ secrets\.[A-Z0-9_]+ \}\}$/);
+    }
+  });
+
+  it.each(WORKFLOWS)('%s never prints a secret', (file) => {
+    const lines = code(file);
+    const bound = lines
+      .map((line) => /^\s+([A-Z0-9_]+): \$\{\{ secrets\./.exec(line)?.[1])
+      .filter((name): name is string => name !== undefined);
+
+    // Shell tracing prints every expanded command, values included.
+    expect(lines.join('\n')).not.toMatch(/set -[a-z]*x|set -o xtrace|\bprintenv\b/);
+
+    // An echo may name a secret's variable in prose, never expand it — the
+    // one exception being the mask instruction itself.
+    for (const line of lines.filter((it) => /\becho\b/.test(it) && !it.includes('::add-mask::'))) {
+      for (const name of bound) {
+        expect(line, `${file}: ${line.trim()}`).not.toMatch(new RegExp(`\\$\\{?${name}\\b`));
+      }
+    }
+  });
+
+  it.each(['deploy-staging.yml', 'deploy-production.yml'])(
+    '%s refuses to give the web app anything but a public key',
+    (file) => {
+      // The anon key reaches every browser. The deploy checks that what it is
+      // about to ship is a publishable key or a JWT whose role is anon — never
+      // a secret key or the service_role JWT — without printing either.
+      const text = code(file).join('\n');
+      expect(text).toContain('sb_publishable_');
+      expect(text).toContain('claims.role === "anon"');
+    },
+  );
 });

@@ -15,6 +15,9 @@ import type {
 import { customerTenantContext, employeeTenantContext } from './authorization.ts';
 import type { SqlExecutor } from './database.ts';
 import { ApiError } from './errors.ts';
+import { enforceMfa } from './mfa.ts';
+import type { MfaGate } from './mfa.ts';
+import { assertSessionAlive } from './session.ts';
 
 /**
  * Turning a verified identity into an actor and a tenant scope.
@@ -152,9 +155,24 @@ export async function resolveTenantContext(sql: SqlExecutor, actor: Actor): Prom
 
 export async function buildRequestContext(
   sql: SqlExecutor,
-  input: { authUserId: string; requestId: string; idempotencyKey: string | null; now?: Date },
+  input: {
+    authUserId: string;
+    /** The token's session (`session.ts`); a session that has ended is refused first. */
+    sessionId?: string | null;
+    requestId: string;
+    idempotencyKey: string | null;
+    now?: Date;
+    /** The second-factor gate (mfa.ts). Absent is `aal1` with nothing required. */
+    mfa?: MfaGate;
+  },
 ): Promise<RequestContext> {
+  await assertSessionAlive(sql, {
+    authUserId: input.authUserId,
+    sessionId: input.sessionId ?? null,
+  });
   const { actor, showDemoData } = await resolveActorWithPreferences(sql, input.authUserId);
+  // Before the tenant is resolved: a refused request costs no more than it must.
+  const mfa = await enforceMfa(sql, actor, input.mfa);
   const tenant = await resolveTenantContext(sql, actor);
 
   return {
@@ -167,5 +185,7 @@ export async function buildRequestContext(
     now: input.now ?? new Date(),
     idempotencyKey: input.idempotencyKey,
     showDemoData,
+    assurance: input.mfa?.assurance ?? 'aal1',
+    mfa,
   };
 }

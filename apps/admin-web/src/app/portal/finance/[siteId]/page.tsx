@@ -2,9 +2,9 @@ import { listSiteCharges } from '@argaman/api-client';
 import type { ChargeSummary, SiteCharges } from '@argaman/api-client';
 import {
   ACCOUNT_OWNER_ONLY,
+  balanceDisplay,
   chargePeriod,
   isAccountOwner,
-  isInCredit,
   unpaidCount,
 } from '@argaman/client-core';
 import { CHARGE_STATUSES } from '@argaman/shared-types';
@@ -109,8 +109,8 @@ export default async function PortalSiteChargesPage({
 
       <CardGrid>
         <Stat
-          label={isInCredit(charges.outstanding_balance) ? 'יתרת זכות' : 'יתרה לתשלום'}
-          value={formatMoney(charges.outstanding_balance)}
+          label={balanceDisplay(charges.outstanding_balance).label}
+          value={formatMoney(balanceDisplay(charges.outstanding_balance).amount)}
           hint="כולל מע״מ, בקיזוז זיכויים"
         />
         <Stat label="חיובים פתוחים בעמוד" value={String(unpaidCount(charges.items))} />

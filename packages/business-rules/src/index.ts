@@ -15,3 +15,4 @@ export * from './sos-pricing.ts';
 export * from './state-machines.ts';
 export * from './time.ts';
 export * from './transitions.ts';
+export * from './versions.ts';

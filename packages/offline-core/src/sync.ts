@@ -14,6 +14,7 @@ import {
 import { OFFLINE_ROLLING_WINDOW_DAYS } from '@argaman/shared-types';
 
 import { isDue, nextAttemptAt } from './backoff.ts';
+import { fieldMergeBase } from './merge.ts';
 import type { LocalStore } from './store.ts';
 import type {
   PhotoReport,
@@ -207,16 +208,22 @@ export class SyncEngine {
       await this.store.updateChange(item.id, { status: 'syncing' });
 
       try {
-        const outcome = await this.send(item);
-        await this.store.removeChange(item.id);
-        if (outcome.replayed) report.alreadyApplied += 1;
-        else report.applied += 1;
+        const outcome = await this.sendMergingFields(item);
 
         // §4.4. Later changes for this entity were made on top of this one, so
         // their base moves to the version this call produced. Without it every
         // second change in a sequence would conflict with the device's own
         // first.
+        //
+        // Before this change leaves the queue, not after: an app killed between
+        // the two writes then relaunches with this change still queued, which
+        // replays harmlessly under its idempotency key. The other order left the
+        // next change on the old base with nothing to move it, and it came back
+        // as a conflict with the technician's own work (§7, app closed mid-sync).
         await this.rebase(items, item, outcome.version);
+        await this.store.removeChange(item.id);
+        if (outcome.replayed) report.alreadyApplied += 1;
+        else report.applied += 1;
       } catch (thrown: unknown) {
         const stop = await this.handleFailure(item, thrown, now, report);
         blocked.add(key);
@@ -290,6 +297,41 @@ export class SyncEngine {
       options,
     );
     return { version: response.data.version, replayed: response.meta.replayed === true };
+  }
+
+  /**
+   * §5's default: field-level merge where safe (`merge.ts`).
+   *
+   * A version conflict the merge rule says is safe — a checklist entry whose
+   * items nobody else touched — is sent once more against the version the
+   * server just reported, and the server merges it item by item. The new base
+   * is stored first, so a retry of that second send carries the same body
+   * under the same key. Anything else, including a second conflict, goes on to
+   * `handleFailure` and is surfaced. Logged either way (§5: "all conflicts are
+   * logged, not just resolved silently").
+   */
+  private async sendMergingFields(
+    item: QueuedChange,
+  ): Promise<{ version: number; replayed: boolean }> {
+    try {
+      return await this.send(item);
+    } catch (thrown: unknown) {
+      if (!(thrown instanceof ApiClientError) || thrown.code !== 'VERSION_CONFLICT') throw thrown;
+      const mergeBase = fieldMergeBase(item, thrown.current);
+      if (mergeBase === null) throw thrown;
+
+      this.options.log?.({
+        event: 'sync.merged',
+        client_change_id: item.clientChangeId,
+        entity: item.entity,
+        entity_id: item.entityId,
+        local_base_version: item.localBaseVersion,
+        server_version: mergeBase,
+      });
+      item.localBaseVersion = mergeBase;
+      await this.store.updateChange(item.id, { localBaseVersion: mergeBase });
+      return await this.send(item);
+    }
   }
 
   private async rebase(
@@ -455,40 +497,41 @@ export class SyncEngine {
       try {
         await this.store.updatePhoto(photo.id, { status: 'syncing' });
 
-        // Reuses the attachment record from a previous attempt rather than
-        // creating a second one for the same photo.
-        let attachmentId = photo.attachmentId;
-        let created: {
-          upload_url: string | null;
-          upload_token: string | null;
-          upload_path: string;
-        } | null = null;
-
-        if (attachmentId === null) {
-          const attachment = await createTicketAttachment(
-            this.options.api,
-            photo.ticketId,
-            {
-              file_name: `${photo.tag}.jpg`,
-              declared_mime_type: photo.mimeType,
-              file_size_bytes: photo.sizeBytes,
-              tag: photo.tag,
-              client_change_id: photo.clientChangeId,
-            },
-            { idempotencyKey: photo.clientChangeId },
-          );
-          attachmentId = attachment.id;
-          created = attachment;
+        /*
+         * The record is asked for on every attempt, not only the first.
+         *
+         * It is idempotent on the photo's client_change_id: a retry is answered
+         * with the first response — the same record, the same signed upload
+         * URL — and never creates a second record. Asking again is what
+         * brings the upload URL back. Skipping the request when a previous
+         * attempt had the id also skipped the bytes, and the confirmation
+         * that followed marked a photo uploaded whose bytes never left the
+         * phone; the queue entry was then removed, and the photo was lost.
+         */
+        const attachment = await createTicketAttachment(
+          this.options.api,
+          photo.ticketId,
+          {
+            file_name: `${photo.tag}.jpg`,
+            declared_mime_type: photo.mimeType,
+            file_size_bytes: photo.sizeBytes,
+            tag: photo.tag,
+            client_change_id: photo.clientChangeId,
+          },
+          { idempotencyKey: photo.clientChangeId },
+        );
+        const attachmentId = attachment.id;
+        if (photo.attachmentId === null) {
           await this.store.updatePhoto(photo.id, { attachmentId });
         }
 
-        if (created?.upload_url != null && created.upload_token != null) {
+        if (attachment.upload_url !== null && attachment.upload_token !== null) {
           await upload({
             localUri: photo.localUri,
             mimeType: photo.mimeType,
-            uploadUrl: created.upload_url,
-            uploadToken: created.upload_token,
-            uploadPath: created.upload_path,
+            uploadUrl: attachment.upload_url,
+            uploadToken: attachment.upload_token,
+            uploadPath: attachment.upload_path,
           });
         }
 
@@ -515,6 +558,55 @@ export class SyncEngine {
     }
 
     return report;
+  }
+
+  /**
+   * Registers the record of every queued photo that has none yet — the small
+   * request, not the bytes — so it is on the server before the change queue
+   * is sent.
+   *
+   * STATE_MACHINES.md §1 lets a ticket reach `done` only with an "after"
+   * photo, and the server counts the attachment record, not the upload. A
+   * technician who photographed and closed a job with no signal queued both;
+   * sent in queue order, the `done` reached the server before the record and
+   * was refused, a permanent failed item for work that was done correctly.
+   * §6 keeps the bytes off the status path; the record is small and is not.
+   *
+   * The same request, with the same idempotency key, as `uploadPhotos` sends,
+   * so that pass is answered with this record rather than making a second.
+   * Anything that fails here is left to `uploadPhotos`, which owns the retry,
+   * the backoff and the message. `unreachable` says a request never got an
+   * answer, so a `done` behind it should wait for the next pass rather than be
+   * sent to be refused.
+   */
+  async registerPhotos(): Promise<{ registered: number; unreachable: boolean }> {
+    let registered = 0;
+
+    for (const photo of await this.store.listPhotos()) {
+      if (photo.attachmentId !== null || photo.status === 'failed') continue;
+      try {
+        const attachment = await createTicketAttachment(
+          this.options.api,
+          photo.ticketId,
+          {
+            file_name: `${photo.tag}.jpg`,
+            declared_mime_type: photo.mimeType,
+            file_size_bytes: photo.sizeBytes,
+            tag: photo.tag,
+            client_change_id: photo.clientChangeId,
+          },
+          { idempotencyKey: photo.clientChangeId },
+        );
+        await this.store.updatePhoto(photo.id, { attachmentId: attachment.id });
+        registered += 1;
+      } catch (thrown: unknown) {
+        if (thrown instanceof ApiClientError && thrown.code === 'NETWORK_ERROR') {
+          return { registered, unreachable: true };
+        }
+      }
+    }
+
+    return { registered, unreachable: false };
   }
 
   /** The dates the cache covers: today plus the next two (§2). */

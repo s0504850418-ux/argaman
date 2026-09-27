@@ -84,6 +84,7 @@ function AuthenticatedNavigator() {
     <Stack screenOptions={{ headerTitleAlign: 'center' }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="sign-in" options={{ title: 'כניסה', headerShown: false }} />
+      <Stack.Screen name="mfa" options={{ title: 'אימות דו-שלבי', headerShown: false }} />
       {/* Each surface is its own navigator with its own headers. */}
       <Stack.Screen name="field" options={{ headerShown: false }} />
       <Stack.Screen name="portal" options={{ headerShown: false }} />

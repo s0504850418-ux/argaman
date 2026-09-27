@@ -95,6 +95,21 @@ export function supabaseIdentity(options: SupabaseIdentityOptions): IdentityPort
         throw new Error(`could not change the account state: ${error.message}`);
       }
     },
+
+    deleteMfaFactor: async (input) => {
+      /*
+       * Supabase Auth Admin's own removal of a second factor (Doc 2 §19.2).
+       * The factor's secret is never read: the id and the owner are all this
+       * needs, and all `auth.mfa_factors` is ever read for on this side.
+       */
+      const { error } = await admin.auth.admin.mfa.deleteFactor({
+        id: input.factorId,
+        userId: input.authUserId,
+      });
+      if (error !== null) {
+        throw new Error(`could not remove a second factor: ${error.message}`);
+      }
+    },
   };
 }
 

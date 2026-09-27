@@ -471,6 +471,215 @@ if (customerSite !== null) {
   });
 }
 
+// --- forbidden combinations, the data plane, and forged tokens ---------------
+// Release gates, 2026-09-27, items 4 and 5. Every request here reads, or is
+// refused before anything is written: nothing in this section changes Staging.
+// The same combinations are proven exhaustively against a local database by
+// tests/permissions/api-route-matrix.test.ts, rls-tenant-isolation.test.ts and
+// direct-access-and-escalation.test.ts; this is the deployed system saying the
+// same thing.
+{
+  // Refusals by role, on lists and summaries that are someone else's.
+  await expectStatus(tokens.technician, 'technician', 'GET', '/expenses/totals', 403);
+  await expectStatus(tokens.technician, 'technician', 'GET', '/audit-log', 403);
+  await expectStatus(tokens.technician, 'technician', 'GET', '/quotes', 403);
+  await expectStatus(tokens.office, 'office', 'GET', '/audit-log', 403);
+  await expectStatus(tokens.office, 'office', 'GET', '/lead-imports', 403);
+  await expectStatus(tokens.senior_technician, 'senior_technician', 'GET', '/audit-log', 403);
+  for (const persona of ['customer', 'site_employee']) {
+    for (const path of ['/employees', '/audit-log', '/expenses', '/quotes', '/search?q=ab']) {
+      await expectStatus(tokens[persona], persona, 'GET', path, 403);
+    }
+  }
+
+  // Another customer's site, named by id: refused, in the not-found wording.
+  const foreignSite =
+    staffSites.find(
+      (site) =>
+        !ownerSites.some((own) => own.id === site.id) &&
+        !employeeSites.some((own) => own.id === site.id),
+    )?.id ?? null;
+  record('owner', 'a site of another customer, to name by id', true, foreignSite !== null);
+  if (foreignSite !== null) {
+    for (const persona of ['customer', 'site_employee']) {
+      await expectStatus(tokens[persona], persona, 'GET', `/sites/${foreignSite}`, 403);
+      await expectStatus(tokens[persona], persona, 'GET', `/sites/${foreignSite}/charges`, 403);
+      await expectStatus(tokens[persona], persona, 'GET', `/tickets?site_id=${foreignSite}`, 403);
+    }
+  }
+
+  // The data plane: PostgREST with each identity, the way a browser could ask.
+  async function rest(token, path) {
+    const headers = { apikey: ANON_KEY, Accept: 'application/json' };
+    if (token !== null) headers['Authorization'] = `Bearer ${token}`;
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers });
+    let parsed = null;
+    try {
+      parsed = await response.json();
+    } catch {
+      parsed = null;
+    }
+    return { status: response.status, body: parsed };
+  }
+  // Only their own customer's sites, and for a site employee only their access
+  // list — read against the customer id /me reports, not against a page of
+  // the API's list, so a long list or a closed branch cannot make it lie.
+  for (const [persona, listed] of [
+    ['customer', ownerSites],
+    ['site_employee', employeeSites],
+  ]) {
+    const customerId = (await api(tokens[persona], 'GET', '/me')).body?.data?.customer_id ?? null;
+    const call = await rest(tokens[persona], 'sites?select=id,customer_id');
+    const rowsSeen = Array.isArray(call.body) ? call.body : null;
+    const listedIds = new Set(listed.map((site) => String(site.id)));
+    record(
+      persona,
+      'PostgREST sites: only their own customer’s',
+      true,
+      customerId !== null &&
+        rowsSeen !== null &&
+        rowsSeen.length > 0 &&
+        rowsSeen.every((row) => String(row.customer_id) === String(customerId)),
+      `(status ${String(call.status)}, ${String(rowsSeen?.length ?? 0)} rows)`,
+    );
+    if (persona === 'site_employee') {
+      record(
+        persona,
+        'PostgREST sites: nothing outside the access list the API reports',
+        true,
+        rowsSeen !== null && rowsSeen.every((row) => listedIds.has(String(row.id))),
+      );
+    }
+  }
+  const ownSiteIds = new Set(ownerSites.map((site) => String(site.id)));
+  const restCharges = await rest(tokens.customer, 'charges?select=id,site_id&limit=1000');
+  record(
+    'customer',
+    'PostgREST charges: every row on one of their own sites',
+    true,
+    Array.isArray(restCharges.body) &&
+      restCharges.body.every((row) => ownSiteIds.has(String(row.site_id))),
+    `(${String(Array.isArray(restCharges.body) ? restCharges.body.length : restCharges.status)} rows)`,
+  );
+  for (const table of [
+    'audit_log',
+    'internal_notes',
+    'expenses',
+    'employees',
+    'site_contract_terms',
+  ]) {
+    const call = await rest(tokens.customer, `${table}?select=id&limit=1`);
+    record(
+      'customer',
+      `PostgREST ${table}: nothing`,
+      true,
+      (Array.isArray(call.body) && call.body.length === 0) || [401, 403].includes(call.status),
+      `(status ${String(call.status)})`,
+    );
+  }
+  for (const table of [
+    'sites',
+    'customers',
+    'tickets',
+    'charges',
+    'customer_users',
+    'sos_requests',
+    'audit_log',
+    'expenses',
+    'quota_ledger_entries',
+    'surcharge_applications',
+    'site_contract_terms',
+  ]) {
+    const call = await rest(null, `${table}?select=id&limit=1`);
+    record(
+      'anon',
+      `PostgREST ${table}: nothing`,
+      true,
+      (Array.isArray(call.body) && call.body.length === 0) || [401, 403].includes(call.status),
+      `(status ${String(call.status)})`,
+    );
+  }
+
+  // Forged tokens: a real technician token with its claims rewritten. The
+  // signature no longer matches, so the Edge Function (Supabase Auth) and
+  // PostgREST must both refuse it; `alg: none` carries no signature at all.
+  const real = tokens.technician;
+  if (typeof real === 'string' && real.split('.').length === 3) {
+    const [header, payload, signature] = real.split('.');
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    const now = Math.floor(Date.now() / 1000);
+    const forged = {
+      'role: service_role': `${header}.${encode({ ...claims, role: 'service_role' })}.${signature}`,
+      'app_metadata role owner_admin': `${header}.${encode({
+        ...claims,
+        app_metadata: { ...(claims.app_metadata ?? {}), role: 'owner_admin' },
+        user_metadata: { ...(claims.user_metadata ?? {}), role: 'owner_admin' },
+      })}.${signature}`,
+      'alg: none': `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ ...claims, role: 'service_role' })}.`,
+      expired: `${header}.${encode({ ...claims, iat: now - 7200, exp: now - 3600 })}.${signature}`,
+      'wrong issuer': `${header}.${encode({ ...claims, iss: 'https://attacker.example/auth/v1' })}.${signature}`,
+      'wrong audience': `${header}.${encode({ ...claims, aud: 'service_role' })}.${signature}`,
+    };
+    for (const [label, token] of Object.entries(forged)) {
+      const viaApi = await api(token, 'GET', '/me');
+      record(
+        'forged token',
+        `${label}: API /me`,
+        401,
+        viaApi.status,
+        viaApi.body?.error?.code ?? '',
+      );
+      const viaRest = await rest(token, 'charges?select=id&limit=1');
+      record('forged token', `${label}: PostgREST charges`, 401, viaRest.status);
+    }
+  } else {
+    record('forged token', 'a technician token to rewrite', 'present', 'absent');
+  }
+
+  // The data plane asks what the API asks (20260927495000): a token whose
+  // session has ended reads nothing, and an account with a second factor reads
+  // nothing at aal1. A second sign-in of the site employee is made and signed
+  // out on purpose; the persona's own session above is untouched.
+  try {
+    const spare = await signIn('site_employee');
+    const before = await rest(spare, 'sites?select=id');
+    const logout = await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, {
+      method: 'POST',
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${spare}` },
+    });
+    record('site_employee', 'a spare session signs out', true, logout.ok, String(logout.status));
+    const after = await rest(spare, 'sites?select=id');
+    record(
+      'site_employee',
+      'PostgREST with a signed-out token: nothing (it read before)',
+      'rows before, none after',
+      `${Array.isArray(before.body) && before.body.length > 0 ? 'rows' : 'none'} before, ${
+        (Array.isArray(after.body) && after.body.length === 0) || [401, 403].includes(after.status)
+          ? 'none'
+          : 'rows'
+      } after`,
+      `(status ${String(after.status)})`,
+    );
+    const viaApi = await api(spare, 'GET', '/me');
+    record('site_employee', 'API with a signed-out token', 401, viaApi.status);
+  } catch (error) {
+    record('site_employee', 'a spare session to sign out', 'ok', String(error).slice(0, 80));
+  }
+  if (tokens.owner !== null) {
+    const mfa = (await api(tokens.owner, 'GET', '/me/mfa')).body?.data ?? null;
+    const ownerRows = await rest(tokens.owner, 'sites?select=id&limit=1');
+    const reads = Array.isArray(ownerRows.body) && ownerRows.body.length > 0;
+    record(
+      'owner',
+      'PostgREST at aal1 (password only): reads only if no second factor is enrolled',
+      mfa?.enrolled === true ? 'none' : 'rows',
+      reads ? 'rows' : 'none',
+      `(enrolled ${String(mfa?.enrolled)}, assurance ${String(mfa?.assurance)})`,
+    );
+  }
+}
+
 // --- the photograph: upload, confirm, signed download, close ----------------
 // On a site with a scheduled visit ahead, because a new ticket joins that visit
 // and only then may it move to in_progress; and never on demonstration data,

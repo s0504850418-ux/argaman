@@ -9,6 +9,7 @@ import {
   listPlanTemplates,
 } from '@argaman/api-client';
 import type { PlanTemplate, SitePlan } from '@argaman/api-client';
+import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
 import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 import {
@@ -21,6 +22,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  Note,
   PageHeader,
   RowLink,
   Section,
@@ -203,11 +205,15 @@ export default async function PlanPage({
     ]);
     const offered = templates.filter((template) => template.is_active);
 
+    // The status is the server's, from the one rule (valid_from <= today <
+    // valid_to); a null valid_to only means no end date has been set.
     const historyColumns: readonly Column<SitePlan>[] = [
+      { header: 'מצב', cell: (version) => versionStatusLabel(version) },
       { header: 'בתוקף מ־', cell: (version) => formatDate(version.valid_from) },
       {
         header: 'בתוקף עד',
-        cell: (version) => (version.valid_to === null ? 'בתוקף כעת' : formatDate(version.valid_to)),
+        cell: (version) =>
+          version.valid_to === null ? versionEndLabel(version) : formatDate(version.valid_to),
       },
       { header: 'סוג', cell: (version) => (version.plan_type === 'frozen' ? 'מוקפא' : 'רגיל') },
       {
@@ -230,6 +236,14 @@ export default async function PlanPage({
     ];
 
     const current = plan.current;
+    const upcoming = plan.upcoming;
+    /*
+     * The change form starts from the latest version agreed — the one a new
+     * change follows and is checked against (upgrade-only) — which is the
+     * upcoming one while a change is on notice, and the current one otherwise.
+     * History is newest first.
+     */
+    const latest = plan.history[0] ?? null;
 
     return (
       <>
@@ -254,12 +268,13 @@ export default async function PlanPage({
           {current === null ? (
             <Card>
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                לסניף זה אין מסלול בתוקף.
+                {upcoming === null ? 'לסניף זה אין מסלול בתוקף.' : 'לסניף זה אין מסלול בתוקף היום.'}
               </p>
             </Card>
           ) : (
             <Card>
               <FieldGrid>
+                <Field label="מצב" value={versionStatusLabel(current)} />
                 <Field label="סוג" value={current.plan_type === 'frozen' ? 'מוקפא' : 'רגיל'} />
                 <Field label="ביקורים בחודש" value={String(current.visits_per_month)} />
                 <Field label="שעות לביקור" value={current.hours_per_visit} />
@@ -277,6 +292,13 @@ export default async function PlanPage({
                 <Field label="הערות הנחה" value={orDash(current.discount_notes)} />
               </FieldGrid>
             </Card>
+          )}
+          {upcoming !== null && (
+            <div className="mt-3">
+              <Note>
+                {`${upcomingVersionLine(upcoming, 'plan')}: ${String(upcoming.visits_per_month)} ביקורים בחודש, ${upcoming.hours_per_visit} שעות לביקור, ${formatMoney(upcoming.monthly_price)} לחודש.`}
+              </Note>
+            </div>
           )}
         </Section>
 
@@ -297,7 +319,7 @@ export default async function PlanPage({
                     name="template_id"
                     label="מסלול"
                     required
-                    defaultValue={current?.based_on_template_id ?? offered[0]?.id ?? ''}
+                    defaultValue={latest?.based_on_template_id ?? offered[0]?.id ?? ''}
                     options={offered.map((template) => ({
                       value: template.id,
                       label: `${template.name} · ${String(template.visits_per_month)} ביקורים · ${template.hours_per_visit} שעות · ${formatMoney(template.monthly_price)}`,
@@ -318,7 +340,7 @@ export default async function PlanPage({
                 <SelectField
                   name="plan_type"
                   label="סוג המסלול"
-                  defaultValue={current?.plan_type ?? 'standard'}
+                  defaultValue={latest?.plan_type ?? 'standard'}
                   options={[
                     { value: 'standard', label: 'רגיל' },
                     { value: 'frozen', label: 'מוקפא' },
@@ -329,26 +351,26 @@ export default async function PlanPage({
                   label="ביקורים בחודש"
                   type="number"
                   required
-                  defaultValue={current === null ? '' : String(current.visits_per_month)}
+                  defaultValue={latest === null ? '' : String(latest.visits_per_month)}
                 />
                 <TextField
                   name="hours_per_visit"
                   label="שעות לביקור"
                   required
-                  defaultValue={current?.hours_per_visit ?? ''}
+                  defaultValue={latest?.hours_per_visit ?? ''}
                   hint="מספר עשרוני, למשל 2.00"
                 />
                 <TextField
                   name="monthly_price"
                   label="מחיר חודשי"
                   required
-                  defaultValue={formatAmount(current?.monthly_price)}
+                  defaultValue={formatAmount(latest?.monthly_price)}
                   hint="מספר עשרוני בשקלים, למשל 2,400"
                 />
                 <TextField
                   name="sos_hourly_rate"
                   label="דמי קריאת חירום"
-                  defaultValue={formatAmount(current?.sos_hourly_rate)}
+                  defaultValue={formatAmount(latest?.sos_hourly_rate)}
                   hint={`תעריף קריאת החירום הוא גם דמי הקריאה, הכוללים את שעת העבודה הראשונה, וגם המחיר של כל שעה נוספת — לפי הזמן בפועל. התעריפים במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. תעריף מוסכם בתנאי החוזה של הסניף גובר על תעריף המסלול. אם אין תעריף לא כאן ולא בחוזה, קריאת חירום בסניף הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
                 />
                 <TextField
@@ -356,9 +378,9 @@ export default async function PlanPage({
                   label="מינימום ביקורים מובטח"
                   type="number"
                   defaultValue={
-                    current?.min_visits_guaranteed == null
+                    latest?.min_visits_guaranteed == null
                       ? ''
-                      : String(current.min_visits_guaranteed)
+                      : String(latest.min_visits_guaranteed)
                   }
                 />
                 <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
@@ -369,7 +391,7 @@ export default async function PlanPage({
 
               <FormCard
                 title="הקפאת המסלול"
-                description="השאירו את המחיר ריק — יחושב חצי מהמחיר הנוכחי. אם סוכם מחיר אחר, כתבו אותו."
+                description="השאירו את המחיר ריק — יחושב חצי ממחיר המסלול האחרון שנקבע (העתידי, אם נקבע כזה). אם סוכם מחיר אחר, כתבו אותו."
                 action={freeze}
               >
                 <HiddenField name="site_id" value={siteId} />
@@ -377,7 +399,7 @@ export default async function PlanPage({
                 <TextField
                   name="monthly_price"
                   label="מחיר חודשי בהקפאה"
-                  hint="ריק = חצי מהמחיר הנוכחי"
+                  hint="ריק = חצי ממחיר המסלול האחרון שנקבע"
                 />
                 <TextField
                   name="min_visits_guaranteed"

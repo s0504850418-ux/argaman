@@ -9,6 +9,7 @@ import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { lockIdentityBestEffort } from '../identity.ts';
 import type { RouteDefinition } from '../router.ts';
+import { revokeAllSessions } from '../session.ts';
 
 /**
  * The staff list.
@@ -152,6 +153,28 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
     }
 
     if (body.tenant_boundary_override_enabled === true) {
+      /*
+       * Refused, and recorded as refused (release gates, 2026-09-27, item 9).
+       *
+       * DECISIONS.md section 35 removed the switch; Doc 2 section 19.18 asks
+       * for "תיעוד Audit מלא" of every Super-admin action, and the matrix row
+       * says the override is "always logged to audit_log". Nothing changes
+       * here, so the entry is the attempt itself: who asked, for whom, and
+       * that it was refused. It commits on its own, before the refusal, so a
+       * rolled-back request does not take the record with it.
+       */
+      await database.transaction((tx) =>
+        writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.TENANT_BOUNDARY_OVERRIDE_REFUSED,
+          entityType: 'employees',
+          entityId: employee.id,
+          siteId: null,
+          previousValue: {
+            tenant_boundary_override_enabled: employee.tenant_boundary_override_enabled,
+          },
+          newValue: { tenant_boundary_override_enabled: true, refused: true },
+        }),
+      );
       throw new ApiError(
         API_ERROR_CODES.VALIDATION_FAILED,
         'הרשאת גישת-על הוסרה מהמערכת: היא לא פתחה דבר מעבר למה שההנהלה כבר רואה.',
@@ -214,6 +237,10 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
          */
         if (body.status === 'disabled') {
           await revokeAllDeviceTokens(tx, { type: 'employee', id: employee.id });
+          // And their sessions (DECISIONS.md §21, "sessions and devices
+          // revoked"). Refused already; this is what stops a later re-enable
+          // bringing a lost phone's session back to life.
+          await revokeAllSessions(tx, employee.auth_user_id);
         }
       }
 

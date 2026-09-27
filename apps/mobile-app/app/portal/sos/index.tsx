@@ -18,7 +18,12 @@ import {
   usePagedList,
   useSession,
 } from '@argaman/mobile-core';
-import { SOS_ARRIVAL_SLA_HOURS, SOS_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import {
+  SOS_ARRIVAL_SLA_HOURS,
+  SOS_STATUS_LABELS,
+  SOS_TEST_CALL_LABEL,
+  labelFor,
+} from '@argaman/shared-types';
 
 /**
  * Emergency call-outs raised from this customer's sites.
@@ -70,6 +75,7 @@ export default function SosListScreen() {
             <Row label="נפתחה" value={formatInstant(item.requested_at)} />
             <Row label="יעד הגעה" value={formatInstant(item.arrival_target_at)} />
             <Badge label={labelFor(SOS_STATUS_LABELS, item.status)} />
+            {item.test_mode === true ? <Badge label={SOS_TEST_CALL_LABEL} /> : null}
           </Card>
         )}
       />

@@ -4,6 +4,9 @@ import {
   ACCOUNT_OWNER_ONLY,
   hoursToMinutes,
   isAccountOwner,
+  upcomingVersionLine,
+  versionPeriodLabel,
+  versionStatusLabel,
   weekdayName,
 } from '@argaman/client-core';
 import { PLAN_TYPE_LABELS } from '@argaman/shared-types';
@@ -58,8 +61,10 @@ export default async function PortalPlanPage({ params }: { params: Promise<{ sit
   }
 
   try {
-    const { current, history, patterns } = await getSitePlan(serverApiClient(), siteId);
-    const earlier = history.filter((version) => version.id !== current?.id);
+    const { current, upcoming, history, patterns } = await getSitePlan(serverApiClient(), siteId);
+    // Versions that have ended, by the server's status — never "every row but
+    // the open-ended one", which listed next month's plan as a previous one.
+    const earlier = history.filter((version) => version.status === 'ended');
 
     const patternColumns: readonly Column<RecurringPattern>[] = [
       { header: 'יום', cell: (pattern) => `יום ${weekdayName(pattern.day_of_week)}` },
@@ -68,11 +73,8 @@ export default async function PortalPlanPage({ params }: { params: Promise<{ sit
     ];
 
     const historyColumns: readonly Column<SitePlan>[] = [
-      {
-        header: 'תקופה',
-        cell: (version) =>
-          `${formatDate(version.valid_from)} – ${version.valid_to === null ? 'היום' : formatDate(version.valid_to)}`,
-      },
+      { header: 'תקופה', cell: (version) => versionPeriodLabel(version) },
+      { header: 'מצב', cell: (version) => versionStatusLabel(version) },
       {
         header: 'ביקורים בחודש',
         cell: (version) => String(version.visits_per_month),
@@ -92,7 +94,11 @@ export default async function PortalPlanPage({ params }: { params: Promise<{ sit
 
         <Section title="המסלול הנוכחי">
           {current === null ? (
-            <Note>לא הוגדר מסלול לסניף זה. פנו למשרד.</Note>
+            <Note>
+              {upcoming === null
+                ? 'לא הוגדר מסלול לסניף זה. פנו למשרד.'
+                : 'אין לסניף מסלול בתוקף היום.'}
+            </Note>
           ) : (
             <Card>
               <div className="mb-3">
@@ -106,11 +112,19 @@ export default async function PortalPlanPage({ params }: { params: Promise<{ sit
                   <Field label="מינימום מובטח" value={String(current.min_visits_guaranteed)} />
                 )}
                 <Field label="בתוקף מ־" value={formatDate(current.valid_from)} />
+                <Field label="מצב" value={versionStatusLabel(current)} />
               </FieldGrid>
               {current.discount_notes !== null && current.discount_notes !== '' && (
                 <p className="mt-4 text-sm whitespace-pre-wrap">{current.discount_notes}</p>
               )}
             </Card>
+          )}
+          {upcoming !== null && (
+            <div className="mt-3">
+              <Note>
+                {`${upcomingVersionLine(upcoming, 'plan')}: ${String(upcoming.visits_per_month)} ביקורים בחודש, משך ביקור ${visitLength(upcoming.hours_per_visit)}, ${formatMoney(upcoming.monthly_price)} לחודש.`}
+              </Note>
+            </div>
           )}
         </Section>
 

@@ -132,6 +132,9 @@ describe('every list is bounded', () => {
      */
     const ANSWERS_WITH_ONE_OBJECT = new Set([
       '/me',
+      // The caller's own second-factor status (Doc 2 §19.2): counts and at
+      // most a handful of factors, never a list that grows with the business.
+      '/me/mfa',
       '/financial-dashboard',
       '/expenses/totals',
       // Aggregate counts, not a list. Its size is the number of pipeline
@@ -325,6 +328,44 @@ describe('the indexes the hot queries depend on', () => {
     // Both are pruned by the maintenance job, and both grow with traffic.
     expect(hasIndexOn(await indexedColumns('idempotency_keys'), ['expires_at'])).toBe(true);
     expect(hasIndexOn(await indexedColumns('rate_limit_counters'), ['window_start'])).toBe(true);
+  });
+
+  it('reads the unfiltered newest-first lists in their own order', async () => {
+    // listTickets, the audit-log list and listExpenses with no filter, paged
+    // on (instant, id). Without these a page read and sorted the whole table:
+    // tickets at p50 372 ms on 20,000 rows (PERFORMANCE.md section 9).
+    expect(hasIndexOn(await indexedColumns('tickets'), ['created_at', 'id'])).toBe(true);
+    expect(hasIndexOn(await indexedColumns('audit_log'), ['occurred_at', 'id'])).toBe(true);
+    expect(hasIndexOn(await indexedColumns('expenses'), ['created_at', 'id'])).toBe(true);
+  });
+
+  it('reads an inbox, read and unread, without scanning every delivery', async () => {
+    const definitions = await indexedColumns('notification_deliveries');
+    expect(hasIndexOn(definitions, ['recipient_employee_id', 'created_at', 'id'])).toBe(true);
+    expect(hasIndexOn(definitions, ['recipient_customer_user_id', 'created_at', 'id'])).toBe(true);
+  });
+
+  it("finds a customer's sites whether or not one was deleted", async () => {
+    // The owner's home sums unpaid charges over all of a customer's sites;
+    // the partial index on live sites cannot serve it (1.35 s at p50 without).
+    const definitions = await indexedColumns('sites');
+    expect(
+      definitions.some(
+        (definition) => definition.endsWith('(customer_id)') && !definition.includes('WHERE'),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps the delivery queue and the health check off a full scan', async () => {
+    // The worker claims pending rows by age; the deep health check counts
+    // failed rows of the last day and pending rows past half an hour.
+    const definitions = await indexedColumns('notification_deliveries');
+    expect(definitions.some((it) => it.includes('(created_at)') && it.includes("'pending'"))).toBe(
+      true,
+    );
+    expect(definitions.some((it) => it.includes('(updated_at)') && it.includes("'failed'"))).toBe(
+      true,
+    );
   });
 });
 

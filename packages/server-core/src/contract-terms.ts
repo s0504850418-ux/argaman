@@ -1,9 +1,16 @@
-import { businessDate, serviceWindowOf, sosArrivalCommitment } from '@argaman/business-rules';
+import {
+  businessDate,
+  periodOfRow,
+  serviceWindowOf,
+  sosArrivalCommitment,
+  versionStatusOn,
+} from '@argaman/business-rules';
 import type { ServiceSchedule, ServiceWindow, SosArrivalCommitment } from '@argaman/business-rules';
 import type { IsoDate } from '@argaman/shared-types';
 
 import type { SqlExecutor } from './database.ts';
 import { toIsoString } from './pagination.ts';
+import { inEffectOnSql } from './versions-sql.ts';
 
 /**
  * A site's contract terms, read (DECISIONS.md section 37, 2026-09-27).
@@ -46,8 +53,7 @@ export async function contractTermsInForce(
   const rows = await sql.query<ContractTermsRow>(
     `select ${TERMS_COLUMNS}
        from public.site_contract_terms t
-      where t.site_id = $1 and t.valid_from <= $2::date
-        and (t.valid_to is null or t.valid_to > $2::date)`,
+      where t.site_id = $1 and ${inEffectOnSql('t', '$2::date')}`,
     [siteId, onDate],
   );
   return rows[0] ?? null;
@@ -107,9 +113,14 @@ export async function sosCommitmentForSite(
   return { terms, window, commitment: sosArrivalCommitment(openedAt, window) };
 }
 
-/** The wire shape of one version. */
-export function serialiseContractTerms(terms: ContractTermsRow) {
+/**
+ * The wire shape of one version. With `onDate`, it carries `status` — where the
+ * version stands on that business date, from the one rule — so no screen
+ * works it out from `valid_to` (release-gates round, 2026-09-27).
+ */
+export function serialiseContractTerms(terms: ContractTermsRow, onDate?: IsoDate) {
   return {
+    ...(onDate === undefined ? {} : { status: versionStatusOn(periodOfRow(terms), onDate) }),
     id: terms.id,
     site_id: terms.site_id,
     service_schedule: terms.service_schedule,

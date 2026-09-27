@@ -41,3 +41,15 @@ export const markNotificationsReadSchema = z
   });
 
 export type MarkNotificationsReadInput = z.infer<typeof markNotificationsReadSchema>;
+
+/**
+ * Reading the sink (release gates item 25): what was routed away from a
+ * provider, newest first. Owner only. Narrowed to one record — a test call,
+ * a ticket — or to one reason.
+ */
+export const listNotificationSinkQuerySchema = paginationSchema.extend({
+  related_entity_id: z.uuid({ message: 'מזהה אינו תקין.' }).nullish(),
+  reason: z.enum(['environment', 'test_call']).nullish(),
+});
+
+export type ListNotificationSinkQuery = z.infer<typeof listNotificationSinkQuerySchema>;

@@ -71,3 +71,6 @@ yarn-error.log*
 
 # --- local agent/editor session settings ---
 .claude/
+
+# --- git worktrees opened inside the tree (each a full copy of the repository) ---
+.worktrees/
