@@ -213,6 +213,18 @@ export interface ImportBatch {
   uploaded_at: string;
   confirmed_at: string | null;
   imported_at: string | null;
+  /** The same file imported before (DECISIONS.md §40): a warning, and a confirmation that says so. */
+  duplicate_of?: ImportDuplicateOf | null;
+  /** "הקובץ נראה זהה לייבוא מ-<תאריך> על ידי <שם>." */
+  duplicate_warning?: string | null;
+  duplicate_confirmed_at?: string | null;
+  duplicate_confirmed_by_name?: string | null;
+}
+
+export interface ImportDuplicateOf {
+  id: string;
+  imported_at: string;
+  imported_by_name: string | null;
 }
 
 export interface StartedImport {
@@ -277,6 +289,9 @@ export interface ParseResult {
   error_count: number;
   /** The complete list. Every row is checked, not just up to the first failure. */
   errors: ImportRowError[];
+  /** The same file imported before: a warning (DECISIONS.md §40). */
+  duplicate_of?: ImportDuplicateOf | null;
+  duplicate_warning?: string | null;
 }
 
 export async function parseImportBatch(
@@ -335,7 +350,12 @@ export interface ConfirmResult {
 export async function confirmImportBatch(
   client: ApiClient,
   batchId: string,
-  body: { expected_row_count: number; client_change_id?: string | null },
+  body: {
+    expected_row_count: number;
+    /** Required, and recorded, when the file is identical to an earlier import. */
+    confirm_duplicate?: boolean | null;
+    client_change_id?: string | null;
+  },
   options: RequestOptions = {},
 ): Promise<ConfirmResult> {
   const response = await client.post<ConfirmResult>(

@@ -1177,3 +1177,51 @@ describe('attributing a direct cost', () => {
     ).rejects.toMatchObject({ code: '23514' });
   });
 });
+
+describe('the same expense file imported twice (DECISIONS.md section 40)', () => {
+  it('warns in the preview, refuses without an explicit confirmation, and records the one given', async () => {
+    const bytes = csv([HEADER, ['דלק', '2026-03-01', '10', 'תדלוק']]);
+    const first = await uploadAndPreview(bytes);
+    expectData(
+      await api.post(
+        `/expenses/import/${first.batch_id!}/confirm`,
+        { expected_row_count: 1 },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+
+    const second = (await uploadAndPreview(bytes, 'expenses-again.csv')) as Batch & {
+      duplicate_warning?: string | null;
+      duplicate_of?: { id: string } | null;
+    };
+    expect(second.duplicate_of?.id).toBe(first.batch_id);
+    expect(second.duplicate_warning).toMatch(
+      /^הקובץ נראה זהה לייבוא מ-\d{2}\/\d{2}\/\d{4} על ידי /,
+    );
+
+    const unconfirmed = await api.post(
+      `/expenses/import/${second.batch_id!}/confirm`,
+      { expected_row_count: 1 },
+      { as: ownerAdmin.authUserId },
+    );
+    expect(errorCode(unconfirmed)).toBe('IMPORT_DUPLICATE_UNCONFIRMED');
+    expect(await expenseRows()).toHaveLength(1);
+
+    expectData(
+      await api.post(
+        `/expenses/import/${second.batch_id!}/confirm`,
+        { expected_row_count: 1, confirm_duplicate: true },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+    // A warning, not a block: the person decided, and it is recorded.
+    expect(await expenseRows()).toHaveLength(2);
+    const { rows } = await pool.query<{ by: string | null; at: Date | null }>(
+      `select duplicate_confirmed_by_employee_id as by, duplicate_confirmed_at as at
+         from public.excel_import_batches where id = $1`,
+      [second.batch_id],
+    );
+    expect(rows[0]!.by).toBe(ownerAdmin.employeeId);
+    expect(rows[0]!.at).not.toBeNull();
+  });
+});

@@ -17,6 +17,8 @@ import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { duplicateWarning, sha256Hex } from '../import-duplicates.ts';
+import type { DuplicateOf } from '../import-duplicates.ts';
 import type { RouteDefinition } from '../router.ts';
 import { UnsupportedWorkbookError, parseWorkbook, readExpenseSheet } from '../workbook/index.ts';
 import type { ParsedExpenseRow, RowError } from '../workbook/index.ts';
@@ -60,10 +62,34 @@ interface BatchRow {
   error_report: unknown;
   confirmed_at: Date | null;
   imported_at: Date | null;
+  duplicate_of_batch_id: string | null;
+  duplicate_of_imported_at: Date | null;
+  duplicate_of_imported_by_name: string | null;
+  duplicate_confirmed_at: Date | null;
+  duplicate_confirmed_by_name: string | null;
 }
 
 const BATCH_COLUMNS = `id, uploaded_by_employee_id, uploaded_at, status::text as status,
-        raw_file_path, original_file_name, row_count, error_report, confirmed_at, imported_at`;
+        raw_file_path, original_file_name, row_count, error_report, confirmed_at, imported_at,
+        duplicate_of_batch_id,
+        (select d.imported_at from public.excel_import_batches d
+          where d.id = excel_import_batches.duplicate_of_batch_id) as duplicate_of_imported_at,
+        (select e.full_name from public.excel_import_batches d
+           join public.employees e on e.id = d.uploaded_by_employee_id
+          where d.id = excel_import_batches.duplicate_of_batch_id) as duplicate_of_imported_by_name,
+        duplicate_confirmed_at,
+        (select e.full_name from public.employees e
+          where e.id = excel_import_batches.duplicate_confirmed_by_employee_id) as duplicate_confirmed_by_name`;
+
+/** The earlier import this file is identical to, if any (DECISIONS.md section 40). */
+function duplicateOfBatch(batch: BatchRow): DuplicateOf | null {
+  if (batch.duplicate_of_batch_id === null || batch.duplicate_of_imported_at === null) return null;
+  return {
+    id: batch.duplicate_of_batch_id,
+    imported_at: toIsoString(batch.duplicate_of_imported_at),
+    imported_by_name: batch.duplicate_of_imported_by_name,
+  };
+}
 
 async function loadBatch(sql: SqlExecutor, id: string): Promise<BatchRow> {
   const rows = await sql.query<BatchRow>(
@@ -88,6 +114,14 @@ function serialiseBatch(batch: BatchRow) {
     uploaded_at: toIsoString(batch.uploaded_at),
     confirmed_at: batch.confirmed_at === null ? null : toIsoString(batch.confirmed_at),
     imported_at: batch.imported_at === null ? null : toIsoString(batch.imported_at),
+    duplicate_of: duplicateOfBatch(batch),
+    duplicate_warning: (() => {
+      const duplicate = duplicateOfBatch(batch);
+      return duplicate === null ? null : duplicateWarning(duplicate);
+    })(),
+    duplicate_confirmed_at:
+      batch.duplicate_confirmed_at === null ? null : toIsoString(batch.duplicate_confirmed_at),
+    duplicate_confirmed_by_name: batch.duplicate_confirmed_by_name,
   };
 }
 
@@ -206,6 +240,8 @@ interface ParseOutcome {
   batch: BatchRow;
   rows: ParsedExpenseRow[];
   errors: RowError[];
+  /** SHA-256 of the file's bytes: how an identical earlier import is recognised. */
+  fingerprint: string;
 }
 
 /**
@@ -246,17 +282,29 @@ export const parseExpenseImportRoute: RouteDefinition<never, never> = {
     const failed = outcome.errors.length > 0;
     const nextStatus: BatchStatus = failed ? 'failed' : 'validated';
 
+    // The same bytes imported before? A warning, recorded on the batch.
+    const earlier = await database.query<{ id: string }>(
+      `select id from public.excel_import_batches
+        where file_sha256 = $1 and status = 'imported' and id <> $2
+        order by imported_at desc limit 1`,
+      [outcome.fingerprint, batch.id],
+    );
+
     await database.query(
       `update public.excel_import_batches
-          set status = $2::public.import_batch_status, row_count = $3, error_report = $4::jsonb
+          set status = $2::public.import_batch_status, row_count = $3, error_report = $4::jsonb,
+              file_sha256 = $5, duplicate_of_batch_id = $6
         where id = $1`,
       [
         batch.id,
         nextStatus,
         outcome.rows.length,
         JSON.stringify(failed ? { errors: outcome.errors } : null),
+        outcome.fingerprint,
+        earlier[0]?.id ?? null,
       ],
     );
+    const parsed = await loadBatch(database, batch.id);
 
     return {
       status: 200,
@@ -267,6 +315,9 @@ export const parseExpenseImportRoute: RouteDefinition<never, never> = {
           row_count: outcome.rows.length,
           error_count: outcome.errors.length,
           errors: outcome.errors,
+          duplicate_of: duplicateOfBatch(parsed),
+          duplicate_warning:
+            duplicateOfBatch(parsed) === null ? null : duplicateWarning(duplicateOfBatch(parsed)!),
         },
         meta,
       ),
@@ -288,6 +339,8 @@ async function readAndValidate(
     });
   }
 
+  const fingerprint = await sha256Hex(bytes);
+
   let sheet: string[][];
   try {
     sheet = await parseWorkbook(bytes, mimeFromPath(batch.raw_file_path));
@@ -298,12 +351,13 @@ async function readAndValidate(
       batch,
       rows: [],
       errors: [{ row: 0, column: 'file', code: 'UNREADABLE', message }],
+      fingerprint,
     };
   }
 
   const categories = await categoryLookup(sql);
   const result = readExpenseSheet(sheet, categories);
-  return { batch, rows: result.rows, errors: result.errors };
+  return { batch, rows: result.rows, errors: result.errors, fingerprint };
 }
 
 function mimeFromPath(path: string): string {
@@ -367,6 +421,10 @@ export const previewExpenseImportRoute: RouteDefinition<never, never> = {
           errors: outcome.errors,
           // The figure the confirming person is agreeing to.
           total_amount: toMoneyString(sum(outcome.rows.map((row) => row.amount))),
+          // "הקובץ נראה זהה לייבוא מ-<תאריך> על ידי <שם>" (DECISIONS.md section 40).
+          duplicate_of: duplicateOfBatch(batch),
+          duplicate_warning:
+            duplicateOfBatch(batch) === null ? null : duplicateWarning(duplicateOfBatch(batch)!),
           rows: outcome.rows.map((row) => ({
             row: row.row,
             category_id: row.categoryId,
@@ -407,6 +465,15 @@ export const confirmExpenseImportRoute: RouteDefinition<ConfirmExpenseImportInpu
 
     const batch = await loadBatch(database, params['id']!);
     assertCanMove(batch, 'confirmed');
+
+    // A warning, not a block: continuing is an explicit decision, recorded.
+    const duplicate = duplicateOfBatch(batch);
+    if (duplicate !== null && body.confirm_duplicate !== true) {
+      throw new ApiError(
+        API_ERROR_CODES.IMPORT_DUPLICATE_UNCONFIRMED,
+        `${duplicateWarning(duplicate)} כדי לייבא אותו שוב יש לאשר זאת במפורש.`,
+      );
+    }
 
     if (storage === null) {
       throw new ApiError(API_ERROR_CODES.INTERNAL_ERROR, 'שירות הקבצים אינו זמין כרגע.', {
@@ -474,10 +541,22 @@ export const confirmExpenseImportRoute: RouteDefinition<ConfirmExpenseImportInpu
 
       await tx.query(
         `update public.excel_import_batches
-            set status = 'imported', imported_at = now(), row_count = $2
+            set status = 'imported', imported_at = now(), row_count = $2,
+                duplicate_confirmed_by_employee_id = case when $3::boolean then $4::uuid end,
+                duplicate_confirmed_at = case when $3::boolean then now() end
           where id = $1`,
-        [batch.id, outcome.rows.length],
+        [batch.id, outcome.rows.length, duplicate !== null, employeeId],
       );
+
+      if (duplicate !== null) {
+        await writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.IMPORT_DUPLICATE_CONFIRMED,
+          entityType: 'excel_import_batches',
+          entityId: batch.id,
+          siteId: null,
+          newValue: { duplicate_of_batch_id: duplicate.id, warning: duplicateWarning(duplicate) },
+        });
+      }
 
       const total = toMoneyString(sum(outcome.rows.map((row) => row.amount)));
 

@@ -201,6 +201,11 @@ export type StartExpenseImportInput = z.infer<typeof startExpenseImportSchema>;
  */
 export const confirmExpenseImportSchema = z.object({
   expected_row_count: z.number().int().min(0),
+  /**
+   * The file is identical to an earlier import and the person continues
+   * anyway, having been told (DECISIONS.md section 40). Recorded.
+   */
+  confirm_duplicate: z.boolean().nullish(),
   client_change_id: clientChangeIdSchema.nullish(),
 });
 

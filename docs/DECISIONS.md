@@ -1346,8 +1346,9 @@ charge. Permissions ride the rows that govern the same act for overages
 **Duplicate imports are a warning.** A file identical (SHA-256) to one already
 imported is shown in the preview as "הקובץ נראה זהה לייבוא מ-<תאריך> על ידי
 <שם>", and the confirmation must say so explicitly; who confirmed and when is
-recorded and audited. Lead rows stay protected by their external ids. (The
-expense import follows the same rule; see the changelog for where it landed.)
+recorded and audited, on the lead import and the expense import alike (the
+fingerprint is of the files as uploaded). Lead rows stay protected by their
+external ids.
 
 **An SOS call may record its reason** from the catalog's list
 (`sos_requests.sos_trigger_reason_id`), optional so a caller who cannot name
