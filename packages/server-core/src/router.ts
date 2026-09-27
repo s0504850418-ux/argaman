@@ -9,6 +9,7 @@ import { redact, success, toErrorResponse } from './http.ts';
 import type { IdentityPort } from './identity.ts';
 import { withIdempotency } from './idempotency.ts';
 import { RateLimitedError, consumeRateLimit, policyFor, subjectOf } from './rate-limit.ts';
+import type { VerifiedCaller } from './session.ts';
 import type { StoragePort } from './storage.ts';
 
 /** Any RFC 4122 layout; the database decides whether the record exists. */
@@ -105,8 +106,13 @@ export interface RouterOptions {
   storage?: StoragePort;
   /** Supabase Auth admin operations. Absent in a deployment without them. */
   identity?: IdentityPort;
-  /** Verifies the bearer token and returns the auth user id, or null. */
-  authenticate: (headers: Headers) => Promise<string | null>;
+  /**
+   * Verifies the bearer token and returns who it belongs to and the session it
+   * was issued for, or null. The session is checked against `auth.sessions`
+   * on every request (`session.ts`), so a signed-out device is refused on its
+   * next call rather than when its token expires.
+   */
+  authenticate: (headers: Headers) => Promise<VerifiedCaller | null>;
   newRequestId: () => string;
   /** Structured logging sink. Never receives a raw body for an auth endpoint. */
   log?: (entry: Record<string, unknown>) => void;
@@ -161,8 +167,8 @@ export class Router {
         throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הרשומה המבוקשת לא נמצאה.');
       }
 
-      const authUserId = await this.options.authenticate(request.headers);
-      if (authUserId === null) {
+      const caller = await this.options.authenticate(request.headers);
+      if (caller === null) {
         throw new ApiError(API_ERROR_CODES.UNAUTHENTICATED, 'נדרשת התחברות למערכת.');
       }
 
@@ -176,7 +182,8 @@ export class Router {
       }
 
       const context = await buildRequestContext(this.options.database, {
-        authUserId,
+        authUserId: caller.authUserId,
+        sessionId: caller.sessionId,
         requestId,
         idempotencyKey: idempotencyKey === '' ? null : idempotencyKey,
         ...(this.options.now ? { now: this.options.now() } : {}),
@@ -185,22 +192,34 @@ export class Router {
       /*
        * Throttling, after identity and before anything is done.
        *
-       * After identity because the allowance belongs to an actor, and before
-       * validation because a refused request should cost as little as
+       * After identity because the allowance belongs to an actor, and as early
+       * as possible because a refused request should cost as little as
        * possible — the point of a limit is to stop work, not to do it and then
        * discard it.
+       *
+       * On an idempotent route, one step later: after the stored-response
+       * lookup and before the key is claimed (`withIdempotency`'s
+       * `beforeFirstRun`). A retry of a call that already succeeded is a
+       * replay of a stored answer — nothing runs, nothing is created — and it
+       * must not spend the allowance. A phone on a failing network that
+       * resends one emergency call ten times has opened one call, and counting
+       * it ten times would refuse the *next*, genuine one. The same placement
+       * means a request the schema rejects never reaches the counter either.
        */
       const policy = policyFor(request.method, definition.pattern);
-      if (policy !== null) {
+      const enforceLimit = async (): Promise<void> => {
+        if (policy === null) return;
         const verdict = await consumeRateLimit(this.options.database, {
           policy,
           subject: subjectOf(context),
           now: context.now,
         });
         if (!verdict.allowed) {
-          throw new RateLimitedError(verdict);
+          throw new RateLimitedError(verdict, policy);
         }
-      }
+      };
+
+      if (definition.idempotent !== true) await enforceLimit();
 
       const body = parse(definition.bodySchema, request.body, 'body');
       const query = parse(definition.querySchema, queryToObject(request.query), 'query');
@@ -222,7 +241,11 @@ export class Router {
         const result = await withIdempotency(
           this.options.database,
           context,
-          { endpoint: `${request.method} ${definition.pattern}`, payload: request.body },
+          {
+            endpoint: `${request.method} ${definition.pattern}`,
+            payload: request.body,
+            beforeFirstRun: enforceLimit,
+          },
           async () => {
             const response = await run();
             return { status: response.status, body: response.body };

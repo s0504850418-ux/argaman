@@ -126,6 +126,41 @@ create table if not exists auth.identities (
   primary key (provider, provider_id)
 );
 
+-- The sessions Supabase Auth issues tokens for. A signed-in device holds one
+-- row here; signing out, a password change and "every device" delete rows,
+-- and the refresh tokens go with them (GoTrue v2.197.0, the version on
+-- Staging: `models.Logout`, `LogoutSession`, `LogoutAllExceptMe`). The API
+-- checks the token's `session_id` claim against this table on every request
+-- (packages/server-core/src/session.ts), so the suite needs it. The column set
+-- is Supabase's own minus the OAuth-server columns nothing here reads, and the
+-- level type is the enum Supabase declares.
+do $$
+begin
+  if not exists (
+    select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace
+     where n.nspname = 'auth' and t.typname = 'aal_level'
+  ) then
+    create type auth.aal_level as enum ('aal1', 'aal2', 'aal3');
+  end if;
+end
+$$;
+
+create table if not exists auth.sessions (
+  id uuid primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  factor_id uuid,
+  aal auth.aal_level,
+  not_after timestamptz,
+  refreshed_at timestamp,
+  user_agent text,
+  ip inet,
+  tag text
+);
+
+create index if not exists sessions_user_id_idx on auth.sessions (user_id);
+
 -- ---------------------------------------------------------------------------
 -- Claim helpers, matching Supabase's definitions.
 --

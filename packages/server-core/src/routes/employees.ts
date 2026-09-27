@@ -9,6 +9,7 @@ import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { lockIdentityBestEffort } from '../identity.ts';
 import type { RouteDefinition } from '../router.ts';
+import { revokeAllSessions } from '../session.ts';
 
 /**
  * The staff list.
@@ -214,6 +215,10 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
          */
         if (body.status === 'disabled') {
           await revokeAllDeviceTokens(tx, { type: 'employee', id: employee.id });
+          // And their sessions (DECISIONS.md §21, "sessions and devices
+          // revoked"). Refused already; this is what stops a later re-enable
+          // bringing a lost phone's session back to life.
+          await revokeAllSessions(tx, employee.auth_user_id);
         }
       }
 

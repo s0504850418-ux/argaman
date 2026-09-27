@@ -15,6 +15,7 @@ import type {
 import { customerTenantContext, employeeTenantContext } from './authorization.ts';
 import type { SqlExecutor } from './database.ts';
 import { ApiError } from './errors.ts';
+import { assertSessionAlive } from './session.ts';
 
 /**
  * Turning a verified identity into an actor and a tenant scope.
@@ -152,8 +153,19 @@ export async function resolveTenantContext(sql: SqlExecutor, actor: Actor): Prom
 
 export async function buildRequestContext(
   sql: SqlExecutor,
-  input: { authUserId: string; requestId: string; idempotencyKey: string | null; now?: Date },
+  input: {
+    authUserId: string;
+    /** The token's session (`session.ts`); a session that has ended is refused first. */
+    sessionId?: string | null;
+    requestId: string;
+    idempotencyKey: string | null;
+    now?: Date;
+  },
 ): Promise<RequestContext> {
+  await assertSessionAlive(sql, {
+    authUserId: input.authUserId,
+    sessionId: input.sessionId ?? null,
+  });
   const { actor, showDemoData } = await resolveActorWithPreferences(sql, input.authUserId);
   const tenant = await resolveTenantContext(sql, actor);
 

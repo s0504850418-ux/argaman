@@ -22,6 +22,7 @@ export * from './repositories.ts';
 export * from './router.ts';
 export * from './scheduling-service.ts';
 export * from './service-areas.ts';
+export * from './session.ts';
 export * from './storage.ts';
 export * from './versions-sql.ts';
 export * from './workbook/index.ts';

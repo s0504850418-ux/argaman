@@ -202,7 +202,16 @@ function hashString(input: string): string {
 export async function withIdempotency<T>(
   database: Database,
   context: RequestContext,
-  input: { endpoint: string; payload: unknown },
+  input: {
+    endpoint: string;
+    payload: unknown;
+    /**
+     * Runs only for a key seen for the first time: after the lookup has found
+     * no stored answer, before the key is claimed. The router's rate limit
+     * sits here, so a replay is never counted and a refusal claims nothing.
+     */
+    beforeFirstRun?: () => Promise<void>;
+  },
   work: () => Promise<{ status: number; body: T }>,
 ): Promise<{ status: number; body: T; replayed: boolean }> {
   const fingerprint = fingerprintPayload(input.payload);
@@ -214,6 +223,8 @@ export async function withIdempotency<T>(
   if (stored !== null) {
     return { status: stored.status, body: stored.body as T, replayed: true };
   }
+
+  await input.beforeFirstRun?.();
 
   try {
     await claimKey(database, context, { endpoint: input.endpoint, fingerprint });

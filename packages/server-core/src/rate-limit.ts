@@ -20,7 +20,7 @@ import { ApiError } from './errors.ts';
  * system — including the customer app's balance screen, which legitimately
  * asks about several sites at once. The checklist names sensitive endpoints,
  * and that is what this is. Reading is limited only where reading is the abuse
- * (search).
+ * (search, and signing download links for attachments).
  *
  * **Per actor, not per IP.** Every route in this API requires an authenticated
  * caller, so an actor id is always available and is the thing worth limiting:
@@ -42,6 +42,11 @@ export interface RateLimitPolicy {
   /** Requests permitted per window, per actor. */
   limit: number;
   windowSeconds: number;
+  /**
+   * A sentence added to the refusal, for an operation where "wait" is not the
+   * whole answer. It says what to do instead, never which limit was hit.
+   */
+  refusalHint?: string;
 }
 
 const MINUTE = 60;
@@ -59,8 +64,19 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
   // A branch raising more than thirty faults an hour is not reporting faults.
   'POST /tickets': { bucket: 'tickets.create', limit: 30, windowSeconds: HOUR },
   // An emergency is rare by definition. Ten an hour covers a multi-branch
-  // customer having a genuinely terrible morning.
-  'POST /sos': { bucket: 'sos.create', limit: 10, windowSeconds: HOUR },
+  // customer having a genuinely terrible morning. Per person, never per site:
+  // a limit shared by a site would let one colleague's stuck retry loop take
+  // the emergency line away from everybody else there. A replayed request
+  // (the same Idempotency-Key) is not counted, and neither is one the schema
+  // refuses, so a person's first real call of the hour is always served
+  // (router.ts). The refusal points at the telephone, because "wait an hour"
+  // is not an answer to an emergency.
+  'POST /sos': {
+    bucket: 'sos.create',
+    limit: 10,
+    windowSeconds: HOUR,
+    refusalHint: 'לקריאה דחופה התקשרו למשרד ארגמן.',
+  },
   'POST /overages': { bucket: 'overages.create', limit: 60, windowSeconds: HOUR },
   'POST /quotes': { bucket: 'quotes.create', limit: 60, windowSeconds: HOUR },
 
@@ -116,6 +132,19 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
   // walking the alphabet through it is the cheapest way to enumerate a
   // customer list.
   'GET /search': { bucket: 'search.read', limit: 120, windowSeconds: 5 * MINUTE },
+  /*
+   * The one download. There is no export endpoint in this API — no CSV, XLSX
+   * or PDF is generated, and every list is paginated with a hard ceiling — so
+   * the only way to take files away in bulk is to ask for one signed link
+   * after another. A customer's ticket page asks for one per photo, which is a
+   * handful; six hundred an hour is a person reading sixty such pages, and a
+   * script walking every attachment it can reach meets the limit instead.
+   */
+  'GET /tickets/:id/attachments/:attachmentId/url': {
+    bucket: 'downloads.sign',
+    limit: 600,
+    windowSeconds: HOUR,
+  },
 
   // --- permission changes ----------------------------------------------------
   // Not expensive, but each one is audited and reaches someone's access.
@@ -250,15 +279,22 @@ export async function consumeRateLimit(
 export class RateLimitedError extends ApiError {
   readonly retryAfterSeconds: number;
 
-  constructor(verdict: RateLimitVerdict) {
+  constructor(verdict: RateLimitVerdict, policy?: RateLimitPolicy) {
+    const hint = policy?.refusalHint === undefined ? '' : ` ${policy.refusalHint}`;
     super(
       API_ERROR_CODES.RATE_LIMITED,
-      `בוצעו יותר מדי בקשות. נסו שוב בעוד ${String(verdict.retryAfterSeconds)} שניות.`,
+      `בוצעו יותר מדי בקשות. נסו שוב בעוד ${waitInWords(verdict.retryAfterSeconds)}.${hint}`,
       { cause: `rate limit exceeded; retry after ${String(verdict.retryAfterSeconds)}s` },
     );
     this.name = 'RateLimitedError';
     this.retryAfterSeconds = verdict.retryAfterSeconds;
   }
+}
+
+/** "45 שניות" or "12 דקות" — a person reads minutes, a client reads Retry-After. */
+export function waitInWords(seconds: number): string {
+  if (seconds < 120) return `${String(seconds)} שניות`;
+  return `${String(Math.ceil(seconds / 60))} דקות`;
 }
 
 /**

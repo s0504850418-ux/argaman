@@ -13,6 +13,7 @@ import {
   parseAllowedOrigins,
   rollVisitWindow,
   runMaintenance,
+  sessionIdOfVerifiedToken,
   sweepSosReminders,
   withJobRun,
 } from '@argaman/server-core';
@@ -22,6 +23,7 @@ import type {
   SignedUpload,
   SqlExecutor,
   StoragePort,
+  VerifiedCaller,
 } from '@argaman/server-core';
 import { routePathFromFunctionPath } from '@argaman/shared-types';
 
@@ -224,12 +226,21 @@ const storage: StoragePort = {
  * that has been revoked — and revoking access the moment an employee leaves is
  * a stated requirement, not a nicety. Asking the auth server is what makes
  * "rejected on their next request" true.
+ *
+ * It also returns the session the token was issued for, and the router checks
+ * that session against `auth.sessions` on every request
+ * (`@argaman/server-core` `session.ts`). Today the auth server's own answer
+ * already refuses a token whose session is gone; the router's check is what
+ * keeps that true if verification here ever becomes local (Staging signs with
+ * ES256, so `getClaims` could verify without the round trip). A token with no
+ * `session_id` names no session that could be checked or revoked, so it is
+ * refused: every token Supabase Auth issues to a person carries one.
  */
 const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-async function authenticate(headers: Headers): Promise<string | null> {
+async function authenticate(headers: Headers): Promise<VerifiedCaller | null> {
   const header = headers.get('Authorization');
   if (header === null || !header.startsWith('Bearer ')) return null;
 
@@ -238,7 +249,11 @@ async function authenticate(headers: Headers): Promise<string | null> {
 
   const { data, error } = await authClient.auth.getUser(token);
   if (error !== null || data.user === null) return null;
-  return data.user.id;
+
+  // Read only after the auth server has accepted this exact token.
+  const sessionId = sessionIdOfVerifiedToken(token);
+  if (sessionId === null) return null;
+  return { authUserId: data.user.id, sessionId };
 }
 
 /**

@@ -20,7 +20,19 @@
  *     session, only with the verifier whose S256 digest is the challenge.
  *   * `PUT /auth/v1/user` — changes the password of the session's user;
  *     refuses the same password (`same_password`) and a short one
- *     (`weak_password`).
+ *     (`weak_password`). A change ends every *other* session the user holds,
+ *     as GoTrue does (`models.User.UpdatePassword` →
+ *     `LogoutAllExceptMe`, v2.197.0 — the version Staging reports at
+ *     `/auth/v1/health`).
+ *   * `GET /auth/v1/user` — the user behind a token, refused with a 403
+ *     `session_not_found` once the token's session has ended and a 403
+ *     `user_banned` for a banned user (`requireAuthentication` /
+ *     `maybeLoadUserOrSession`, v2.197.0). This is the call the web proxy and
+ *     the Edge Function make on every request.
+ *
+ * Session ids are uuids, as Supabase's are, so a test can copy the live ones
+ * into a real `auth.sessions` table (`sessionRows`) and let the API's own
+ * session check read them.
  *
  * What it is not: the real server. Everything a test proves with it is what
  * *our code and supabase-js* do given those documented answers. Whether the
@@ -33,7 +45,7 @@
  * 503 instead, the auth server's own retryable failure.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { createClient } from '@supabase/supabase-js';
 
@@ -201,15 +213,18 @@ export class FakeGoTrue {
   /** Signs a user in on "a device", returning what supabase-js would persist. */
   signIn(user: FakeUser, options: { expiresInSeconds?: number } = {}): StoredSessionJson {
     this.users.set(user.id, user);
-    this.counter += 1;
-    const session: ServerSession = {
-      id: `session-${String(this.counter)}`,
-      userId: user.id,
-      refreshToken: `refresh-${String(this.counter)}-${user.id}`,
-      revoked: false,
-    };
-    this.sessions.set(session.id, session);
-    return this.sessionJson(session, options.expiresInSeconds ?? 3600);
+    return this.sessionJson(this.openSession(user.id), options.expiresInSeconds ?? 3600);
+  }
+
+  /**
+   * Every session that is still live, as rows of `auth.sessions` would hold
+   * them. GoTrue keeps its sessions in the project's own database; a test
+   * that wants the API to see them copies these rows there.
+   */
+  sessionRows(): { id: string; userId: string }[] {
+    return [...this.sessions.values()]
+      .filter((session) => !session.revoked)
+      .map((session) => ({ id: session.id, userId: session.userId }));
   }
 
   /** A stored session whose access token has already expired, as after a night offline. */
@@ -289,6 +304,10 @@ export class FakeGoTrue {
       return Promise.resolve(this.updatePassword(jwt, body.password ?? ''));
     }
 
+    if (method === 'GET' && url.pathname === '/auth/v1/user') {
+      return Promise.resolve(this.userOf(jwt));
+    }
+
     if (method === 'POST' && url.pathname === '/auth/v1/logout') {
       const headers = new Headers(init?.headers);
       const jwt = (headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
@@ -301,13 +320,30 @@ export class FakeGoTrue {
   private openSession(userId: string): ServerSession {
     this.counter += 1;
     const session: ServerSession = {
-      id: `session-${String(this.counter)}`,
+      id: randomUUID(),
       userId,
       refreshToken: `refresh-${String(this.counter)}-${userId}`,
       revoked: false,
     };
     this.sessions.set(session.id, session);
     return session;
+  }
+
+  /** `GET /auth/v1/user`: the session must still exist and the user must not be banned. */
+  private userOf(jwt: string): Response {
+    const sessionId = sessionIdFromJwt(jwt);
+    const session = sessionId === null ? undefined : this.sessions.get(sessionId);
+    if (session === undefined || session.revoked) {
+      return json(403, {
+        code: 'session_not_found',
+        error_code: 'session_not_found',
+        msg: 'Session from session_id claim in JWT does not exist',
+      });
+    }
+    if (this.bannedUsers.has(session.userId)) {
+      return json(403, { code: 'user_banned', error_code: 'user_banned', msg: 'User is banned' });
+    }
+    return json(200, this.sessionJson(session, 3600).user);
   }
 
   private verify(tokenHash: string, type: string): Response {
@@ -384,6 +420,11 @@ export class FakeGoTrue {
       });
     }
     this.passwords.set(session.userId, password);
+    // GoTrue's UpdatePassword: "log out user from all other sessions to
+    // ensure reauthentication after password change".
+    for (const other of this.sessions.values()) {
+      if (other.userId === session.userId && other.id !== session.id) other.revoked = true;
+    }
     return json(200, this.sessionJson(session, 3600).user);
   }
 

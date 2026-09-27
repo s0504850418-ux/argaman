@@ -12,6 +12,7 @@ import { success } from '../http.ts';
 import { lockIdentityBestEffort } from '../identity.ts';
 import { toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
+import { revokeAllSessions } from '../session.ts';
 
 /**
  * Customer-side users, managed from outside.
@@ -277,6 +278,8 @@ export const updateCustomerUserRoute: RouteDefinition<UpdateCustomerUserInput, n
          */
         if (body.status === 'disabled') {
           await revokeAllDeviceTokens(tx, { type: 'customer_user', id: user.id });
+          // And the sessions, as for an employee (DECISIONS.md §21).
+          await revokeAllSessions(tx, user.auth_user_id);
         }
       }
 

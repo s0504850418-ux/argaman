@@ -4,7 +4,13 @@ import type { Pool, PoolClient } from 'pg';
 
 import { ApiClient } from '@argaman/api-client';
 import { Router, allRoutes } from '@argaman/server-core';
-import type { Database, IdentityPort, SqlExecutor, StoragePort } from '@argaman/server-core';
+import type {
+  Database,
+  IdentityPort,
+  SqlExecutor,
+  StoragePort,
+  VerifiedCaller,
+} from '@argaman/server-core';
 import { routePathFromFunctionPath } from '@argaman/shared-types';
 
 /**
@@ -285,13 +291,14 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
     database,
     storage,
     ...(options.withoutIdentity === true ? {} : { identity }),
-    // Resolves the header to an auth user id. Production verifies the token
+    // Resolves the header to an identity. Production verifies the token
     // against Supabase Auth; everything downstream of identity is identical.
     authenticate: (headers) => {
       const header = headers.get('Authorization');
       if (!header?.startsWith('Bearer ')) return Promise.resolve(null);
       const token = header.slice('Bearer '.length);
-      return Promise.resolve(token === '' ? null : token);
+      if (token === '') return Promise.resolve(null);
+      return Promise.resolve(callerFromBearer(token));
     },
     newRequestId: () => randomUUID(),
     log: (entry) => logs.push(entry),
@@ -382,6 +389,35 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
         ...options,
       }),
   };
+}
+
+/**
+ * Who a test bearer names.
+ *
+ * Two shapes. A bare auth user id — what almost every test sends — names a
+ * caller whose session the harness does not model, so the router's session
+ * check has nothing to look up. A JWT-shaped token, as `FakeGoTrue` issues,
+ * carries `sub` and `session_id`, and the router checks that session against
+ * the real `auth.sessions` table exactly as it does in production. The
+ * signature is not verified here — that would test Supabase, not this system —
+ * which is the one thing this function leaves out.
+ */
+export function callerFromBearer(token: string): VerifiedCaller | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return { authUserId: token, sessionId: null };
+  try {
+    const claims = JSON.parse(Buffer.from(parts[1]!, 'base64url').toString('utf8')) as {
+      sub?: unknown;
+      session_id?: unknown;
+    };
+    if (typeof claims.sub !== 'string') return null;
+    return {
+      authUserId: claims.sub,
+      sessionId: typeof claims.session_id === 'string' ? claims.session_id : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Narrows a response body to its data, failing loudly on an error envelope. */
