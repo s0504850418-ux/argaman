@@ -2,6 +2,7 @@ import { searchQuerySchema } from '@argaman/shared-validation';
 import type { SearchQuery } from '@argaman/shared-validation';
 
 import { assertAuthorized, checkAuthorization } from '../authorization.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -102,7 +103,7 @@ export const globalSearchRoute: RouteDefinition<never, SearchQuery> = {
               (select count(*)::text from public.sites s
                 where s.customer_id = c.id and s.deleted_at is null) as site_count
          from public.customers c
-        where c.deleted_at is null
+        where c.deleted_at is null${demoFilter(context, 'c')}
           and (position(lower($1) in lower(c.name)) > 0
             or position(lower($1) in lower(coalesce(c.legal_name, ''))) > 0)
         order by c.name
@@ -115,7 +116,7 @@ export const globalSearchRoute: RouteDefinition<never, SearchQuery> = {
               s.customer_id, c.name as customer_name
          from public.sites s
          join public.customers c on c.id = s.customer_id
-        where s.deleted_at is null
+        where s.deleted_at is null${demoFilter(context, 's')}
           and (position(lower($1) in lower(s.name)) > 0
             or position(lower($1) in lower(s.address)) > 0)
         order by s.name
@@ -128,7 +129,7 @@ export const globalSearchRoute: RouteDefinition<never, SearchQuery> = {
               t.site_id, s.name as site_name, t.created_at
          from public.tickets t
          join public.sites s on s.id = t.site_id
-        where t.deleted_at is null
+        where t.deleted_at is null${demoFilter(context, 't')}
           and (position(lower($1) in lower(t.title)) > 0
             or position(lower($1) in lower(coalesce(t.description, ''))) > 0)
         order by t.created_at desc
@@ -158,7 +159,7 @@ export const globalSearchRoute: RouteDefinition<never, SearchQuery> = {
           `select l.id, l.business_name, l.contact_name, l.phone, l.stage::text as stage,
                   l.source::text as source, l.converted_site_id
              from public.leads l
-            where l.deleted_at is null
+            where l.deleted_at is null${demoFilter(context, 'l')}
               and (position(lower($1) in lower(l.business_name)) > 0
                 or position(lower($1) in lower(coalesce(l.contact_name, ''))) > 0
                 or position(lower($1) in lower(coalesce(l.phone, ''))) > 0
@@ -174,7 +175,7 @@ export const globalSearchRoute: RouteDefinition<never, SearchQuery> = {
               v.scheduled_start_time, v.status::text as status
          from public.visits v
          join public.sites s on s.id = v.site_id
-        where v.deleted_at is null and s.deleted_at is null
+        where v.deleted_at is null and s.deleted_at is null${demoFilter(context, 'v')}
           and (position(lower($1) in lower(s.name)) > 0
             or position($1 in v.scheduled_date::text) > 0)
         order by v.scheduled_date desc, v.scheduled_start_time desc

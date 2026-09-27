@@ -7,6 +7,7 @@ export * from './customer-service.ts';
 export * from './notifications/expo-push.ts';
 export * from './sos-reminders.ts';
 export * from './database.ts';
+export * from './demo.ts';
 export * from './device-tokens.ts';
 export * from './errors.ts';
 export * from './events.ts';

@@ -55,6 +55,12 @@ export interface RequestContext {
   /** Server clock at the moment the request entered the API layer, UTC. */
   now: Date;
   idempotencyKey: string | null;
+  /**
+   * The viewer's "הצג נתוני הדגמה" switch (DECISIONS.md section 42). False
+   * leaves demonstration rows out of every list and summary. Absent means
+   * shown, which is the default and every test's context.
+   */
+  showDemoData?: boolean;
 }
 
 export function isEmployeeActor(actor: Actor): actor is EmployeeActor {

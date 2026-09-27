@@ -28,6 +28,7 @@ import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -117,7 +118,7 @@ export const technicianHourCostRoute: RouteDefinition<never, TechnicianHourCostQ
     const costRows = await database.query<{ amount: string }>(
       `select amount::text as amount
          from public.expenses_effective
-        where deleted_at is null
+        where deleted_at is null${demoFilter(context, 'expenses_effective')}
           and cost_class = 'fixed' and fixed_kind = 'field_crew'
           and date >= $1::date and date <= $2::date`,
       [window.from, window.to],
@@ -130,7 +131,7 @@ export const technicianHourCostRoute: RouteDefinition<never, TechnicianHourCostQ
               coalesce(sum(round(extract(epoch from (actual_end_at - actual_start_at)))), 0)::bigint::text
                 as seconds
          from public.visits
-        where deleted_at is null
+        where deleted_at is null${demoFilter(context, 'visits')}
           and status = 'completed'
           and actual_start_at is not null and actual_end_at is not null
           and actual_start_at >= $1::timestamptz and actual_start_at < $2::timestamptz`,
@@ -144,7 +145,7 @@ export const technicianHourCostRoute: RouteDefinition<never, TechnicianHourCostQ
               coalesce(sum(round(extract(epoch from (technician_departed_at - technician_arrived_at)))), 0)::bigint::text
                 as seconds
          from public.sos_requests
-        where deleted_at is null
+        where deleted_at is null${demoFilter(context, 'sos_requests')}
           and technician_arrived_at is not null and technician_departed_at is not null
           and technician_departed_at >= $1::timestamptz and technician_departed_at < $2::timestamptz`,
       [window.fromAt, window.toAt],

@@ -7,6 +7,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { assertAuthorized } from '../authorization.ts';
 import type { SqlExecutor } from '../database.ts';
 import { notFound } from '../errors.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeCursor, encodeCursor } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -101,7 +102,7 @@ export const listCustomersRoute: RouteDefinition<never, ListCustomersQuery> = {
     const rows = await database.query<CustomerRow>(
       `select ${CUSTOMER_COLUMNS}
          from public.customers c
-        where c.deleted_at is null
+        where c.deleted_at is null${demoFilter(context, 'c')}
           and ($1::uuid is null or c.id = $1::uuid)
           and ($2::text is null or c.status::text = $2::text)
           and ($3::text is null or (lower(c.name), c.id::text) > ($3::text, $4::text))

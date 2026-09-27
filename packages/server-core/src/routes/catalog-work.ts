@@ -20,6 +20,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import type { Database, SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import { periodStartOf, quotaLedgerFor } from '../quota-ledger.ts';
@@ -221,7 +222,7 @@ export const listSurchargesRoute: RouteDefinition<never, ListSurchargesQuery> = 
       `select ${SURCHARGE_COLUMNS}
          from public.surcharge_applications a
          join public.sites s on s.id = a.site_id
-        where ($1::uuid is null or a.site_id = $1::uuid)
+        where ($1::uuid is null or a.site_id = $1::uuid)${demoFilter(context, 'a')}
           and ($2::uuid is null or a.ticket_id = $2::uuid)
           and ($3::uuid is null or a.visit_id = $3::uuid)
           and ($4::uuid is null or a.sos_request_id = $4::uuid)

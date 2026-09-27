@@ -50,6 +50,8 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/auth/forgot-password`
 - `POST /api/v1/auth/reset-password`
 - `POST /api/v1/auth/logout-all-devices` (per session-security requirement, Doc 2 §19.2)
+- `GET /api/v1/me` — who is signed in, as the server resolved it. For an employee it now also carries `show_demo_data` (added 2026-09-27, `DECISIONS.md` §42)
+- `PATCH /api/v1/me/preferences` (added 2026-09-27, §42) — body `{ show_demo_data: boolean }`; the signed-in **employee**'s own "הצג נתוני הדגמה" switch, returns `{ show_demo_data }`. A customer user is refused (`ROLE_NOT_PERMITTED`). Off, every list, count and summary this employee reads leaves rows with `is_demo` out; reads by id, the audit log, the inbox and per-customer balances are not filtered. Not a permission: nothing is refused, only left out of lists
 
 ### Sites / Customers (admin + customer-portal shared resource, different scopes)
 - `GET /api/v1/sites` (admin: all in tenant scope; customer: sites the logged-in customer_user has access to)

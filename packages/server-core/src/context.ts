@@ -40,6 +40,7 @@ interface EmployeeRow {
   role: EmployeeRole;
   full_name: string;
   tenant_boundary_override_enabled: boolean;
+  show_demo_data: boolean;
 }
 
 interface CustomerUserRow {
@@ -50,8 +51,28 @@ interface CustomerUserRow {
 }
 
 export async function resolveActor(sql: SqlExecutor, authUserId: string): Promise<Actor> {
+  return (await resolveActorWithPreferences(sql, authUserId)).actor;
+}
+
+/**
+ * The actor, and the viewer's own display preference read in the same query
+ * (the demo-data switch, DECISIONS.md section 42) — no request pays a query
+ * for it.
+ */
+export async function resolveActorWithPreferences(
+  sql: SqlExecutor,
+  authUserId: string,
+): Promise<{ actor: Actor; showDemoData: boolean }> {
+  const actor = await resolveActorRow(sql, authUserId);
+  return actor;
+}
+
+async function resolveActorRow(
+  sql: SqlExecutor,
+  authUserId: string,
+): Promise<{ actor: Actor; showDemoData: boolean }> {
   const employees = await sql.query<EmployeeRow>(
-    `select id, role, full_name, tenant_boundary_override_enabled
+    `select id, role, full_name, tenant_boundary_override_enabled, show_demo_data
        from public.employees
       where auth_user_id = $1 and status = 'active' and deleted_at is null`,
     [authUserId],
@@ -60,12 +81,15 @@ export async function resolveActor(sql: SqlExecutor, authUserId: string): Promis
   const employee = employees[0];
   if (employee !== undefined) {
     return {
-      kind: 'employee',
-      authUserId: asBranded<AuthUserId>(authUserId),
-      employeeId: asBranded<EmployeeId>(employee.id),
-      role: employee.role,
-      fullName: employee.full_name,
-      tenantBoundaryOverrideEnabled: employee.tenant_boundary_override_enabled,
+      actor: {
+        kind: 'employee',
+        authUserId: asBranded<AuthUserId>(authUserId),
+        employeeId: asBranded<EmployeeId>(employee.id),
+        role: employee.role,
+        fullName: employee.full_name,
+        tenantBoundaryOverrideEnabled: employee.tenant_boundary_override_enabled,
+      },
+      showDemoData: employee.show_demo_data,
     };
   }
 
@@ -79,12 +103,16 @@ export async function resolveActor(sql: SqlExecutor, authUserId: string): Promis
   const customerUser = customerUsers[0];
   if (customerUser !== undefined) {
     return {
-      kind: 'customer_user',
-      authUserId: asBranded<AuthUserId>(authUserId),
-      customerUserId: asBranded<CustomerUserId>(customerUser.id),
-      customerId: asBranded<CustomerId>(customerUser.customer_id),
-      role: customerUser.role,
-      fullName: customerUser.full_name,
+      actor: {
+        kind: 'customer_user',
+        authUserId: asBranded<AuthUserId>(authUserId),
+        customerUserId: asBranded<CustomerUserId>(customerUser.id),
+        customerId: asBranded<CustomerId>(customerUser.customer_id),
+        role: customerUser.role,
+        fullName: customerUser.full_name,
+      },
+      // A customer sees their own records; demonstration data is Argaman's.
+      showDemoData: true,
     };
   }
 
@@ -126,7 +154,7 @@ export async function buildRequestContext(
   sql: SqlExecutor,
   input: { authUserId: string; requestId: string; idempotencyKey: string | null; now?: Date },
 ): Promise<RequestContext> {
-  const actor = await resolveActor(sql, input.authUserId);
+  const { actor, showDemoData } = await resolveActorWithPreferences(sql, input.authUserId);
   const tenant = await resolveTenantContext(sql, actor);
 
   return {
@@ -138,5 +166,6 @@ export async function buildRequestContext(
     // something a business rule may depend on.
     now: input.now ?? new Date(),
     idempotencyKey: input.idempotencyKey,
+    showDemoData,
   };
 }

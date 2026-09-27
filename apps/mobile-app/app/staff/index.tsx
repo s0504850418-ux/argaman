@@ -53,6 +53,7 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
+import { DemoDataSwitch } from '@/components/demo-data-switch';
 import { Heading, Tile, TileRow } from '@/components/staff-ui';
 import { PAGE_LIMIT, pageCount } from '@/lib/staff';
 
@@ -141,6 +142,8 @@ function OfficeHome() {
       {employee?.role === 'office_staff' ? (
         <Button label="הוצאות" tone="secondary" onPress={() => router.push('/staff/expenses')} />
       ) : null}
+
+      <DemoDataSwitch onChanged={state.reload} />
 
       <Button label="יציאה" tone="secondary" onPress={confirmSignOut} />
     </ScrollView>
@@ -249,6 +252,7 @@ function OwnerHome() {
         tone="secondary"
         onPress={() => router.push('/staff/notifications')}
       />
+      <DemoDataSwitch onChanged={state.reload} />
 
       {summary === null && finance === null ? (
         <ErrorPanel

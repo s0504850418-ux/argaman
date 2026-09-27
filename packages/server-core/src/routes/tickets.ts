@@ -29,6 +29,7 @@ import { AUDIT_ACTIONS, writeAuditEntry, writeTicketStatusHistory } from '../aud
 import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import {
@@ -431,7 +432,7 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
               ${ticketCatalogColumns('t')}
          from public.tickets t
          left join public.visits v on v.id = t.visit_id
-        where t.deleted_at is null
+        where t.deleted_at is null${demoFilter(context, 't')}
           and ($1::uuid is null or t.site_id = $1::uuid)
           and ($2::uuid is null or t.visit_id = $2::uuid)
           and ($3::text is null or t.status::text = $3::text)

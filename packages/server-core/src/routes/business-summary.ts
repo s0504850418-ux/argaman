@@ -3,6 +3,7 @@ import { SOS_LONG_OPEN_HOURS, TIER_GAP_FLAG_RATIO } from '@argaman/shared-types'
 
 import { assertAuthorized } from '../authorization.ts';
 import { SOS_LIVE_CHARGE_EXISTS_SQL } from '../billing-service.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -89,15 +90,15 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
     const [counts] = await database.query<CountRow>(
       `select
          (select count(*) from public.customers
-           where status = 'active' and deleted_at is null)::text as active_customers,
+           where status = 'active' and deleted_at is null${demoFilter(context, 'customers')})::text as active_customers,
          (select count(*) from public.sites
-           where status = 'active' and deleted_at is null)::text as active_sites,
+           where status = 'active' and deleted_at is null${demoFilter(context, 'sites')})::text as active_sites,
          (select count(*) from public.sos_requests
-           where status not in ('resolved', 'closed_without_service') and deleted_at is null)::text as open_sos,
+           where status not in ('resolved', 'closed_without_service') and deleted_at is null${demoFilter(context, 'sos_requests')})::text as open_sos,
          -- Closed with an arrival and no departure, not yet decided, no live
          -- charge (DECISIONS.md section 39): billed only after a decision.
          (select count(*) from public.sos_requests s
-           where s.status = 'resolved' and s.deleted_at is null
+           where s.status = 'resolved' and s.deleted_at is null${demoFilter(context, 's')}
              and s.technician_arrived_at is not null
              and s.technician_departed_at is null
              and s.billing_waived_at is null
@@ -112,7 +113,7 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
               s.commitment_starts_at, s.technician_arrived_at
          from public.sos_requests s
          join public.sites si on si.id = s.site_id
-        where s.status not in ('resolved', 'closed_without_service') and s.deleted_at is null
+        where s.status not in ('resolved', 'closed_without_service') and s.deleted_at is null${demoFilter(context, 's')}
           and s.commitment_starts_at <= $1::timestamptz - make_interval(hours => $2::int)
         order by s.commitment_starts_at asc, s.id asc
         limit 20`,
@@ -124,7 +125,7 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
     const visitRows = await database.query<StatusCountRow>(
       `select status::text as status, count(*)::text as count
          from public.visits
-        where scheduled_date = $1::date and deleted_at is null
+        where scheduled_date = $1::date and deleted_at is null${demoFilter(context, 'visits')}
         group by status`,
       [today],
     );
@@ -132,7 +133,7 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
     const ticketRows = await database.query<StatusCountRow>(
       `select status::text as status, count(*)::text as count
          from public.tickets
-        where status::text = any($1::text[]) and deleted_at is null
+        where status::text = any($1::text[]) and deleted_at is null${demoFilter(context, 'tickets')}
         group by status`,
       [[...OPEN_TICKET_STATUSES]],
     );
@@ -144,7 +145,7 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
               s.requested_at, s.arrival_target_at
          from public.sos_requests s
          join public.sites si on si.id = s.site_id
-        where s.status not in ('resolved', 'closed_without_service') and s.deleted_at is null
+        where s.status not in ('resolved', 'closed_without_service') and s.deleted_at is null${demoFilter(context, 's')}
         order by s.requested_at asc, s.id asc
         limit 1`,
     );
@@ -175,7 +176,7 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
            from public.tickets t
            join public.maintenance_rate_tiers r on r.id = t.maintenance_tier_id
            join public.sites si on si.id = t.site_id
-          where t.deleted_at is null and t.status in ('done', 'incomplete')
+          where t.deleted_at is null and t.status in ('done', 'incomplete')${demoFilter(context, 't')}
        )
        select id, title, site_id, site_name, tier_code, estimate_minutes,
               round(extract(epoch from (closed_at - started_at)) / 60.0)::integer as actual_minutes

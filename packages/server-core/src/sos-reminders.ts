@@ -199,6 +199,9 @@ export async function sweepSosReminders(
        from public.sos_requests s
        join public.sites si on si.id = s.site_id
       where s.deleted_at is null and s.status in ('open', 'escalated')
+        -- A demonstration call reminds nobody (DECISIONS.md section 42): the
+        -- people on Staging are real, and the demonstration is not.
+        and not s.is_demo
       order by s.requested_at`,
   );
 

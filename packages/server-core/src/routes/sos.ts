@@ -43,6 +43,7 @@ import { sosCommitmentForSite } from '../contract-terms.ts';
 import type { Database, SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import { loadSite } from '../repositories.ts';
@@ -694,7 +695,7 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
       `select ${SOS_COLUMNS}
          from public.sos_requests s
          join public.sites si on si.id = s.site_id
-        where s.deleted_at is null
+        where s.deleted_at is null${demoFilter(context, 's')}
           and ($1::uuid is null or s.site_id = $1::uuid)
           and ($2::text is null or s.status::text = $2::text)
           and ($3::boolean is not true or s.status not in ('resolved', 'closed_without_service'))

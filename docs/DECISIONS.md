@@ -1530,6 +1530,64 @@ screen. What they will be computed from, now recorded on every expense:
 
 ---
 
+## 42. Demonstration data: a flag that marks and filters, and a switch for each viewer
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-27 |
+| **Source** | Owner instruction, 2026-09-27, decision 0.7 and part G; migration `20260927300000` |
+
+**The rule (0.7).** "הדגל מסמן ומסנן, לא מוחק." Every row of the
+demonstration month carries `is_demo = true`. One action, the switch "הצג
+נתוני הדגמה", leaves all of it out of what a viewer reads. Nothing is deleted
+by the flag or by the switch. Production starts clean because it is a separate
+database, not because anything is removed.
+
+**Where the flag lives.** `is_demo boolean not null default false` on
+customers, sites, site plans, contract terms, recurring visit patterns,
+visits and their assignments, tickets and their status history, SOS calls
+and their escalation log, time overages and their approvals, quotes,
+charges, payments, credit notes, expenses, leads and their activities,
+surcharge applications and quota ledger entries. Migration `20260927300000`.
+
+**The flag follows its parent.** On insert, a row whose parent is
+demonstration data is marked too (`inherit_demo_flag`): a site of a
+demonstration customer, a visit, ticket, call, plan or charge of a
+demonstration site, a payment of a demonstration charge, an activity of a
+demonstration lead. This is what keeps "one action" true after the month is
+loaded: the nightly visit roll, the billing run and a ticket opened while
+showing the system all produce rows the switch already hides. A row is never
+un-marked, and marking a parent later does not reach back into its children.
+
+**The switch.** A personal preference of each employee
+(`employees.show_demo_data`, on by default), kept by the server so it follows
+the person between the web and the phone. It sits at the top of the dashboard
+on both. Off, every list, count and summary leaves demonstration rows out:
+customers, sites, visits, tickets, SOS calls, quotes, overages, surcharges,
+leads and the CRM dashboard, expenses and their totals, the owner's summary,
+the financial dashboard, the technician hour cost and global search. It is
+read with the identity on every request (`GET /me`, `PATCH /me/preferences`),
+so no request pays an extra query. A customer has no such setting and always
+sees their own records.
+
+**What the switch does not hide.** A record opened by its id still opens: the
+switch decides what is listed and counted, not what exists. The audit log,
+the notification inbox and money computed for one customer (the open balance
+the credit ceiling reads) are never filtered. They are history and
+arithmetic, not views.
+
+**Nobody real is told.** The five-minute sweep sends no SOS reminder about a
+demonstration call. The people on Staging are real, and the demonstration is
+not. The demonstration month is written straight into the tables by a
+migration, so it raises no business events and queues no messages.
+
+**The month itself** is one migration that runs on Staging alone and leaves
+every other database untouched. It uses Staging's own employees and fictitious
+customers, and it is deleted by nobody: the switch is how it is set aside.
+
+---
+
 ## Standing technical decisions
 
 These predate the post-freeze list and are load-bearing. Changing one is a

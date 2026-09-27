@@ -19,6 +19,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { recordBusinessEvent } from '../events.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import { loadSite } from '../repositories.ts';
@@ -445,7 +446,7 @@ export const listQuotesRoute: RouteDefinition<never, ListQuotesQuery> = {
          from public.quotes q
          left join public.sites s on s.id = q.site_id
          left join public.leads l on l.id = q.lead_id
-        where q.deleted_at is null
+        where q.deleted_at is null${demoFilter(context, 'q')}
           and ($1::uuid is null or q.site_id = $1::uuid)
           and ($2::text is null or q.outcome::text = $2::text)
           and ($3::boolean is not true or q.outcome = 'pending')

@@ -36,6 +36,7 @@ import type { AuditAction } from '../audit.ts';
 import type { Database, SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import {
@@ -553,7 +554,7 @@ export const listOveragesRoute: RouteDefinition<never, ListOveragesQuery> = {
 
     const rows = await database.query<OverageRow>(
       `select ${OVERAGE_COLUMNS} from public.time_overages
-        where ($1::uuid is null or site_id = $1::uuid)
+        where ($1::uuid is null or site_id = $1::uuid)${demoFilter(context, 'time_overages')}
           and ($2::text is null or status::text = $2::text)
           and ($3::boolean is not true
                or status in ('pending_customer_approval', 'pending_manual_approval'))

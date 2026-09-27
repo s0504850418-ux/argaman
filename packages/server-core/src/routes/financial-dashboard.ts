@@ -13,6 +13,7 @@ import type { ChargeStatus, IsoDate, MoneyString } from '@argaman/shared-types';
 import { z } from 'zod';
 
 import { assertAuthorized } from '../authorization.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -124,11 +125,12 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
               c.vat_amount::text as vat_amount, c.status::text as status
          from public.charges c
          join public.sites s on s.id = c.site_id
-        where s.deleted_at is null`,
+        where s.deleted_at is null${demoFilter(context, 'c')}`,
     );
 
     const creditRows = await database.query<{ site_id: string; amount: string }>(
-      `select site_id, amount::text as amount from public.credit_notes`,
+      `select site_id, amount::text as amount from public.credit_notes
+        where true${demoFilter(context, 'credit_notes')}`,
     );
 
     const siteNames = new Map<string, string>();
@@ -180,7 +182,7 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
       `select charge_type::text as charge_type, status::text as status, count(*)::text as count,
               sum(amount)::text as net, sum(vat_amount)::text as vat
          from public.charges
-        where ($1::timestamptz is null or created_at >= $1::timestamptz)
+        where ($1::timestamptz is null or created_at >= $1::timestamptz)${demoFilter(context, 'charges')}
           and ($2::timestamptz is null or created_at < $2::timestamptz)
         group by charge_type, status
         order by charge_type, status`,
@@ -195,7 +197,7 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
       `select c.name as category_name, sum(e.amount)::text as total, count(*)::text as count
          from public.expenses_effective e
          join public.expense_categories c on c.id = e.category_id
-        where e.deleted_at is null
+        where e.deleted_at is null${demoFilter(context, 'e')}
           and ($1::date is null or e.date >= $1::date)
           and ($2::date is null or e.date <= $2::date)
         group by c.name
@@ -205,7 +207,7 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
 
     const creditsInPeriod = await database.query<{ amount: string }>(
       `select amount::text as amount from public.credit_notes
-        where ($1::timestamptz is null or issued_at >= $1::timestamptz)
+        where ($1::timestamptz is null or issued_at >= $1::timestamptz)${demoFilter(context, 'credit_notes')}
           and ($2::timestamptz is null or issued_at < $2::timestamptz)`,
       [window.fromAt, window.toAt],
     );
@@ -247,7 +249,7 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
          from public.payments p
          join public.charges c on c.id = p.charge_id
          join public.sites s on s.id = c.site_id
-        where ($1::timestamptz is null or p.paid_at >= $1::timestamptz)
+        where ($1::timestamptz is null or p.paid_at >= $1::timestamptz)${demoFilter(context, 'p')}
           and ($2::timestamptz is null or p.paid_at < $2::timestamptz)
         order by p.paid_at desc`,
       [window.fromAt, window.toAt],
@@ -282,7 +284,7 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
               p.monthly_price::text as monthly_price, p.valid_from::text as valid_from
          from public.site_plans p
          join public.sites s on s.id = p.site_id
-        where s.deleted_at is null
+        where s.deleted_at is null${demoFilter(context, 's')}
           and s.status = 'active'
           and p.valid_from <= $1::date
           and (p.valid_to is null or p.valid_to > $1::date)

@@ -507,6 +507,12 @@ Every run of the import, dry or real.
 
 RLS enabled; `owner_admin` reads; only the service role writes. No permission-matrix row, for the reason interpretation 16 gives.
 
+### 14.8 Demonstration data (added 2026-09-27, `DECISIONS.md` §42)
+- `is_demo` BOOLEAN NOT NULL DEFAULT false on `customers`, `sites`, `site_plans`, `site_contract_terms`, `recurring_visit_patterns`, `visits`, `visit_assignments`, `tickets`, `ticket_status_history`, `sos_requests`, `sos_escalation_log`, `time_overages`, `overage_approvals`, `quotes`, `charges`, `payments`, `credit_notes`, `expenses`, `leads`, `lead_activities`, `surcharge_applications`, `quota_ledger_entries`. Marks and filters; never deletes
+- On insert the flag follows the parent (trigger `inherit_demo_flag`, one per table but `customers` and `leads`): a row of a demonstration site, customer, visit, ticket, call, overage, charge or lead is demonstration data
+- `employees.show_demo_data` BOOLEAN NOT NULL DEFAULT true — the employee's own "הצג נתוני הדגמה" switch
+- `expenses_effective` is recreated so it carries the flag
+
 ---
 
 ## Open items still requiring final numeric decisions before migration (non-blocking for schema shape)

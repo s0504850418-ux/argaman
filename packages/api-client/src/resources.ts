@@ -119,6 +119,8 @@ export interface CurrentEmployee extends ActorCommon {
   role: EmployeeRole;
   customer_id: null;
   customer_name: null;
+  /** The "הצג נתוני הדגמה" switch (DECISIONS.md §42). Optional for an older server. */
+  show_demo_data?: boolean;
 }
 
 export interface CurrentCustomerUser extends ActorCommon {
@@ -137,6 +139,20 @@ export interface CurrentCustomerUser extends ActorCommon {
  * assertion is exactly how a customer role reaches a staff-only code path.
  */
 export type CurrentActor = CurrentEmployee | CurrentCustomerUser;
+
+/** Turns the "הצג נתוני הדגמה" switch on or off for the signed-in employee. */
+export async function setShowDemoData(
+  client: ApiClient,
+  show: boolean,
+  options: RequestOptions = {},
+): Promise<{ show_demo_data: boolean }> {
+  const response = await client.patch<{ show_demo_data: boolean }>(
+    '/me/preferences',
+    { show_demo_data: show },
+    options,
+  );
+  return response.data;
+}
 
 export async function getMe(
   client: ApiClient,

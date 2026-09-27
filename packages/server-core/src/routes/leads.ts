@@ -44,6 +44,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { createSiteWithCustomer } from '../customer-service.ts';
 import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -367,7 +368,7 @@ export const listLeadsRoute: RouteDefinition<never, ListLeadsQuery> = {
 
     const rows = await database.query<LeadRow>(
       `select ${LEAD_COLUMNS} ${LEAD_FROM}
-        where l.deleted_at is null
+        where l.deleted_at is null${demoFilter(context, 'l')}
           and ($1::text is null or l.stage::text = $1::text)
           and ($2::text is null or l.source::text = $2::text)
           and ($3::uuid is null or l.assigned_employee_id = $3::uuid)

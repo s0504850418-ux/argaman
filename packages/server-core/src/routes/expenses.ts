@@ -25,6 +25,7 @@ import type { z } from 'zod';
 import { assertAuthorized, checkAuthorization } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { ApiError } from '../errors.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
 import type { SqlExecutor } from '../database.ts';
@@ -190,7 +191,7 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
 
     const rows = await database.query<ExpenseRow>(
       `${EXPENSE_SELECT}
-        where e.deleted_at is null
+        where e.deleted_at is null${demoFilter(context, 'e')}
           and ($1::boolean or not c.is_payroll)
           and ($2::uuid is null or e.category_id = $2::uuid)
           and ($3::date is null or e.date >= $3::date)
@@ -675,7 +676,7 @@ export const expenseTotalsRoute: RouteDefinition<never, z.infer<typeof listExpen
               sum(e.amount)::text as total, count(*)::text as count
          from public.expenses_effective e
          join public.expense_categories c on c.id = e.category_id
-        where e.deleted_at is null
+        where e.deleted_at is null${demoFilter(context, 'e')}
           and ($1::date is null or e.date >= $1::date)
           and ($2::date is null or e.date <= $2::date)
         group by e.category_id, c.name

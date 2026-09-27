@@ -1,3 +1,8 @@
+import { API_ERROR_CODES } from '@argaman/shared-types';
+import { updateMyPreferencesSchema } from '@argaman/shared-validation';
+import type { UpdateMyPreferencesInput } from '@argaman/shared-validation';
+
+import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -52,6 +57,8 @@ export const getMeRoute: RouteDefinition<never, never> = {
             // narrowed list.
             all_sites: tenant.allSites,
             site_ids: tenant.siteIds,
+            // The "הצג נתוני הדגמה" switch (DECISIONS.md section 42).
+            show_demo_data: context.showDemoData !== false,
           },
           meta,
         ),
@@ -82,4 +89,26 @@ export const getMeRoute: RouteDefinition<never, never> = {
   },
 };
 
-export const meRoutes = [getMeRoute];
+/**
+ * The signed-in employee's own display preference: the "הצג נתוני הדגמה"
+ * switch (DECISIONS.md section 42). A person's own setting, not a permission
+ * over any resource, so no matrix row governs it; a customer has none.
+ */
+export const updateMyPreferencesRoute: RouteDefinition<UpdateMyPreferencesInput, never> = {
+  method: 'PATCH',
+  pattern: '/me/preferences',
+  bodySchema: updateMyPreferencesSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, meta }) => {
+    if (context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'ההגדרה הזו קיימת לצוות ארגמן בלבד.');
+    }
+    await database.query(`update public.employees set show_demo_data = $2 where id = $1`, [
+      context.actor.employeeId,
+      body.show_demo_data,
+    ]);
+    return { status: 200, body: success({ show_demo_data: body.show_demo_data }, meta) };
+  },
+};
+
+export const meRoutes = [getMeRoute, updateMyPreferencesRoute];

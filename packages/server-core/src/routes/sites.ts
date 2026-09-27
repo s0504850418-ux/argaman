@@ -11,6 +11,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { assertAuthorized, checkAuthorization } from '../authorization.ts';
 import { createSiteWithCustomer } from '../customer-service.ts';
 import type { SqlExecutor } from '../database.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isTechnicianAtSite, loadSite } from '../repositories.ts';
@@ -70,7 +71,7 @@ export const listSitesRoute: RouteDefinition<never, ListSitesQuery> = {
               s.service_area, s.status::text as status, lower(s.name) as sort_name
          from public.sites s
          join public.customers c on c.id = s.customer_id
-        where s.deleted_at is null
+        where s.deleted_at is null${demoFilter(context, 's')}
           and ($1::uuid is null or s.customer_id = $1::uuid)
           and ($2::text is null or s.status::text = $2::text)
           -- Tenant scope: staff see the whole tenant, a customer user sees the

@@ -60,6 +60,7 @@
     "PATCH /maintenance-catalog/sos-reasons/:id",
     "PATCH /maintenance-catalog/surcharges/:id",
     "PATCH /maintenance-catalog/tiers/:id",
+    "PATCH /me/preferences",
     "PATCH /plan-templates/:id",
     "PATCH /sos/:id/status",
     "PATCH /tickets/:id/status",

@@ -3,6 +3,7 @@ import { LEAD_STAGES } from '@argaman/shared-types';
 import type { LeadStage } from '@argaman/shared-types';
 
 import { assertAuthorized } from '../authorization.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -60,7 +61,7 @@ export const crmDashboardRoute: RouteDefinition<never, never> = {
     const stageRows = await database.query<StageCountRow>(
       `select stage::text as stage, count(*)::text as count
          from public.leads
-        where deleted_at is null
+        where deleted_at is null${demoFilter(context, 'leads')}
         group by stage`,
       [],
     );
@@ -89,7 +90,7 @@ export const crmDashboardRoute: RouteDefinition<never, never> = {
            where stage not in ('won', 'lost') and next_follow_up_at is null
          )::text as no_follow_up
        from public.leads
-      where deleted_at is null`,
+      where deleted_at is null${demoFilter(context, 'leads')}`,
       [windowStart, dayStart, nextDayStart],
     );
 

@@ -123,6 +123,17 @@ describe('the slot', () => {
 });
 
 describe('sweepSosReminders', () => {
+  it('reminds nobody about a demonstration call (DECISIONS.md section 42)', async () => {
+    const now = NOW;
+    const sosId = await requestWaitingFor(11, now);
+    await pool.query(`update public.sos_requests set is_demo = true where id = $1`, [sosId]);
+
+    const summary = await sweepSosReminders(database, { now });
+
+    expect(summary).toMatchObject({ waiting: 0, reminders_sent: 0, recipients: 0 });
+    expect(await reminderRows(sosId)).toEqual([]);
+  });
+
   it('sends nothing for a call that is not five minutes old', async () => {
     const now = NOW;
     const sosId = await requestWaitingFor(3, now);

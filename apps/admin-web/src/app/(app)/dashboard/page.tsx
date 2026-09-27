@@ -39,6 +39,7 @@ import {
   Stat,
   StatusBadge,
 } from '@/components/ui';
+import { DemoDataSwitch } from '@/components/demo-data-switch';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
@@ -91,7 +92,7 @@ export default async function DashboardPage() {
   const landing = landingPathFor(actor);
   if (landing !== '/dashboard') redirect(landing);
 
-  if (hasRole(actor, ['owner_admin'])) return <OwnerHome />;
+  if (hasRole(actor, ['owner_admin'])) return <OwnerHome actor={actor} />;
   return <AttentionBoard actor={actor} />;
 }
 
@@ -160,7 +161,7 @@ const TIER_GAP_COLUMNS: readonly Column<TierGapTicket>[] = [
   { header: 'בפועל', cell: (ticket) => formatMinutes(ticket.actual_minutes) },
 ];
 
-async function OwnerHome() {
+async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
   const client = serverApiClient();
   const now = new Date();
   const today = businessDate(now);
@@ -189,6 +190,7 @@ async function OwnerHome() {
     <PageHeader
       title="לוח בקרה"
       description={`מצב העסק במבט אחד, נכון ל${formatDateLong(today)}. כל הסכומים לפני מע״מ אלא אם צוין אחרת.`}
+      actions={<DemoDataSwitch actor={actor} />}
     />
   );
 
@@ -659,6 +661,7 @@ async function AttentionBoard({ actor }: { actor: CurrentActor | null }) {
     <PageHeader
       title="לוח בקרה"
       description={`מה דורש טיפול עכשיו, נכון ל${formatDateLong(today)}`}
+      actions={<DemoDataSwitch actor={actor} />}
     />
   );
 

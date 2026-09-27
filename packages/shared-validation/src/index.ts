@@ -12,6 +12,7 @@ export * from './overages.ts';
 export * from './maintenance-catalog.ts';
 export * from './plan-templates.ts';
 export * from './plans.ts';
+export * from './preferences.ts';
 export * from './primitives.ts';
 export * from './quotes.ts';
 export * from './search.ts';

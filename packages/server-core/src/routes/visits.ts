@@ -20,6 +20,7 @@ import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
+import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { isAssignedToVisit, loadVisit } from '../repositories.ts';
 import type { VisitRecord } from '../repositories.ts';
@@ -121,7 +122,7 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
               v.status::text as status, v.version, v.actual_start_at, v.actual_end_at
          from public.visits v
          join public.sites s on s.id = v.site_id
-        where v.deleted_at is null
+        where v.deleted_at is null${demoFilter(context, 'v')}
           and ($1::uuid is null or v.site_id = $1::uuid)
           and ($2::date is null or v.scheduled_date >= $2::date)
           and ($3::date is null or v.scheduled_date <= $3::date)
