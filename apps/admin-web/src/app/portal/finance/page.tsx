@@ -1,6 +1,6 @@
 import { listSiteCharges, listSites } from '@argaman/api-client';
 import type { SiteSummary } from '@argaman/api-client';
-import { ACCOUNT_OWNER_ONLY, isAccountOwner, isInCredit } from '@argaman/client-core';
+import { ACCOUNT_OWNER_ONLY, balanceDisplay, isAccountOwner } from '@argaman/client-core';
 
 import { DataTable, ErrorPanel, Note, PageHeader, RowLink, Section } from '@/components/ui';
 import type { Column } from '@/components/ui';
@@ -66,8 +66,11 @@ export default async function PortalFinancePage() {
     { header: 'כתובת', cell: (row) => row.site.address },
     {
       header: 'יתרה',
-      cell: (row) =>
-        `${isInCredit(row.balance) ? 'יתרת זכות' : 'לתשלום'} ${formatMoney(row.balance)}`,
+      cell: (row) => {
+        // One helper for every screen: the label, and the amount without a sign.
+        const balance = balanceDisplay(row.balance, { owed: 'לתשלום' });
+        return `${balance.label} ${formatMoney(balance.amount)}`;
+      },
       numeric: true,
     },
   ];

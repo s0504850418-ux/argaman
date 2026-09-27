@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { MoneyString } from '@argaman/shared-types';
 
 import {
+  balanceDirection,
   creditCeiling,
   grossTotal,
   isCompensationDue,
   isFullSettlement,
   outstandingBalance,
   settlementAmount,
+  splitBalances,
   vatFor,
 } from './finance.ts';
 import { assessOverage, impliedHourlyRate, workedMinutes } from './overage.ts';
@@ -64,6 +66,40 @@ describe('outstanding balance', () => {
 
   it('is zero for a site with nothing outstanding', () => {
     expect(outstandingBalance({ charges: [], creditNotes: [] })).toBe('0.00');
+  });
+});
+
+describe('a balance, owed or in credit (release-gates round, 2026-09-27)', () => {
+  it('reads a negative balance as a credit, with the amount unsigned', () => {
+    // Staging: "מאפיית הבוקר — טלביה" owes 1,475.00 with VAT and holds
+    // 100,099.00 of credits (the 99,999 issued before DECISIONS.md §31, and
+    // 100 more) — a balance of -98,624.00.
+    expect(balanceDirection('-98624.00')).toEqual({ inCredit: true, amount: '98624.00' });
+  });
+
+  it('reads a positive balance as owed, and zero as nothing either way', () => {
+    expect(balanceDirection('3776.00')).toEqual({ inCredit: false, amount: '3776.00' });
+    expect(balanceDirection('0.00')).toEqual({ inCredit: false, amount: '0.00' });
+  });
+
+  it('sums the debts without the credits, and the credits apart', () => {
+    // One site in credit, three owing, one settled: the owed total is what the
+    // three owe, not reduced by the credit next door.
+    expect(splitBalances(['-98624.00', '77.00', '1003.00', '3776.00', '0.00'])).toEqual({
+      owedTotal: '4856.00',
+      owedCount: 3,
+      creditTotal: '98624.00',
+      creditCount: 1,
+    });
+  });
+
+  it('is zero both ways for no sites', () => {
+    expect(splitBalances([])).toEqual({
+      owedTotal: '0.00',
+      owedCount: 0,
+      creditTotal: '0.00',
+      creditCount: 0,
+    });
   });
 });
 

@@ -1,21 +1,71 @@
 import {
   addDaysToIsoDate,
+  addMonthsToIsoDate,
+  balanceDirection,
+  billingPeriodFor,
   businessDate,
   businessLocalToInstant,
   isBillableAmount,
   outstandingBalance,
+  splitBalances,
   subtract,
   sum,
   toMoneyString,
 } from '@argaman/business-rules';
 import { asBranded } from '@argaman/shared-types';
-import type { ChargeStatus, IsoDate, MoneyString } from '@argaman/shared-types';
+import type { ChargeStatus, IsoDate, MoneyString, RequestContext } from '@argaman/shared-types';
 import { z } from 'zod';
 
 import { assertAuthorized } from '../authorization.ts';
+import type { SqlExecutor } from '../database.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
+import { inEffectOnSql } from '../versions-sql.ts';
+
+interface PlanInEffectRow {
+  plan_id: string;
+  site_id: string;
+  site_name: string;
+  plan_type: string;
+  monthly_price: string;
+  valid_from: string;
+}
+
+/**
+ * The plan version of every active site in effect on a business date — the
+ * one rule's SQL shape — for the expected billing. On the first of a month
+ * this is exactly the set `billPlans` issues that month's charges from.
+ */
+async function plansInEffectOn(
+  database: SqlExecutor,
+  context: Pick<RequestContext, 'showDemoData'>,
+  onDate: IsoDate,
+): Promise<PlanInEffectRow[]> {
+  return database.query<PlanInEffectRow>(
+    `select p.id as plan_id, p.site_id, s.name as site_name, p.plan_type::text as plan_type,
+            p.monthly_price::text as monthly_price, p.valid_from::text as valid_from
+       from public.site_plans p
+       join public.sites s on s.id = p.site_id
+      where s.deleted_at is null${demoFilter(context, 's')}
+        and s.status = 'active'
+        and ${inEffectOnSql('p', '$1::date')}
+      order by s.name, p.site_id`,
+    [onDate],
+  );
+}
+
+function expectedRows(rows: readonly PlanInEffectRow[]) {
+  return rows.map((row) => ({
+    site_id: row.site_id,
+    site_name: row.site_name,
+    plan_id: row.plan_id,
+    plan_type: row.plan_type,
+    monthly_price: row.monthly_price,
+    valid_from: row.valid_from,
+    billable: isBillableAmount(row.monthly_price),
+  }));
+}
 
 /**
  * The financial dashboard.
@@ -128,9 +178,14 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
         where s.deleted_at is null${demoFilter(context, 'c')}`,
     );
 
-    const creditRows = await database.query<{ site_id: string; amount: string }>(
-      `select site_id, amount::text as amount from public.credit_notes
-        where true${demoFilter(context, 'credit_notes')}`,
+    // With the site's name, so a site whose credits are its only ledger rows
+    // is listed too: its balance is the credit, and leaving it out left the
+    // credit out of every total (release-gates round, 2026-09-27).
+    const creditRows = await database.query<{ site_id: string; site_name: string; amount: string }>(
+      `select n.site_id, s.name as site_name, n.amount::text as amount
+         from public.credit_notes n
+         join public.sites s on s.id = n.site_id
+        where s.deleted_at is null${demoFilter(context, 'n')}`,
     );
 
     const siteNames = new Map<string, string>();
@@ -152,21 +207,37 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
 
     const creditsBySite = new Map<string, { amount: MoneyString }[]>();
     for (const row of creditRows) {
+      siteNames.set(row.site_id, row.site_name);
       const bucket = creditsBySite.get(row.site_id) ?? [];
       bucket.push({ amount: asBranded<MoneyString>(row.amount) });
       creditsBySite.set(row.site_id, bucket);
     }
 
     const bySite = [...siteNames.entries()]
-      .map(([siteId, siteName]) => ({
-        site_id: siteId,
-        site_name: siteName,
-        outstanding_balance: outstandingBalance({
+      .map(([siteId, siteName]) => {
+        const balance = outstandingBalance({
           charges: chargesBySite.get(siteId) ?? [],
           creditNotes: creditsBySite.get(siteId) ?? [],
-        }),
-      }))
+        });
+        return {
+          site_id: siteId,
+          site_name: siteName,
+          outstanding_balance: balance,
+          // Below zero: the customer holds a credit ("יתרת זכות"), not a debt.
+          in_credit: balanceDirection(balance).inCredit,
+        };
+      })
       .sort((left, right) => (left.site_name < right.site_name ? -1 : 1));
+
+    /*
+     * The debts and the credits apart (release-gates round, 2026-09-27).
+     * `owed_total` is what the sites in debt owe, never reduced by a credit
+     * elsewhere; `credit_total` is what the sites in credit hold, as a positive
+     * amount. `outstanding_balance` stays what it always was — ERD.md §8's
+     * formula summed over the sites, the two netted — for the clients that
+     * read it; no screen shows it under "חובות פתוחים" any more.
+     */
+    const split = splitBalances(bySite.map((site) => site.outstanding_balance));
 
     const window = windowInstants(query);
 
@@ -263,35 +334,30 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
     }
 
     /*
-     * Expected billing: what the plans in force today will bill next month.
+     * Expected billing: the monthly price of each active site's plan version.
      *
-     * Not a forecast and not a pipeline: the monthly price each active site's
-     * current plan version carries, which is exactly what `billPlans` issues
-     * on the first of the month (billing-service.ts). A frozen plan appears at
-     * its frozen price, and one priced at zero is listed and not counted, as
-     * billing skips it. Leads and quotes are never in this number.
+     * Not a forecast and not a pipeline. Two readings of the same rule:
+     *
+     *   * the top-level figures — `as_of` today — are the versions in effect
+     *     today: the plans the business is running on now, which is also what
+     *     the owner's home counts as its active plans (DECISIONS.md §28);
+     *   * `next_period` is the versions in effect on the first of next month,
+     *     which is exactly the set `billPlans` issues that month's charges
+     *     from (billing is in advance, §2). On 27.09 a site moving from 3,200
+     *     to 2,400 on 01.10 is 3,200 in the first and 2,400 in the second;
+     *     before 2026-09-27 the screens called the first "next month's
+     *     billing" (release-gates round).
+     *
+     * A frozen plan appears at its frozen price, and one priced at zero is
+     * listed and not counted, as billing skips it. Leads and quotes are never
+     * in these numbers.
      */
     const asOf = businessDate(context.now);
-    const planRows = await database.query<{
-      plan_id: string;
-      site_id: string;
-      site_name: string;
-      plan_type: string;
-      monthly_price: string;
-      valid_from: string;
-    }>(
-      `select p.id as plan_id, p.site_id, s.name as site_name, p.plan_type::text as plan_type,
-              p.monthly_price::text as monthly_price, p.valid_from::text as valid_from
-         from public.site_plans p
-         join public.sites s on s.id = p.site_id
-        where s.deleted_at is null${demoFilter(context, 's')}
-          and s.status = 'active'
-          and p.valid_from <= $1::date
-          and (p.valid_to is null or p.valid_to > $1::date)
-        order by s.name, p.site_id`,
-      [asOf],
-    );
+    const nextPeriodStart = addMonthsToIsoDate(billingPeriodFor(asOf).start, 1);
+    const planRows = await plansInEffectOn(database, context, asOf);
     const billablePlans = planRows.filter((row) => isBillableAmount(row.monthly_price));
+    const nextRows = await plansInEffectOn(database, context, nextPeriodStart);
+    const nextBillable = nextRows.filter((row) => isBillableAmount(row.monthly_price));
 
     const receiptsTotal = toMoneyString(sum(paymentRows.map((row) => row.amount)));
 
@@ -301,8 +367,15 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
         {
           period: { from: query.from ?? null, to: query.to ?? null },
           receivables: {
-            // The formula ERD.md section 8 states, summed across every site.
+            // The formula ERD.md section 8 states, summed across every site:
+            // debts and credits netted. Kept for older clients.
             outstanding_balance: toMoneyString(sum(bySite.map((site) => site.outstanding_balance))),
+            // What the sites in debt owe — "חובות פתוחים" — and what the sites
+            // in credit hold, apart.
+            owed_total: split.owedTotal,
+            owed_site_count: split.owedCount,
+            credit_total: split.creditTotal,
+            credit_site_count: split.creditCount,
             by_site: bySite,
           },
           charges: {
@@ -381,15 +454,14 @@ export const financialDashboardRoute: RouteDefinition<never, DashboardQuery> = {
             as_of: asOf,
             monthly_total: toMoneyString(sum(billablePlans.map((row) => row.monthly_price))),
             plan_count: billablePlans.length,
-            by_site: planRows.map((row) => ({
-              site_id: row.site_id,
-              site_name: row.site_name,
-              plan_id: row.plan_id,
-              plan_type: row.plan_type,
-              monthly_price: row.monthly_price,
-              valid_from: row.valid_from,
-              billable: isBillableAmount(row.monthly_price),
-            })),
+            by_site: expectedRows(planRows),
+            // What the run on the first of next month will issue.
+            next_period: {
+              period_start: nextPeriodStart,
+              monthly_total: toMoneyString(sum(nextBillable.map((row) => row.monthly_price))),
+              plan_count: nextBillable.length,
+              by_site: expectedRows(nextRows),
+            },
           },
         },
         meta,

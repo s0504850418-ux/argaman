@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { getFinancialDashboard, runBilling } from '@argaman/api-client';
 import { isValidIsoDate } from '@argaman/business-rules';
+import { balanceDisplay } from '@argaman/client-core';
 import {
   Badge,
   Button,
@@ -15,6 +16,7 @@ import {
   formatInstant,
   formatIsoDate,
   formatMoney,
+  formatMonth,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
@@ -102,15 +104,23 @@ function FinanceDashboard() {
                 : `פעילות בין ${formatIsoDate(dashboard.period.from ?? '')} ל־${formatIsoDate(dashboard.period.to ?? '')}. החובות הפתוחים אינם מוגבלים לחלון.`}
             </Text>
 
+            {/* What customers owe, without the credits some hold: shown apart, never netted. */}
             <Card>
-              <Row
-                label="חובות פתוחים"
-                value={formatMoney(dashboard.receivables.outstanding_balance)}
-              />
+              <Row label="חובות פתוחים" value={formatMoney(dashboard.receivables.owed_total)} />
               <Text style={styles.hint}>
-                חיובים שטרם שולמו, כולל מע״מ, בניכוי זיכויים — נכון לעכשיו
+                {String(dashboard.receivables.owed_site_count)} סניפים חייבים · חיובים שטרם שולמו,
+                כולל מע״מ, בניכוי הזיכויים של אותו סניף — נכון לעכשיו
               </Text>
             </Card>
+            {dashboard.receivables.credit_site_count > 0 ? (
+              <Card>
+                <Row label="יתרות זכות" value={formatMoney(dashboard.receivables.credit_total)} />
+                <Text style={styles.hint}>
+                  {String(dashboard.receivables.credit_site_count)} סניפים שזיכוייהם עולים על מה שלא
+                  שולם · לא מקוזז מהחובות
+                </Text>
+              </Card>
+            ) : null}
             <Card>
               <Row label="תקבולים בתקופה" value={formatMoney(dashboard.receipts.total)} />
               <Text style={styles.hint}>
@@ -120,10 +130,12 @@ function FinanceDashboard() {
             <Card>
               <Row
                 label="צפי חיובים חודשי"
-                value={formatMoney(dashboard.expected_billing.monthly_total)}
+                value={formatMoney(dashboard.expected_billing.next_period.monthly_total)}
               />
               <Text style={styles.hint}>
-                {String(dashboard.expected_billing.plan_count)} מסלולים בתוקף · בלי לידים והצעות
+                ל{formatMonth(dashboard.expected_billing.next_period.period_start)} ·{' '}
+                {String(dashboard.expected_billing.next_period.plan_count)} מסלולים שיהיו בתוקף
+                בראשון לחודש · בלי לידים והצעות
               </Text>
             </Card>
             <Card>
@@ -141,8 +153,8 @@ function FinanceDashboard() {
             </Card>
 
             <Heading
-              title="חובות פתוחים לפי סניף"
-              description="רק סניפים שהונפק להם חיוב מופיעים כאן."
+              title="יתרות לפי סניף"
+              description="חוב לתשלום, כולל מע״מ — או יתרת זכות, כשזיכויי הסניף עולים על מה שלא שולם."
             />
             {dashboard.receivables.by_site.length === 0 ? (
               <Text style={styles.hint}>אין יתרות פתוחות.</Text>
@@ -152,7 +164,7 @@ function FinanceDashboard() {
                   key={row.site_id}
                   onPress={() => router.push(`/staff/finance/sites/${row.site_id}`)}
                 >
-                  <Row label={row.site_name} value={formatMoney(row.outstanding_balance)} />
+                  <SiteBalanceRow name={row.site_name} balance={row.outstanding_balance} />
                 </Card>
               ))
             )}
@@ -199,12 +211,12 @@ function FinanceDashboard() {
 
             <Heading
               title="צפי חיובים חודשי"
-              description={`המחיר החודשי של כל מסלול בתוקף נכון ל־${formatIsoDate(dashboard.expected_billing.as_of)}, על סניף פעיל — מה שהרצת החיובים תנפיק בראשון לחודש. לידים והצעות מחיר אינם נספרים.`}
+              description={`המחיר החודשי של כל מסלול שיהיה בתוקף ב־${formatIsoDate(dashboard.expected_billing.next_period.period_start)}, על סניף פעיל — מה שהרצת החיובים תנפיק באותו יום (חיוב מראש). מסלול שמתחלף בראשון לחודש נספר במחיר החדש. לידים והצעות מחיר אינם נספרים. היום בתוקף ${String(dashboard.expected_billing.plan_count)} מסלולים, ${formatMoney(dashboard.expected_billing.monthly_total)} לחודש.`}
             />
-            {dashboard.expected_billing.by_site.length === 0 ? (
+            {dashboard.expected_billing.next_period.by_site.length === 0 ? (
               <Text style={styles.hint}>אין מסלולים בתוקף.</Text>
             ) : (
-              dashboard.expected_billing.by_site.map((row) => (
+              dashboard.expected_billing.next_period.by_site.map((row) => (
                 <Card
                   key={row.plan_id}
                   onPress={() => router.push(`/staff/customers/${row.site_id}`)}
@@ -233,6 +245,22 @@ function FinanceDashboard() {
         )}
       </Loaded>
     </ScrollView>
+  );
+}
+
+/**
+ * One site's balance: a debt as its amount, a credit named "יתרת זכות" and
+ * shown without its sign — the helper the customer portal uses too.
+ */
+function SiteBalanceRow({ name, balance }: { name: string; balance: string }) {
+  const shown = balanceDisplay(balance, { owed: 'חוב' });
+  return (
+    <Row
+      label={name}
+      value={
+        shown.inCredit ? `${shown.label} ${formatMoney(shown.amount)}` : formatMoney(shown.amount)
+      }
+    />
   );
 }
 

@@ -1,5 +1,6 @@
 import { getSite, listSiteCharges } from '@argaman/api-client';
 import type { ChargeSummary, SiteCharges } from '@argaman/api-client';
+import { balanceDisplay } from '@argaman/client-core';
 import { CHARGE_STATUSES } from '@argaman/shared-types';
 import type { ChargeStatus } from '@argaman/shared-types';
 
@@ -123,6 +124,11 @@ export default async function SiteChargesPage({
     { header: 'שולם', cell: (charge) => formatInstant(charge.paid_at) },
   ];
 
+  const balance = balanceDisplay(charges.outstanding_balance, {
+    owed: 'יתרה פתוחה של הסניף',
+    credit: 'יתרת זכות של הסניף',
+  });
+
   const tabs: FilterOption[] = [
     { href: chargesHref(siteId, {}), label: 'הכול', active: status === undefined },
     ...CHARGE_STATUSES.map((value) => ({
@@ -141,10 +147,15 @@ export default async function SiteChargesPage({
         actions={<RowLink href={`/customers/${siteId}`} label="כרטיס הסניף" />}
       />
 
+      {/* A balance below zero is a credit the site holds: named so, without the sign. */}
       <Stat
-        label="יתרה פתוחה של הסניף"
-        value={formatMoney(charges.outstanding_balance)}
-        hint="כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג בעמוד הזה"
+        label={balance.label}
+        value={formatMoney(balance.amount)}
+        hint={
+          balance.inCredit
+            ? 'הזיכויים של הסניף עולים על החיובים שלא שולמו, כולל מע״מ — זו יתרה לזכות הלקוח, לא חוב'
+            : 'כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג בעמוד הזה'
+        }
       />
 
       <Section title="החיובים">
