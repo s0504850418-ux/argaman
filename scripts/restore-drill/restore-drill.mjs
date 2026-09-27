@@ -56,7 +56,9 @@
  *                           (default test-reports/restore-drill.md).
  *   PG_BIN                  directory holding pg_dump and pg_restore, when they
  *                           are not on PATH. They must be version 17 or newer.
- *   GITHUB_SHA              the release the report is filed under.
+ *   DRILL_RELEASE           the commit the report is filed under (the workflow
+ *                           sets it to the checked-out commit); GITHUB_SHA
+ *                           otherwise.
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -361,7 +363,7 @@ export async function runDrill(options = {}) {
   const dumpFile = path.join(workDirectory, 'source.dump');
   const report = {
     label: source.label,
-    release: env['GITHUB_SHA'] ?? null,
+    release: env['DRILL_RELEASE'] || env['GITHUB_SHA'] || null,
     startedAt: new Date().toISOString(),
     seconds: {},
     checks: [],
