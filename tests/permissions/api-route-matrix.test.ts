@@ -2,9 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
-import { allRoutes } from '@argaman/server-core';
+import {
+  allRoutes,
+  generateRecoveryCodes,
+  hashRecoveryCode,
+  normalizeRecoveryCode,
+} from '@argaman/server-core';
 import {
   CUSTOMER_USER_ROLES,
   EMPLOYEE_ROLES,
@@ -33,6 +38,7 @@ import {
 } from '../helpers/factories.ts';
 import { changedTables, createIsolatedApi } from '../helpers/isolated-api.ts';
 import type { IsolatedApi } from '../helpers/isolated-api.ts';
+import { accessTokenFor } from '../helpers/mfa.ts';
 import { buildPermissionWorld } from '../helpers/permission-fixture.ts';
 import type { PermissionWorld, TenantFixture } from '../helpers/permission-fixture.ts';
 
@@ -94,6 +100,10 @@ const REFUSAL_CODES = new Set([
   'MANUAL_APPROVAL_REQUIRES_OFFICE_STAFF',
   'SOS_ESCALATION_TECHNICIAN_ONLY',
   'PAYMENT_RECORDING_OWNER_ADMIN_ONLY',
+  // The second-factor gate (mfa.ts): a management session that has not
+  // passed it. Each is a 403.
+  'MFA_REQUIRED',
+  'MFA_ENROLLMENT_REQUIRED',
 ]);
 
 interface Guard {
@@ -175,6 +185,10 @@ interface World {
   batchUploadedPath: string;
   reconciliationItemId: string;
   targetEmployeeId: string;
+  /** A second factor the owner is given, inside the request's own transaction, where a case needs one. */
+  mfaFactorId: string;
+  recoveryCode: string;
+  recoveryCodeHash: string;
   /** Ids a customer of A must never see. */
   foreignToA: string[];
   /** Ids A's site employee must never see (the second branch, on top of tenant B). */
@@ -214,6 +228,14 @@ interface RouteCase {
   narrower?: string;
   /** Why no matrix row governs this route. */
   untraceable?: string;
+  /**
+   * The route manages the second factor and answers only a session at aal2
+   * (`mfa: 'aal2'`, routes/mfa.ts). Every caller presents an aal2 token, and
+   * owner_admin is also sent at aal1, where it must be refused.
+   */
+  aal2?: boolean;
+  /** Rows the request needs, written inside its own rolled-back transaction. */
+  prepare?: (client: PoolClient, w: World) => Promise<void>;
 }
 
 const ALL: readonly Role[] = ROLES;
@@ -242,6 +264,61 @@ const CASES: readonly RouteCase[] = [
     build: () => ({ path: '/me/preferences', body: { show_demo_data: false } }),
     untraceable:
       'a staff member’s own display switch (DECISIONS.md §42); refused to customers in the handler',
+  },
+
+  // --- the second factor (Doc 2 §19.2; owner_admin is MFA_ROLES) ---------------
+  {
+    route: 'GET /me/mfa',
+    guards: [],
+    allow: ALL,
+    build: () => ({ path: '/me/mfa' }),
+    untraceable:
+      'the caller’s own second-factor state; every role reads it, and a role outside MFA_ROLES reads "does not apply"',
+  },
+  {
+    route: 'POST /me/mfa/recovery-codes',
+    guards: [],
+    allow: OWNER,
+    build: () => ({ path: '/me/mfa/recovery-codes', body: {} }),
+    aal2: true,
+    prepare: (client, w) =>
+      addFactorOn(client, w.base.employees.owner_admin.authUserId, w.mfaFactorId),
+    untraceable:
+      'the caller’s own recovery codes; MFA_ROLES (owner_admin) only, refused to every other role in the handler',
+  },
+  {
+    route: 'POST /me/mfa/recovery',
+    guards: [],
+    allow: OWNER,
+    build: ({ w }) => ({ path: '/me/mfa/recovery', body: { code: w.recoveryCode } }),
+    prepare: async (client, w) => {
+      const owner = w.base.employees.owner_admin.authUserId;
+      await addFactorOn(client, owner, w.mfaFactorId);
+      await client.query(
+        `insert into public.mfa_recovery_codes (auth_user_id, code_hash) values ($1, $2)`,
+        [owner, w.recoveryCodeHash],
+      );
+    },
+    untraceable:
+      'the caller’s own way back in when the phone is lost; MFA_ROLES (owner_admin) only, refused to every other role in the handler',
+  },
+  {
+    route: 'DELETE /me/mfa/factors/:id',
+    guards: [],
+    allow: OWNER,
+    build: ({ w }) => ({ path: `/me/mfa/factors/${w.mfaFactorId}` }),
+    aal2: true,
+    prepare: (client, w) =>
+      addFactorOn(client, w.base.employees.owner_admin.authUserId, w.mfaFactorId),
+    untraceable:
+      'the caller’s own second factor; MFA_ROLES (owner_admin) only, refused to every other role in the handler',
+  },
+  {
+    route: 'POST /employees/:id/mfa/reset',
+    guards: [E('employees', 'update')],
+    allow: OWNER,
+    build: ({ w }) => ({ path: `/employees/${w.targetEmployeeId}/mfa/reset`, body: {} }),
+    aal2: true,
   },
 
   // --- sites and customers --------------------------------------------------
@@ -979,6 +1056,12 @@ const CASES: readonly RouteCase[] = [
     allow: OWNER,
     build: () => ({ path: '/audit-log' }),
   },
+  {
+    route: 'GET /notification-sink',
+    guards: [E('audit_log', 'read'), C('audit_log', 'read')],
+    allow: OWNER,
+    build: () => ({ path: '/notification-sink' }),
+  },
 
   // --- checklists ---------------------------------------------------------------------------------
   {
@@ -1430,6 +1513,19 @@ async function one(sql: string, params: unknown[] = []): Promise<string> {
   return result.rows[0]!.id;
 }
 
+/** A verified TOTP factor, as Supabase Auth would hold it, on the given connection. */
+async function addFactorOn(
+  client: PoolClient,
+  authUserId: string,
+  factorId: string,
+): Promise<void> {
+  await client.query(
+    `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status)
+     values ($1, $2, 'route matrix', 'totp'::auth.factor_type, 'verified'::auth.factor_status)`,
+    [factorId, authUserId],
+  );
+}
+
 async function viewOf(
   base: PermissionWorld,
   fixture: TenantFixture,
@@ -1589,6 +1685,7 @@ async function secondBranchOf(
 async function buildWorld(): Promise<World> {
   const base = await buildPermissionWorld(pool);
   const owner = base.employees.owner_admin;
+  const recoveryCode = generateRecoveryCodes(1)[0]!;
 
   const surchargeId = await one(
     `insert into public.maintenance_surcharges (name, amount) values ('תוספת לילה', 150) returning id`,
@@ -1803,6 +1900,9 @@ async function buildWorld(): Promise<World> {
     batchUploadedPath: uploaded.upload_path,
     reconciliationItemId,
     targetEmployeeId: base.unassignedTechnician.employeeId,
+    mfaFactorId: randomUUID(),
+    recoveryCode,
+    recoveryCodeHash: await hashRecoveryCode(normalizeRecoveryCode(recoveryCode)!),
     foreignToA: tenantIds(B),
     foreignToSiteEmployeeA: [
       ...tenantIds(B),
@@ -1847,19 +1947,31 @@ function codeOf(call: ApiCall): string {
   return body?.error?.code ?? 'NO_ERROR';
 }
 
+/**
+ * The bearer a caller presents for this route: the bare auth user id (a
+ * session at aal1), or — on a route that manages the second factor — a token
+ * at aal2 (tests/helpers/mfa.ts), unless the probe asks for aal1 on purpose.
+ */
+function bearerFor(routeCase: RouteCase, as: string | null, aal: 'case' | 'aal1'): string | null {
+  if (as === null) return null;
+  return routeCase.aal2 === true && aal === 'case' ? accessTokenFor(as, 'aal2') : as;
+}
+
 /** Sends one request in a rolled-back transaction, with the tables fingerprinted around it. */
 async function probe(
   routeCase: RouteCase,
   built: Built,
   as: string | null,
+  aal: 'case' | 'aal1' = 'case',
 ): Promise<{ call: ApiCall; changed: string[] }> {
   return isolatedApi.isolated(async () => {
+    await routeCase.prepare?.(isolatedApi.client, world);
     const before = await isolatedApi.fingerprint();
     const call = await isolatedApi.call({
       method: methodOf(routeCase.route),
       path: built.path,
       body: built.body,
-      as,
+      as: bearerFor(routeCase, as, aal),
     });
     const after = await isolatedApi.fingerprint();
     return { call, changed: changedTables(before, after) };
@@ -1868,9 +1980,15 @@ async function probe(
 
 /** Sends one request in a rolled-back transaction, without fingerprinting. */
 async function send(routeCase: RouteCase, built: Built, as: string | null): Promise<ApiCall> {
-  return isolatedApi.isolated(() =>
-    isolatedApi.call({ method: methodOf(routeCase.route), path: built.path, body: built.body, as }),
-  );
+  return isolatedApi.isolated(async () => {
+    await routeCase.prepare?.(isolatedApi.client, world);
+    return isolatedApi.call({
+      method: methodOf(routeCase.route),
+      path: built.path,
+      body: built.body,
+      as: bearerFor(routeCase, as, 'case'),
+    });
+  });
 }
 
 function isRefusal(call: ApiCall): boolean {
@@ -2049,6 +2167,31 @@ describe('every route, every role, sent through the API', () => {
           'A',
         ),
       );
+
+      // Management managing its second factor from a session that has not passed it.
+      if (routeCase.aal2 === true) {
+        const { call, changed } = await probe(
+          routeCase,
+          shape,
+          targetFor('owner_admin', 'A').authUserId,
+          'aal1',
+        );
+        note(
+          record(
+            {
+              route: routeCase.route,
+              caller: 'owner_admin at aal1',
+              target: 'A',
+              expected: 'refused',
+              status: call.status,
+              code: codeOf(call),
+              changed,
+            },
+            ['MFA_REQUIRED', 'MFA_ENROLLMENT_REQUIRED'].includes(codeOf(call)) &&
+              changed.length === 0,
+          ),
+        );
+      }
 
       // Across the tenant boundary, both ways, and across branches of one customer.
       if (routeCase.cross !== undefined) {

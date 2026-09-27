@@ -342,6 +342,23 @@ describe('mass assignment: fields the form never shows are ignored or refused', 
     expect(row.target_within_a_day).toBe(true);
   });
 
+  it('refuses a customer’s emergency marked as a test call, so no real SOS is routed to the sink', async () => {
+    // A test call's every notification goes to notification_sink, never to a
+    // person (release gates item 25). From a customer that flag would silence
+    // a real emergency, so the server refuses it rather than ignoring it.
+    const { tenantA } = world;
+    for (const user of [tenantA.accountOwner, tenantA.siteEmployee]) {
+      const outcome = await refused({
+        method: 'POST',
+        path: '/sos',
+        as: user.authUserId,
+        body: { site_id: tenantA.siteId, description: 'הצפה', test_mode: true },
+      });
+      expect(codeOf(outcome.call)).toBe('ROLE_NOT_PERMITTED');
+      expect(outcome.changed).toEqual([]);
+    }
+  });
+
   it('refuses staff routing an emergency to somebody who cannot go (a disabled account, the office)', async () => {
     const { tenantA, employees } = world;
     for (const assignee of [disabledTechnician.employeeId, employees.office_staff.employeeId]) {

@@ -138,6 +138,14 @@ const TABLES: Readonly<Record<string, Ownership>> = {
   offline_reconciliation_items: { kind: 'none', why: 'the office queue of staff offline work' },
   job_runs: { kind: 'none', why: 'server machinery' },
   rate_limit_counters: { kind: 'none', why: 'server machinery' },
+  mfa_recovery_codes: {
+    kind: 'none',
+    why: 'hashed second-factor recovery codes of management; server-only (20260927430000)',
+  },
+  notification_sink: {
+    kind: 'none',
+    why: 'what would have been sent, kept from real people; server-only (20260927490000)',
+  },
   ops_failed_job_runs: { kind: 'none', why: 'operations view' },
   ops_undeliverable_notifications: { kind: 'none', why: 'operations view' },
 };
