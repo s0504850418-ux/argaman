@@ -10,7 +10,8 @@ import { SurfaceGate } from '@/components/surface-gate';
  * customers and sites, tickets, visits, quotes, charges and receipts,
  * expenses, SOS, approvals — through the same endpoints and the same matrix.
  * The office keeps the minimal surface: identity, the inbox, a pointer to the
- * web. Every owner route says so in words when the office reaches it.
+ * web — and, since 2026-09-27, recording expenses (DECISIONS.md §41). Every
+ * owner route says so in words when the office reaches it.
  */
 export default function StaffLayout() {
   return (
@@ -38,6 +39,7 @@ export default function StaffLayout() {
         <Stack.Screen name="finance/sites/[siteId]/[chargeId]" options={{ title: 'חיוב' }} />
 
         <Stack.Screen name="expenses/index" options={{ title: 'הוצאות' }} />
+        <Stack.Screen name="expenses/hour-cost" options={{ title: 'עלות שעת טכנאי' }} />
         <Stack.Screen name="expenses/imports/index" options={{ title: 'ייבוא הוצאות' }} />
         <Stack.Screen name="expenses/imports/[id]" options={{ title: 'קובץ ייבוא' }} />
 

@@ -5,6 +5,7 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   getBusinessSummary,
   getFinancialDashboard,
+  getTechnicianHourCost,
   listNotifications,
   listOverages,
   listQuotes,
@@ -16,9 +17,17 @@ import type {
   FinancialDashboard,
   ListResult,
   SosSummary,
+  TechnicianHourCost,
   VisitSummary,
 } from '@argaman/api-client';
 import { businessDate, businessMonthBounds } from '@argaman/business-rules';
+import {
+  HOUR_COST_ENTERED_BY_HAND,
+  hourCostDerivation,
+  hourCostHeadline,
+  hourCostInsufficientReasons,
+  hourCostOverrideHint,
+} from '@argaman/client-core';
 import {
   Badge,
   Button,
@@ -50,12 +59,16 @@ import { PAGE_LIMIT, pageCount } from '@/lib/staff';
  * The staff home: the owner's summary, or the office's pointer to the web.
  *
  * The owner's half is the mirror of the web landing (DECISIONS.md section
- * 18): the business, today, this month, the cumulative position — the same
- * tiles from the same two endpoints, each opening the full screen behind it.
- * Every number is one the API computes or the length of a list it returns;
- * nothing is derived, forecast or compared with a target (section 28). Each
+ * 18): the business, today, this month and its cash flow, the cumulative
+ * position, the technician hour cost — the same tiles from the same
+ * endpoints, each opening the full screen behind it. Every number is one the
+ * API computes or the length of a list it returns; nothing is derived,
+ * forecast or compared with a target on the phone (sections 28 and 41). Each
  * read fails on its own: one row missing is a fault in one place, and it
  * says so rather than taking the screen with it.
+ *
+ * The office's half: the inbox, a pointer to the web, and recording expenses,
+ * which the office may do since 2026-09-27 (section 41).
  */
 export default function StaffHomeScreen() {
   const { actor } = useSession();
@@ -110,7 +123,7 @@ function OfficeHome() {
 
       <Note>
         ניהול המערכת — לקוחות, ביקורים, קריאות, אישורים וכספים — נעשה בממשק הניהול במחשב. באפליקציה
-        זמינות כרגע ההודעות בלבד.
+        זמינים כרגע ההודעות ורישום הוצאות.
       </Note>
 
       {state.loading ? (
@@ -123,6 +136,10 @@ function OfficeHome() {
           onPress={() => router.push('/staff/notifications')}
         />
       )}
+
+      {employee?.role === 'office_staff' ? (
+        <Button label="הוצאות" tone="secondary" onPress={() => router.push('/staff/expenses')} />
+      ) : null}
 
       <Button label="יציאה" tone="secondary" onPress={confirmSignOut} />
     </ScrollView>
@@ -151,6 +168,7 @@ interface OwnerDashboard {
   sos: SoftRead<ListResult<SosSummary>>;
   overages: SoftRead<ListResult<unknown>>;
   quotes: SoftRead<ListResult<unknown>>;
+  hourCost: SoftRead<TechnicianHourCost>;
   unread: number;
 }
 
@@ -164,7 +182,7 @@ function OwnerHome() {
     const today = businessDate(now);
     // The month turns over at midnight in Jerusalem, not in UTC.
     const month = businessMonthBounds(now);
-    const [summary, finance, visits, sos, overages, quotes, inbox] = await Promise.all([
+    const [summary, finance, visits, sos, overages, quotes, inbox, hourCost] = await Promise.all([
       softRead(() => getBusinessSummary(api)),
       softRead(() => getFinancialDashboard(api, { from: month.from, to: month.to })),
       softRead(() => listVisits(api, { from: today, to: today, limit: PAGE_LIMIT })),
@@ -172,6 +190,7 @@ function OwnerHome() {
       softRead(() => listOverages(api, { pending_only: true, limit: PAGE_LIMIT })),
       softRead(() => listQuotes(api, { pending_only: true, limit: PAGE_LIMIT })),
       softRead(() => listNotifications(api, { limit: 1 })),
+      softRead(() => getTechnicianHourCost(api, { month: month.from.slice(0, 7) })),
     ]);
     return {
       today,
@@ -182,6 +201,7 @@ function OwnerHome() {
       sos,
       overages,
       quotes,
+      hourCost,
       unread: inbox.value?.unread_count ?? 0,
     };
   }, [api]);
@@ -254,8 +274,17 @@ function OwnerHome() {
       ) : (
         <>
           <MonthRow finance={finance} month={data.month} />
+          <CashFlowRow finance={finance} month={data.month} />
           <PositionRow finance={finance} />
         </>
+      )}
+
+      {data.hourCost.value === null ? (
+        data.hourCost.error === null ? null : (
+          <Note>עלות שעת הטכנאי לא נטענה. {data.hourCost.error}</Note>
+        )
+      ) : (
+        <HourCostRow hourCost={data.hourCost.value} />
       )}
 
       {data.overages.value === null && data.quotes.value === null ? null : (
@@ -523,6 +552,86 @@ function MonthRow({
           hint="כפי שנרשמו, בלי הפרדת מע״מ · נרשם, לא בהכרח שולם"
           onPress={() => router.push('/staff/expenses')}
         />
+      </TileRow>
+    </>
+  );
+}
+
+/**
+ * The month's cash flow — תזרים, never "profit" (DECISIONS.md §41), as on the
+ * web: money in gross as received, money out as recorded, and the difference.
+ */
+function CashFlowRow({
+  finance,
+  month,
+}: {
+  finance: FinancialDashboard;
+  month: { from: string; to: string };
+}) {
+  const router = useRouter();
+  const flow = finance.cash_flow;
+  return (
+    <>
+      <Heading
+        title={`תזרים · ${formatMonth(month.from)}`}
+        description="כסף שנכנס מול כסף שיצא בחודש. זה לא רווח: הנכנס כולל מע״מ כפי שהתקבל, והיוצא הוא ההוצאות כפי שנרשמו."
+      />
+      <TileRow>
+        <Tile
+          label="נכנס"
+          value={formatMoney(flow.money_in)}
+          hint={`${String(flow.payment_count)} תשלומים · כולל מע״מ, כפי שהתקבל`}
+          onPress={() => router.push(`/staff/finance?from=${month.from}&to=${month.to}`)}
+        />
+        <Tile
+          label="יצא"
+          value={formatMoney(flow.money_out)}
+          hint={`${String(flow.expense_count)} הוצאות · כפי שנרשמו`}
+          onPress={() => router.push('/staff/expenses')}
+        />
+        <Tile
+          label="הפרש (נכנס פחות יצא)"
+          value={formatMoney(flow.difference)}
+          hint="תזרים, לא רווח"
+        />
+      </TileRow>
+    </>
+  );
+}
+
+/**
+ * The technician hour cost (DECISIONS.md §41), as on the web: computed, or
+ * "אין מספיק נתונים" and why; a typed-in figure beside it, marked.
+ */
+function HourCostRow({ hourCost }: { hourCost: TechnicianHourCost }) {
+  const router = useRouter();
+  const computed = hourCost.computed;
+  const open = () => router.push('/staff/expenses/hour-cost');
+  return (
+    <>
+      <Heading
+        title={`עלות שעת טכנאי · ${formatMonth(hourCost.from)}`}
+        description="עלויות צוות השטח בחודש חלקי השעות שבוצעו בפועל. לא שעות מתוכננות."
+      />
+      <TileRow>
+        <Tile
+          label="מחושב"
+          value={hourCostHeadline(computed, formatMoney)}
+          hint={
+            computed.status === 'computed'
+              ? hourCostDerivation(hourCost.derivation, formatMoney)
+              : hourCostInsufficientReasons(computed.reasons)
+          }
+          onPress={open}
+        />
+        {hourCost.override === null ? null : (
+          <Tile
+            label={HOUR_COST_ENTERED_BY_HAND}
+            value={`${formatMoney(hourCost.override.amount)} לשעה`}
+            hint={hourCostOverrideHint(hourCost.override, formatInstant)}
+            onPress={open}
+          />
+        )}
       </TileRow>
     </>
   );

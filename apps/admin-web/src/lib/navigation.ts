@@ -104,7 +104,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     title: 'כספים',
     items: [
       { href: '/finance', label: 'חיובים ותשלומים', roles: MANAGEMENT },
-      { href: '/expenses', label: 'הוצאות', roles: MANAGEMENT },
+      /*
+       * The office records expenses and reads them, never payroll and never a
+       * total (owner instruction 2026-09-27, part D; DECISIONS.md §41). The
+       * same link, now offered to the role the matrix lets through.
+       */
+      { href: '/expenses', label: 'הוצאות', roles: OFFICE, resource: 'expenses' },
     ],
   },
   {

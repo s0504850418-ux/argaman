@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import {
   getBusinessSummary,
   getFinancialDashboard,
+  getTechnicianHourCost,
   listOverages,
   listQuotes,
   listSos,
@@ -15,9 +16,17 @@ import type {
   FinancialDashboard,
   ListResult,
   SosSummary,
+  TechnicianHourCost,
   VisitSummary,
 } from '@argaman/api-client';
 import { businessDate, businessMonthBounds } from '@argaman/business-rules';
+import {
+  HOUR_COST_ENTERED_BY_HAND,
+  hourCostDerivation,
+  hourCostHeadline,
+  hourCostInsufficientReasons,
+  hourCostOverrideHint,
+} from '@argaman/client-core';
 
 import {
   Badge,
@@ -50,9 +59,12 @@ import { softRead } from '@/lib/soft-read';
  *
  * Every number on either screen is one the API already computes or the
  * length of a list it already returns. Nothing here is derived, averaged,
- * forecast or compared with a target: no such figure is defined anywhere in
- * the system, and a dashboard that invents one is a dashboard people learn
- * to argue with (DECISIONS.md section 28 has the rules the owner fixed).
+ * forecast or compared with a target on the screen itself: the two figures
+ * the owner defined on 2026-09-27 — the cash flow and the technician hour
+ * cost — are computed by the API under the rules DECISIONS.md section 41
+ * states, and shown with where they come from. A dashboard that invents a
+ * figure is a dashboard people learn to argue with (section 28 has the rules
+ * the owner fixed).
  */
 
 export const dynamic = 'force-dynamic';
@@ -118,11 +130,12 @@ async function OwnerHome() {
   const month = businessMonthBounds(now);
 
   /*
-   * Six reads, each a `softRead` (lib/soft-read.ts): one failing costs its
+   * Seven reads, each a `softRead` (lib/soft-read.ts): one failing costs its
    * row rather than the screen. The summary and the finance dashboard carry
-   * the tiles; the lists carry the two tables and the two waiting queues.
+   * the tiles; the lists carry the two tables and the two waiting queues; the
+   * hour cost is its own figure (DECISIONS.md §41).
    */
-  const [summaryRead, financeRead, visitsRead, sosRead, overagesRead, quotesRead] =
+  const [summaryRead, financeRead, visitsRead, sosRead, overagesRead, quotesRead, hourCostRead] =
     await Promise.all([
       softRead(() => getBusinessSummary(client)),
       softRead(() => getFinancialDashboard(client, { from: month.from, to: month.to })),
@@ -130,6 +143,7 @@ async function OwnerHome() {
       softRead(() => listSos(client, { open_only: true, limit: PAGE_LIMIT })),
       softRead(() => listOverages(client, { pending_only: true, limit: PAGE_LIMIT })),
       softRead(() => listQuotes(client, { pending_only: true, limit: PAGE_LIMIT })),
+      softRead(() => getTechnicianHourCost(client, { month: month.from.slice(0, 7) })),
     ]);
 
   const heading = (
@@ -205,11 +219,20 @@ async function OwnerHome() {
       {finance !== null ? (
         <>
           <MonthRow finance={finance} month={month} />
+          <CashFlowRow finance={finance} month={month} />
           <PositionRow finance={finance} />
         </>
       ) : (
         <Section title={`החודש · ${formatMonth(month.from)}`}>
           <ErrorPanel error={financeRead.error} />
+        </Section>
+      )}
+
+      {hourCostRead.value !== null ? (
+        <HourCostRow hourCost={hourCostRead.value} />
+      ) : (
+        <Section title="עלות שעת טכנאי">
+          <ErrorPanel error={hourCostRead.error} />
         </Section>
       )}
 
@@ -409,6 +432,86 @@ function MonthRow({
           hint="כפי שנרשמו, בלי הפרדת מע״מ · נרשם, לא בהכרח שולם"
           href={`/expenses?from=${month.from}&to=${month.to}`}
         />
+      </CardGrid>
+    </Section>
+  );
+}
+
+/**
+ * The month's cash flow — תזרים, never "profit" (owner instruction
+ * 2026-09-27, part D.9; DECISIONS.md §41). Money in is what was received,
+ * gross, with VAT; money out is the expenses as recorded. The two are not
+ * the same kind of figure, and the screen says so rather than netting them
+ * into something that would be read as a result.
+ */
+function CashFlowRow({
+  finance,
+  month,
+}: {
+  finance: FinancialDashboard;
+  month: { from: string; to: string };
+}) {
+  const flow = finance.cash_flow;
+  return (
+    <Section
+      title={`תזרים · ${formatMonth(month.from)}`}
+      description="כסף שנכנס מול כסף שיצא בחודש. זה לא רווח: הנכנס כולל מע״מ כפי שהתקבל, והיוצא הוא ההוצאות כפי שנרשמו."
+    >
+      <CardGrid>
+        <Stat
+          label="נכנס"
+          value={formatMoney(flow.money_in)}
+          hint={`${String(flow.payment_count)} תשלומים · כולל מע״מ, כפי שהתקבל`}
+          href={financeHref(month, 'receipts')}
+        />
+        <Stat
+          label="יצא"
+          value={formatMoney(flow.money_out)}
+          hint={`${String(flow.expense_count)} הוצאות · כפי שנרשמו`}
+          href={`/expenses?from=${month.from}&to=${month.to}`}
+        />
+        <Stat
+          label="הפרש (נכנס פחות יצא)"
+          value={formatMoney(flow.difference)}
+          hint="תזרים, לא רווח"
+        />
+      </CardGrid>
+    </Section>
+  );
+}
+
+/**
+ * The technician hour cost (DECISIONS.md §41): computed, or "אין מספיק
+ * נתונים" and why; a figure typed in stands beside it, marked, never in its
+ * place.
+ */
+function HourCostRow({ hourCost }: { hourCost: TechnicianHourCost }) {
+  const computed = hourCost.computed;
+  const href = `/expenses/hour-cost?month=${hourCost.month}`;
+  return (
+    <Section
+      title={`עלות שעת טכנאי · ${formatMonth(hourCost.from)}`}
+      description="עלויות צוות השטח בחודש חלקי השעות שבוצעו בפועל. לא שעות מתוכננות."
+    >
+      <CardGrid>
+        <Stat
+          label="מחושב"
+          value={hourCostHeadline(computed, formatMoney)}
+          hint={
+            computed.status === 'computed'
+              ? hourCostDerivation(hourCost.derivation, formatMoney)
+              : hourCostInsufficientReasons(computed.reasons)
+          }
+          href={href}
+        />
+        {hourCost.override !== null && (
+          <Stat
+            label={HOUR_COST_ENTERED_BY_HAND}
+            value={`${formatMoney(hourCost.override.amount)} לשעה`}
+            hint={hourCostOverrideHint(hourCost.override, formatInstant)}
+            href={href}
+          />
+        )}
       </CardGrid>
     </Section>
   );
