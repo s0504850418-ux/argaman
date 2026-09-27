@@ -98,7 +98,7 @@ Two honest notes about these numbers:
 | Supabase daily backups on Staging | **None reachable.** Supabase keeps daily backups for Pro (7 days), Team (14) and Enterprise (30) projects; for a Free project it advises exporting with `db dump`. Whether any backup of Staging exists behind an upgrade: **unknown — requires dashboard access** | Supabase docs, "Database Backups"; the dashboard was not available |
 | PITR on Staging | **Not available** on Free. On Pro it is an add-on (about $100 a month for 7 days' retention) that also needs at least the Small compute add-on; worst-case RPO about 2 minutes | Supabase docs, "Point-in-Time Recovery" |
 | RPO on Staging today | **No standing restore point.** The restore drill's dump is exact at its snapshot (RPO 0 at that moment) and is discarded with the runner | `scripts/restore-drill/restore-drill.mjs` |
-| Logical restore path (dump + restore + verify) | **Local, not Staging:** 3.8 s and 8.0 s on two runs (49 tables, 404 rows, 0.47 MB dump, embedded PostgreSQL 17 on the development machine). **Staging:** measured by the first run of `restore-drill.yml`, filed as `restore-drill` | §2.5 |
+| Logical restore path (dump + restore + verify) | **Local, not Staging:** 3.8 s and 8.0 s on two runs (49 tables, 404 rows, 0.47 MB dump), 4.1 s after the release-gates migrations (51 tables, 409 rows, 0.50 MB), embedded PostgreSQL 17 on the development machine. **Staging:** measured by the first run of `restore-drill.yml`, filed as `restore-drill` | §2.5 |
 | RTO | The restore path above plus the human steps of §2.4 — see §2.6 | §2.6 |
 
 What follows for Production: **a 24-hour RPO needs at least the Pro plan**
@@ -180,8 +180,9 @@ UTC, and once on a push to `staging` that changes the drill itself. It:
    (the same way ci.yml's database job starts one) — never into Staging;
 4. compares: every table's row count, the migration list, charges / payments /
    credit notes / expenses totals, the quota ledger, the latest audit entry,
-   and the schema fingerprint (tables, columns, constraints, indexes, policies,
-   functions, triggers, types; privileges reported);
+   the schema fingerprint (tables, columns, constraints, indexes, policies,
+   functions, triggers, types), and the privileges — a copy that grants a
+   client role more than its source fails;
 5. runs the down/up check of the newest reversible migrations on the copy
    (`docs/RELEASE.md` section 3.8);
 6. times dump, restore, verify and the whole, and files the table in
@@ -199,9 +200,20 @@ empty identities nobody can sign in with, so the foreign keys hold);
 Run it locally with `node scripts/restore-drill/local-drill.mjs` (needs
 `pg_dump` and `pg_restore` 17 on `PATH` or in `PG_BIN`): two throwaway
 servers, a source built the way Staging was (migrations, seed, demonstration
-month), the same drill. On 2026-09-27 it passed twice locally — 49 tables,
-404 rows, restore path 3.8 s and 8.0 s. Those are local numbers, not
-Staging's.
+month), the same drill. On 2026-09-27 it passed locally — 49 tables and 404
+rows before the release-gates migrations (restore path 3.8 s and 8.0 s), 51
+tables and 409 rows after them (4.1 s). Those are local numbers, not Staging's.
+
+**A logical restore into a Supabase project** — the drill's copy, or a real
+one — inherits the platform's default privileges: every table the restoring
+role creates in `public` hands `anon` and `authenticated` TRUNCATE,
+REFERENCES, TRIGGER and MAINTAIN, and a dump's grants do not take them back.
+The first local run after `20260927410000` caught exactly that: the copy was
+less locked down than its source. So before `pg_restore`, clear them —
+`alter default privileges in schema public revoke all on tables from anon,
+authenticated;` and the same `on sequences` — and let the dump's own
+default-privilege entries restore the source's. The drill does, and fails if
+the privileges still differ.
 
 **The platform restore drill — by hand, needs a paid plan.** Restoring a
 Supabase backup of Staging overwrites Staging, so it is run only on the
