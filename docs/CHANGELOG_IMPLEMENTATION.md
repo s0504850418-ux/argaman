@@ -13,6 +13,39 @@ and are not the same event.
 
 ## 2026-09-27
 
+### The owner's instruction of 2026-09-27: one SOS rate, contract terms, catalog stage 2, "סניף", actions on top, expense corrections, the demonstration month
+
+| | |
+|---|---|
+| **Commits** | `93bd5ff` to `938c3a0` on `staging`, then the demonstration month |
+| **Business rules or behaviour changed** | **Yes**, on the owner's written instruction (`DECISIONS.md` §32 rewritten, §30 and §36 amended, new §37–§42). The only matrix change is the approved one of part D.4, plus the new owner-only `site_contract_terms` row |
+| **Migrations** | `20260927100000`–`20260927100200` (SOS departure and billing decision, contract terms, commitment start, quota ledger, surcharges, duplicate imports), `20260927200000`–`20260927200200` (expenses, hour cost overrides, correction rows), `20260927300000` (demonstration flag and switch), `20260927300100` (the demonstration month, Staging only) |
+| **API change** | Additive: contract terms, arrival commitment, SOS departure and billing decision, site quota, surcharge applications, ticket tier, expense correction and history, `PATCH /me/preferences`; new optional fields throughout. The fixed extra-hour rate constant removed |
+
+- **One SOS rate for the whole call**, billed from arrival to departure with
+  the first hour as the minimum, the rate from the site's contract terms
+  before its plan (§32). The technician signs departure; a call resolved
+  without it is not billed and waits for a management decision (§39). Calls
+  open longer than six hours are on the owner's list the same day.
+- **The commitment starts at one function**, `sosCommitmentStart`, which the
+  SLA, the reminders and the customer's screen all read: the site's weekly
+  window, Friday always closed, night coverage from its terms (§37, §38).
+- **Catalog stage 2**: actual time leaves the quota through a ledger; a
+  surcharge is approved before it is charged; the same file imported twice is
+  a warning and continuing is recorded (§40).
+- **"אתר" became "סניף"** wherever a person reads it; the service area is a
+  list. **Every primary action is at the top** of its screen.
+- **A wrong expense is corrected by a correction row**, never edited: both
+  rows stay, with the reason, who and when; the recorder corrects their own,
+  the owner any, payroll the owner only (§41 item 10).
+- **Demonstration data** is flagged and filtered, never deleted; each
+  employee's switch hides it from every list and summary; the SOS reminder
+  sweep skips it; the September month on Staging exercises every rule above
+  (§42).
+- **Call 1 on Staging** keeps its charge and its full credit, and now waits in
+  the management queue (no departure was recorded). Nothing was invented for
+  it.
+
 ### Part D — expenses: open entry, closed financial view
 
 | | |

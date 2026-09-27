@@ -269,6 +269,163 @@ if (customerSite !== null) {
   );
 }
 
+// --- the SOS billing queue, contract terms and the commitment (§37-§39) -----
+{
+  const queue = await expectStatus(
+    tokens.owner,
+    'owner',
+    'GET',
+    '/sos?awaiting_billing_decision=true&limit=200',
+    200,
+  );
+  const waiting = queue.body?.data?.items ?? [];
+  const callOne = waiting.some((call) => String(call.id).startsWith('61dcfcbe'));
+  record(
+    'owner',
+    'every call awaiting a management decision is resolved, with no departure',
+    true,
+    Array.isArray(queue.body?.data?.items) &&
+      waiting.every(
+        (call) =>
+          call.status === 'resolved' &&
+          call.technician_departed_at === null &&
+          call.billing_status === 'awaiting_management_decision',
+      ),
+    `(${String(waiting.length)} waiting; call 1 ${callOne ? 'among them' : 'not among them'})`,
+  );
+  if (anySite !== null) {
+    const commitment = await expectStatus(
+      tokens.office,
+      'office',
+      'GET',
+      `/sos/arrival-commitment?site_id=${anySite}`,
+      200,
+    );
+    record(
+      'office',
+      'the arrival commitment carries its start and target',
+      true,
+      typeof commitment.body?.data?.commitment_starts_at === 'string' &&
+        typeof commitment.body?.data?.arrival_target_at === 'string',
+    );
+    await expectStatus(tokens.office, 'office', 'GET', `/sites/${anySite}/contract-terms`, 403);
+    await expectStatus(tokens.owner, 'owner', 'GET', `/sites/${anySite}/contract-terms`, 200);
+  }
+}
+
+// --- the demonstration month and the switch (DECISIONS.md §42) -------------
+// Fixed ids from migration 20260927300100. Every check reads; the one write is
+// the owner's own switch, turned off and put back as it was found.
+{
+  const HOTEL = 'de000002-0000-4000-8000-000000000005';
+  const PAYROLL = 'de00000b-0000-4000-8000-000000000001';
+  const owner = tokens.owner;
+  const hotel = await expectStatus(owner, 'owner', 'GET', `/sites/${HOTEL}`, 200);
+  record('owner', 'the demonstration month is loaded', true, hotel.status === 200);
+
+  const terms = await expectStatus(owner, 'owner', 'GET', `/sites/${HOTEL}/contract-terms`, 200);
+  const inForce = terms.body?.data?.current ?? null;
+  record(
+    'owner',
+    'hotel terms: night coverage, agreed SOS rate 500',
+    '500.00/true',
+    `${String(inForce?.agreed_sos_rate)}/${String(inForce?.night_coverage)}`,
+  );
+
+  const quota = await expectStatus(
+    owner,
+    'owner',
+    'GET',
+    `/sites/${HOTEL}/quota?period=2026-09-01`,
+    200,
+  );
+  record(
+    'owner',
+    'hotel quota for September: granted/used/remaining minutes',
+    '960/945/15',
+    `${String(quota.body?.data?.granted_minutes)}/${String(quota.body?.data?.used_minutes)}/${String(quota.body?.data?.remaining_minutes)}`,
+  );
+
+  const cost = await expectStatus(
+    owner,
+    'owner',
+    'GET',
+    '/technician-hour-cost?month=2026-09',
+    200,
+  );
+  record(
+    'owner',
+    'hour cost for September is a number',
+    'computed',
+    String(cost.body?.data?.computed?.status),
+    `(${String(cost.body?.data?.computed?.amount)} per hour)`,
+  );
+  const empty = await expectStatus(
+    owner,
+    'owner',
+    'GET',
+    '/technician-hour-cost?month=2026-07',
+    200,
+  );
+  record(
+    'owner',
+    'hour cost for an empty month says there is not enough data',
+    'insufficient_data',
+    String(empty.body?.data?.computed?.status),
+  );
+
+  const officeList = await expectStatus(tokens.office, 'office', 'GET', '/expenses?limit=200', 200);
+  record(
+    'office',
+    'the demonstration salary is not in the expense list',
+    false,
+    (officeList.body?.data?.items ?? []).some((row) => row.id === PAYROLL),
+  );
+  await expectStatus(tokens.office, 'office', 'GET', `/expenses/${PAYROLL}`, 404);
+  await expectStatus(owner, 'owner', 'GET', `/expenses/${PAYROLL}`, 200);
+
+  const me = await expectStatus(owner, 'owner', 'GET', '/me', 200);
+  const original = me.body?.data?.show_demo_data;
+  record('owner', '/me carries the switch', 'boolean', typeof original);
+  if (typeof original === 'boolean') {
+    await expectStatus(owner, 'owner', 'PATCH', '/me/preferences', 200, { show_demo_data: false });
+    const hidden = await expectStatus(owner, 'owner', 'GET', '/sites?limit=200', 200);
+    record(
+      'owner',
+      'switch off: no demonstration site listed',
+      false,
+      (hidden.body?.data?.items ?? []).some((row) => String(row.id).startsWith('de000002-')),
+    );
+    const hiddenCost = await expectStatus(
+      owner,
+      'owner',
+      'GET',
+      '/technician-hour-cost?month=2026-09',
+      200,
+    );
+    record(
+      'owner',
+      'switch off: the six demonstration field-crew expenses leave the hour cost',
+      6,
+      Number(cost.body?.data?.derivation?.field_crew_expense_count) -
+        Number(hiddenCost.body?.data?.derivation?.field_crew_expense_count),
+    );
+    await expectStatus(owner, 'owner', 'PATCH', '/me/preferences', 200, {
+      show_demo_data: original,
+    });
+    const shown = await expectStatus(owner, 'owner', 'GET', '/sites?limit=200', 200);
+    record(
+      'owner',
+      `switch back to ${String(original)}: demonstration sites ${original ? 'listed' : 'hidden'}`,
+      original,
+      (shown.body?.data?.items ?? []).some((row) => String(row.id).startsWith('de000002-')),
+    );
+  }
+  await expectStatus(tokens.customer, 'customer', 'PATCH', '/me/preferences', 403, {
+    show_demo_data: false,
+  });
+}
+
 // --- the photograph: upload, confirm, signed download, close ----------------
 if (anySite !== null) {
   const t = tokens.owner;

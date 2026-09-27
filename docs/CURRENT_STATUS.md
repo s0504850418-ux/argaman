@@ -1,6 +1,6 @@
 # ARGAMAN — Current status
 
-Last updated: **2026-09-24**. This file records what is true today, not what is
+Last updated: **2026-09-27**. This file records what is true today, not what is
 planned. If it disagrees with a chat log, this file wins.
 
 ---
@@ -35,14 +35,14 @@ uploaded, confirmed, downloaded through a signed URL and closing a ticket.
 
 | | |
 |---|---|
-| Test files | **109** |
-| Tests | **2,363** |
-| `pnpm run verify` | **exit 0**, 2026-09-24 |
-| Latest clean commit | The end of the 2026-09-15 QA fix round, which the numbers above were measured at; run `git log -1` |
-| Current branch | `main` |
+| Test files | **122** |
+| Tests | **2,573** |
+| `pnpm run verify` | **exit 0**, 2026-09-27 |
+| Latest clean commit | The demonstration month of 2026-09-27, which the numbers above were measured at; run `git log -1` |
+| Current branch | `staging` (`main` follows) |
 | GitHub remote | **connected** — `https://github.com/s0504850418-ux/argaman`, private. `git status -sb` says whether anything is local only |
-| Migrations | 21, applied from zero on every test run |
-| Working tree | clean, apart from three untracked review copies (`docs/ERD (2).md`, `docs/PRE_IMPLEMENTATION_CHECKLIST (2).md`, `docs/STATE_MACHINES (2).md`) kept until the owner has reviewed the reconciliation diff, and the owner's own untracked `docs/argaman-site-refined-v4.html`, left as found |
+| Migrations | 41, applied from zero on every test run; Staging has the same 41 |
+| Working tree | clean, apart from the untracked `Claude outputs/` folder of reports to the owner |
 
 `pnpm run verify` is format check, lint, typecheck, the full test suite and a
 build of every application. It is the only gate that counts.
@@ -77,6 +77,11 @@ the Excel expense import · the financial dashboard · preventive checklists ·
 notifications and the delivery worker · the offline engine with both queues ·
 CRM leads, the pipeline, conversion to customer, and lead-owned quotes ·
 identity operations · the push device-token registry · rate limiting ·
+SOS billing by one rate from arrival to departure, with a management queue
+for a call closed without departure · site contract terms (weekly window,
+night coverage, agreed rate) · the quota ledger and approved surcharges ·
+expense classification, the technician hour cost and correction rows ·
+the demonstration flag and its switch ·
 observability, health and readiness.
 
 Two client applications: the web application, which serves staff and, under

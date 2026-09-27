@@ -1582,9 +1582,41 @@ demonstration call. The people on Staging are real, and the demonstration is
 not. The demonstration month is written straight into the tables by a
 migration, so it raises no business events and queues no messages.
 
-**The month itself** is one migration that runs on Staging alone and leaves
-every other database untouched. It uses Staging's own employees and fictitious
-customers, and it is deleted by nobody: the switch is how it is set aside.
+**The month itself** is migration `20260927300100`, September 2026. It runs
+on Staging alone: it does nothing unless the seed's fictitious staff and the
+owner's price list are already there, which is true of Staging and of no
+other database (Production never ran the seed; a local reset runs it after the
+migrations). It uses those fictitious employees, fictitious customers with no
+phone number or e-mail, and it is deleted by nobody: the switch is how it is
+set aside. What it holds:
+
+- six customers and seven sites on all four plans of the price list; two came
+  from leads converted in August;
+- the hotel's contract terms: night coverage and an agreed SOS rate of 500 on
+  a plan whose rate is 200;
+- 23 visits: 17 completed with their clocks (the quota ledger records them;
+  the hotel spent 945 of its 960 minutes), two cancelled with a reason, four
+  scheduled;
+- six tickets on the catalog's tiers, one of them two and a half hours on a
+  one-hour tier, which the owner's summary flags;
+- seven SOS calls, each resolved with arrival and departure and priced by the
+  one rate: inside hours, after 21:00, on a Friday (commitment from Sunday
+  07:00), one that arrived late, one at night under the hotel's terms (500 x
+  2 h), one of half an hour (the first hour), and one with the pipe surcharge
+  of 400 approved by phone before it was charged;
+- charges for August and September, ten paid in full, one credit of 240
+  inside its charge and the customer's balance, one overage approved and
+  reviewed (charged 225), one rejected;
+- a month of classified expenses: payroll recorded by the owner, the van, fuel
+  and tools (field crew), rent, insurance, communications and bookkeeping
+  (overhead), parts and a subcontractor attributed to their site and visit,
+  and one fuel receipt corrected from 540 to 450 with both rows kept. The
+  technician hour cost for September is 11,690.00 over 50 h 55 m;
+- eight leads at every stage, with calls, notes and follow-ups.
+
+The test `tests/integration/demo-month.test.ts` loads it onto a database shaped
+like Staging and checks every call's price against the pricing rule and every
+commitment against the one function.
 
 ---
 
