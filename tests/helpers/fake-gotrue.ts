@@ -8,6 +8,9 @@
  *   * `POST /auth/v1/token?grant_type=refresh_token` — rotates a live refresh
  *     token into a new session, and refuses a revoked or unknown one with a
  *     400 `refresh_token_not_found`.
+ *   * `POST /auth/v1/token?grant_type=password` — signs in; one 400
+ *     `invalid_credentials` for any wrong address or password, and Staging's
+ *     own 429 once `passwordGrantAllowance` is spent.
  *   * `POST /auth/v1/logout?scope=…` — `local` revokes the calling session,
  *     `global` revokes every session of the calling user, `others` every one
  *     but the caller's.
@@ -169,6 +172,9 @@ export class FakeGoTrue {
   outageStatus = 503;
   outageHtml = false;
   readonly requests: RecordedRequest[] = [];
+  /** Password sign-ins answered before the throttle answers 429; null never throttles. */
+  passwordGrantAllowance: number | null = null;
+  private passwordGrants = 0;
 
   private readonly users = new Map<string, FakeUser>();
   private readonly sessions = new Map<string, ServerSession>();
@@ -277,6 +283,10 @@ export class FakeGoTrue {
     const jwt = bearer.replace(/^Bearer\s+/i, '');
 
     if (method === 'POST' && url.pathname === '/auth/v1/token') {
+      if (url.searchParams.get('grant_type') === 'password') {
+        const body = JSON.parse(raw) as { email?: string; password?: string };
+        return Promise.resolve(this.passwordGrant(body.email ?? '', body.password ?? ''));
+      }
       if (url.searchParams.get('grant_type') === 'pkce') {
         const body = JSON.parse(raw) as { auth_code?: string; code_verifier?: string };
         return Promise.resolve(this.exchangePkce(body.auth_code ?? '', body.code_verifier ?? ''));
@@ -327,6 +337,34 @@ export class FakeGoTrue {
     };
     this.sessions.set(session.id, session);
     return session;
+  }
+
+  /**
+   * `POST /auth/v1/token?grant_type=password`.
+   *
+   * One answer for an unknown address and a wrong password, as Supabase gives.
+   * Past `passwordGrantAllowance` attempts it answers what Staging answered on
+   * 2026-09-27 at the 40th attempt from one address: 429 with
+   * `over_request_rate_limit` in `error_code` and a numeric `code`.
+   */
+  private passwordGrant(email: string, password: string): Response {
+    this.passwordGrants += 1;
+    if (this.passwordGrantAllowance !== null && this.passwordGrants > this.passwordGrantAllowance) {
+      return json(429, {
+        code: 429,
+        error_code: 'over_request_rate_limit',
+        msg: 'Request rate limit reached',
+      });
+    }
+    const user = [...this.users.values()].find((candidate) => candidate.email === email);
+    if (user === undefined || this.passwords.get(user.id) !== password) {
+      return json(400, {
+        code: 400,
+        error_code: 'invalid_credentials',
+        msg: 'Invalid login credentials',
+      });
+    }
+    return json(200, this.sessionJson(this.openSession(user.id), 3600));
   }
 
   /** `GET /auth/v1/user`: the session must still exist and the user must not be banned. */

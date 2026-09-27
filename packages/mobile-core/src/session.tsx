@@ -25,7 +25,7 @@ import {
 } from './auth-restore.ts';
 import { createBootstrapStore } from './bootstrap.ts';
 import type { BootstrapStore } from './bootstrap.ts';
-import { displayMessage } from './errors.ts';
+import { displayMessage, signInFailureMessage } from './errors.ts';
 import { newClientChangeId } from './ids.ts';
 import { createSecureSessionStore } from './secure-storage.ts';
 import { refusalAwareFetch } from './session-refusal.ts';
@@ -149,15 +149,6 @@ export interface SessionProviderProps {
   children: ReactNode;
 }
 
-/**
- * Deliberately one message for every sign-in failure.
- *
- * Distinguishing "no such address" from "wrong password" turns the sign-in
- * form into a way to discover who has an account, which is exactly the
- * enumeration Doc 2 section 19.2 rules out.
- */
-const SIGN_IN_FAILED = 'הפרטים שהוזנו אינם נכונים.';
-
 const UNRESOLVED_MESSAGES = {
   offline_without_bootstrap:
     'אין חיבור לרשת, והמכשיר הזה עדיין לא זוהה לעבודת שטח. התחברו פעם אחת כשיש רשת.',
@@ -222,7 +213,10 @@ export function SessionProvider(props: SessionProviderProps) {
   const [identitySource, setIdentitySource] = useState<IdentitySource | null>(null);
   const [actorError, setActorError] = useState<string | null>(null);
   const [actorAttempt, setActorAttempt] = useState(0);
-  onSessionRefused.current = () => setActorAttempt((value) => value + 1);
+  const leaving = useRef(false);
+  onSessionRefused.current = () => {
+    if (!leaving.current) setActorAttempt((value) => value + 1);
+  };
 
   const clearIdentity = useCallback(() => {
     setActor(null);
@@ -322,17 +316,25 @@ export function SessionProvider(props: SessionProviderProps) {
     };
   }, [supabase]);
 
-  const signOut = useCallback(async () => {
-    // Whatever needs the session before it goes — and nothing it does may
-    // stop the sign-out.
-    if (onBeforeSignOut !== undefined) {
-      try {
-        await onBeforeSignOut(api);
-      } catch {
-        // Logged by the caller if it cares; a failed revocation is not a
-        // reason to keep somebody signed in.
-      }
+  // Whatever needs the session before it goes — and nothing it does may stop
+  // the sign-out. A refusal answered to these requests is expected (the
+  // session may be the very thing that ended) and must not start another
+  // resolution.
+  const beforeSignOut = useCallback(async () => {
+    if (onBeforeSignOut === undefined) return;
+    leaving.current = true;
+    try {
+      await onBeforeSignOut(api);
+    } catch {
+      // Logged by the caller if it cares; a failed revocation is not a
+      // reason to keep somebody signed in.
+    } finally {
+      leaving.current = false;
     }
+  }, [onBeforeSignOut, api]);
+
+  const signOut = useCallback(async () => {
+    await beforeSignOut();
     // The record first, so a crash between the two cannot leave a phone that
     // still recognises a signed-out technician. This device only: the office
     // computer and any other phone stay signed in.
@@ -342,7 +344,7 @@ export function SessionProvider(props: SessionProviderProps) {
     } finally {
       endSession();
     }
-  }, [supabase, authStorage, storageKey, bootstrap, endSession, onBeforeSignOut, api]);
+  }, [supabase, authStorage, storageKey, bootstrap, endSession, beforeSignOut]);
 
   const signOutEverywhere = useCallback(async () => {
     /*
@@ -481,7 +483,8 @@ export function SessionProvider(props: SessionProviderProps) {
         email: email.trim(),
         password,
       });
-      if (error !== null) return { ok: false, message: SIGN_IN_FAILED };
+      // One message for every wrong address or password (errors.ts).
+      if (error !== null) return { ok: false, message: signInFailureMessage(error) };
       return { ok: true, message: null };
     },
     [supabase],

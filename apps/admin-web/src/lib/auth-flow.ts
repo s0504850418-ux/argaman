@@ -318,8 +318,40 @@ export async function requestPasswordReset(
 }
 
 // ---------------------------------------------------------------------------
+// Signing in
+// ---------------------------------------------------------------------------
+
+/**
+ * Why a sign-in failed, as far as the person may be told.
+ *
+ * Two answers only. A wrong address and a wrong password stay one answer, so
+ * the form cannot say who has an account (Doc 2 section 19.2). Supabase Auth's
+ * throttle is the other: it answers 429 `over_request_rate_limit` per source
+ * address whatever the account, so saying so reveals nothing about anybody —
+ * and a person told "wrong password" while throttled types it again, which
+ * keeps them throttled.
+ */
+export type SignInProblem = 'invalid' | 'rate_limited';
+
+export function signInProblem(error: AuthErrorLike): SignInProblem {
+  return error.status === 429 || error.code === 'over_request_rate_limit'
+    ? 'rate_limited'
+    : 'invalid';
+}
+
+export function parseSignInProblem(value: string | null | undefined): SignInProblem | null {
+  if (value === undefined || value === null) return null;
+  return value === 'rate_limited' ? 'rate_limited' : 'invalid';
+}
+
+// ---------------------------------------------------------------------------
 // What a person reads
 // ---------------------------------------------------------------------------
+
+export const SIGN_IN_PROBLEM_MESSAGES: Record<SignInProblem, string> = {
+  invalid: 'שם משתמש או סיסמה שגויים.',
+  rate_limited: 'בוצעו יותר מדי ניסיונות כניסה. נסו שוב בעוד מספר דקות.',
+};
 
 export const AUTH_FAILURE_MESSAGES: Record<AuthFailure, string> = {
   link_expired:
