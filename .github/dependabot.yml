@@ -1,0 +1,35 @@
+version: 2
+updates:
+  # pnpm workspace, one lockfile at the repo root — Dependabot's npm
+  # ecosystem understands pnpm-lock.yaml and opens one PR per dependency
+  # group across every workspace package (apps/*, packages/*, tests).
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    labels:
+      - 'dependencies'
+    groups:
+      # A dozen individual patch-bump PRs a week is noise nobody reads;
+      # security fixes stay isolated so they are never batched behind an
+      # unrelated PR waiting for review.
+      dev-dependencies:
+        dependency-type: 'development'
+        update-types:
+          - 'minor'
+          - 'patch'
+      production-dependencies:
+        dependency-type: 'production'
+        update-types:
+          - 'patch'
+
+  # The workflows in .github/workflows (ci.yml, deploy-staging.yml,
+  # deploy-production.yml) pin third-party actions by tag; those need the
+  # same watch as any other dependency.
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    labels:
+      - 'dependencies'
