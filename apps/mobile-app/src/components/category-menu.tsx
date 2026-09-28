@@ -10,6 +10,7 @@ import { Button, Note, SectionTitle } from '@argaman/mobile-core';
 import { categoryHref, menuSection, surfaceHome } from '@/lib/navigation';
 import type { MenuItem, MenuSurface } from '@/lib/navigation';
 
+import { palette } from '@argaman/design-tokens';
 /**
  * A home screen's block of buttons, under the category headings (owner
  * instruction, 2026-09-27, evening).
@@ -131,5 +132,5 @@ export function CategoryHub({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
 });

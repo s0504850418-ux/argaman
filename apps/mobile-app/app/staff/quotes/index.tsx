@@ -22,6 +22,9 @@ import { FilterRow, OwnerOnly } from '@/components/staff-ui';
 import { PAGE_LIMIT } from '@/lib/staff';
 import { QUOTE_OUTCOME_LABELS, QUOTE_SOURCE_LABELS, pricingLabel } from '@/lib/quote-labels';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * Quotes for work outside the plan.
  *
@@ -112,8 +115,8 @@ function QuotesList() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  body: { fontSize: 14, textAlign: 'right', lineHeight: 20 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  body: { fontSize: T.help, textAlign: 'right', lineHeight: 20 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

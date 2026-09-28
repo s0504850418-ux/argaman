@@ -58,6 +58,9 @@ import {
   whatsAppHref,
 } from '@/lib/crm-helpers';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One lead, and everything anybody does to it — the web's `/crm/leads/[id]`
  * on the owner's phone (DECISIONS.md section 18).
@@ -807,13 +810,13 @@ function DeleteSection({ lead }: { lead: LeadDetail }) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  label: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
-  done: { fontSize: 14, textAlign: 'right', color: '#166534' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  label: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  done: { fontSize: T.help, textAlign: 'right', color: palette.successText },
 });
 
 /** The outcome a call entry carries, in words. */

@@ -62,19 +62,16 @@ export default async function MfaRecoveryPage({
     <main className="flex min-h-screen items-center justify-center p-8">
       <form
         action={redeem}
-        className="w-full max-w-sm space-y-4 rounded-lg border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900"
+        className="w-full max-w-sm space-y-4 rounded-lg border border-line bg-white p-6"
       >
         <h1 className="text-xl font-semibold tracking-tight">כניסה עם קוד שחזור</h1>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-sm text-muted">
           הקלידו אחד מקודי השחזור שקיבלתם כשהגדרתם את האימות הדו-שלבי. כל קוד עובד פעם אחת. אחרי
           הכניסה האימות הדו-שלבי הקודם יוסר, ותתבקשו להגדיר אותו מחדש בטלפון.
         </p>
 
         {problem !== null && (
-          <p
-            role="alert"
-            className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
-          >
+          <p role="alert" className="rounded-md bg-err-bg p-2 text-sm text-err-text">
             {MFA_PROBLEM_MESSAGES[problem]}
           </p>
         )}
@@ -89,13 +86,13 @@ export default async function MfaRecoveryPage({
             maxLength={64}
             dir="ltr"
             placeholder="XXXX-XXXX-XXXX"
-            className="w-full rounded-md border border-neutral-300 px-3 py-2 text-center font-mono tracking-wider dark:border-neutral-700 dark:bg-neutral-800"
+            className="w-full rounded-md border border-sand px-3 py-2 text-center font-mono tracking-wider"
           />
         </label>
 
         <button
           type="submit"
-          className="w-full rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
+          className="w-full rounded-md bg-blue-deep px-3 py-2 text-sm font-medium text-white hover:bg-blue-press"
         >
           כניסה
         </button>
@@ -105,7 +102,7 @@ export default async function MfaRecoveryPage({
             חזרה לקוד מהאפליקציה
           </Link>
         </p>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+        <p className="text-xs text-muted">
           אין קודים וגם אין טלפון? מנהל אחר בהנהלה יכול לאפס את האימות הדו-שלבי שלכם ממסך הצוות.
         </p>
       </form>

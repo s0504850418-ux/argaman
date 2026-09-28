@@ -40,10 +40,15 @@ describe('the phone menu', () => {
   });
 
   for (const shell of SHELLS) {
-    it(`${shell}: lives in template.tsx, which remounts on navigation, and not in the layout`, () => {
+    it(`${shell}: the whole frame lives in template.tsx, which remounts on navigation`, () => {
+      // Since the design round (2026-09-28) the menu marks the active screen,
+      // so the sidebar moved into the template with the phone menu: a layout
+      // is kept across navigations and would freeze the mark on the first
+      // screen. The layout keeps the redirects and nothing visual.
       expect(read(`${shell}/template.tsx`)).toContain('<MobileMenu');
+      expect(read(`${shell}/template.tsx`)).toContain('<Shell');
       expect(read(`${shell}/layout.tsx`)).not.toContain('MobileMenu');
-      expect(read(`${shell}/layout.tsx`)).toContain('<Shell');
+      expect(read(`${shell}/layout.tsx`)).not.toContain('<Shell');
     });
 
     it(`${shell}: has a loading skeleton, so the shell paints before the data`, () => {
@@ -55,7 +60,7 @@ describe('the phone menu', () => {
 describe('the sidebar', () => {
   it('is hidden below md, and the screen beside it may shrink to the phone', () => {
     const shell = read('components/shell.tsx');
-    expect(shell).toMatch(/<nav className="hidden [^"]*\bmd:block\b/);
+    expect(shell).toMatch(/<nav className="hidden [^"]*\bmd:flex\b/);
     expect(shell).toMatch(/<main className="min-w-0 flex-1 p-4 md:p-8">/);
     expect(shell).toMatch(/flex-col md:flex-row/);
   });
@@ -66,10 +71,13 @@ describe('the sidebar', () => {
     expect(staff).toContain('<SignOutForms />');
     expect(read('components/portal-nav.tsx')).toContain('<SignOutForms />');
 
-    expect(read('app/(app)/layout.tsx')).toContain('<StaffNavLinks');
-    expect(read('app/(app)/template.tsx')).toContain('<StaffNavLinks');
-    expect(read('app/portal/layout.tsx')).toContain('<PortalNavLinks');
-    expect(read('app/portal/template.tsx')).toContain('<PortalNavLinks');
+    // Twice in the template: once in the sidebar, once in the phone menu.
+    expect(
+      [...read('app/(app)/template.tsx').matchAll(/<StaffNavLinks/g)].length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      [...read('app/portal/template.tsx').matchAll(/<PortalNavLinks/g)].length,
+    ).toBeGreaterThanOrEqual(2);
   });
 
   it('uses logical spacing only, never left or right', () => {

@@ -1,0 +1,16 @@
+{
+  "name": "@argaman/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Argaman design language as data: the palette, gradients, shadows, radii and type scale from the approved reference (Claude outputs/design-reference/Main.html), exported once for the web (Tailwind theme), once for React Native (StyleSheet values) and once as plain objects. Three density profiles carry the same token names at different sizes: office (desktop, dense), field (technician phone, large targets), portal (customer phone, minimal).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme.css": "./theme.css",
+    "./assets/argaman-logo.png": "./assets/argaman-logo.png"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

@@ -1,16 +1,15 @@
 import { redirect } from 'next/navigation';
 
-import { Shell, ShellIdentity } from '@/components/shell';
-import { StaffNavLinks, staffIdentity } from '@/components/staff-nav';
 import { asEmployee, currentActor } from '@/lib/actor';
 import { mfaDetourFor } from '@/lib/mfa-flow';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * The staff shell: the sidebar from `md` up. The phone menu is in
- * `template.tsx` beside this file, so that it closes on navigation — see
- * `components/shell.tsx` for why the two are split.
+ * The staff shell's gate. The frame itself — sidebar, top bar and the phone
+ * menu — lives in `template.tsx` beside this file, so that it remounts on
+ * every navigation: that is what closes the phone menu and moves the menu's
+ * active mark. See `components/shell.tsx`.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await currentActor();
@@ -27,16 +26,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const detour = mfaDetourFor(employee?.mfa?.step);
   if (detour !== null) redirect(detour);
 
-  return (
-    <Shell
-      sidebar={
-        <>
-          <ShellIdentity who={staffIdentity(employee)} />
-          <StaffNavLinks employee={employee} />
-        </>
-      }
-    >
-      {children}
-    </Shell>
-  );
+  return <>{children}</>;
 }

@@ -26,6 +26,9 @@ import {
 
 import { useOffline } from '@/lib/offline';
 
+import { fieldProfile, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * "Report extra time", on the work it was spent on.
  *
@@ -157,5 +160,5 @@ export function RaiseOverage({
 
 const styles = StyleSheet.create({
   section: { gap: 10 },
-  result: { fontSize: 14, textAlign: 'right', color: '#166534' },
+  result: { fontSize: T.help, textAlign: 'right', color: palette.successText },
 });

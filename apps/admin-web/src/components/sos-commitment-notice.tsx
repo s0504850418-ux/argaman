@@ -14,8 +14,8 @@ export function SosCommitmentNotice({ preview }: { preview: SosArrivalCommitment
     <div
       className={
         preview.opened_inside_window
-          ? 'rounded-md bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100'
-          : 'rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100'
+          ? 'rounded-md bg-sky-50 p-3 text-sm text-sky-900'
+          : 'rounded-md bg-tint p-3 text-sm text-warn-text'
       }
     >
       <p className="font-medium">{text.headline}</p>

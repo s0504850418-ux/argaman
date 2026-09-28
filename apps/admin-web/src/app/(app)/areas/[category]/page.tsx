@@ -40,9 +40,7 @@ export default async function AreaPage({ params }: { params: Promise<{ category:
         {group.items.map((item) => (
           <Card key={item.href}>
             <RowLink href={item.href} label={item.label} />
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              {item.description}
-            </p>
+            <p className="mt-1 text-sm text-muted">{item.description}</p>
           </Card>
         ))}
       </CardGrid>

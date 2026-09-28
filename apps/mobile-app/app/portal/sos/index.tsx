@@ -25,6 +25,9 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * Emergency call-outs raised from this customer's sites.
  *
@@ -84,8 +87,8 @@ export default function SosListScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  screen: { flex: 1, padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
   list: { gap: 10, paddingBottom: 24, paddingTop: 6 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
 });

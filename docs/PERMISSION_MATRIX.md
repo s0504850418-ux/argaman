@@ -58,6 +58,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | Financial Dashboard (R, VF) | ✔ | ✘ | ✘ | ✘ |
 | `internal_notes` (R, C) | ✔ | ✔ | ✔ | ✘ |
 | `employees` (R) | ✔ | ✔ | ✔ | ✘ |
+| `team_directory` (R — the active employees' name, role and telephone only, `GET /team/directory`; a narrowed projection distinct from `employees` (R) above, open to every staff role and to neither customer role; added 2026-09-28 on the owner's design-round instruction, item 12ב. Enforced at the API layer; RLS on `employees` deliberately unchanged, since row-level security cannot narrow columns) | ✔ | ✔ | ✔ | ✔ |
 | `employees` (C/U — role changes) | ✔ | ✘ | ✘ | ✘ |
 | `audit_log` (R) | ✔ | ✘ | ✘ | ✘ |
 | `audit_log` (U/D) | ✘ (nobody — append-only, enforced at DB grant level) | ✘ | ✘ | ✘ |

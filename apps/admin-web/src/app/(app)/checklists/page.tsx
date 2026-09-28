@@ -169,7 +169,7 @@ export default async function ChecklistsPage({
           >
             <TextField name="name" label="שם הרשימה" required />
             <TextAreaField name="items" label="פריטי הבדיקה" required rows={6} />
-            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            <p className="text-xs text-muted">
               פריט אחד בכל שורה, בתבנית <span className="font-mono">מזהה: תיאור</span> — למשל{' '}
               <span className="font-mono">filters: ניקוי מסננים</span>. המזהה נשאר קבוע גם אם התיאור
               ישתנה, וכך תוצאה שנרשמה בעבר אינה מאבדת את הפריט שלה. אין לחזור על אותו מזהה פעמיים.
@@ -188,7 +188,7 @@ export default async function ChecklistsPage({
       />
 
       <Section title="מי ממלא">
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-sm text-muted">
           מילוי רשימת בדיקה מתבצע באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור — הוא זה שעמד מול
           הציוד. המשרד רואה את הרשימות שמולאו במסך הביקור. ביקור נסגר גם אם הרשימה לא מולאה עד הסוף.
         </p>

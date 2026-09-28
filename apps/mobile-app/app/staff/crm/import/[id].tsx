@@ -22,6 +22,9 @@ import { orDash, useAction } from '@/lib/staff';
 
 import { IMPORT_STATUS_LABELS } from '@/lib/crm-labels';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One import run: what it would do, or what it did — the web's
  * `/crm/import/[id]` on the owner's phone (DECISIONS.md sections 18 and 20).
@@ -244,10 +247,10 @@ function ErrorRow({ row }: { row: LeadImportRowResult }) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  label: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  label: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

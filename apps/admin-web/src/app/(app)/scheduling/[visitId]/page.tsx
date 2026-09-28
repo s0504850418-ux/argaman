@@ -406,9 +406,7 @@ function ChecklistSection({
   if (checklists === null) {
     return (
       <Card>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          אין לך הרשאה לקרוא רשימות בדיקה.
-        </p>
+        <p className="text-sm text-muted">אין לך הרשאה לקרוא רשימות בדיקה.</p>
       </Card>
     );
   }
@@ -431,9 +429,7 @@ function ChecklistSection({
     <div className="space-y-4">
       {checklists.length === 0 && (
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            לא נפתחו רשימות בדיקה בביקור הזה.
-          </p>
+          <p className="text-sm text-muted">לא נפתחו רשימות בדיקה בביקור הזה.</p>
         </Card>
       )}
 
@@ -445,7 +441,7 @@ function ChecklistSection({
           <div key={instance.id} className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-base font-semibold">{instance.template_name}</h3>
-              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+              <span className="text-xs text-muted">
                 {String(done)} מתוך {String(rows.length)} סעיפים סומנו · גרסה{' '}
                 {String(instance.version)}
                 {instance.completed_at === null

@@ -28,6 +28,9 @@ import type { VisitStatus } from '@argaman/shared-types';
 import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { PAGE_LIMIT, siteLabel, useAction, useSites } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The visit board: a window of days, the work in each, and the job that
  * keeps the window full.
@@ -198,7 +201,7 @@ function GenerationCard({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

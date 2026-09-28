@@ -30,6 +30,9 @@ import {
 import { FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { optional, siteLabel, useAction, useSites } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The money screen: what is owed, what was received, what was billed, what
  * is expected, what was spent.
@@ -324,7 +327,7 @@ function BillingRunCard({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

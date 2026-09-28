@@ -20,6 +20,9 @@ import { Heading, OwnerOnly, PagedList, Picker } from '@/components/staff-ui';
 import { AUDIT_ACTION_LABELS, AUDIT_ENTITY_LABELS } from '@/lib/audit-labels';
 import { PAGE_LIMIT, siteLabel, usePagedList, useSites } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The audit trail, as the web's `/audit`.
  *
@@ -187,7 +190,7 @@ function changedKeys(previous: unknown, next: unknown): string {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

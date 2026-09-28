@@ -21,6 +21,9 @@ import { createSosSchema } from '@argaman/shared-validation';
 
 import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/components/catalog-work';
 
+import { palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * Raising an emergency.
  *
@@ -177,8 +180,8 @@ export default function NewSosScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  muted: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+  muted: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
   choices: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
 });

@@ -20,6 +20,9 @@ import {
 } from '@argaman/mobile-core';
 import { VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * The customer's visit calendar, from a month back to three months ahead.
  *
@@ -79,8 +82,8 @@ export default function VisitsScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  list: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  meta: { fontSize: 13, textAlign: 'right', opacity: 0.6 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

@@ -74,6 +74,13 @@ const OWNER_ROUTES_BEFORE = new Set([
   '/staff/notifications',
 ]);
 
+/**
+ * Added since: the team directory (owner instruction, 2026-09-28, item 12ב) —
+ * the one screen added to the menus after the grouping, for every staff role.
+ */
+const ADDED_2026_09_28 = ['/staff/team'];
+const OWNER_ROUTES_NOW = new Set([...OWNER_ROUTES_BEFORE, ...ADDED_2026_09_28]);
+
 /** The three the owner renamed; every other label stays as it was. */
 const RELABELLED: Readonly<Record<string, string>> = {
   '/staff/customers': 'רשימת לקוחות',
@@ -84,14 +91,14 @@ const RELABELLED: Readonly<Record<string, string>> = {
 describe("the owner's menu", () => {
   const menu = staffMenuFor('owner_admin');
 
-  it('offers, with search beside it, exactly the routes the home offered before', () => {
+  it('offers, with search beside it, the routes the home offered before plus the team directory', () => {
     expect(OWNER_BLOCK_BEFORE).toHaveLength(19);
-    expect(OWNER_ROUTES_BEFORE.size).toBe(20);
+    expect(OWNER_ROUTES_NOW.size).toBe(21);
 
     const offered = [...hrefs(menu), OWNER_SEARCH.href];
-    expect(new Set(offered)).toEqual(OWNER_ROUTES_BEFORE);
+    expect(new Set(offered)).toEqual(OWNER_ROUTES_NOW);
     // Each route once: nothing doubled to fill a category.
-    expect(offered).toHaveLength(OWNER_ROUTES_BEFORE.size);
+    expect(offered).toHaveLength(OWNER_ROUTES_NOW.size);
     expect(hrefs(menu)).not.toContain('/staff/search');
     expect(OWNER_SEARCH).toEqual({ href: '/staff/search', label: 'חיפוש' });
   });
@@ -134,31 +141,36 @@ describe("the owner's menu", () => {
         '/staff/plan-templates',
         '/staff/maintenance-catalog',
       ],
-      team: ['/staff/employees', '/staff/customer-users'],
+      team: ['/staff/team', '/staff/employees', '/staff/customer-users'],
       system: ['/staff/notifications', '/staff/audit', '/staff/reconciliation'],
     });
   });
 });
 
 describe("the office's menu", () => {
-  it('is the inbox and expenses for the office role, as its home had them', () => {
+  it('is the inbox, expenses and the team directory for the office role', () => {
     const menu = staffMenuFor('office_staff');
-    expect(new Set(hrefs(menu))).toEqual(new Set(['/staff/notifications', '/staff/expenses']));
-    expect(items(menu)).toHaveLength(2);
-    // The inbox kept the primary tone it had; expenses the secondary.
+    expect(new Set(hrefs(menu))).toEqual(
+      new Set(['/staff/notifications', '/staff/expenses', '/staff/team']),
+    );
+    expect(items(menu)).toHaveLength(3);
+    // The inbox kept the primary tone it had; the rest the secondary.
     const tone = (href: string) =>
       items(menu).find((item) => item.href === href)?.tone ?? 'secondary';
     expect(tone('/staff/notifications')).toBe('primary');
     expect(tone('/staff/expenses')).toBe('secondary');
-    expect(items(menu).map((item) => item.label)).toEqual(['הוצאות', 'הודעות']);
+    expect(items(menu).map((item) => item.label)).toEqual(['הוצאות', 'הצוות', 'הודעות']);
   });
 
   it('keeps expenses from anyone else who reaches the office home, as before', () => {
     for (const role of [...EMPLOYEE_ROLES.filter((it) => it !== 'owner_admin'), null]) {
       if (role === 'office_staff') continue;
-      expect(hrefs(staffMenuFor(role)), String(role)).toEqual(['/staff/notifications']);
+      expect(hrefs(staffMenuFor(role)), String(role)).toEqual([
+        '/staff/team',
+        '/staff/notifications',
+      ]);
     }
-    expect(OFFICE_MENU).toHaveLength(2);
+    expect(OFFICE_MENU).toHaveLength(3);
   });
 
   it('carries the unread count in the inbox label, as the home screens did', () => {
@@ -168,19 +180,21 @@ describe("the office's menu", () => {
 });
 
 describe('the field menu', () => {
-  it('is the three buttons of the day screen, with their labels and tones', () => {
+  it('is the three buttons of the day screen plus the team directory, with their labels and tones', () => {
     expect(
       items(fieldMenu()).map(({ href, label, tone }) => [href, label, tone ?? 'secondary']),
     ).toEqual([
       ['/field/sos', 'קריאות חירום', 'danger'],
       ['/field/catalog', 'מה נכלל — מחירון אחזקה', 'secondary'],
+      ['/field/team', 'הצוות', 'secondary'],
       // Maestro's technician-offline flow taps this label.
       ['/field/sync', 'מצב סנכרון', 'secondary'],
     ]);
-    expect(FIELD_MENU).toHaveLength(3);
+    expect(FIELD_MENU).toHaveLength(4);
     expect(fieldMenu().map((section) => section.category.key)).toEqual([
       'work',
       'finance',
+      'team',
       'system',
     ]);
   });
@@ -328,14 +342,14 @@ describe('every button and every heading', () => {
 });
 
 describe('the screens', () => {
-  it('render these menus, deciding the role as the home screens always have', () => {
-    expect(source('apps/mobile-app/app/field/index.tsx')).toContain('sections={fieldMenu()}');
-    expect(source('apps/mobile-app/app/portal/index.tsx')).toContain(
-      'sections={portalMenuFor(mayApprove)}',
-    );
-    expect(source('apps/mobile-app/app/staff/index.tsx')).toContain(
-      'sections={staffMenuFor(employee?.role ?? null)}',
-    );
+  it('render these menus in the side menu, deciding the role as the homes always have', () => {
+    // Since the design round (owner instruction, 2026-09-28, items 6–7) the
+    // menus live in the drawer behind every header, not as a flat list at
+    // the foot of a home screen; the drawer reads the same three lists.
+    const drawer = source('apps/mobile-app/src/components/side-menu.tsx');
+    expect(drawer).toContain('fieldMenu()');
+    expect(drawer).toContain('portalMenuFor(isAccountOwner(actor))');
+    expect(drawer).toContain('staffMenuFor(role)');
 
     expect(source('apps/mobile-app/app/staff/areas/[category].tsx')).toContain(
       'sections={staffMenuFor(employee?.role ?? null)}',

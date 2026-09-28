@@ -29,6 +29,9 @@ import { PhoneLink } from '@/components/phone-link';
 import { FilterRow, FormCard, Heading, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The staff list, and the role change management alone may make: the web's
  * `/employees`, on the phone (DECISIONS.md section 18).
@@ -304,8 +307,8 @@ function InviteCard({ onInvited }: { onInvited: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  fieldLabel: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  fieldLabel: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

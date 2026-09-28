@@ -33,6 +33,7 @@ import { searchRoutes } from './search.ts';
 import { siteRoutes } from './sites.ts';
 import { staffRecordRoutes } from './staff-records.ts';
 import { sosRoutes } from './sos.ts';
+import { teamDirectoryRoutes } from './team-directory.ts';
 import { technicianHourCostRoutes } from './technician-hour-cost.ts';
 import { ticketRoutes } from './tickets.ts';
 import { visitRoutes } from './visits.ts';
@@ -69,6 +70,7 @@ export * from './search.ts';
 export * from './sites.ts';
 export * from './staff-records.ts';
 export * from './sos.ts';
+export * from './team-directory.ts';
 export * from './technician-hour-cost.ts';
 export * from './tickets.ts';
 export * from './visits.ts';
@@ -113,5 +115,6 @@ export const allRoutes = [
   ...visitRoutes,
   ...attachmentRoutes,
   ...employeeRoutes,
+  ...teamDirectoryRoutes,
   ...offlineReconciliationRoutes,
 ] as RouteDefinition<never, never>[];

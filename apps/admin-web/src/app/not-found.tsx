@@ -14,13 +14,10 @@ export default function NotFound() {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 p-6">
       <h1 className="text-xl font-semibold">הדף לא נמצא</h1>
-      <p className="text-sm text-neutral-600 dark:text-neutral-400">
+      <p className="text-sm text-muted">
         הכתובת אינה קיימת, או שהפריט הוסר. אם הגעתם מקישור במערכת, חזרו למסך הקודם ונסו שוב.
       </p>
-      <Link
-        href="/"
-        className="w-fit rounded-md bg-neutral-900 px-4 py-2 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900"
-      >
+      <Link href="/" className="w-fit rounded-md bg-blue-deep px-4 py-2 text-sm text-white">
         למסך הראשי
       </Link>
     </main>

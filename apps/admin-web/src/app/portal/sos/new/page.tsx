@@ -136,12 +136,10 @@ export default async function NewSosPage({
         <form
           method="get"
           action={NEW_SOS}
-          className="space-y-3 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+          className="space-y-3 rounded-lg border border-line bg-white p-4"
         >
           <h2 className="text-sm font-semibold">באיזה סניף</h2>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            בחרו את הסניף, ונציג את יעד ההגעה לפני שליחת הקריאה.
-          </p>
+          <p className="text-xs text-muted">בחרו את הסניף, ונציג את יעד ההגעה לפני שליחת הקריאה.</p>
           <SelectField
             name="site_id"
             label="באיזה סניף"

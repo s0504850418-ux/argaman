@@ -27,18 +27,23 @@ export interface NavCategory {
   key: NavCategoryKey;
   /** The name alone, for a page heading. */
   name: string;
-  /** The menu heading, with its mark, as the owner wrote it. */
+  /**
+   * The menu heading. Identical to `name` since the design round (owner
+   * instruction, 2026-09-28, item 5): a menu draws its category's lucide
+   * icon beside the name, and no emoji appears anywhere in the interface.
+   * The emoji marks the owner's original list carried were dropped then.
+   */
   label: string;
 }
 
 export const NAV_CATEGORIES: readonly NavCategory[] = [
-  { key: 'home', name: 'הבית', label: '🏠 הבית' },
-  { key: 'customers', name: 'לקוחות', label: '👥 לקוחות' },
-  { key: 'sales', name: 'מכירות', label: '📈 מכירות' },
-  { key: 'work', name: 'עבודה', label: '🔧 עבודה' },
-  { key: 'finance', name: 'כספים', label: '💰 כספים' },
-  { key: 'team', name: 'צוות', label: '👷 צוות' },
-  { key: 'system', name: 'מערכת', label: '⚙️ מערכת' },
+  { key: 'home', name: 'הבית', label: 'הבית' },
+  { key: 'customers', name: 'לקוחות', label: 'לקוחות' },
+  { key: 'sales', name: 'מכירות', label: 'מכירות' },
+  { key: 'work', name: 'עבודה', label: 'עבודה' },
+  { key: 'finance', name: 'כספים', label: 'כספים' },
+  { key: 'team', name: 'צוות', label: 'צוות' },
+  { key: 'system', name: 'מערכת', label: 'מערכת' },
 ];
 
 export function isNavCategoryKey(value: string): value is NavCategoryKey {

@@ -99,9 +99,7 @@ export default async function LeadImportRunPage({
       <>
         <PageHeader title="ריצת ייבוא" backHref="/crm/import" backLabel="חזרה לייבוא" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            ייבוא לידים פתוח להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">ייבוא לידים פתוח להנהלה בלבד.</p>
         </Card>
       </>
     );
@@ -236,7 +234,7 @@ export default async function LeadImportRunPage({
               <HiddenField name="expected_lead_rows" value={String(summary.leads.total)} />
               {(run.duplicate_warning ?? null) !== null && (
                 <>
-                  <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                  <p className="rounded-md bg-tint p-3 text-sm text-warn-text">
                     {run.duplicate_warning} אפשר להמשיך — לידים שכבר יובאו לא ייווצרו שוב — אבל
                     ההחלטה נרשמת.
                   </p>

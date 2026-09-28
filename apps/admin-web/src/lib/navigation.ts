@@ -207,6 +207,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
 
   // 👷 צוות
   {
+    href: '/team',
+    label: 'הצוות',
+    category: 'team',
+    description: 'שם, תפקיד וטלפון של כל עובד פעיל — חיוג ווואטסאפ בלחיצה.',
+    roles: OFFICE_AND_SENIOR,
+    resource: 'team_directory',
+  },
+  {
     href: '/employees',
     label: 'עובדי ארגמן',
     category: 'team',

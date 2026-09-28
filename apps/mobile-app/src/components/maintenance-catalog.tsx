@@ -4,6 +4,9 @@ import type { MaintenanceCatalog } from '@argaman/api-client';
 import { maintenanceTierSummary } from '@argaman/client-core';
 import { Card, Row, SectionTitle, formatMoney } from '@argaman/mobile-core';
 
+import { fieldProfile, nativeFonts } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The maintenance catalog as a technician reads it (DECISIONS.md §36): each
  * tier, what it is worth and what it includes; the surcharges; the reasons an
@@ -62,8 +65,8 @@ export function MaintenanceCatalogView({ catalog }: { catalog: MaintenanceCatalo
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  summary: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  summary: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
   items: { marginTop: 6, gap: 2 },
-  item: { fontSize: 14, textAlign: 'right', lineHeight: 21 },
+  item: { fontSize: T.help, textAlign: 'right', lineHeight: 21 },
 });

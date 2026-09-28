@@ -29,6 +29,9 @@ import { SOS_STATUS_LABELS, SOS_TEST_CALL_LABEL, labelFor } from '@argaman/share
 
 import { useOffline } from '@/lib/offline';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The emergencies a field role should be looking at.
  *
@@ -148,8 +151,8 @@ function Section({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  siteName: { fontSize: 17, fontWeight: '700', textAlign: 'right' },
-  description: { fontSize: 13, textAlign: 'right', opacity: 0.75 },
+  siteName: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  description: { fontSize: T.help, textAlign: 'right', opacity: 0.75 },
 });

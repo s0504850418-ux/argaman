@@ -48,6 +48,9 @@ import { SurchargesBlock } from '@/components/catalog-work';
 import { RaiseOverage } from '@/components/raise-overage';
 import { useOffline } from '@/lib/offline';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One emergency, worked from the phone.
  *
@@ -324,9 +327,9 @@ export default function FieldSosScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
-  notice: { fontSize: 14, textAlign: 'right', color: '#166534' },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
+  notice: { fontSize: T.help, textAlign: 'right', color: palette.successText },
 });

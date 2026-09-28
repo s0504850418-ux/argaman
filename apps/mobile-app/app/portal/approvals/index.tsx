@@ -25,6 +25,9 @@ import { OVERAGE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
 import { ACCOUNT_OWNER_ONLY, awaitingDecision, isAccountOwner } from '@argaman/client-core';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * Extra time that needs the account owner's agreement before it is billed.
  *
@@ -141,7 +144,7 @@ export default function ApprovalsScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
 });

@@ -67,9 +67,7 @@ export default async function SiteChargesPage({
       <>
         <PageHeader title="חיובים" backHref="/finance" backLabel="חזרה לכספים" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            נתוני חיובים ותשלומים פתוחים להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">נתוני חיובים ותשלומים פתוחים להנהלה בלבד.</p>
         </Card>
       </>
     );

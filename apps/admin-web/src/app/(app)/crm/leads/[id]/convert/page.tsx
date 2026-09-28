@@ -175,7 +175,7 @@ export default async function ConvertLeadPage({
             <Field label="אזור" value={lead.service_area ?? '—'} />
           </FieldGrid>
           {lead.quotes.length === 0 ? null : (
-            <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="mt-4 text-sm text-muted">
               לליד הזה {String(lead.quotes.length)} הצעות מחיר. הן ישויכו לסניף שייווצר, ומה שאושר
               ייכנס להרצת החיובים הבאה.
             </p>
@@ -229,11 +229,11 @@ export default async function ConvertLeadPage({
 
       <Section title="מה לא קורה כאן">
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="text-sm text-muted">
             ההמרה אינה קובעת מסלול ואינה מייצרת ביקורים. מסלול נקבע בזרימה הייעודית שלו, עם כללי
             הגרסאות וההודעה מראש — מחיר שנקבע בטעות במסך שנבנה למשהו אחר הוא מחיר שאיש לא בחר.
           </p>
-          <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="mt-2 text-sm text-muted">
             ההמרה גם אינה יוצרת חשבון משתמש ללקוח. יצירת חשבון היא פעולה מול שירות הזהויות, עם הזמנה
             בדוא״ל, והיא נעשית ממסך משתמשי הלקוח.
           </p>

@@ -145,9 +145,7 @@ export default async function CustomerUsersPage({
       <>
         <PageHeader title="משתמשי לקוח" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            ניהול משתמשי הלקוח פתוח להנהלה ולמשרד בלבד.
-          </p>
+          <p className="text-sm text-muted">ניהול משתמשי הלקוח פתוח להנהלה ולמשרד בלבד.</p>
         </Card>
       </>
     );
@@ -207,7 +205,7 @@ export default async function CustomerUsersPage({
               <select
                 name="status"
                 defaultValue={user.status}
-                className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+                className="rounded-md border border-sand bg-white px-2 py-1.5 text-sm"
               >
                 <option value="active">פעיל</option>
                 <option value="disabled">מושבת</option>
@@ -218,7 +216,7 @@ export default async function CustomerUsersPage({
               <>
                 <HiddenField name="site_access_present" value="1" />
                 <div className="space-y-1">
-                  <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                  <span className="block text-xs text-muted">
                     סניפים מותרים — סמנו את כל הסניפים שהמשתמש יראה
                   </span>
                   {customerSites.map((site) => (
@@ -341,7 +339,7 @@ export default async function CustomerUsersPage({
       />
 
       <Section title="בעל חשבון ראשי">
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-sm text-muted">
           בעל החשבון הראשי רואה את כל סניפי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת סניפים ואי
           אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות הסניפים של עובדי הלקוח מטעמו, באפליקציית
           הלקוח.

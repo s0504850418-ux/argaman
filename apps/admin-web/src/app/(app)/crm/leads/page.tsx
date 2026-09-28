@@ -266,12 +266,12 @@ export default async function LeadsPage({
             type="search"
             defaultValue={q}
             placeholder="שם, איש קשר, טלפון או כתובת"
-            className="w-72 max-w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+            className="w-72 max-w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
           />
         </label>
         <button
           type="submit"
-          className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          className="rounded-md border border-sand px-3 py-2 text-sm hover:bg-base"
         >
           חיפוש
         </button>

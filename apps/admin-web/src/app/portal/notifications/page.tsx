@@ -103,9 +103,7 @@ export default async function PortalNotificationsPage({
                   <div>
                     <p className="text-sm font-medium">{item.title}</p>
                     <p className="mt-1 text-sm">{item.body}</p>
-                    <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                      {formatInstant(item.created_at)}
-                    </p>
+                    <p className="mt-1 text-xs text-muted">{formatInstant(item.created_at)}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     {item.read_at === null && <Badge label="חדש" tone="info" />}

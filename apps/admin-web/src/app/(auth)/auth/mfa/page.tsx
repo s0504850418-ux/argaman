@@ -49,18 +49,15 @@ export default async function MfaChallengePage({
 
   return (
     <main className="flex min-h-screen items-center justify-center p-8">
-      <div className="w-full max-w-sm space-y-4 rounded-lg border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900">
+      <div className="w-full max-w-sm space-y-4 rounded-lg border border-line bg-white p-6">
         <form action={verifyCode} className="space-y-4">
           <h1 className="text-xl font-semibold tracking-tight">אימות דו-שלבי</h1>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="text-sm text-muted">
             פתחו את אפליקציית האימות בטלפון והקלידו את הקוד בן שש הספרות שמופיע בה עבור ארגמן.
           </p>
 
           {problem !== null && (
-            <p
-              role="alert"
-              className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
-            >
+            <p role="alert" className="rounded-md bg-err-bg p-2 text-sm text-err-text">
               {MFA_PROBLEM_MESSAGES[problem]}
             </p>
           )}
@@ -77,13 +74,13 @@ export default async function MfaChallengePage({
               required
               autoFocus
               dir="ltr"
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 text-center text-lg tracking-widest dark:border-neutral-700 dark:bg-neutral-800"
+              className="w-full rounded-md border border-sand px-3 py-2 text-center text-lg tracking-widest"
             />
           </label>
 
           <button
             type="submit"
-            className="w-full rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
+            className="w-full rounded-md bg-blue-deep px-3 py-2 text-sm font-medium text-white hover:bg-blue-press"
           >
             אישור
           </button>
@@ -96,10 +93,7 @@ export default async function MfaChallengePage({
         </p>
 
         <form action={signOut} className="text-center">
-          <button
-            type="submit"
-            className="text-xs text-neutral-500 underline dark:text-neutral-400"
-          >
+          <button type="submit" className="text-xs text-muted underline">
             יציאה
           </button>
         </form>

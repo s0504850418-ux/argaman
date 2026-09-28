@@ -87,9 +87,7 @@ export default async function ReconciliationPage({
       <>
         <PageHeader title="עבודה שלא סונכרנה" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            המסך פתוח למשרד ולהנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">המסך פתוח למשרד ולהנהלה בלבד.</p>
         </Card>
       </>
     );
@@ -124,7 +122,7 @@ export default async function ReconciliationPage({
 
       {items.length === 0 ? (
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">אין פריטים במצב הזה.</p>
+          <p className="text-sm text-muted">אין פריטים במצב הזה.</p>
         </Card>
       ) : null}
 

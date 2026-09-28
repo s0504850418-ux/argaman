@@ -69,8 +69,7 @@ export const dynamic = 'force-dynamic';
 
 const PATH = '/maintenance-catalog';
 
-const INPUT =
-  'rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800';
+const INPUT = 'rounded-md border border-sand bg-white px-2 py-1.5 text-sm';
 
 /** `reopen` is the form a refusal returns to, so the reason is read beside it. */
 function finish(failure: string | null, reopen: string = PATH): never {

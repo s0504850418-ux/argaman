@@ -128,7 +128,7 @@ export default async function FinancePage({
       <>
         <PageHeader title="כספים" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="text-sm text-muted">
             מסכי הכספים — חיובים, תשלומים, זיכויים והוצאות — פתוחים להנהלה בלבד.
           </p>
         </Card>
@@ -278,10 +278,8 @@ export default async function FinancePage({
             <SubmitButton label="הרצת חיובים" />
           </FormCard>
 
-          <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-            {SOS_BILLING_EXPLANATION}
-          </p>
-          <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="mt-3 text-sm text-muted">{SOS_BILLING_EXPLANATION}</p>
+          <p className="mt-2 text-sm text-muted">
             מקור שלא ניתן היה לחייב מדווח בסיכום ההרצה ואינו נעלם בשקט.
           </p>
           <CancelLink href={here} />

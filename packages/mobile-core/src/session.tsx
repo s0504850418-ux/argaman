@@ -110,6 +110,15 @@ export interface SessionValue {
   supabase: MobileSupabaseClient;
   signIn: (email: string, password: string) => Promise<SignInResult>;
   /**
+   * "שכחתי סיסמה": asks Supabase to mail a reset link. The link lands where
+   * the project's auth configuration points (the web's `/auth/confirm`, via
+   * the Site URL / `ARGAMAN_AUTH_REDIRECT_URL` arrangement) — the person
+   * chooses a new password in the browser, then signs in here with it.
+   * Resolves either way: whether an address is registered is not something
+   * the phone discloses, so the screen shows one sentence regardless.
+   */
+  requestPasswordReset: (email: string) => Promise<void>;
+  /**
    * Ends the session on this device only (`scope: 'local'`). The account stays
    * signed in on every other phone and browser.
    */
@@ -490,6 +499,17 @@ export function SessionProvider(props: SessionProviderProps) {
     [supabase],
   );
 
+  const requestPasswordReset = useCallback(
+    async (email: string): Promise<void> => {
+      // No redirectTo: the project's Site URL (the web application) is where
+      // every reset link already lands, and the phone has no address of its
+      // own to offer. Failures are swallowed on purpose — the screen says the
+      // same sentence whether or not the address exists or the mail went out.
+      await supabase.auth.resetPasswordForEmail(email.trim()).catch(() => undefined);
+    },
+    [supabase],
+  );
+
   const reloadActor = useCallback(() => {
     setActorAttempt((value) => value + 1);
   }, []);
@@ -505,6 +525,7 @@ export function SessionProvider(props: SessionProviderProps) {
       api,
       supabase,
       signIn,
+      requestPasswordReset,
       signOut,
       signOutEverywhere,
       reloadActor,
@@ -519,6 +540,7 @@ export function SessionProvider(props: SessionProviderProps) {
       api,
       supabase,
       signIn,
+      requestPasswordReset,
       signOut,
       signOutEverywhere,
       reloadActor,

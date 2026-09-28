@@ -177,7 +177,7 @@ export default async function PortalApprovalPage({
             <p className="text-sm whitespace-pre-wrap">{overage.reason}</p>
           </Card>
           {overage.emergency_proceed && (
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="mt-3 text-sm text-muted">
               העבודה סומנה כדחופה והטכנאי המשיך בה כדי למנוע נזק. האישור כאן הוא על התשלום, ולא על
               ביצוע העבודה.
             </p>

@@ -41,6 +41,9 @@ import { SurchargesBlock } from '@/components/catalog-work';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One visit: the work on it, who is going, and the checklists filled in
  * there. The checklists are shown and not editable: the API authorises
@@ -279,8 +282,8 @@ function VisitBody({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

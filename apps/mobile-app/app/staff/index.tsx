@@ -1,19 +1,15 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import type { ReactNode } from 'react';
 
 import {
   getBusinessSummary,
   getFinancialDashboard,
   getTechnicianHourCost,
-  listNotifications,
 } from '@argaman/api-client';
-import type {
-  BusinessSummary,
-  FinancialDashboard,
-  OwnerAttention,
-  TechnicianHourCost,
-} from '@argaman/api-client';
+import type { BusinessSummary, FinancialDashboard, TechnicianHourCost } from '@argaman/api-client';
 import { businessDate, businessMonthBounds } from '@argaman/business-rules';
 import {
   HOUR_COST_ENTERED_BY_HAND,
@@ -25,6 +21,7 @@ import {
   PHONE_ATTENTION_PATHS,
 } from '@argaman/client-core';
 import type { AttentionFormat } from '@argaman/client-core';
+import { nativeFonts, palette, radii } from '@argaman/design-tokens';
 import {
   Button,
   ErrorPanel,
@@ -40,30 +37,29 @@ import {
   formatMonth,
   useAsync,
   useSession,
+  useUiProfile,
 } from '@argaman/mobile-core';
 import { EMPLOYEE_ROLE_LABELS } from '@argaman/shared-types';
 
-import { CategoryMenu } from '@/components/category-menu';
 import { DemoDataSwitch } from '@/components/demo-data-switch';
 import { Heading, Tile, TileRow } from '@/components/staff-ui';
-import { OWNER_SEARCH, inboxLabel, staffMenuFor } from '@/lib/navigation';
 
 /**
  * The staff home: the owner's summary, or the office's pointer to the web.
  *
  * The owner's half is the mirror of the web landing (DECISIONS.md section
- * 18), in the owner's three layers (2026-09-27, evening): what needs me now,
- * a list of records each opening the one it names; the money this month with
- * the position beneath it; the business at a glance — then the cash flow and
- * the technician hour cost — the same tiles from the same endpoints, each
- * opening the full screen behind it, and the menu under its seven categories. Every number is one the
- * API computes or the length of a list it returns; nothing is derived,
- * forecast or compared with a target on the phone (sections 28 and 41). Each
- * read fails on its own: one row missing is a fault in one place, and it
- * says so rather than taking the screen with it.
+ * 18), in the owner's three layers (2026-09-27, evening; drawn as collapsed
+ * cards on 2026-09-28, item 10): what needs me now; the money this month
+ * with the position beneath it; the business at a glance. Each layer is one
+ * card with its title and its headline number, opening to the same tiles
+ * from the same endpoints — nothing navigational sits in the body, because
+ * navigation is the side menu's. The cash flow and the technician hour cost
+ * stay inside the money layer, and the tier gap inside the first, exactly
+ * where DECISIONS.md sections 28, 40 and 41 place them on the owner's home.
+ * Every number is one the API computes or the length of a list it returns.
  *
- * The office's half: the inbox, a pointer to the web, and recording expenses,
- * which the office may do since 2026-09-27 (section 41).
+ * The office's half: identity, the inbox and expenses (section 41) — its two
+ * acts, in the open — and the pointer to the web.
  */
 export default function StaffHomeScreen() {
   const { actor } = useSession();
@@ -73,82 +69,59 @@ export default function StaffHomeScreen() {
   return <OfficeHome />;
 }
 
-function useSignOutPrompt() {
-  const { signOut, signOutEverywhere } = useSession();
-  return () => {
-    Alert.alert('יציאה', 'לצאת מהחשבון?', [
-      { text: 'חזרה', style: 'cancel' },
-      {
-        text: 'יציאה',
-        style: 'destructive',
-        onPress: () => {
-          void signOut();
-        },
-      },
-      {
-        // The answer to a lost phone: every session the account holds ends,
-        // so a device nobody can reach stops working at its next refresh.
-        text: 'יציאה מכל המכשירים',
-        style: 'destructive',
-        onPress: () => {
-          void signOutEverywhere();
-        },
-      },
-    ]);
-  };
-}
-
 /**
- * The office: who is signed in, the inbox, and where the rest of the work lives.
- *
- * The office's buttons stand under their category headings (owner
- * instruction, 2026-09-27, evening) — expenses under "כספים", the inbox under
- * "מערכת" — and are the two it had; the rest of the screen is as it was.
+ * The office: who is signed in, their two acts, and where the rest lives.
  */
 function OfficeHome() {
-  const { api, actor } = useSession();
-  const confirmSignOut = useSignOutPrompt();
+  const { actor } = useSession();
+  const router = useRouter();
+  const profile = useUiProfile();
   const employee = actor?.actor_type === 'employee' ? actor : null;
 
-  const load = useCallback(() => listNotifications(api, { limit: 1 }), [api]);
-  const state = useAsync(load, [api]);
-  const unread = state.data?.unread_count ?? 0;
-
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.greeting}>שלום {actor?.full_name ?? ''}</Text>
+    <ScrollView
+      contentContainerStyle={{
+        padding: profile.space.screenPadding,
+        gap: 12,
+        backgroundColor: palette.base,
+        flexGrow: 1,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: profile.text.screenTitle,
+          fontFamily: nativeFonts.heading.extrabold,
+          color: palette.ink,
+          textAlign: 'right',
+        }}
+      >
+        שלום {actor?.full_name ?? ''}
+      </Text>
       {employee === null ? null : (
-        <Text style={styles.muted}>{EMPLOYEE_ROLE_LABELS[employee.role]}</Text>
+        <Text
+          style={{
+            fontSize: profile.text.help,
+            fontFamily: nativeFonts.body.regular,
+            color: palette.muted,
+            textAlign: 'right',
+          }}
+        >
+          {EMPLOYEE_ROLE_LABELS[employee.role]}
+        </Text>
       )}
 
       <Note>
         ניהול המערכת — לקוחות, ביקורים, קריאות, אישורים וכספים — נעשה בממשק הניהול במחשב. באפליקציה
-        זמינים כרגע ההודעות ורישום הוצאות.
+        זמינים ההודעות, רישום הוצאות ורשימת הצוות.
       </Note>
 
-      {/* Expenses for the office role alone, as before (staffMenuFor). While
-          the inbox is read, its loading and its failure stand where its
-          button will be. */}
-      <CategoryMenu
-        surface="staff"
-        sections={staffMenuFor(employee?.role ?? null)}
-        labels={{ '/staff/notifications': inboxLabel(unread) }}
-        inPlaceOf={{
-          '/staff/notifications': state.loading ? (
-            <Loading />
-          ) : state.error !== null ? (
-            <ErrorPanel
-              message={state.error}
-              reference={state.errorReference}
-              onRetry={state.reload}
-            />
-          ) : null,
-        }}
-      />
+      {employee?.role === 'office_staff' ? (
+        <Button label="רישום הוצאה" onPress={() => router.push('/staff/expenses')} />
+      ) : null}
+      <Button label="הודעות" tone="secondary" onPress={() => router.push('/staff/notifications')} />
+      <Button label="הצוות" tone="secondary" onPress={() => router.push('/staff/team')} />
 
-      <DemoDataSwitch onChanged={state.reload} />
-
-      <Button label="יציאה" tone="secondary" onPress={confirmSignOut} />
+      <DemoDataSwitch />
     </ScrollView>
   );
 }
@@ -172,7 +145,6 @@ interface OwnerDashboard {
   summary: SoftRead<BusinessSummary>;
   finance: SoftRead<FinancialDashboard>;
   hourCost: SoftRead<TechnicianHourCost>;
-  unread: number;
 }
 
 /**
@@ -189,41 +161,41 @@ const ATTENTION_FORMAT: AttentionFormat = {
 
 function OwnerHome() {
   const { api, actor } = useSession();
-  const router = useRouter();
-  const confirmSignOut = useSignOutPrompt();
+  const profile = useUiProfile();
+  // The header's demonstration switch changes what every read returns
+  // (DECISIONS.md §42); the identity reload it triggers re-runs the load.
+  const showDemo = actor?.actor_type === 'employee' ? actor.show_demo_data : undefined;
 
   const load = useCallback(async (): Promise<OwnerDashboard> => {
     const now = new Date();
     const today = businessDate(now);
     // The month turns over at midnight in Jerusalem, not in UTC.
     const month = businessMonthBounds(now);
-    const [summary, finance, inbox, hourCost] = await Promise.all([
+    const [summary, finance, hourCost] = await Promise.all([
       softRead(() => getBusinessSummary(api)),
       softRead(() => getFinancialDashboard(api, { from: month.from, to: month.to })),
-      softRead(() => listNotifications(api, { limit: 1 })),
       softRead(() => getTechnicianHourCost(api, { month: month.from.slice(0, 7) })),
     ]);
-    return {
-      today,
-      month,
-      summary,
-      finance,
-      hourCost,
-      unread: inbox.value?.unread_count ?? 0,
-    };
+    return { today, month, summary, finance, hourCost };
   }, [api]);
-  const state = useAsync(load, [api]);
+  const state = useAsync(load, [api, showDemo]);
 
   if (state.loading) return <Loading label="טוען את לוח הבקרה…" />;
   if (state.error !== null || state.data === null) {
     return (
-      <View style={styles.padded}>
+      <View
+        style={{
+          flex: 1,
+          padding: profile.space.screenPadding,
+          gap: 10,
+          backgroundColor: palette.base,
+        }}
+      >
         <ErrorPanel
           message={state.error ?? 'לוח הבקרה לא נטען.'}
           reference={state.errorReference}
           onRetry={state.reload}
         />
-        <Button label="יציאה" tone="secondary" onPress={confirmSignOut} />
       </View>
     );
   }
@@ -232,20 +204,48 @@ function OwnerHome() {
   const summary = data.summary.value;
   const finance = data.finance.value;
 
+  const attentionRows =
+    summary?.attention !== undefined
+      ? ownerAttentionRows(summary.attention, {
+          paths: PHONE_ATTENTION_PATHS,
+          format: ATTENTION_FORMAT,
+          longOpenHours: summary.sos_open.long_open_hours ?? 6,
+          now: new Date(),
+        })
+      : null;
+  const tierGap = summary?.tickets_tier_gap ?? [];
+  const attentionCount = (attentionRows?.length ?? 0) + tierGap.length;
+
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.greeting}>שלום {actor?.full_name ?? ''}</Text>
-      <Text style={styles.muted}>
+    <ScrollView
+      contentContainerStyle={{
+        padding: profile.space.screenPadding,
+        gap: 12,
+        backgroundColor: palette.base,
+        paddingBottom: 28,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: profile.text.screenTitle,
+          fontFamily: nativeFonts.heading.extrabold,
+          color: palette.ink,
+          textAlign: 'right',
+        }}
+      >
+        שלום {actor?.full_name ?? ''}
+      </Text>
+      <Text
+        style={{
+          fontSize: profile.text.help,
+          fontFamily: nativeFonts.body.regular,
+          color: palette.muted,
+          textAlign: 'right',
+        }}
+      >
         מצב העסק במבט אחד, נכון ל{formatIsoDateLong(data.today)}. כל הסכומים לפני מע״מ אלא אם צוין
         אחרת.
       </Text>
-
-      <Button
-        label={inboxLabel(data.unread)}
-        tone="secondary"
-        onPress={() => router.push('/staff/notifications')}
-      />
-      <DemoDataSwitch onChanged={state.reload} />
 
       {summary === null && finance === null ? (
         <ErrorPanel
@@ -255,78 +255,143 @@ function OwnerHome() {
       ) : null}
 
       {/* 1 — what needs me now. */}
-      {summary?.attention !== undefined ? (
-        <NeedsMeNow
-          attention={summary.attention}
-          longOpenHours={summary.sos_open.long_open_hours ?? 6}
-        />
-      ) : data.summary.error === null ? null : (
-        <Note>מה שממתין לך לא נטען. {data.summary.error}</Note>
-      )}
+      <LayerCard
+        title="מה דורש טיפול"
+        headline={String(attentionCount)}
+        urgent={(attentionRows ?? []).some((row) => row.kind === 'open_sos')}
+      >
+        {attentionRows === null ? (
+          data.summary.error === null ? null : (
+            <Note>מה שממתין לך לא נטען. {data.summary.error}</Note>
+          )
+        ) : (
+          <NeedsMeNow rows={attentionRows} />
+        )}
+        {summary === null || tierGap.length === 0 ? null : <TierGap tickets={tierGap} />}
+      </LayerCard>
 
-      {/* 2 — the money this month, and the position beneath it. */}
-      {finance === null ? (
-        data.finance.error === null ? null : (
-          <Note>נתוני הכספים לא נטענו. {data.finance.error}</Note>
-        )
-      ) : (
-        <MoneyThisMonth finance={finance} month={data.month} />
-      )}
+      {/* 2 — the money this month, the position beneath it, and with them
+          the cash flow and the hour cost (DECISIONS.md §28, §41). */}
+      <LayerCard
+        title="כסף החודש"
+        headline={finance === null ? '—' : formatMoney(finance.receipts.net_total)}
+      >
+        {finance === null ? (
+          data.finance.error === null ? null : (
+            <Note>נתוני הכספים לא נטענו. {data.finance.error}</Note>
+          )
+        ) : (
+          <>
+            <MoneyThisMonth finance={finance} month={data.month} />
+            <CashFlowRow finance={finance} month={data.month} />
+          </>
+        )}
+        {data.hourCost.value === null ? (
+          data.hourCost.error === null ? null : (
+            <Note>עלות שעת הטכנאי לא נטענה. {data.hourCost.error}</Note>
+          )
+        ) : (
+          <HourCostRow hourCost={data.hourCost.value} />
+        )}
+      </LayerCard>
 
       {/* 3 — the business at a glance. */}
-      {summary === null ? (
-        data.summary.error === null ? null : (
-          <Note>המספרים לא נטענו. {data.summary.error}</Note>
-        )
-      ) : (
-        <BusinessAtAGlance summary={summary} finance={finance} today={data.today} />
-      )}
-
-      {/*
-       * Below the three layers, unchanged: the month's cash flow and the
-       * technician hour cost, which DECISIONS.md §28 and §41.9 place on the
-       * owner's home, and the tier gap, which §40 puts on the owner's home
-       * list. The frozen documents keep them here until they say otherwise.
-       */}
-      {finance === null ? null : <CashFlowRow finance={finance} month={data.month} />}
-
-      {data.hourCost.value === null ? (
-        data.hourCost.error === null ? null : (
-          <Note>עלות שעת הטכנאי לא נטענה. {data.hourCost.error}</Note>
-        )
-      ) : (
-        <HourCostRow hourCost={data.hourCost.value} />
-      )}
-
-      {summary === null || (summary.tickets_tier_gap ?? []).length === 0 ? null : (
-        <>
-          <Heading
-            title="פער בין הדרג לזמן בפועל"
-            description="הדרג הוא הערכה. פער של יותר מחצי השעה מסומן כאן לבדיקה: ההערכה או העבודה."
-          />
-          {(summary.tickets_tier_gap ?? []).map((ticket) => (
-            <Tile
-              key={ticket.id}
-              label={`${ticket.title} · ${ticket.site_name}`}
-              value={`${formatMinutes(ticket.actual_minutes)} בפועל`}
-              hint={`דרג ${ticket.tier_code}: בערך ${formatMinutes(ticket.estimate_minutes)}`}
-              onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
-            />
-          ))}
-        </>
-      )}
-
-      {/* The menu, under the seven categories (owner instruction, 2026-09-27, evening). */}
-      <SectionTitle>כל האזורים</SectionTitle>
-      <Button
-        label={OWNER_SEARCH.label}
-        tone="secondary"
-        onPress={() => router.push(OWNER_SEARCH.href)}
-      />
-      <CategoryMenu surface="staff" sections={staffMenuFor('owner_admin')} />
-
-      <Button label="יציאה" tone="secondary" onPress={confirmSignOut} />
+      <LayerCard
+        title="העסק במבט"
+        headline={summary === null ? '—' : String(summary.customers.active)}
+      >
+        {summary === null ? (
+          data.summary.error === null ? null : (
+            <Note>המספרים לא נטענו. {data.summary.error}</Note>
+          )
+        ) : (
+          <BusinessAtAGlance summary={summary} finance={finance} today={data.today} />
+        )}
+      </LayerCard>
     </ScrollView>
+  );
+}
+
+/**
+ * One layer (owner instruction, 2026-09-28, item 10): a collapsed card
+ * carrying its title and its headline number; a press opens the tiles.
+ */
+function LayerCard({
+  title,
+  headline,
+  urgent = false,
+  children,
+}: {
+  title: string;
+  headline: string;
+  urgent?: boolean;
+  children: ReactNode;
+}) {
+  const profile = useUiProfile();
+  const [openState, setOpen] = useState(false);
+  return (
+    <View
+      style={{
+        borderRadius: radii.lg,
+        borderWidth: 1,
+        borderColor: palette.line,
+        ...(urgent ? { borderTopWidth: 4, borderTopColor: palette.err } : {}),
+        backgroundColor: palette.white,
+        overflow: 'hidden',
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: openState }}
+        onPress={() => {
+          setOpen((current) => !current);
+        }}
+        style={({ pressed }) => ({
+          flexDirection: 'row-reverse',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: profile.space.cardPadding,
+          backgroundColor: pressed ? palette.base : palette.white,
+        })}
+      >
+        <Text
+          style={{
+            fontSize: profile.text.cardTitle,
+            fontFamily: nativeFonts.heading.bold,
+            color: palette.ink,
+          }}
+        >
+          {title}
+        </Text>
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
+          <Text
+            style={{
+              fontSize: profile.text.bigNumber - 4,
+              fontFamily: nativeFonts.heading.extrabold,
+              color: urgent ? palette.err : palette.ink,
+            }}
+          >
+            {headline}
+          </Text>
+          {openState ? (
+            <ChevronUp color={palette.muted} size={20} />
+          ) : (
+            <ChevronDown color={palette.muted} size={20} />
+          )}
+        </View>
+      </Pressable>
+      {openState ? (
+        <View
+          style={{
+            padding: profile.space.cardPadding,
+            paddingTop: 0,
+            gap: 10,
+          }}
+        >
+          {children}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -334,41 +399,58 @@ function OwnerHome() {
  * Layer 1 — what needs me now: one tile per record, each opening it; a kind
  * with nothing in it is left out. An open emergency stands out (§28).
  */
-function NeedsMeNow({
-  attention,
-  longOpenHours,
-}: {
-  attention: OwnerAttention;
-  longOpenHours: number;
-}) {
+function NeedsMeNow({ rows }: { rows: ReturnType<typeof ownerAttentionRows> }) {
   const router = useRouter();
-  const rows = ownerAttentionRows(attention, {
-    paths: PHONE_ATTENTION_PATHS,
-    format: ATTENTION_FORMAT,
-    longOpenHours,
-    now: new Date(),
-  });
+  const profile = useUiProfile();
 
+  if (rows.length === 0) {
+    return (
+      <Text
+        style={{
+          fontSize: profile.text.help,
+          fontFamily: nativeFonts.body.regular,
+          color: palette.muted,
+          textAlign: 'right',
+        }}
+      >
+        אין כרגע דבר שממתין לך.
+      </Text>
+    );
+  }
+  return (
+    <>
+      {rows.map((row) => (
+        <Tile
+          key={row.key}
+          label={row.what}
+          value={row.label}
+          hint={[row.detail, ...row.flags].join(' · ')}
+          danger={row.kind === 'open_sos'}
+          onPress={() => router.push(row.href)}
+        />
+      ))}
+    </>
+  );
+}
+
+/** The tier gap (DECISIONS.md §40): flagged inside the first layer. */
+function TierGap({ tickets }: { tickets: NonNullable<BusinessSummary['tickets_tier_gap']> }) {
+  const router = useRouter();
   return (
     <>
       <Heading
-        title="מה דורש אותי עכשיו"
-        description="כל שורה פותחת את הרשומה שלה. מה שאין בו כלום לא מופיע."
+        title="פער בין הדרג לזמן בפועל"
+        description="הדרג הוא הערכה. פער של יותר מחצי השעה מסומן כאן לבדיקה: ההערכה או העבודה."
       />
-      {rows.length === 0 ? (
-        <Text style={styles.hint}>אין כרגע דבר שממתין לך.</Text>
-      ) : (
-        rows.map((row) => (
-          <Tile
-            key={row.key}
-            label={row.what}
-            value={row.label}
-            hint={[row.detail, ...row.flags].join(' · ')}
-            danger={row.kind === 'open_sos'}
-            onPress={() => router.push(row.href)}
-          />
-        ))
-      )}
+      {tickets.map((ticket) => (
+        <Tile
+          key={ticket.id}
+          label={`${ticket.title} · ${ticket.site_name}`}
+          value={`${formatMinutes(ticket.actual_minutes)} בפועל`}
+          hint={`דרג ${ticket.tier_code}: בערך ${formatMinutes(ticket.estimate_minutes)}`}
+          onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
+        />
+      ))}
     </>
   );
 }
@@ -473,7 +555,6 @@ function BusinessAtAGlance({
 
   return (
     <>
-      <SectionTitle>העסק במבט</SectionTitle>
       <TileRow>
         <Tile
           label="לקוחות פעילים"
@@ -599,11 +680,3 @@ function HourCostRow({ hourCost }: { hourCost: TechnicianHourCost }) {
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  padded: { flex: 1, padding: 16, gap: 10 },
-  greeting: { fontSize: 22, fontWeight: '700', textAlign: 'right' },
-  muted: { fontSize: 14, textAlign: 'right', opacity: 0.6 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
-});

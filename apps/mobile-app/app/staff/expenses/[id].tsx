@@ -22,6 +22,9 @@ import type { ExpenseCostClass, ExpenseFixedKind } from '@argaman/shared-types';
 import { FilterRow, FormCard, Heading, Loaded, Picker } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One expense, its correction chain, and the correction form — the phone's
  * copy of the web's `/expenses/[id]` (DECISIONS.md sections 18 and 41).
@@ -222,6 +225,6 @@ function ExpenseBody({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
 });

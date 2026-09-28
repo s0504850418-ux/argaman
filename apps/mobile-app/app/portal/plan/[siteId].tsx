@@ -32,6 +32,9 @@ import {
   weekdayName,
 } from '@argaman/client-core';
 
+import { palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * The plan in force, the weekly rhythm it produces, and what came before it.
  *
@@ -160,7 +163,7 @@ function visitLength(hoursPerVisit: string): string {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
 });

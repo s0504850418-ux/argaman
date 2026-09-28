@@ -84,9 +84,7 @@ export default async function LeadImportPage({
       <>
         <PageHeader title="ייבוא לידים" backHref="/crm" backLabel="חזרה ללידים" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            ייבוא לידים פתוח להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">ייבוא לידים פתוח להנהלה בלבד.</p>
         </Card>
       </>
     );
@@ -139,10 +137,10 @@ export default async function LeadImportPage({
         <form
           action={preview}
           encType="multipart/form-data"
-          className="space-y-3 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+          className="space-y-3 rounded-lg border border-line bg-white p-4"
         >
           <h2 className="text-sm font-semibold">הקבצים מהייצוא</h2>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="text-xs text-muted">
             העמודות, הערכים והתאריכים מוגדרים ב־docs/TEMP_CRM_IMPORT_CONTRACT.md, ותבניות לדוגמה
             נמצאות ב־docs/templates/temp-crm. עמודה שאינה בחוזה, מקור או שלב שאינם ברשימה, ותאריך
             ללא אזור זמן — כולם נדחים עם מספר השורה, ולא מנוחשים.
@@ -155,7 +153,7 @@ export default async function LeadImportPage({
               name="leads"
               accept=".csv,text/csv"
               required
-              className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+              className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
             />
           </label>
 
@@ -165,7 +163,7 @@ export default async function LeadImportPage({
               type="file"
               name="activities"
               accept=".csv,text/csv"
-              className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+              className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
             />
           </label>
 

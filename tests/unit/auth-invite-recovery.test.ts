@@ -399,11 +399,25 @@ describe('where account links may land', () => {
       ...sources(join(ROOT, 'packages/mobile-core/src')),
     ];
     const handling = mobile.filter((file) =>
-      /verifyOtp|exchangeCodeForSession|resetPasswordForEmail|getInitialURL/.test(
-        readFileSync(file, 'utf8'),
-      ),
+      /verifyOtp|exchangeCodeForSession|getInitialURL/.test(readFileSync(file, 'utf8')),
     );
     expect(handling).toEqual([]);
+
+    /*
+     * The phone may ASK for a reset — the sign-in's "שכחתי סיסמה" (owner
+     * instruction, 2026-09-28, item 9) — but never handle the link: the
+     * request names no redirect of its own, so the mail still lands on the
+     * web's /auth/confirm like every other account link.
+     */
+    const requesting = mobile.filter((file) =>
+      readFileSync(file, 'utf8').includes('resetPasswordForEmail'),
+    );
+    expect(requesting.map((file) => file.slice(ROOT.length).replaceAll('\\', '/'))).toEqual([
+      'packages/mobile-core/src/session.tsx',
+    ]);
+    const session = readFileSync(join(ROOT, 'packages/mobile-core/src/session.tsx'), 'utf8');
+    // The bare one-argument call: no options object, so no redirect override.
+    expect(session).toMatch(/resetPasswordForEmail\(email\.trim\(\)\)/);
 
     const config = readFileSync(join(ROOT, 'supabase/config.toml'), 'utf8');
     const redirects = /additional_redirect_urls = \[([^\]]*)\]/.exec(config)?.[1] ?? '';

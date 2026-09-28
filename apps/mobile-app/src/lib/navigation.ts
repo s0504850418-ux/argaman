@@ -71,6 +71,7 @@ export const OWNER_MENU: readonly MenuItem[] = [
   { category: 'finance', href: '/staff/expenses/imports', label: 'ייבוא הוצאות' },
   { category: 'finance', href: '/staff/plan-templates', label: 'מחירון מסלולים' },
   { category: 'finance', href: '/staff/maintenance-catalog', label: 'מחירון אחזקה' },
+  { category: 'team', href: '/staff/team', label: 'הצוות' },
   { category: 'team', href: '/staff/employees', label: 'עובדי ארגמן' },
   { category: 'team', href: '/staff/customer-users', label: 'משתמשי לקוח' },
   { category: 'system', href: '/staff/notifications', label: 'התראות' },
@@ -88,6 +89,9 @@ export const OWNER_SEARCH: MenuLink = { href: '/staff/search', label: 'חיפו�
  */
 export const OFFICE_MENU: readonly OfficeMenuItem[] = [
   { category: 'finance', href: '/staff/expenses', label: 'הוצאות', officeStaffOnly: true },
+  // The team directory (owner instruction, 2026-09-28, item 12ב): every
+  // staff role, the office included, may ring a colleague from the list.
+  { category: 'team', href: '/staff/team', label: 'הצוות' },
   { category: 'system', href: '/staff/notifications', label: 'הודעות', tone: 'primary' },
 ];
 
@@ -95,6 +99,9 @@ export const OFFICE_MENU: readonly OfficeMenuItem[] = [
 export const FIELD_MENU: readonly MenuItem[] = [
   { category: 'work', href: '/field/sos', label: 'קריאות חירום', tone: 'danger' },
   { category: 'finance', href: '/field/catalog', label: 'מה נכלל — מחירון אחזקה' },
+  // The team directory (owner instruction, 2026-09-28, item 12ב), cached so
+  // a technician can ring a colleague with no signal.
+  { category: 'team', href: '/field/team', label: 'הצוות' },
   { category: 'system', href: '/field/sync', label: 'מצב סנכרון' },
 ];
 

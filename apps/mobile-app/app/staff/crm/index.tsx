@@ -24,6 +24,9 @@ import type { PagedState } from '@/lib/staff';
 import { leadsRoute } from '@/lib/crm-helpers';
 import { FOLLOW_UP_BUCKET_LABELS } from '@/lib/crm-labels';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The screen the office opens in the morning, on the owner's phone.
  *
@@ -220,7 +223,7 @@ function LeadQueue({ state, empty }: { state: PagedState<LeadSummary>; empty: st
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

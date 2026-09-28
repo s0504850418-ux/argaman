@@ -60,9 +60,7 @@ export default async function NotificationSinkPage({
       <>
         <PageHeader title="יעד הבדיקה" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            יעד הבדיקה פתוח להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">יעד הבדיקה פתוח להנהלה בלבד.</p>
         </Card>
       </>
     );

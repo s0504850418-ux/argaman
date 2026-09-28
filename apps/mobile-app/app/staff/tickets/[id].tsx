@@ -51,6 +51,9 @@ import { SurchargesBlock, TicketCatalogBlock } from '@/components/catalog-work';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, siteLabel, useAction } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One ticket, with the things the office does to it: move it along, put
  * technicians on its visit, cancel it.
@@ -317,8 +320,8 @@ function TicketBody({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

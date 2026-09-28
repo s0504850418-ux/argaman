@@ -149,9 +149,7 @@ export default async function ImportBatchPage({
       <>
         <PageHeader title="ייבוא" backHref="/expenses/imports" backLabel="חזרה לייבואים" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            ייבוא הוצאות פתוח להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">ייבוא הוצאות פתוח להנהלה בלבד.</p>
         </Card>
       </>
     );
@@ -262,14 +260,14 @@ export default async function ImportBatchPage({
                   name="expected_row_count"
                   value={batch.row_count === null ? '0' : String(batch.row_count)}
                 />
-                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                <p className="text-xs text-muted">
                   {batch.row_count === null
                     ? 'יש לבדוק את הקובץ תחילה.'
                     : `אישור ייבוא של ${String(batch.row_count)} שורות.`}
                 </p>
                 {(batch.duplicate_warning ?? null) !== null && (
                   <>
-                    <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                    <p className="rounded-md bg-tint p-3 text-sm text-warn-text">
                       {batch.duplicate_warning} אם תמשיכו, ההוצאות ייכתבו פעם נוספת, וההחלטה נרשמת.
                     </p>
                     <CheckboxField
@@ -284,7 +282,7 @@ export default async function ImportBatchPage({
             ) : (
               <Card>
                 <p className="text-sm font-medium">3 · אישור וייבוא</p>
-                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                <p className="mt-1 text-xs text-muted">
                   {batch.status === 'imported'
                     ? `הקובץ יובא: ${batch.row_count === null ? '' : `${String(batch.row_count)} הוצאות נרשמו. `}לייבוא נוסף יש להעלות קובץ חדש.`
                     : batch.status === 'failed'

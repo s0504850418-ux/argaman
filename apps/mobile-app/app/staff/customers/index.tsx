@@ -23,6 +23,9 @@ import { ServiceAreaPicker } from '@/components/service-area-picker';
 import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { PAGE_LIMIT, optional, orDash, useAction } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * Customers: the customers first, and their sites as a second view.
  *
@@ -314,7 +317,7 @@ function CreateSiteCard({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

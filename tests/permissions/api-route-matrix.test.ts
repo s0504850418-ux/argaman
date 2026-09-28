@@ -1460,6 +1460,12 @@ const CASES: readonly RouteCase[] = [
     build: () => ({ path: '/employees' }),
   },
   {
+    route: 'GET /team/directory',
+    guards: [E('team_directory', 'read')],
+    allow: STAFF,
+    build: () => ({ path: '/team/directory' }),
+  },
+  {
     route: 'PATCH /employees/:id',
     guards: [E('employees', 'update')],
     allow: OWNER,

@@ -1,4 +1,6 @@
 import type { CurrentActor } from '@argaman/api-client';
+import { densityProfiles } from '@argaman/design-tokens';
+import type { DensityProfile } from '@argaman/design-tokens';
 
 /**
  * Which surface of the one mobile application a signed-in identity lands on.
@@ -33,6 +35,19 @@ export function surfaceFor(actor: CurrentActor): MobileSurface {
 /** The route the surface lives under. */
 export function surfacePath(surface: MobileSurface): `/${MobileSurface}` {
   return `/${surface}`;
+}
+
+/**
+ * The density profile a role's screens render at (owner instruction,
+ * 2026-09-28, part A item 3): a customer gets the portal profile, and every
+ * staff role on a phone — the technicians, the owner, the office — gets the
+ * field profile's large targets. The office profile is the desktop's; no
+ * phone renders it. Null — nothing resolved yet — reads as field, so the
+ * sign-in and splash screens are already at touch size.
+ */
+export function profileFor(actor: CurrentActor | null): DensityProfile {
+  if (actor?.actor_type === 'customer_user') return densityProfiles.portal;
+  return densityProfiles.field;
 }
 
 /**

@@ -5,8 +5,9 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": "argaman",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "icon": "./assets/icon.png",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "co.il.argaman.app"
@@ -15,11 +16,24 @@
       "package": "co.il.argaman.app",
       "edgeToEdgeEnabled": true,
       "googleServicesFile": "./google-services.json",
-      "permissions": ["android.permission.CAMERA"]
+      "permissions": ["android.permission.CAMERA"],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FDF7F0"
+      }
     },
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-logo.png",
+          "imageWidth": 236,
+          "resizeMode": "contain",
+          "backgroundColor": "#FDF7F0"
+        }
+      ],
       [
         "expo-sqlite",
         {

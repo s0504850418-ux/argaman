@@ -176,6 +176,9 @@ const BEFORE: Readonly<
     resource: 'maintenance_catalog',
   },
   '/customer-users': { label: 'משתמשי לקוח', roles: OFFICE_BEFORE },
+  // Added 2026-09-28 (design round, owner item 12ב): the team directory. The
+  // one addition since the categories change, on the owner's instruction.
+  '/team': { label: 'הצוות', roles: OFFICE_AND_SENIOR_BEFORE, resource: 'team_directory' },
   '/finance': { label: 'חיובים ותשלומים', roles: MANAGEMENT_BEFORE },
   '/expenses': { label: 'הוצאות', roles: OFFICE_BEFORE, resource: 'expenses' },
   '/notifications': { label: 'התראות', roles: OFFICE_AND_SENIOR_BEFORE },
@@ -204,6 +207,7 @@ const OFFERED_BEFORE: Readonly<Record<EmployeeRole, readonly string[]>> = {
     '/plan-templates',
     '/maintenance-catalog',
     '/customer-users',
+    '/team',
     '/finance',
     '/expenses',
     '/notifications',
@@ -224,6 +228,7 @@ const OFFERED_BEFORE: Readonly<Record<EmployeeRole, readonly string[]>> = {
     '/plan-templates',
     '/maintenance-catalog',
     '/customer-users',
+    '/team',
     '/expenses',
     '/notifications',
     '/checklists',
@@ -240,6 +245,7 @@ const OFFERED_BEFORE: Readonly<Record<EmployeeRole, readonly string[]>> = {
     '/notifications',
     '/checklists',
     '/employees',
+    '/team',
   ],
   technician: ['/in-the-app'],
 };
@@ -251,7 +257,7 @@ const CATEGORY_ITEMS: Readonly<Record<NavCategoryKey, readonly string[]>> = {
   sales: ['/crm', '/quotes', '/crm/import'],
   work: ['/scheduling', '/tickets', '/sos', '/approvals', '/checklists'],
   finance: ['/finance', '/expenses', '/plan-templates', '/maintenance-catalog'],
-  team: ['/employees', '/customer-users'],
+  team: ['/team', '/employees', '/customer-users'],
   system: ['/notifications', '/audit', '/reconciliation'],
 };
 

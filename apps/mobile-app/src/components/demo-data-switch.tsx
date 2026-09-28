@@ -5,6 +5,9 @@ import { Button, ErrorPanel, useSession } from '@argaman/mobile-core';
 
 import { useAction } from '@/lib/staff';
 
+import { fieldProfile } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * "הצג נתוני הדגמה" on the phone (DECISIONS.md §42): the same preference the
  * web turns, kept by the server, so it follows the employee between them.
@@ -44,5 +47,5 @@ export function DemoDataSwitch({ onChanged }: { onChanged?: () => void }) {
 
 const styles = StyleSheet.create({
   row: { gap: 8 },
-  muted: { fontSize: 14, textAlign: 'right', opacity: 0.6 },
+  muted: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

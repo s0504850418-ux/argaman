@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
+import { Eye } from 'lucide-react';
 
 import { ApiClientError } from '@argaman/api-client';
 import { NEW_SERVICE_AREA, SERVICE_AREA_LABELS, serviceAreaChoices } from '@argaman/client-core';
@@ -12,21 +13,48 @@ import { ERROR_LABELS } from '@/lib/labels';
  * The whole visual vocabulary of the Admin interface, in one file.
  *
  * Every screen is written in terms of these pieces and none of them writes a
- * Tailwind class of its own. That is the point: the Argaman design system has
- * not been decided yet, and when it is, this file changes and the twenty
- * screens that compose it do not. A screen that reached for its own colour
- * would be a screen that has to be rewritten twice.
+ * Tailwind class of its own. Since 2026-09-28 the pieces themselves are
+ * written in terms of @argaman/design-tokens (the owner-approved design
+ * language: warm cream + blue, Heebo for headings and numbers, Assistant for
+ * text) ג€” the colour names below (base, sand, line, sky, mint, gold, errג€¦)
+ * are that package's theme.css, and a raw hex anywhere in this application
+ * fails tests/unit/design-hardcoded-styles.test.ts.
  *
- * Everything here is a server component. Nothing holds state, nothing is
- * interactive beyond a link or a form submission, and no `use client`
- * directive appears anywhere in the interface — the session and the access
- * token stay on the server, which is the arrangement the app was built with
- * and not something to relax for a nicer widget.
+ * Everything here is a server component. Nothing holds React state and no
+ * `use client` directive appears anywhere in the interface ג€” the session and
+ * the access token stay on the server. The one interactive affordance a
+ * design rule demands ג€” the show/hide eye on every password field ג€” is a
+ * small plain script, not a client component (see PasswordField).
  *
  * Right-to-left is structural rather than a stylesheet override: the document
  * carries `dir="rtl"` and every spacing utility here is logical (`ms-`, `me-`,
  * `border-e`, `text-start`), so nothing needs mirroring by hand.
  */
+
+// ---------------------------------------------------------------------------
+// Buttons ג€” one vocabulary for everything that looks like an action
+// ---------------------------------------------------------------------------
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonSize = 'sm' | 'md' | 'lg';
+
+const BUTTON_VARIANT_CLASS: Readonly<Record<ButtonVariant, string>> = {
+  primary: 'bg-gradient-button text-white shadow-button',
+  secondary: 'border-[1.5px] border-sand bg-white text-blue-deep hover:bg-base',
+  ghost: 'bg-transparent text-blue-deep hover:bg-sky/50',
+  danger: 'border-[1.5px] border-err-border bg-err-bg text-err-text hover:bg-white',
+};
+
+const BUTTON_SIZE_CLASS: Readonly<Record<ButtonSize, string>> = {
+  sm: 'min-h-btn-sm px-3 text-xs',
+  md: 'min-h-btn-md px-4 text-sm',
+  lg: 'min-h-btn-lg px-5 text-label',
+};
+
+/** The classes every button-shaped control shares. */
+export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize = 'md'): string {
+  return `inline-flex items-center justify-center gap-2 rounded-md font-heading font-bold outline-none focus-visible:ring-3 focus-visible:ring-sky ${BUTTON_VARIANT_CLASS[variant]} ${BUTTON_SIZE_CLASS[size]}`;
+}
 
 // ---------------------------------------------------------------------------
 // Page structure
@@ -48,17 +76,32 @@ export function PageHeader({
   return (
     <header className="mb-6">
       {backHref !== undefined && (
-        <Link href={backHref} className="text-sm text-violet-700 dark:text-violet-400">
-          {backLabel ?? 'חזרה'}
+        <Link
+          href={backHref}
+          className="inline-flex items-center gap-1 font-heading text-sm font-bold text-blue-deep hover:text-blue"
+        >
+          <svg
+            aria-hidden="true"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="rtl:-scale-x-100"
+          >
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+          {backLabel ?? '׳—׳–׳¨׳”'}
         </Link>
       )}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="font-heading text-2xl font-extrabold tracking-tight text-ink">{title}</h1>
         {actions}
       </div>
-      {description !== undefined && (
-        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
-      )}
+      {description !== undefined && <p className="mt-1 text-sm text-muted">{description}</p>}
     </header>
   );
 }
@@ -78,21 +121,56 @@ export function Section({
     <section className="mt-6">
       {(title !== undefined || actions !== undefined) && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          {title !== undefined && <h2 className="text-sm font-semibold">{title}</h2>}
+          {title !== undefined && (
+            <h2 className="font-heading text-sm font-bold text-ink">{title}</h2>
+          )}
           {actions}
         </div>
       )}
-      {description !== undefined && (
-        <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
-      )}
+      {description !== undefined && <p className="mb-2 text-sm text-muted">{description}</p>}
       {children}
     </section>
   );
 }
 
-export function Card({ children }: { children: ReactNode }) {
+/**
+ * A heading with the one action that belongs beside it ג€” "׳‘׳™׳§׳•׳¨׳™׳ ׳׳—׳¨׳•׳ ׳™׳"
+ * and "׳›׳ ׳”׳”׳™׳¡׳˜׳•׳¨׳™׳”" on one line, as every reference screen draws them.
+ */
+export function SectionHeader({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+    <div className="mb-2 flex items-center justify-between gap-2">
+      <h3 className="font-heading text-label font-bold text-ink">{title}</h3>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * A surface. `variant="accent"` carries the 4px blue top bar of the
+ * emphasised reference card; `variant="dark"` is the deep-blue gradient
+ * surface for the one number a screen leads with.
+ */
+export function Card({
+  children,
+  variant = 'plain',
+}: {
+  children: ReactNode;
+  variant?: 'plain' | 'accent' | 'dark';
+}) {
+  if (variant === 'dark') {
+    return (
+      <div className="rounded-lg bg-gradient-dark p-4 text-white [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white">
+        {children}
+      </div>
+    );
+  }
+  return (
+    <div
+      className={`rounded-lg border border-line bg-white p-4 ${
+        variant === 'accent' ? 'border-t-4 border-t-blue' : ''
+      }`}
+    >
       {children}
     </div>
   );
@@ -102,11 +180,16 @@ export function CardGrid({ children }: { children: ReactNode }) {
   return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
 }
 
+/** Four KPI cards in a row on a desk, stacking on a phone. */
+export function KpiRow({ children }: { children: ReactNode }) {
+  return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{children}</div>;
+}
+
 /**
  * One headline number. The dashboard is made of these.
  *
  * `tone="danger"` is for the one tile that must be seen before anything else
- * on the screen — an open emergency — and for nothing that is merely large.
+ * on the screen ג€” an open emergency ג€” and for nothing that is merely large.
  */
 export function Stat({
   label,
@@ -121,24 +204,68 @@ export function Stat({
   href?: string;
   tone?: 'neutral' | 'danger';
 }) {
+  return (
+    <KpiCard
+      label={label}
+      value={value}
+      tone={tone}
+      {...(hint === undefined ? {} : { hint })}
+      {...(href === undefined ? {} : { href })}
+    />
+  );
+}
+
+/**
+ * The full KPI card of the reference dashboard: label, the big Heebo number,
+ * a helper line, an optional chip beside the label and an optional progress
+ * bar under the number.
+ */
+export function KpiCard({
+  label,
+  value,
+  hint,
+  href,
+  tone = 'neutral',
+  chip,
+  progress,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  href?: string;
+  tone?: 'neutral' | 'danger';
+  /** A small chip beside the label, e.g. "9 ׳”׳•׳©׳׳׳•". */
+  chip?: ReactNode;
+  /** 0..1 fills the bar under the number. */
+  progress?: number;
+}) {
   const body = (
     <>
-      <div className="text-sm text-neutral-600 dark:text-neutral-400">{label}</div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-detail text-muted">{label}</span>
+        {chip}
+      </div>
       <div
-        className={`mt-1 text-2xl font-semibold tabular-nums ${tone === 'danger' ? 'text-red-700 dark:text-red-300' : ''}`}
+        className={`mt-1 font-heading text-kpi font-extrabold tabular-nums ${
+          tone === 'danger' ? 'text-err' : 'text-ink'
+        }`}
       >
         {value}
       </div>
-      {hint !== undefined && (
-        <div className="mt-1 text-xs text-neutral-500 dark:text-neutral-500">{hint}</div>
+      {progress !== undefined && (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-pill bg-tint">
+          <div
+            className="h-full rounded-pill bg-blue"
+            style={{ width: `${String(Math.round(Math.min(1, Math.max(0, progress)) * 100))}%` }}
+          />
+        </div>
       )}
+      {hint !== undefined && <div className="mt-1 text-xs text-placeholder">{hint}</div>}
     </>
   );
 
   const surface =
-    tone === 'danger'
-      ? 'border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/40'
-      : 'border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900';
+    tone === 'danger' ? 'border-line border-t-4 border-t-err bg-white' : 'border-line bg-white';
 
   if (href === undefined) {
     return <div className={`rounded-lg border p-4 ${surface}`}>{body}</div>;
@@ -147,7 +274,7 @@ export function Stat({
   return (
     <Link
       href={href}
-      className={`block rounded-lg border p-4 hover:border-violet-400 dark:hover:border-violet-700 ${surface}`}
+      className={`block rounded-lg border p-4 transition-shadow hover:shadow-card-hover ${surface}`}
     >
       {body}
     </Link>
@@ -158,9 +285,7 @@ export function Stat({
 function Placeholder({ width }: { width: 'short' | 'long' }) {
   return (
     <div
-      className={`h-4 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800 ${
-        width === 'short' ? 'w-24' : 'w-3/4'
-      }`}
+      className={`h-4 animate-pulse rounded-sm bg-tint ${width === 'short' ? 'w-24' : 'w-3/4'}`}
     />
   );
 }
@@ -169,15 +294,17 @@ function Placeholder({ width }: { width: 'short' | 'long' }) {
  * What a screen looks like before its data has arrived.
  *
  * Rendered by each route group's `loading.tsx`, which Next shows inside the
- * shell while the page's reads are in flight — so the menu paints and can be
- * used before the API has answered, instead of a blank tab until it has. It
- * claims nothing about the screen to come beyond its shape.
+ * shell while the page's reads are in flight. The logo stands where the
+ * content will be ג€” the owner's rule that a long "thinking" state shows the
+ * brand, not a generic spinner.
  */
 export function LoadingState() {
   return (
     <div role="status" aria-busy="true" aria-live="polite">
-      <div className="mb-2 h-8 w-48 animate-pulse rounded-md bg-neutral-200 dark:bg-neutral-800" />
-      <p className="text-sm text-neutral-500 dark:text-neutral-400">טוען…</p>
+      <div className="mb-3 flex items-center gap-3">
+        <img src="/argaman-logo.png" alt="" aria-hidden="true" className="h-10 w-auto opacity-80" />
+        <p className="text-sm text-muted">׳˜׳•׳¢׳ג€¦</p>
+      </div>
       <Section>
         <CardGrid>
           {['a', 'b', 'c'].map((key) => (
@@ -210,7 +337,7 @@ export function LoadingState() {
 export function Field({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div>
-      <dt className="text-xs text-neutral-500 dark:text-neutral-400">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd className="mt-0.5 text-sm">{value}</dd>
     </div>
   );
@@ -220,25 +347,34 @@ export function FieldGrid({ children }: { children: ReactNode }) {
   return <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">{children}</dl>;
 }
 
-export type Tone = 'neutral' | 'positive' | 'warning' | 'danger' | 'info';
+export type Tone = 'neutral' | 'positive' | 'warning' | 'danger' | 'info' | 'inverse';
 
+/**
+ * The six chip looks of the design language (Main.html "׳¡׳˜׳˜׳•׳¡׳™׳"):
+ * planned (sky), in-progress (gold on tint), done (mint), SOS (err),
+ * awaiting-payment (filled blue-deep) and cancelled (outline).
+ */
 const TONE_CLASSES: Readonly<Record<Tone, string>> = {
-  neutral: 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
-  positive: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300',
-  warning: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300',
-  danger: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
-  info: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300',
+  neutral: 'border-[1.5px] border-sand bg-white text-muted',
+  positive: 'bg-mint text-success-text',
+  warning: 'border border-gold bg-tint text-warn-text',
+  danger: 'border border-err-border bg-err-bg text-err-text',
+  info: 'bg-sky text-blue-deep',
+  inverse: 'bg-blue-deep text-white',
 };
 
 export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Tone }) {
   return (
     <span
-      className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${TONE_CLASSES[tone]}`}
+      className={`inline-block rounded-pill px-2.5 py-0.5 font-heading text-xs font-bold ${TONE_CLASSES[tone]}`}
     >
       {label}
     </span>
   );
 }
+
+/** The design language's name for the same thing; `Badge` stays for old call sites. */
+export const StatusChip = Badge;
 
 /**
  * The tone a status is shown in.
@@ -258,7 +394,7 @@ const STATUS_TONES: Readonly<Record<string, Tone>> = {
   confirmed: 'info',
   assigned_to_visit: 'info',
   scheduled: 'info',
-  in_progress: 'info',
+  in_progress: 'warning',
   claimed: 'info',
   en_route: 'info',
   escalated: 'danger',
@@ -269,7 +405,7 @@ const STATUS_TONES: Readonly<Record<string, Tone>> = {
   declined: 'danger',
   cancelled: 'neutral',
   incomplete: 'danger',
-  unpaid: 'warning',
+  unpaid: 'inverse',
   disabled: 'neutral',
   frozen: 'neutral',
   done: 'positive',
@@ -309,21 +445,27 @@ export function DataTable<T>({
   rows,
   rowKey,
   empty,
+  rowTone,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
   rowKey: (row: T) => string;
   empty: string;
+  /** `'sos'` paints the row err-bg ג€” the one row that must be seen first. */
+  rowTone?: (row: T) => 'sos' | undefined;
 }) {
   if (rows.length === 0) return <EmptyState label={empty} />;
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+    <div className="overflow-x-auto rounded-lg border border-line bg-white">
       <table className="w-full border-collapse text-sm">
-        <thead className="bg-neutral-50 dark:bg-neutral-900">
+        <thead className="bg-base">
           <tr>
             {columns.map((column) => (
-              <th key={column.header} className="p-2 text-start font-medium whitespace-nowrap">
+              <th
+                key={column.header}
+                className="border-b border-line p-2 text-start font-heading text-xs font-bold whitespace-nowrap text-muted"
+              >
                 {column.header}
               </th>
             ))}
@@ -333,7 +475,11 @@ export function DataTable<T>({
           {rows.map((row) => (
             <tr
               key={rowKey(row)}
-              className="border-t border-neutral-100 bg-white hover:bg-neutral-50 dark:border-neutral-900 dark:bg-neutral-950 dark:hover:bg-neutral-900"
+              className={
+                rowTone?.(row) === 'sos'
+                  ? 'border-t border-tint bg-err-bg'
+                  : 'border-t border-tint bg-white hover:bg-base'
+              }
             >
               {columns.map((column) => (
                 <td
@@ -353,7 +499,7 @@ export function DataTable<T>({
 
 export function EmptyState({ label }: { label: string }) {
   return (
-    <p className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
+    <p className="rounded-lg border border-dashed border-sand bg-white/60 p-6 text-center text-sm text-muted">
       {label}
     </p>
   );
@@ -361,7 +507,7 @@ export function EmptyState({ label }: { label: string }) {
 
 export function RowLink({ href, label }: { href: string; label: string }) {
   return (
-    <Link href={href} className="text-violet-700 hover:underline dark:text-violet-400">
+    <Link href={href} className="font-semibold text-blue-deep hover:text-blue hover:underline">
       {label}
     </Link>
   );
@@ -370,12 +516,12 @@ export function RowLink({ href, label }: { href: string; label: string }) {
 /**
  * Closing a form that a page's top button opened (`?new=1`): back to the
  * list, nothing saved. Under the form, as on the staff list's invitation
- * (owner instructions 7ה and part F).
+ * (owner instructions 7׳” and part F).
  */
 export function CancelLink({ href }: { href: string }) {
   return (
     <p className="mt-2 text-sm">
-      <RowLink href={href} label="ביטול" />
+      <RowLink href={href} label="׳‘׳™׳˜׳•׳" />
     </p>
   );
 }
@@ -385,7 +531,7 @@ export function CancelLink({ href }: { href: string }) {
  *
  * A six-column table on a phone is a horizontal scroll with the link off the
  * edge of it. This shows each row as a short card: its heading (the link),
- * its status, and the three or four fields worth a phone's width — the same
+ * its status, and the three or four fields worth a phone's width ג€” the same
  * `Column` definitions the table uses, so the two never say different things
  * about a row.
  */
@@ -412,18 +558,15 @@ export function StackedList<T>({
   return (
     <ul className="space-y-2">
       {rows.map((row) => (
-        <li
-          key={rowKey(row)}
-          className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900"
-        >
+        <li key={rowKey(row)} className="rounded-lg border border-line bg-white p-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="text-sm font-medium">{title(row)}</span>
+            <span className="font-heading text-sm font-bold text-ink">{title(row)}</span>
             {badge?.(row)}
           </div>
           <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
             {lines.map((line) => (
               <Fragment key={line.header}>
-                <dt className="text-neutral-500 dark:text-neutral-400">{line.header}</dt>
+                <dt className="text-muted">{line.header}</dt>
                 <dd className={line.numeric === true ? 'tabular-nums' : undefined}>
                   {line.cell(row)}
                 </dd>
@@ -440,7 +583,7 @@ export function StackedList<T>({
  * Cards on a phone, a table from `md` up.
  *
  * Both are rendered and CSS shows one of them, because this interface has no
- * client bundle to measure a viewport with — and a server cannot know the
+ * client bundle to measure a viewport with ג€” and a server cannot know the
  * width of the screen that asked. The rows are small enough that sending
  * them twice costs less than a wrong guess.
  */
@@ -454,38 +597,91 @@ export function ResponsiveList({ stacked, table }: { stacked: ReactNode; table: 
 }
 
 // ---------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------
+
+export interface TabOption {
+  href: string;
+  label: string;
+  active: boolean;
+}
+
+/**
+ * The blue-underline tabs of the customer card (CustomerCard.html): links,
+ * because every screen here is a URL and the active tab is the page.
+ */
+export function TabBar({ options }: { options: readonly TabOption[] }) {
+  return (
+    <nav className="mb-4 flex flex-wrap gap-1 border-b border-line">
+      {options.map((option) => (
+        <Link
+          key={option.href}
+          href={option.href}
+          aria-current={option.active ? 'page' : undefined}
+          className={
+            option.active
+              ? 'min-h-btn-md border-b-[3px] border-b-blue px-4 pt-2 font-heading text-sm font-bold text-ink'
+              : 'min-h-btn-md border-b-[3px] border-b-transparent px-4 pt-2 font-heading text-sm text-muted hover:text-ink'
+          }
+        >
+          {option.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Prose beside the content
 // ---------------------------------------------------------------------------
 
 /** A sentence beside the content: what this screen will not do, and who does it instead. */
 export function Note({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-md bg-neutral-100 p-3 text-sm text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-      {children}
-    </p>
+    <p className="rounded-md border border-line bg-surface/60 p-3 text-sm text-body">{children}</p>
   );
 }
 
-/** Navigation that reads as an action: a link dressed as the primary or the danger button. */
+/** Navigation that reads as an action: a link dressed as a button. */
 export function LinkButton({
   href,
   label,
   tone = 'primary',
+  size = 'md',
 }: {
   href: string;
   label: string;
-  tone?: 'primary' | 'danger';
+  tone?: 'primary' | 'danger' | 'secondary' | 'ghost';
+  size?: ButtonSize;
+}) {
+  return (
+    <Link href={href} className={buttonClass(tone === 'primary' ? 'primary' : tone, size)}>
+      {label}
+    </Link>
+  );
+}
+
+/**
+ * An icon-only control, always with its name for the screen reader ג€” the
+ * bell, the search, the add. 42px, the office profile's icon target.
+ */
+export function IconLink({
+  href,
+  label,
+  children,
+}: {
+  href: string;
+  label: string;
+  children: ReactNode;
 }) {
   return (
     <Link
       href={href}
-      className={
-        tone === 'danger'
-          ? 'inline-block rounded-md bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800'
-          : 'inline-block rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900'
-      }
+      aria-label={label}
+      title={label}
+      className="inline-flex size-icon-btn items-center justify-center rounded-md border-[1.5px] border-sand bg-white text-blue-deep hover:bg-base"
     >
-      {label}
+      {children}
     </Link>
   );
 }
@@ -506,10 +702,12 @@ export function PhotoGrid({
     <div className="flex flex-wrap gap-3">
       {photos.map((photo) => (
         <figure key={photo.id} className="w-28">
-          <img src={photo.url} alt={photo.label} className="h-28 w-28 rounded-md object-cover" />
-          <figcaption className="mt-1 text-center text-xs text-neutral-500 dark:text-neutral-400">
-            {photo.label}
-          </figcaption>
+          <img
+            src={photo.url}
+            alt={photo.label}
+            className="h-28 w-28 rounded-md border border-line object-cover"
+          />
+          <figcaption className="mt-1 text-center text-xs text-muted">{photo.label}</figcaption>
         </figure>
       ))}
     </div>
@@ -535,8 +733,8 @@ export function FilterTabs({ options }: { options: readonly FilterOption[] }) {
           href={option.href}
           className={
             option.active
-              ? 'rounded-md bg-neutral-900 px-3 py-1 text-white dark:bg-neutral-100 dark:text-neutral-900'
-              : 'rounded-md border border-neutral-300 px-3 py-1 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+              ? 'rounded-sm bg-sky px-3 py-1 font-heading font-bold text-blue-deep'
+              : 'rounded-sm border-[1.5px] border-sand bg-white px-3 py-1 text-body hover:bg-base'
           }
         >
           {option.label}
@@ -550,8 +748,15 @@ export function FilterTabs({ options }: { options: readonly FilterOption[] }) {
 // Forms
 // ---------------------------------------------------------------------------
 
+/**
+ * Every text control in the system (owner rule 5׳‘): white ground, 1.5px sand
+ * border, body-colour text at full contrast, placeholder in its own colour ג€”
+ * never the text's ג€” and on focus a blue border with a 3px sky ring.
+ */
 const CONTROL_CLASS =
-  'w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-800';
+  'w-full min-h-field rounded-md border-[1.5px] border-sand bg-white px-3.5 text-sm text-body placeholder:text-placeholder outline-none focus:border-blue focus:ring-3 focus:ring-sky aria-invalid:border-err';
+
+const LABEL_CLASS = 'mb-1 block font-heading text-sm font-bold text-ink';
 
 export function FormCard({
   title,
@@ -565,14 +770,9 @@ export function FormCard({
   children: ReactNode;
 }) {
   return (
-    <form
-      action={action}
-      className="space-y-3 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
-    >
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {description !== undefined && (
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">{description}</p>
-      )}
+    <form action={action} className="space-y-3 rounded-lg border border-line bg-white p-4">
+      <h2 className="font-heading text-sm font-bold text-ink">{title}</h2>
+      {description !== undefined && <p className="text-xs text-muted">{description}</p>}
       {children}
     </form>
   );
@@ -597,7 +797,7 @@ export function TextField({
 }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block">{label}</span>
+      <span className={LABEL_CLASS}>{label}</span>
       <input
         name={name}
         type={type}
@@ -606,9 +806,71 @@ export function TextField({
         placeholder={placeholder}
         className={CONTROL_CLASS}
       />
-      {hint !== undefined && (
-        <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>
-      )}
+      {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+    </label>
+  );
+}
+
+/**
+ * A password box with the show/hide eye every password field must carry
+ * (owner rule 5׳‘): a 44px control with an aria-label, flipping the input
+ * between password and text.
+ *
+ * The flip is a few lines of plain script delegated from the document ג€” not
+ * a client component, so the interface keeps its no-client-bundle
+ * arrangement. Delivered once no matter how many password fields render.
+ */
+export function PasswordField({
+  name,
+  label,
+  autoComplete,
+  required = true,
+  trailing,
+  minLength,
+  hint,
+}: {
+  name: string;
+  label: string;
+  autoComplete: 'current-password' | 'new-password';
+  required?: boolean;
+  minLength?: number;
+  hint?: string;
+  /** E.g. the "׳©׳›׳—׳×׳™ ׳¡׳™׳¡׳׳”" link, on the label's other side. */
+  trailing?: ReactNode;
+}) {
+  return (
+    <label className="block text-sm" data-password-field>
+      <span className="mb-1 flex items-center justify-between">
+        <span className="font-heading text-sm font-bold text-ink">{label}</span>
+        {trailing}
+      </span>
+      <span className="relative block">
+        <input
+          name={name}
+          type="password"
+          required={required}
+          autoComplete={autoComplete}
+          {...(minLength === undefined ? {} : { minLength })}
+          className={`${CONTROL_CLASS} pe-12`}
+        />
+        <button
+          type="button"
+          aria-label="׳”׳¦׳’ ׳¡׳™׳¡׳׳”"
+          aria-pressed="false"
+          data-password-toggle
+          className="absolute end-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-blue-deep"
+        >
+          <Eye aria-hidden="true" size={20} />
+        </button>
+      </span>
+      <script
+        // Plain, dependency-free, and idempotent: the first field installs the
+        // delegated listener, the rest see the flag and add nothing.
+        dangerouslySetInnerHTML={{
+          __html: `(function(){if(window.__argamanPasswordEye)return;window.__argamanPasswordEye=true;document.addEventListener('click',function(event){var toggle=event.target&&event.target.closest?event.target.closest('[data-password-toggle]'):null;if(!toggle)return;var field=toggle.closest('[data-password-field]');var input=field?field.querySelector('input'):null;if(!input)return;var reveal=input.type==='password';input.type=reveal?'text':'password';toggle.setAttribute('aria-label',reveal?'׳”׳¡׳×׳¨ ׳¡׳™׳¡׳׳”':'׳”׳¦׳’ ׳¡׳™׳¡׳׳”');toggle.setAttribute('aria-pressed',reveal?'true':'false');});})();`,
+        }}
+      />
+      {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
   );
 }
@@ -628,13 +890,13 @@ export function TextAreaField({
 }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block">{label}</span>
+      <span className={LABEL_CLASS}>{label}</span>
       <textarea
         name={name}
         required={required}
         rows={rows}
         defaultValue={defaultValue}
-        className={CONTROL_CLASS}
+        className={`${CONTROL_CLASS} py-2.5`}
       />
     </label>
   );
@@ -655,11 +917,11 @@ export function SelectField({
 }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block">{label}</span>
+      <span className={LABEL_CLASS}>{label}</span>
       {/*
        * Named by its label alone. Wrapped in the label and unnamed, a select
-       * takes its selected option into its name ("סניף בחרו סניף"), so neither a
-       * screen reader nor getByLabel('סניף', { exact: true }) finds it by label.
+       * takes its selected option into its name ("׳¡׳ ׳™׳£ ׳‘׳—׳¨׳• ׳¡׳ ׳™׳£"), so neither a
+       * screen reader nor getByLabel('׳¡׳ ׳™׳£', { exact: true }) finds it by label.
        */}
       <select
         name={name}
@@ -679,12 +941,12 @@ export function SelectField({
 }
 
 /**
- * "אזור שירות": one of the areas already in use, or a new one.
+ * "׳׳–׳•׳¨ ׳©׳™׳¨׳•׳×": one of the areas already in use, or a new one.
  *
  * Owner instruction, part E (2026-09-27): a list rather than a text box, so
- * the person sees "ירושלים" before typing "י-ם". Choosing "אזור חדש…" opens
- * the text field for a new area, in CSS alone — the wrapper `:has()` the
- * checked option — because nothing on this interface runs in the browser.
+ * the person sees "׳™׳¨׳•׳©׳׳™׳" before typing "׳™-׳". Choosing "׳׳–׳•׳¨ ׳—׳“׳©ג€¦" opens
+ * the text field for a new area, in CSS alone ג€” the wrapper `:has()` the
+ * checked option ג€” because nothing on this interface runs in the browser.
  * `new-area` in the class below is `NEW_SERVICE_AREA` (client-core), written
  * out because the stylesheet is generated from this file's text. The server
  * action reads both fields through `serviceAreaField` (lib/forms.ts), and the
@@ -692,7 +954,7 @@ export function SelectField({
  */
 export function ServiceAreaField({
   name,
-  label = 'אזור שירות',
+  label = '׳׳–׳•׳¨ ׳©׳™׳¨׳•׳×',
   areas,
   current,
 }: {
@@ -720,7 +982,7 @@ export function ServiceAreaField({
         <TextField
           name={`${name}_new`}
           label={SERVICE_AREA_LABELS.typed}
-          hint="רק לאזור שאינו ברשימה."
+          hint="׳¨׳§ ׳׳׳–׳•׳¨ ׳©׳׳™׳ ׳• ׳‘׳¨׳©׳™׳׳”."
         />
       </div>
     </div>
@@ -740,7 +1002,13 @@ export function CheckboxField({
 }) {
   return (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" name={name} value={value} defaultChecked={defaultChecked} />
+      <input
+        type="checkbox"
+        name={name}
+        value={value}
+        defaultChecked={defaultChecked}
+        className="accent-blue"
+      />
       <span>{label}</span>
     </label>
   );
@@ -753,19 +1021,14 @@ export function HiddenField({ name, value }: { name: string; value: string }) {
 export function SubmitButton({
   label,
   tone = 'primary',
+  size = 'md',
 }: {
   label: string;
   tone?: 'primary' | 'danger';
+  size?: ButtonSize;
 }) {
   return (
-    <button
-      type="submit"
-      className={
-        tone === 'danger'
-          ? 'rounded-md bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800'
-          : 'rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900'
-      }
-    >
+    <button type="submit" className={buttonClass(tone, size)}>
       {label}
     </button>
   );
@@ -779,7 +1042,7 @@ export function SubmitButton({
  * What the API said, rather than a generic apology.
  *
  * The messages the API returns are written to be shown to a person
- * (API_CONTRACTS.md §2), so they are shown. The request id goes with them,
+ * (API_CONTRACTS.md ֲ§2), so they are shown. The request id goes with them,
  * because that is what turns a telephone call about "an error" into a line in
  * a server log.
  */
@@ -787,14 +1050,12 @@ export function ErrorPanel({ error }: { error: unknown }) {
   const apiError = error instanceof ApiClientError ? error : null;
 
   return (
-    <section className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm dark:border-red-900 dark:bg-red-950">
-      <p className="font-medium text-red-800 dark:text-red-300">
-        {apiError?.message ?? 'אירעה שגיאה בטעינת הנתונים.'}
+    <section className="rounded-lg border border-err-border bg-err-bg p-4 text-sm">
+      <p className="font-heading font-bold text-err-text">
+        {apiError?.message ?? '׳׳™׳¨׳¢׳” ׳©׳’׳™׳׳” ׳‘׳˜׳¢׳™׳ ׳× ׳”׳ ׳×׳•׳ ׳™׳.'}
       </p>
       {apiError?.requestId !== undefined && (
-        <p className="mt-1 text-xs text-red-700 dark:text-red-400">
-          מזהה בקשה: {apiError.requestId}
-        </p>
+        <p className="mt-1 text-xs text-err-text/80">׳׳–׳”׳” ׳‘׳§׳©׳”: {apiError.requestId}</p>
       )}
     </section>
   );
@@ -812,8 +1073,8 @@ export function FormError({ code }: { code: string | undefined }) {
   if (code === undefined || code === '') return null;
 
   return (
-    <p className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-      {ERROR_LABELS[code] ?? 'הפעולה נכשלה.'}
+    <p className="rounded-md border border-err-border bg-err-bg p-2 text-sm text-err-text">
+      {ERROR_LABELS[code] ?? '׳”׳₪׳¢׳•׳׳” ׳ ׳›׳©׳׳”.'}
     </p>
   );
 }
@@ -822,26 +1083,48 @@ export function FormError({ code }: { code: string | undefined }) {
 export function FormSuccess({ message }: { message: string | undefined }) {
   if (message === undefined || message === '') return null;
 
-  return (
-    <p className="rounded-md bg-green-50 p-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-300">
-      {message}
-    </p>
-  );
+  return <p className="rounded-md bg-mint p-2 text-sm text-success-text">{message}</p>;
 }
 
 /**
  * A note that an area is deliberately unbuilt, with the reason.
  *
  * Used where an endpoint exists but a business decision or a credential does
- * not — an empty screen with no explanation reads as a bug, and the office
+ * not ג€” an empty screen with no explanation reads as a bug, and the office
  * should be able to see that somebody knows.
  */
 export function BlockedNotice({ title, detail }: { title: string; detail: string }) {
   return (
-    <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-900 dark:bg-amber-950">
-      <p className="font-medium text-amber-900 dark:text-amber-200">{title}</p>
-      <p className="mt-1 text-amber-800 dark:text-amber-300">{detail}</p>
+    <section className="rounded-lg border border-gold bg-tint p-4 text-sm">
+      <p className="font-heading font-bold text-warn-text">{title}</p>
+      <p className="mt-1 text-warn-text/90">{detail}</p>
     </section>
+  );
+}
+
+/**
+ * The connectivity strip of the design language. On the web the network is
+ * assumed; the strip exists for parity with the phone and for the offline
+ * reconciliation screens that talk about queued work.
+ */
+export function OfflineBanner({
+  state,
+  pending = 0,
+}: {
+  state: 'offline' | 'syncing';
+  pending?: number;
+}) {
+  if (state === 'syncing') {
+    return (
+      <p className="rounded-md bg-sky px-3.5 py-2 font-heading text-detail font-bold text-blue-deep">
+        ׳׳¡׳ ׳›׳¨׳ג€¦
+      </p>
+    );
+  }
+  return (
+    <p className="rounded-md border border-gold bg-tint px-3.5 py-2 font-heading text-detail font-bold text-warn-text">
+      ׳׳•׳₪׳׳™׳™׳ ֲ· {String(pending)} ׳₪׳¢׳•׳׳•׳× ׳׳׳×׳™׳ ׳•׳×
+    </p>
   );
 }
 
@@ -851,7 +1134,7 @@ export function BlockedNotice({ title, detail }: { title: string; detail: string
 // The CRM screens are operated between telephone calls, on a desktop and on a
 // narrow browser, and the difference between a lead being followed up and
 // forgotten is often how many taps it takes. These pieces exist so the common
-// acts — move a stage, set a follow-up, write two lines — cost one submission
+// acts ג€” move a stage, set a follow-up, write two lines ג€” cost one submission
 // rather than a form, a page and a confirmation.
 //
 // None of them is interactive in the React sense. They are plain forms with
@@ -864,7 +1147,7 @@ export function BlockedNotice({ title, detail }: { title: string; detail: string
  *
  * A whole form collapsed into a single control: the values ride as hidden
  * fields and the button is the only thing on screen. Several sit side by side
- * as a row of choices — the stages a lead can move to next, the three dates a
+ * as a row of choices ג€” the stages a lead can move to next, the three dates a
  * follow-up is usually set for.
  */
 export function QuickAction({
@@ -878,19 +1161,12 @@ export function QuickAction({
   values?: Readonly<Record<string, string>>;
   tone?: 'primary' | 'secondary' | 'danger';
 }) {
-  const className =
-    tone === 'primary'
-      ? 'rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900'
-      : tone === 'danger'
-        ? 'rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-800 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950'
-        : 'rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800';
-
   return (
     <form action={action} className="inline">
       {Object.entries(values ?? {}).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
-      <button type="submit" className={className}>
+      <button type="submit" className={buttonClass(tone, 'sm')}>
         {label}
       </button>
     </form>
@@ -925,8 +1201,8 @@ export function InlineForm({
 /**
  * Telephoning or messaging the person, from the record.
  *
- * A plain anchor, because `tel:` and `https://wa.me/…` are what the operating
- * system already knows how to open — on a desk telephone integration, on a
+ * A plain anchor, because `tel:` and `https://wa.me/ג€¦` are what the operating
+ * system already knows how to open ג€” on a desk telephone integration, on a
  * mobile browser, in the WhatsApp desktop application. Anything cleverer would
  * need a client bundle to do something the browser does for free.
  *
@@ -937,10 +1213,7 @@ export function ContactAction({ href, label }: { href: string | null; label: str
   if (href === null) return null;
 
   return (
-    <a
-      href={href}
-      className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-    >
+    <a href={href} className={buttonClass('secondary', 'sm')}>
       {label}
     </a>
   );
@@ -955,11 +1228,15 @@ export function ContactAction({ href, label }: { href: string | null; label: str
  * right; a value too short to be a number is shown as plain text.
  */
 export function PhoneLink({ phone }: { phone: string | null | undefined }) {
-  if (phone == null || phone.trim() === '') return <>—</>;
+  if (phone == null || phone.trim() === '') return <>ג€”</>;
   const href = telephoneHref(phone);
   if (href === null) return <>{phone}</>;
   return (
-    <a href={href} dir="ltr" className="text-violet-700 hover:underline dark:text-violet-400">
+    <a
+      href={href}
+      dir="ltr"
+      className="font-semibold text-blue-deep hover:text-blue hover:underline"
+    >
       {phone}
     </a>
   );
@@ -978,16 +1255,14 @@ export function DateTimeField({
 }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block font-medium">{label}</span>
+      <span className={LABEL_CLASS}>{label}</span>
       <input
         type="datetime-local"
         name={name}
         defaultValue={defaultValue}
         className={CONTROL_CLASS}
       />
-      {hint !== undefined && (
-        <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>
-      )}
+      {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
   );
 }
@@ -1010,26 +1285,21 @@ export interface TimelineEntry {
  */
 export function Timeline({ entries }: { entries: readonly TimelineEntry[] }) {
   if (entries.length === 0) {
-    return <EmptyState label="אין עדיין היסטוריה." />;
+    return <EmptyState label="׳׳™׳ ׳¢׳“׳™׳™׳ ׳”׳™׳¡׳˜׳•׳¨׳™׳”." />;
   }
 
   return (
     <ol className="space-y-2">
       {entries.map((entry) => (
-        <li
-          key={entry.id}
-          className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900"
-        >
+        <li key={entry.id} className="rounded-lg border border-line bg-white p-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="text-sm font-medium">{entry.title}</span>
-            <span className="text-xs text-neutral-500 dark:text-neutral-400">
+            <span className="font-heading text-sm font-bold text-ink">{entry.title}</span>
+            <span className="text-xs text-placeholder">
               {entry.at}
-              {entry.who == null ? '' : ` · ${entry.who}`}
+              {entry.who == null ? '' : ` ֲ· ${entry.who}`}
             </span>
           </div>
-          {entry.detail == null ? null : (
-            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">{entry.detail}</p>
-          )}
+          {entry.detail == null ? null : <p className="mt-1 text-xs text-muted">{entry.detail}</p>}
           {entry.body == null ? null : (
             <p className="mt-1 text-sm whitespace-pre-wrap">{entry.body}</p>
           )}

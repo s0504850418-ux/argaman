@@ -11,6 +11,7 @@ import { createTicketSchema } from '@argaman/shared-validation';
 import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { optional, siteLabel, useAction, useSites } from '@/lib/staff';
 
+import { palette } from '@argaman/design-tokens';
 /**
  * Opening a ticket on behalf of a customer who telephoned.
  *
@@ -112,5 +113,5 @@ function NewTicketForm() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
 });

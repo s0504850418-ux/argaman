@@ -1,0 +1,151 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the control styles per profile (snapshot) > nativeControls(field) 1`] = `
+{
+  "button": {
+    "lg": {
+      "borderRadius": 12,
+      "minHeight": 56,
+      "paddingHorizontal": 24,
+    },
+    "md": {
+      "borderRadius": 12,
+      "minHeight": 52,
+      "paddingHorizontal": 20,
+    },
+    "sm": {
+      "borderRadius": 12,
+      "minHeight": 44,
+      "paddingHorizontal": 16,
+    },
+  },
+  "buttonText": {
+    "lg": 18,
+    "md": 17,
+    "sm": 15,
+  },
+  "icon": {
+    "borderRadius": 12,
+    "height": 44,
+    "width": 44,
+  },
+  "input": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 12,
+    "borderWidth": 1.5,
+    "color": "#42525F",
+    "fontSize": 16,
+    "minHeight": 52,
+    "paddingHorizontal": 14,
+    "textAlign": "right",
+  },
+  "inputError": {
+    "borderColor": "#B3261E",
+  },
+  "inputFocused": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#1C7FC4",
+  },
+}
+`;
+
+exports[`the control styles per profile (snapshot) > nativeControls(office) 1`] = `
+{
+  "button": {
+    "lg": {
+      "borderRadius": 12,
+      "minHeight": 44,
+      "paddingHorizontal": 24,
+    },
+    "md": {
+      "borderRadius": 12,
+      "minHeight": 42,
+      "paddingHorizontal": 20,
+    },
+    "sm": {
+      "borderRadius": 12,
+      "minHeight": 34,
+      "paddingHorizontal": 16,
+    },
+  },
+  "buttonText": {
+    "lg": 15,
+    "md": 14,
+    "sm": 13,
+  },
+  "icon": {
+    "borderRadius": 12,
+    "height": 42,
+    "width": 42,
+  },
+  "input": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 12,
+    "borderWidth": 1.5,
+    "color": "#42525F",
+    "fontSize": 14,
+    "minHeight": 46,
+    "paddingHorizontal": 14,
+    "textAlign": "right",
+  },
+  "inputError": {
+    "borderColor": "#B3261E",
+  },
+  "inputFocused": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#1C7FC4",
+  },
+}
+`;
+
+exports[`the control styles per profile (snapshot) > nativeControls(portal) 1`] = `
+{
+  "button": {
+    "lg": {
+      "borderRadius": 12,
+      "minHeight": 52,
+      "paddingHorizontal": 24,
+    },
+    "md": {
+      "borderRadius": 12,
+      "minHeight": 48,
+      "paddingHorizontal": 20,
+    },
+    "sm": {
+      "borderRadius": 12,
+      "minHeight": 44,
+      "paddingHorizontal": 16,
+    },
+  },
+  "buttonText": {
+    "lg": 17,
+    "md": 16,
+    "sm": 15,
+  },
+  "icon": {
+    "borderRadius": 12,
+    "height": 44,
+    "width": 44,
+  },
+  "input": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 12,
+    "borderWidth": 1.5,
+    "color": "#42525F",
+    "fontSize": 16,
+    "minHeight": 50,
+    "paddingHorizontal": 14,
+    "textAlign": "right",
+  },
+  "inputError": {
+    "borderColor": "#B3261E",
+  },
+  "inputFocused": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#1C7FC4",
+  },
+}
+`;

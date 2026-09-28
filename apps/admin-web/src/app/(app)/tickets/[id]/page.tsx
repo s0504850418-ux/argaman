@@ -276,7 +276,7 @@ export default async function TicketPage({
 
             {visit === null && (
               <Card>
-                <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                <p className="text-sm text-muted">
                   הקריאה אינה משויכת לביקור, ולכן אין למי לשבץ טכנאים. שיוך לביקור מתבצע בעת פתיחת
                   הקריאה או בלוח הביקורים.
                 </p>

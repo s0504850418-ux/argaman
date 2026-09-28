@@ -18,6 +18,9 @@ import { ServiceAreaPicker } from '@/components/service-area-picker';
 import { FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { optional, useAction, useSites } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * Turning a won lead into a customer — the web's `/crm/leads/[id]/convert`
  * on the owner's phone (DECISIONS.md section 18).
@@ -261,8 +264,8 @@ function ConvertForm({ lead, sites }: { lead: LeadDetail; sites: SiteSummary[] }
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

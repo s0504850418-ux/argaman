@@ -2,6 +2,7 @@ import { Alert, Linking, StyleSheet, Text } from 'react-native';
 
 import { telephoneHref } from '@/lib/crm-helpers';
 
+import { palette } from '@argaman/design-tokens';
 /**
  * A telephone number you can press (owner instruction 8, 2026-09-24).
  *
@@ -30,5 +31,5 @@ export function PhoneLink({ phone }: { phone: string | null | undefined }) {
 }
 
 const styles = StyleSheet.create({
-  link: { color: '#6d28d9', textDecorationLine: 'underline' },
+  link: { color: palette.blueDeep, textDecorationLine: 'underline' },
 });

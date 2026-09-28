@@ -20,13 +20,11 @@ export function DemoDataSwitch({ actor }: { actor: CurrentActor | null }) {
   return (
     <form action={setShowDemoDataAction} className="flex items-center gap-2 text-sm">
       <HiddenField name="show" value={showing ? 'false' : 'true'} />
-      <span className="text-neutral-600 dark:text-neutral-400">
-        נתוני הדגמה: {showing ? 'מוצגים' : 'מוסתרים'}
-      </span>
+      <span className="text-muted">נתוני הדגמה: {showing ? 'מוצגים' : 'מוסתרים'}</span>
       <button
         type="submit"
         aria-pressed={showing}
-        className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+        className="rounded-md border border-sand px-3 py-1.5 text-sm font-medium hover:bg-base"
       >
         {showing ? 'הסתר נתוני הדגמה' : 'הצג נתוני הדגמה'}
       </button>

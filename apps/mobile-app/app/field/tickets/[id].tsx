@@ -35,6 +35,9 @@ import { SyncBanner } from '@/components/sync-banner';
 import { useOffline } from '@/lib/offline';
 import { capturePhoto, preparePhoto } from '@/lib/photos';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The screen a technician actually works from.
  *
@@ -346,22 +349,22 @@ export default function TicketScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
-  notice: { fontSize: 14, textAlign: 'right', color: '#166534' },
+  title: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  notice: { fontSize: T.help, textAlign: 'right', color: palette.successText },
   input: {
     borderWidth: 1,
-    borderColor: '#d8d3e0',
+    borderColor: palette.sand,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 16,
+    fontSize: T.body,
     textAlign: 'right',
     minHeight: 90,
     textAlignVertical: 'top',
-    backgroundColor: '#ffffff',
+    backgroundColor: palette.white,
   },
 });

@@ -29,6 +29,9 @@ import {
 
 import { PhoneLink } from '@/components/phone-link';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * One colleague, and the branches they may see.
  *
@@ -182,8 +185,8 @@ export default function TeamMemberScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   choices: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
 });

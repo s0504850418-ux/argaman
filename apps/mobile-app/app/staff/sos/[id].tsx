@@ -42,6 +42,9 @@ import { RaiseOverage } from '@/components/raise-overage';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One emergency call, with everything that happened to it.
  *
@@ -416,9 +419,9 @@ function SosBody({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  testNote: { fontSize: 14, textAlign: 'right', color: '#92400e', lineHeight: 20 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  testNote: { fontSize: T.help, textAlign: 'right', color: palette.warnText, lineHeight: 20 },
 });

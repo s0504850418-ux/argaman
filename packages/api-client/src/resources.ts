@@ -86,6 +86,16 @@ export interface EmployeeSummary {
   territory: string | null;
 }
 
+/**
+ * One row of the team directory (owner instruction, 2026-09-28, item 12ב):
+ * name, role and telephone, nothing else — no id, no email, no territory.
+ */
+export interface TeamDirectoryEntry {
+  name: string;
+  role: string;
+  phone: string | null;
+}
+
 export interface TicketAttachmentSummary {
   id: string;
   storage_key: string;
@@ -281,6 +291,15 @@ export async function listEmployees(
     ...options,
     query: { ...params },
   });
+  return response.data.items;
+}
+
+/** The team directory: every staff role may read it; a customer may not. */
+export async function getTeamDirectory(
+  client: ApiClient,
+  options: RequestOptions = {},
+): Promise<TeamDirectoryEntry[]> {
+  const response = await client.get<{ items: TeamDirectoryEntry[] }>('/team/directory', options);
   return response.data.items;
 }
 

@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui';
 export function SosTestCallNotice({ testMode }: { testMode: boolean | undefined }) {
   if (testMode !== true) return null;
   return (
-    <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+    <p className="rounded-md bg-tint p-3 text-sm text-warn-text">
       <Badge label={SOS_TEST_CALL_LABEL} tone="warning" /> {SOS_TEST_CALL_EXPLANATION}
     </p>
   );

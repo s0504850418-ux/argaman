@@ -59,6 +59,9 @@ import type { IsoDate } from '@argaman/shared-types';
 import { FilterRow, FormCard, Heading, Picker } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
+import { fieldProfile } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The phone's half of DECISIONS.md sections 37–40, from the same endpoints
  * and rules as the web (the §18 mirror rule): the quota ledger, a site's
@@ -786,6 +789,6 @@ function CancelSurcharge({ item, onDone }: { item: SurchargeApplication; onDone:
 }
 
 const styles = StyleSheet.create({
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
   dayRow: { gap: 6 },
 });

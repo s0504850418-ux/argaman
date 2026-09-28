@@ -6,6 +6,9 @@ import { ErrorPanel, Loading, isOffline, useAsync, useSession } from '@argaman/m
 
 import { MaintenanceCatalogView } from '@/components/maintenance-catalog';
 
+import { fieldProfile, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * "מה נכלל": the maintenance catalog as a technician needs it on site
  * (DECISIONS.md §36) — what each tier includes and how much of it one hour
@@ -47,7 +50,7 @@ export default function FieldCatalogScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   padded: { padding: 16 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

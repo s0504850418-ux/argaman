@@ -22,16 +22,16 @@ export default function GlobalError({
       <body>
         <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 p-6">
           <h1 className="text-xl font-semibold">המערכת אינה זמינה כרגע</h1>
-          <p className="text-sm text-neutral-600">
+          <p className="text-sm text-muted">
             אירעה תקלה בטעינת המערכת. נסו שוב בעוד רגע; אם היא חוזרת, פנו למנהל המערכת.
           </p>
           {error.digest === undefined ? null : (
-            <p className="text-xs text-neutral-500">מזהה תקלה: {error.digest}</p>
+            <p className="text-xs text-muted">מזהה תקלה: {error.digest}</p>
           )}
           <button
             type="button"
             onClick={reset}
-            className="w-fit rounded-md bg-neutral-900 px-4 py-2 text-sm text-white"
+            className="w-fit rounded-md bg-blue-deep px-4 py-2 text-sm text-white"
           >
             ניסיון נוסף
           </button>

@@ -30,6 +30,9 @@ import type { MoneyString } from '@argaman/shared-types';
 
 import { ACCOUNT_OWNER_ONLY, asCustomer, customerDecisionGate } from '@argaman/client-core';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * One request for extra time, and the decision only the account owner can make.
  *
@@ -268,8 +271,8 @@ export default function ApprovalDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
 });

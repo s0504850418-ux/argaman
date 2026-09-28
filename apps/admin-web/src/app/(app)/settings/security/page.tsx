@@ -81,7 +81,7 @@ export default async function SecuritySettingsPage({
     return (
       <>
         <PageHeader title="אבטחת החשבון" />
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-sm text-muted">
           אימות דו-שלבי נדרש לחשבונות הנהלה, ואינו מופעל לתפקיד שלך.
         </p>
       </>
@@ -108,7 +108,7 @@ export default async function SecuritySettingsPage({
         }
       />
       {params.codes === 'failed' && (
-        <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+        <p className="rounded-md bg-tint p-2 text-sm text-warn-text">
           האימות הדו-שלבי הופעל, אבל יצירת קודי השחזור נכשלה. צרו אותם עכשיו בכפתור שלמטה.
         </p>
       )}
@@ -133,7 +133,7 @@ export default async function SecuritySettingsPage({
               values={{ factor_id: factor.id }}
             />
             {status.required && (
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              <p className="text-xs text-muted">
                 אחרי הסרה תתבקשו להגדיר אותו מחדש לפני שתוכלו להמשיך לעבוד.
               </p>
             )}

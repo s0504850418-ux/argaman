@@ -113,9 +113,7 @@ export default async function ChargePage({
       <>
         <PageHeader title="חיוב" backHref={`/finance/sites/${siteId}`} backLabel="חזרה לחיובים" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            נתוני חיובים ותשלומים פתוחים להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">נתוני חיובים ותשלומים פתוחים להנהלה בלבד.</p>
         </Card>
       </>
     );
@@ -174,7 +172,7 @@ export default async function ChargePage({
             />
           </FieldGrid>
 
-          <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="mt-4 text-sm text-muted">
             תנאי החיוב הוקפאו ברגע ההנפקה. שינוי מסלול מאוחר יותר אינו משנה חיוב שכבר יצא.
           </p>
         </Card>
@@ -200,7 +198,7 @@ export default async function ChargePage({
               })}
         >
           {charge.credits_exceed_charge === true && (
-            <p className="mb-2 rounded-md bg-red-50 p-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-300">
+            <p className="mb-2 rounded-md bg-err-bg p-2 text-sm text-err-text">
               <Badge label="הזיכויים גדולים מהחיוב" tone="danger" /> סך הזיכויים כנגד החיוב הזה גדול
               מהחיוב עצמו. מאז 24.09.2026 זיכוי כזה נדחה תמיד. הזיכוי הזה נשמר כמקרה בדיקה ואינו
               נמחק.

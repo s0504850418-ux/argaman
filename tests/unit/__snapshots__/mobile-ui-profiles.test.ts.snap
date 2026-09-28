@@ -1,0 +1,916 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the chip looks > chipLook(awaitingPayment) 1`] = `
+{
+  "badge": {
+    "backgroundColor": "#12557F",
+  },
+  "text": {
+    "color": "#FFFFFF",
+  },
+}
+`;
+
+exports[`the chip looks > chipLook(cancelled) 1`] = `
+{
+  "badge": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderWidth": 1,
+  },
+  "text": {
+    "color": "#5C6B77",
+  },
+}
+`;
+
+exports[`the chip looks > chipLook(done) 1`] = `
+{
+  "badge": {
+    "backgroundColor": "#E1EFEB",
+  },
+  "text": {
+    "color": "#1F5F4A",
+  },
+}
+`;
+
+exports[`the chip looks > chipLook(inProgress) 1`] = `
+{
+  "badge": {
+    "backgroundColor": "#F6E6D6",
+    "borderColor": "#E9C79B",
+    "borderWidth": 1,
+  },
+  "text": {
+    "color": "#6B4E1A",
+  },
+}
+`;
+
+exports[`the chip looks > chipLook(planned) 1`] = `
+{
+  "badge": {
+    "backgroundColor": "#DCEBF8",
+  },
+  "text": {
+    "color": "#12557F",
+  },
+}
+`;
+
+exports[`the chip looks > chipLook(sos) 1`] = `
+{
+  "badge": {
+    "backgroundColor": "#FBF1EF",
+    "borderColor": "#E7B4AE",
+    "borderWidth": 1,
+  },
+  "text": {
+    "color": "#7A1F17",
+  },
+}
+`;
+
+exports[`the shared component styles per profile > uiStyles(field) 1`] = `
+{
+  "badge": {
+    "alignSelf": "flex-end",
+    "borderRadius": 999,
+    "paddingHorizontal": 10,
+    "paddingVertical": 3,
+  },
+  "badgeText": {
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 13,
+  },
+  "button": {
+    "lg": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 56,
+      "paddingHorizontal": 24,
+    },
+    "md": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 52,
+      "paddingHorizontal": 20,
+    },
+    "sm": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 44,
+      "paddingHorizontal": 16,
+    },
+  },
+  "buttonDisabled": {
+    "opacity": 0.45,
+  },
+  "buttonLabel": {
+    "lg": {
+      "fontFamily": "Heebo_800ExtraBold",
+      "fontSize": 18,
+    },
+    "md": {
+      "fontFamily": "Heebo_700Bold",
+      "fontSize": 17,
+    },
+    "sm": {
+      "fontFamily": "Heebo_700Bold",
+      "fontSize": 15,
+    },
+  },
+  "buttonLabelTone": {
+    "danger": {
+      "color": "#7A1F17",
+    },
+    "ghost": {
+      "color": "#12557F",
+    },
+    "primary": {
+      "color": "#FFFFFF",
+    },
+    "secondary": {
+      "color": "#12557F",
+    },
+  },
+  "buttonPressed": {
+    "opacity": 0.85,
+  },
+  "buttonTone": {
+    "danger": {
+      "backgroundColor": "#FBF1EF",
+      "borderColor": "#E7B4AE",
+      "borderWidth": 1.5,
+    },
+    "ghost": {
+      "backgroundColor": "transparent",
+    },
+    "primary": {
+      "backgroundColor": "#1C7FC4",
+      "elevation": 4,
+      "shadowColor": "#12557F",
+      "shadowOffset": {
+        "height": 6,
+        "width": 0,
+      },
+      "shadowOpacity": 0.45,
+      "shadowRadius": 12,
+    },
+    "secondary": {
+      "backgroundColor": "#FFFFFF",
+      "borderColor": "#E4CFB8",
+      "borderWidth": 1.5,
+    },
+  },
+  "card": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#EBDBC8",
+    "borderRadius": 16,
+    "borderWidth": 1,
+    "gap": 6,
+    "padding": 16,
+  },
+  "cardAccent": {
+    "borderTopColor": "#1C7FC4",
+    "borderTopWidth": 4,
+  },
+  "cardDark": {
+    "backgroundColor": "#0F4569",
+    "borderRadius": 16,
+    "gap": 6,
+    "padding": 16,
+  },
+  "cardEmphasis": {
+    "elevation": 2,
+    "shadowColor": "#0D4F6C",
+    "shadowOffset": {
+      "height": 8,
+      "width": 0,
+    },
+    "shadowOpacity": 0.18,
+    "shadowRadius": 14,
+  },
+  "cardPressed": {
+    "opacity": 0.85,
+  },
+  "centred": {
+    "alignItems": "center",
+    "flex": 1,
+    "gap": 8,
+    "justifyContent": "center",
+    "padding": 24,
+  },
+  "chip": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 999,
+    "borderWidth": 1.5,
+    "justifyContent": "center",
+    "minHeight": 36,
+    "paddingHorizontal": 14,
+    "paddingVertical": 6,
+  },
+  "chipActive": {
+    "backgroundColor": "#DCEBF8",
+    "borderColor": "#1C7FC4",
+  },
+  "chipText": {
+    "color": "#42525F",
+    "fontFamily": "Heebo_500Medium",
+    "fontSize": 13,
+    "textAlign": "right",
+  },
+  "chipTextActive": {
+    "color": "#12557F",
+    "fontFamily": "Heebo_700Bold",
+  },
+  "dimmed": {
+    "opacity": 0.45,
+  },
+  "errorPanel": {
+    "backgroundColor": "#FBF1EF",
+    "borderColor": "#E7B4AE",
+    "borderRadius": 12,
+    "borderWidth": 1,
+    "gap": 8,
+    "padding": 12,
+  },
+  "errorText": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_600SemiBold",
+    "fontSize": 16,
+    "textAlign": "right",
+  },
+  "eyeButton": {
+    "alignItems": "center",
+    "borderRadius": 8,
+    "height": 44,
+    "justifyContent": "center",
+    "left": 4,
+    "position": "absolute",
+    "top": 4,
+    "width": 44,
+  },
+  "field": {
+    "gap": 6,
+  },
+  "fieldError": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 13,
+    "textAlign": "right",
+  },
+  "fieldLabel": {
+    "color": "#0D4F6C",
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 15,
+    "textAlign": "right",
+  },
+  "input": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 12,
+    "borderWidth": 1.5,
+    "color": "#42525F",
+    "fontSize": 16,
+    "minHeight": 52,
+    "paddingHorizontal": 14,
+    "textAlign": "right",
+  },
+  "inputError": {
+    "borderColor": "#B3261E",
+  },
+  "inputFocused": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#1C7FC4",
+  },
+  "inputMultiline": {
+    "minHeight": 96,
+    "paddingVertical": 12,
+    "textAlignVertical": "top",
+  },
+  "loadMore": {
+    "gap": 8,
+    "marginTop": 4,
+  },
+  "muted": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 16,
+    "textAlign": "center",
+  },
+  "note": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 16,
+    "lineHeight": 24,
+    "textAlign": "right",
+  },
+  "reference": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 13,
+    "opacity": 0.75,
+    "textAlign": "right",
+  },
+  "row": {
+    "flexDirection": "row-reverse",
+    "gap": 12,
+    "justifyContent": "space-between",
+    "paddingVertical": 4,
+  },
+  "rowLabel": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 16,
+    "textAlign": "right",
+  },
+  "rowValue": {
+    "color": "#42525F",
+    "flexShrink": 1,
+    "fontFamily": "Assistant_600SemiBold",
+    "fontSize": 16,
+    "textAlign": "left",
+  },
+  "screen": {
+    "backgroundColor": "#FDF7F0",
+    "flex": 1,
+    "gap": 12,
+    "padding": 16,
+  },
+  "sectionTitle": {
+    "color": "#0D4F6C",
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 18,
+    "marginTop": 8,
+    "textAlign": "right",
+  },
+}
+`;
+
+exports[`the shared component styles per profile > uiStyles(office) 1`] = `
+{
+  "badge": {
+    "alignSelf": "flex-end",
+    "borderRadius": 999,
+    "paddingHorizontal": 10,
+    "paddingVertical": 3,
+  },
+  "badgeText": {
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 12,
+  },
+  "button": {
+    "lg": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 44,
+      "paddingHorizontal": 24,
+    },
+    "md": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 42,
+      "paddingHorizontal": 20,
+    },
+    "sm": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 34,
+      "paddingHorizontal": 16,
+    },
+  },
+  "buttonDisabled": {
+    "opacity": 0.45,
+  },
+  "buttonLabel": {
+    "lg": {
+      "fontFamily": "Heebo_800ExtraBold",
+      "fontSize": 15,
+    },
+    "md": {
+      "fontFamily": "Heebo_700Bold",
+      "fontSize": 14,
+    },
+    "sm": {
+      "fontFamily": "Heebo_700Bold",
+      "fontSize": 13,
+    },
+  },
+  "buttonLabelTone": {
+    "danger": {
+      "color": "#7A1F17",
+    },
+    "ghost": {
+      "color": "#12557F",
+    },
+    "primary": {
+      "color": "#FFFFFF",
+    },
+    "secondary": {
+      "color": "#12557F",
+    },
+  },
+  "buttonPressed": {
+    "opacity": 0.85,
+  },
+  "buttonTone": {
+    "danger": {
+      "backgroundColor": "#FBF1EF",
+      "borderColor": "#E7B4AE",
+      "borderWidth": 1.5,
+    },
+    "ghost": {
+      "backgroundColor": "transparent",
+    },
+    "primary": {
+      "backgroundColor": "#1C7FC4",
+      "elevation": 4,
+      "shadowColor": "#12557F",
+      "shadowOffset": {
+        "height": 6,
+        "width": 0,
+      },
+      "shadowOpacity": 0.45,
+      "shadowRadius": 12,
+    },
+    "secondary": {
+      "backgroundColor": "#FFFFFF",
+      "borderColor": "#E4CFB8",
+      "borderWidth": 1.5,
+    },
+  },
+  "card": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#EBDBC8",
+    "borderRadius": 16,
+    "borderWidth": 1,
+    "gap": 6,
+    "padding": 18,
+  },
+  "cardAccent": {
+    "borderTopColor": "#1C7FC4",
+    "borderTopWidth": 4,
+  },
+  "cardDark": {
+    "backgroundColor": "#0F4569",
+    "borderRadius": 16,
+    "gap": 6,
+    "padding": 18,
+  },
+  "cardEmphasis": {
+    "elevation": 2,
+    "shadowColor": "#0D4F6C",
+    "shadowOffset": {
+      "height": 8,
+      "width": 0,
+    },
+    "shadowOpacity": 0.18,
+    "shadowRadius": 14,
+  },
+  "cardPressed": {
+    "opacity": 0.85,
+  },
+  "centred": {
+    "alignItems": "center",
+    "flex": 1,
+    "gap": 8,
+    "justifyContent": "center",
+    "padding": 24,
+  },
+  "chip": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 999,
+    "borderWidth": 1.5,
+    "justifyContent": "center",
+    "minHeight": 36,
+    "paddingHorizontal": 14,
+    "paddingVertical": 6,
+  },
+  "chipActive": {
+    "backgroundColor": "#DCEBF8",
+    "borderColor": "#1C7FC4",
+  },
+  "chipText": {
+    "color": "#42525F",
+    "fontFamily": "Heebo_500Medium",
+    "fontSize": 12,
+    "textAlign": "right",
+  },
+  "chipTextActive": {
+    "color": "#12557F",
+    "fontFamily": "Heebo_700Bold",
+  },
+  "dimmed": {
+    "opacity": 0.45,
+  },
+  "errorPanel": {
+    "backgroundColor": "#FBF1EF",
+    "borderColor": "#E7B4AE",
+    "borderRadius": 12,
+    "borderWidth": 1,
+    "gap": 8,
+    "padding": 12,
+  },
+  "errorText": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_600SemiBold",
+    "fontSize": 14,
+    "textAlign": "right",
+  },
+  "eyeButton": {
+    "alignItems": "center",
+    "borderRadius": 8,
+    "height": 44,
+    "justifyContent": "center",
+    "left": 4,
+    "position": "absolute",
+    "top": 4,
+    "width": 44,
+  },
+  "field": {
+    "gap": 6,
+  },
+  "fieldError": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 12,
+    "textAlign": "right",
+  },
+  "fieldLabel": {
+    "color": "#0D4F6C",
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 14,
+    "textAlign": "right",
+  },
+  "input": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 12,
+    "borderWidth": 1.5,
+    "color": "#42525F",
+    "fontSize": 14,
+    "minHeight": 46,
+    "paddingHorizontal": 14,
+    "textAlign": "right",
+  },
+  "inputError": {
+    "borderColor": "#B3261E",
+  },
+  "inputFocused": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#1C7FC4",
+  },
+  "inputMultiline": {
+    "minHeight": 96,
+    "paddingVertical": 12,
+    "textAlignVertical": "top",
+  },
+  "loadMore": {
+    "gap": 8,
+    "marginTop": 4,
+  },
+  "muted": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 14,
+    "textAlign": "center",
+  },
+  "note": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 14,
+    "lineHeight": 21,
+    "textAlign": "right",
+  },
+  "reference": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 12,
+    "opacity": 0.75,
+    "textAlign": "right",
+  },
+  "row": {
+    "flexDirection": "row-reverse",
+    "gap": 12,
+    "justifyContent": "space-between",
+    "paddingVertical": 4,
+  },
+  "rowLabel": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 14,
+    "textAlign": "right",
+  },
+  "rowValue": {
+    "color": "#42525F",
+    "flexShrink": 1,
+    "fontFamily": "Assistant_600SemiBold",
+    "fontSize": 14,
+    "textAlign": "left",
+  },
+  "screen": {
+    "backgroundColor": "#FDF7F0",
+    "flex": 1,
+    "gap": 12,
+    "padding": 28,
+  },
+  "sectionTitle": {
+    "color": "#0D4F6C",
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 16,
+    "marginTop": 8,
+    "textAlign": "right",
+  },
+}
+`;
+
+exports[`the shared component styles per profile > uiStyles(portal) 1`] = `
+{
+  "badge": {
+    "alignSelf": "flex-end",
+    "borderRadius": 999,
+    "paddingHorizontal": 10,
+    "paddingVertical": 3,
+  },
+  "badgeText": {
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 13,
+  },
+  "button": {
+    "lg": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 52,
+      "paddingHorizontal": 24,
+    },
+    "md": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 48,
+      "paddingHorizontal": 20,
+    },
+    "sm": {
+      "alignItems": "center",
+      "borderRadius": 12,
+      "justifyContent": "center",
+      "minHeight": 44,
+      "paddingHorizontal": 16,
+    },
+  },
+  "buttonDisabled": {
+    "opacity": 0.45,
+  },
+  "buttonLabel": {
+    "lg": {
+      "fontFamily": "Heebo_800ExtraBold",
+      "fontSize": 17,
+    },
+    "md": {
+      "fontFamily": "Heebo_700Bold",
+      "fontSize": 16,
+    },
+    "sm": {
+      "fontFamily": "Heebo_700Bold",
+      "fontSize": 15,
+    },
+  },
+  "buttonLabelTone": {
+    "danger": {
+      "color": "#7A1F17",
+    },
+    "ghost": {
+      "color": "#12557F",
+    },
+    "primary": {
+      "color": "#FFFFFF",
+    },
+    "secondary": {
+      "color": "#12557F",
+    },
+  },
+  "buttonPressed": {
+    "opacity": 0.85,
+  },
+  "buttonTone": {
+    "danger": {
+      "backgroundColor": "#FBF1EF",
+      "borderColor": "#E7B4AE",
+      "borderWidth": 1.5,
+    },
+    "ghost": {
+      "backgroundColor": "transparent",
+    },
+    "primary": {
+      "backgroundColor": "#1C7FC4",
+      "elevation": 4,
+      "shadowColor": "#12557F",
+      "shadowOffset": {
+        "height": 6,
+        "width": 0,
+      },
+      "shadowOpacity": 0.45,
+      "shadowRadius": 12,
+    },
+    "secondary": {
+      "backgroundColor": "#FFFFFF",
+      "borderColor": "#E4CFB8",
+      "borderWidth": 1.5,
+    },
+  },
+  "card": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#EBDBC8",
+    "borderRadius": 16,
+    "borderWidth": 1,
+    "gap": 6,
+    "padding": 18,
+  },
+  "cardAccent": {
+    "borderTopColor": "#1C7FC4",
+    "borderTopWidth": 4,
+  },
+  "cardDark": {
+    "backgroundColor": "#0F4569",
+    "borderRadius": 16,
+    "gap": 6,
+    "padding": 18,
+  },
+  "cardEmphasis": {
+    "elevation": 2,
+    "shadowColor": "#0D4F6C",
+    "shadowOffset": {
+      "height": 8,
+      "width": 0,
+    },
+    "shadowOpacity": 0.18,
+    "shadowRadius": 14,
+  },
+  "cardPressed": {
+    "opacity": 0.85,
+  },
+  "centred": {
+    "alignItems": "center",
+    "flex": 1,
+    "gap": 8,
+    "justifyContent": "center",
+    "padding": 24,
+  },
+  "chip": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 999,
+    "borderWidth": 1.5,
+    "justifyContent": "center",
+    "minHeight": 36,
+    "paddingHorizontal": 14,
+    "paddingVertical": 6,
+  },
+  "chipActive": {
+    "backgroundColor": "#DCEBF8",
+    "borderColor": "#1C7FC4",
+  },
+  "chipText": {
+    "color": "#42525F",
+    "fontFamily": "Heebo_500Medium",
+    "fontSize": 13,
+    "textAlign": "right",
+  },
+  "chipTextActive": {
+    "color": "#12557F",
+    "fontFamily": "Heebo_700Bold",
+  },
+  "dimmed": {
+    "opacity": 0.45,
+  },
+  "errorPanel": {
+    "backgroundColor": "#FBF1EF",
+    "borderColor": "#E7B4AE",
+    "borderRadius": 12,
+    "borderWidth": 1,
+    "gap": 8,
+    "padding": 12,
+  },
+  "errorText": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_600SemiBold",
+    "fontSize": 16,
+    "textAlign": "right",
+  },
+  "eyeButton": {
+    "alignItems": "center",
+    "borderRadius": 8,
+    "height": 44,
+    "justifyContent": "center",
+    "left": 4,
+    "position": "absolute",
+    "top": 4,
+    "width": 44,
+  },
+  "field": {
+    "gap": 6,
+  },
+  "fieldError": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 13,
+    "textAlign": "right",
+  },
+  "fieldLabel": {
+    "color": "#0D4F6C",
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 15,
+    "textAlign": "right",
+  },
+  "input": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#E4CFB8",
+    "borderRadius": 12,
+    "borderWidth": 1.5,
+    "color": "#42525F",
+    "fontSize": 16,
+    "minHeight": 50,
+    "paddingHorizontal": 14,
+    "textAlign": "right",
+  },
+  "inputError": {
+    "borderColor": "#B3261E",
+  },
+  "inputFocused": {
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#1C7FC4",
+  },
+  "inputMultiline": {
+    "minHeight": 96,
+    "paddingVertical": 12,
+    "textAlignVertical": "top",
+  },
+  "loadMore": {
+    "gap": 8,
+    "marginTop": 4,
+  },
+  "muted": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 16,
+    "textAlign": "center",
+  },
+  "note": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 16,
+    "lineHeight": 24,
+    "textAlign": "right",
+  },
+  "reference": {
+    "color": "#7A1F17",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 13,
+    "opacity": 0.75,
+    "textAlign": "right",
+  },
+  "row": {
+    "flexDirection": "row-reverse",
+    "gap": 12,
+    "justifyContent": "space-between",
+    "paddingVertical": 4,
+  },
+  "rowLabel": {
+    "color": "#5C6B77",
+    "fontFamily": "Assistant_400Regular",
+    "fontSize": 16,
+    "textAlign": "right",
+  },
+  "rowValue": {
+    "color": "#42525F",
+    "flexShrink": 1,
+    "fontFamily": "Assistant_600SemiBold",
+    "fontSize": 16,
+    "textAlign": "left",
+  },
+  "screen": {
+    "backgroundColor": "#FDF7F0",
+    "flex": 1,
+    "gap": 12,
+    "padding": 20,
+  },
+  "sectionTitle": {
+    "color": "#0D4F6C",
+    "fontFamily": "Heebo_700Bold",
+    "fontSize": 17,
+    "marginTop": 8,
+    "textAlign": "right",
+  },
+}
+`;

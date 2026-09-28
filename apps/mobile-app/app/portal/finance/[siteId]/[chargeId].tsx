@@ -21,6 +21,9 @@ import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS, labelFor } from '@argaman/sha
 
 import { ACCOUNT_OWNER_ONLY, chargePeriod, isAccountOwner } from '@argaman/client-core';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * One charge, broken down.
  *
@@ -132,8 +135,8 @@ export default function ChargeDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
 });

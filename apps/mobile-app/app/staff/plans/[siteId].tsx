@@ -46,6 +46,9 @@ import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/st
 import type { ActionState } from '@/lib/staff';
 import { optional, orDash, useAction } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The plan of one site, and the two ways it may move: the web's
  * `/plans/[siteId]`, on the phone (DECISIONS.md section 18).
@@ -488,8 +491,8 @@ function FreezeForm({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  fieldLabel: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  fieldLabel: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

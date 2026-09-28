@@ -160,9 +160,11 @@ describe('the phone never works an emergency offline', () => {
   });
 
   it('is reachable from the day screen and registered in the field stack', () => {
-    // The day screen's buttons are its menu since the owner instruction of
-    // 2026-09-27 (evening); the emergencies are in it, in the danger tone.
-    expect(source('apps/mobile-app/app/field/index.tsx')).toContain('sections={fieldMenu()}');
+    // Since the design round (2026-09-28, item 11) the day screen carries its
+    // own SOS button in the dark crown, and the menu lives in the drawer
+    // (side-menu.tsx) with the emergencies in it, in the danger tone.
+    expect(source('apps/mobile-app/app/field/index.tsx')).toContain("router.push('/field/sos')");
+    expect(source('apps/mobile-app/src/components/side-menu.tsx')).toContain('fieldMenu()');
     expect(fieldMenu().flatMap((section) => section.items)).toContainEqual(
       expect.objectContaining({ href: '/field/sos', tone: 'danger' }),
     );

@@ -1,15 +1,20 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { Lock } from 'lucide-react';
 
+import { PasswordField } from '@/components/ui';
 import { SIGN_IN_PROBLEM_MESSAGES, parseSignInProblem, signInProblem } from '@/lib/auth-flow';
 import { destinationAfterPassword } from '@/lib/mfa-flow';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 /**
- * Sign-in against Supabase Auth.
+ * Sign-in against Supabase Auth, drawn as Login.html: the logo, a welcome,
+ * two fields on white with the show-password eye, and the office telephone
+ * at the bottom. No self-registration and no third-party sign-in — accounts
+ * are opened by the office alone.
  *
- * A server action rather than a client-side call, so the session cookie is set
- * by the server and the access token never has to be held in browser
+ * A server action rather than a client-side call, so the session cookie is
+ * set by the server and the access token never has to be held in browser
  * JavaScript.
  */
 /**
@@ -55,54 +60,70 @@ export default async function LoginPage({
   const problem = parseSignInProblem(params.error);
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-8">
-      <form
-        action={signIn}
-        className="w-full max-w-sm space-y-4 rounded-lg border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900"
-      >
-        <h1 className="text-xl font-semibold tracking-tight">כניסה למערכת</h1>
+    <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-6">
+      <div className="flex flex-col items-center gap-4">
+        <img src="/argaman-logo.png" alt="ארגמן" className="h-28 w-auto" />
+        <div className="text-center">
+          <h1 className="font-heading text-2xl font-extrabold text-ink">ברוכים הבאים</h1>
+          <p className="mt-1 text-label text-muted">היכנסו עם החשבון שקיבלתם מהמשרד</p>
+        </div>
+      </div>
 
+      <form action={signIn} className="w-full max-w-sm space-y-4">
         {problem !== null && (
-          <p className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+          <p className="rounded-md border border-err-border bg-err-bg p-2.5 text-sm text-err-text">
             {SIGN_IN_PROBLEM_MESSAGES[problem]}
           </p>
         )}
 
         <label className="block text-sm">
-          <span className="mb-1 block">דוא״ל</span>
+          <span className="mb-1 block font-heading text-sm font-bold text-ink">דוא״ל</span>
           <input
             name="email"
             type="email"
             required
             autoComplete="username"
-            className="w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-800"
+            dir="ltr"
+            className="min-h-field w-full rounded-md border-[1.5px] border-sand bg-white px-3.5 text-right text-sm text-body placeholder:text-placeholder outline-none focus:border-blue focus:ring-3 focus:ring-sky"
           />
         </label>
 
-        <label className="block text-sm">
-          <span className="mb-1 block">סיסמה</span>
-          <input
-            name="password"
-            type="password"
-            required
-            autoComplete="current-password"
-            className="w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-800"
-          />
-        </label>
+        <PasswordField
+          name="password"
+          label="סיסמה"
+          autoComplete="current-password"
+          trailing={
+            <Link
+              href="/auth/forgot-password"
+              className="font-heading text-sm font-bold text-blue-deep hover:text-blue"
+            >
+              שכחתי סיסמה
+            </Link>
+          }
+        />
 
         <button
           type="submit"
-          className="w-full rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
+          className="inline-flex min-h-14 w-full items-center justify-center rounded-md bg-gradient-button font-heading text-lg font-extrabold text-white shadow-button outline-none focus-visible:ring-3 focus-visible:ring-sky"
         >
           כניסה
         </button>
 
-        <p className="text-center text-sm">
-          <Link href="/auth/forgot-password" className="underline">
-            שכחתי סיסמה
-          </Link>
+        <p className="flex items-center gap-2.5 rounded-md border border-line bg-white p-3 text-detail text-muted">
+          <Lock aria-hidden="true" size={18} className="shrink-0 text-blue-deep" />
+          אין הרשמה עצמית. חשבונות נפתחים על ידי המשרד בלבד.
         </p>
       </form>
+
+      <footer className="flex flex-col items-center gap-1 text-detail text-placeholder">
+        <p>
+          צריכים עזרה?{' '}
+          <a href="tel:0507251439" dir="ltr" className="font-heading font-bold text-blue-deep">
+            050-725-1439
+          </a>
+        </p>
+        <p>ארגמן · פתרונות תחזוקה ותיקונים לעסק</p>
+      </footer>
     </main>
   );
 }

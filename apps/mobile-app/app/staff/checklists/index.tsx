@@ -24,6 +24,9 @@ import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/st
 import { parseChecklistItems } from '@/lib/checklist-templates';
 import { optional, useAction } from '@/lib/staff';
 
+import { fieldProfile, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * Preventive maintenance checklists, as the web's `/checklists`.
  *
@@ -188,8 +191,8 @@ function CreateTemplateCard({ onCreated }: { onCreated: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
   mono: { fontFamily: 'monospace' },
-  invalid: { fontSize: 13, textAlign: 'right', color: '#7f1d1d' },
+  invalid: { fontSize: T.help, textAlign: 'right', color: palette.errText },
 });

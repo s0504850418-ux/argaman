@@ -1,14 +1,41 @@
 import { useEffect } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { Loading, SessionProvider, useSession } from '@argaman/mobile-core';
+import {
+  Assistant_400Regular,
+  Assistant_600SemiBold,
+  Assistant_700Bold,
+} from '@expo-google-fonts/assistant';
+import { Heebo_500Medium, Heebo_700Bold, Heebo_800ExtraBold } from '@expo-google-fonts/heebo';
 
+import type { ApiClient } from '@argaman/api-client';
+import {
+  SessionProvider,
+  UiProfileProvider,
+  createChunkedStore,
+  createSecureSessionStore,
+  profileFor,
+  useSession,
+} from '@argaman/mobile-core';
+
+import { BrandedLoading } from '@/components/branded-loading';
 import { connectivity } from '@/lib/connectivity';
 import { publicEnv } from '@/lib/env';
 import { OfflineProvider } from '@/lib/offline';
 import { revokePush, usePushRegistration } from '@/lib/push';
+import { clearTeamDirectoryCache } from '@/lib/team-directory';
+
+/** Everything a session leaves on the phone that is not the offline store. */
+async function beforeSignOut(api: ApiClient): Promise<void> {
+  await revokePush(api);
+  // The cached team directory holds colleagues' numbers; it leaves with the
+  // person it was fetched for (owner instruction, 2026-09-28, item 13).
+  await clearTeamDirectoryCache(createChunkedStore(createSecureSessionStore()));
+}
 
 /**
  * The one application's root.
@@ -26,9 +53,36 @@ import { revokePush, usePushRegistration } from '@/lib/push';
  * It lives here rather than inside the field surface so that a session
  * ending — sign-out, or a remote disable — still reaches the wipe after the
  * field screens are gone.
+ *
+ * The two families of the design language (Heebo for headings, Assistant for
+ * text) load here through expo-font; the native splash — the logo on the
+ * warm ground (app.json) — stays up until they have, so no screen ever
+ * renders in a stand-in face.
  */
+
+void SplashScreen.preventAutoHideAsync().catch(() => {
+  // Already hidden, or never shown (e.g. a reload): nothing to hold.
+});
+
 export default function RootLayout() {
   const env = publicEnv();
+
+  const [fontsLoaded] = useFonts({
+    Heebo_500Medium,
+    Heebo_700Bold,
+    Heebo_800ExtraBold,
+    Assistant_400Regular,
+    Assistant_600SemiBold,
+    Assistant_700Bold,
+  });
+
+  useEffect(() => {
+    if (fontsLoaded) {
+      void SplashScreen.hideAsync().catch(() => undefined);
+    }
+  }, [fontsLoaded]);
+
+  if (!fontsLoaded) return null;
 
   return (
     <SafeAreaProvider>
@@ -38,13 +92,23 @@ export default function RootLayout() {
         supabaseAnonKey={env.EXPO_PUBLIC_SUPABASE_ANON_KEY}
         apiBaseUrl={env.EXPO_PUBLIC_API_BASE_URL}
         connectivity={connectivity}
-        onBeforeSignOut={revokePush}
+        onBeforeSignOut={beforeSignOut}
       >
         <OfflineProvider>
-          <AuthenticatedNavigator />
+          <ProfiledNavigator />
         </OfflineProvider>
       </SessionProvider>
     </SafeAreaProvider>
+  );
+}
+
+/** Screens render at the density the resolved role calls for (roles.ts). */
+function ProfiledNavigator() {
+  const { actor } = useSession();
+  return (
+    <UiProfileProvider profile={profileFor(actor)}>
+      <AuthenticatedNavigator />
+    </UiProfileProvider>
   );
 }
 
@@ -77,8 +141,9 @@ function AuthenticatedNavigator() {
 
   // Restoring a session from the keychain is fast but not instant, and showing
   // the sign-in form for that moment would ask a signed-in person to sign in
-  // again every time they open the app.
-  if (status === 'loading') return <Loading label="טוען…" />;
+  // again every time they open the app. The wait wears the brand, not a
+  // spinner (owner instruction, 2026-09-28, item 8).
+  if (status === 'loading') return <BrandedLoading label="טוען את היום שלך…" />;
 
   return (
     <Stack screenOptions={{ headerTitleAlign: 'center' }}>

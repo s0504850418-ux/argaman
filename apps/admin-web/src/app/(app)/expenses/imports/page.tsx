@@ -114,9 +114,7 @@ export default async function ImportsPage({
       <>
         <PageHeader title="ייבוא הוצאות" backHref="/expenses" backLabel="חזרה להוצאות" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            ייבוא הוצאות פתוח להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">ייבוא הוצאות פתוח להנהלה בלבד.</p>
         </Card>
       </>
     );
@@ -174,10 +172,10 @@ export default async function ImportsPage({
         <form
           action={startImport}
           encType="multipart/form-data"
-          className="space-y-3 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+          className="space-y-3 rounded-lg border border-line bg-white p-4"
         >
           <h2 className="text-sm font-semibold">קובץ הוצאות</h2>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="text-xs text-muted">
             הקובץ חייב לכלול עמודות של קטגוריה, תאריך וסכום. התאריך יכול להיות תאריך רגיל של אקסל,
             או בכתב 2026-09-24. תאריך עם לוכסנים (24/09/2026) יידחה, כדי שלא יתבלבלו יום וחודש.
           </p>
@@ -189,7 +187,7 @@ export default async function ImportsPage({
               name="file"
               accept={FILE_ACCEPT}
               required
-              className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+              className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
             />
           </label>
 

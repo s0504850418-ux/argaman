@@ -33,6 +33,9 @@ import {
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { useAction } from '@/lib/staff';
 
+import { fieldProfile, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The maintenance catalog, as the web's `/maintenance-catalog` (DECISIONS.md
  * §36), for management to edit on the phone.
@@ -338,6 +341,6 @@ function NewReasonCard({ onSaved }: { onSaved: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

@@ -36,6 +36,9 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One visit: where it is, what has to happen there, and the two buttons that
  * move it.
@@ -207,10 +210,10 @@ export default function VisitScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  siteName: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  address: { fontSize: 14, textAlign: 'right', opacity: 0.6 },
-  ticketTitle: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+  siteName: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  address: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
+  ticketTitle: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

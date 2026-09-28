@@ -485,10 +485,7 @@ export default async function LeadPage({
         title="תיעוד שיחה"
         description="אחרי שיחה מהנייד: לוחצים על מה שקרה. התאריך והשעה נרשמים לבד, וההערה לא חובה."
       >
-        <form
-          action={logCall}
-          className="space-y-2 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
-        >
+        <form action={logCall} className="space-y-2 rounded-lg border border-line bg-white p-4">
           <input type="hidden" name="lead_id" value={lead.id} />
           <TextAreaField name="note" label="הערה (לא חובה)" rows={2} />
           <ActionRow>
@@ -498,7 +495,7 @@ export default async function LeadPage({
                 type="submit"
                 name="outcome"
                 value={outcome}
-                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                className="rounded-md border border-sand px-3 py-1.5 text-sm hover:bg-base"
               >
                 {LEAD_CALL_OUTCOME_LABELS[outcome]}
               </button>
@@ -527,7 +524,7 @@ export default async function LeadPage({
           description="כל פעולה כאן היא לחיצה אחת. מה שדורש הקלדה — הערה, סיבת סגירה, מועד לא שגרתי — יש לו שדה משלו."
         >
           <Card>
-            <div className="text-xs text-neutral-500 dark:text-neutral-400">קידום בצנרת</div>
+            <div className="text-xs text-muted">קידום בצנרת</div>
             <div className="mt-2">
               <ActionRow>
                 {nextStages.map((stage) => (
@@ -542,7 +539,7 @@ export default async function LeadPage({
               </ActionRow>
             </div>
 
-            <div className="mt-4 text-xs text-neutral-500 dark:text-neutral-400">מעקב</div>
+            <div className="mt-4 text-xs text-muted">מעקב</div>
             <div className="mt-2">
               <ActionRow>
                 {presets.map((preset) => (
@@ -571,7 +568,7 @@ export default async function LeadPage({
               </InlineForm>
             </div>
 
-            <div className="mt-4 text-xs text-neutral-500 dark:text-neutral-400">שיוך אחראי</div>
+            <div className="mt-4 text-xs text-muted">שיוך אחראי</div>
             <div className="mt-2">
               <InlineForm action={assign}>
                 <input type="hidden" name="lead_id" value={lead.id} />

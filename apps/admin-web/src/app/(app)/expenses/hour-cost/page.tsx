@@ -103,9 +103,7 @@ export default async function HourCostPage({
       <>
         <PageHeader title="עלות שעת טכנאי" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            עלות שעת טכנאי היא נתון כספי ופתוחה להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">עלות שעת טכנאי היא נתון כספי ופתוחה להנהלה בלבד.</p>
         </Card>
       </>
     );

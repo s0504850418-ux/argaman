@@ -39,12 +39,12 @@ export default async function RecoveryCodesPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center p-8">
-      <div className="w-full max-w-md space-y-4 rounded-lg border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900">
+      <div className="w-full max-w-md space-y-4 rounded-lg border border-line bg-white p-6">
         <h1 className="text-xl font-semibold tracking-tight">קודי שחזור</h1>
 
         {codes.length === 0 ? (
           <>
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="text-sm text-muted">
               הקודים כבר הוצגו, ומטעמי אבטחה אי אפשר להציג אותם שוב. אם לא שמרתם אותם, אפשר ליצור
               קודים חדשים בהגדרות האבטחה — הקודים הקודמים יפסיקו לעבוד.
             </p>
@@ -54,13 +54,13 @@ export default async function RecoveryCodesPage() {
           </>
         ) : (
           <>
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="text-sm text-muted">
               אם הטלפון עם אפליקציית האימות יאבד, כל אחד מהקודים האלה יאפשר כניסה פעם אחת. שמרו אותם
               עכשיו במקום בטוח שאינו הטלפון — מודפסים, או בכספת סיסמאות. הם מוצגים פעם אחת בלבד.
             </p>
             <ul
               dir="ltr"
-              className="grid grid-cols-2 gap-2 rounded-md bg-neutral-100 p-3 font-mono text-sm dark:bg-neutral-800"
+              className="grid grid-cols-2 gap-2 rounded-md bg-base p-3 font-mono text-sm"
             >
               {codes.map((code) => (
                 <li key={code} className="select-all text-center">
@@ -71,7 +71,7 @@ export default async function RecoveryCodesPage() {
             <form action={done}>
               <button
                 type="submit"
-                className="w-full rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
+                className="w-full rounded-md bg-blue-deep px-3 py-2 text-sm font-medium text-white hover:bg-blue-press"
               >
                 שמרתי את הקודים
               </button>

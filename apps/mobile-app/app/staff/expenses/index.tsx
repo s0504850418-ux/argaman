@@ -42,6 +42,9 @@ import type { ExpenseCostClass, ExpenseFixedKind } from '@argaman/shared-types';
 import { FilterRow, FormCard, Heading, Loaded, Picker } from '@/components/staff-ui';
 import { PAGE_LIMIT, optional, orDash, siteLabel, useAction, useSites } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * Argaman's own costs, on the phone — the web's screen in the owner's and the
  * office's hands (DECISIONS.md §18 mirror rule; §41 for what changed on
@@ -610,7 +613,7 @@ function CategoryRow({ category, onDone }: { category: ExpenseCategory; onDone: 
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  fieldLabel: { fontSize: 14, fontWeight: '600', textAlign: 'right' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  fieldLabel: { fontSize: T.help, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
 });

@@ -7,6 +7,9 @@ import { Card, Empty, ErrorPanel, Loading, Note, useAsync, useSession } from '@a
 
 import { ACCOUNT_OWNER_ONLY, isAccountOwner } from '@argaman/client-core';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * Which branch's plan to look at.
  *
@@ -72,8 +75,8 @@ export default function PlanSitesScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  meta: { fontSize: 13, textAlign: 'right', opacity: 0.6 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

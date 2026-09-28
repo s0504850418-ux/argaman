@@ -19,6 +19,9 @@ import { CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 
 import { ACCOUNT_OWNER_ONLY, isAccountOwner, reachesEverySite } from '@argaman/client-core';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * The people in this organisation, and which branches each of them sees.
  *
@@ -109,8 +112,8 @@ export default function TeamScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  meta: { fontSize: 13, textAlign: 'right', opacity: 0.6 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

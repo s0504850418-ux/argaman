@@ -98,12 +98,12 @@ function CodeForm({ factorId }: { factorId: string }) {
           maxLength={7}
           required
           dir="ltr"
-          className="w-full rounded-md border border-neutral-300 px-3 py-2 text-center text-lg tracking-widest dark:border-neutral-700 dark:bg-neutral-800"
+          className="w-full rounded-md border border-sand px-3 py-2 text-center text-lg tracking-widest"
         />
       </label>
       <button
         type="submit"
-        className="w-full rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
+        className="w-full rounded-md bg-blue-deep px-3 py-2 text-sm font-medium text-white hover:bg-blue-press"
       >
         אישור והפעלה
       </button>
@@ -111,8 +111,7 @@ function CodeForm({ factorId }: { factorId: string }) {
   );
 }
 
-const CARD =
-  'w-full max-w-md space-y-4 rounded-lg border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900';
+const CARD = 'w-full max-w-md space-y-4 rounded-lg border border-line bg-white p-6';
 
 export default async function MfaSetupPage({
   searchParams,
@@ -135,10 +134,7 @@ export default async function MfaSetupPage({
   const problem = parseMfaProblem(params.problem);
   const problemBanner =
     problem === null ? null : (
-      <p
-        role="alert"
-        className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
-      >
+      <p role="alert" className="rounded-md bg-err-bg p-2 text-sm text-err-text">
         {MFA_PROBLEM_MESSAGES[problem]}
       </p>
     );
@@ -168,10 +164,7 @@ export default async function MfaSetupPage({
           <h1 className="text-xl font-semibold tracking-tight">סריקת הקוד</h1>
           {pending === null ? (
             <>
-              <p
-                role="alert"
-                className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
-              >
+              <p role="alert" className="rounded-md bg-err-bg p-2 text-sm text-err-text">
                 {MFA_PROBLEM_MESSAGES.unexpected}
               </p>
               <Link href="/auth/mfa/setup?step=scan" className="text-sm underline">
@@ -180,7 +173,7 @@ export default async function MfaSetupPage({
             </>
           ) : (
             <>
-              <ol className="list-decimal space-y-1 ps-5 text-sm text-neutral-700 dark:text-neutral-300">
+              <ol className="list-decimal space-y-1 ps-5 text-sm text-body">
                 <li>
                   פתחו בטלפון אפליקציית אימות (Google Authenticator, Microsoft Authenticator).
                 </li>
@@ -198,10 +191,7 @@ export default async function MfaSetupPage({
               <details className="text-sm">
                 <summary className="cursor-pointer">אי אפשר לסרוק? הקלדה ידנית</summary>
                 <p className="mt-2">מפתח להקלדה באפליקציה:</p>
-                <p
-                  dir="ltr"
-                  className="mt-1 select-all rounded bg-neutral-100 p-2 font-mono dark:bg-neutral-800"
-                >
+                <p dir="ltr" className="mt-1 select-all rounded bg-base p-2 font-mono">
                   {groupSecret(pending.secret)}
                 </p>
                 <p className="mt-2">
@@ -210,7 +200,7 @@ export default async function MfaSetupPage({
                   </a>
                 </p>
               </details>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              <p className="text-xs text-muted">
                 הקוד והמפתח מוצגים פעם אחת בלבד. רענון העמוד יוצר קוד חדש במקומם.
               </p>
               <CodeForm factorId={pending.factorId} />
@@ -226,26 +216,23 @@ export default async function MfaSetupPage({
       <div className={CARD}>
         <h1 className="text-xl font-semibold tracking-tight">הגדרת אימות דו-שלבי</h1>
         {params.recovered === '1' && (
-          <p className="rounded-md bg-green-50 p-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-300">
+          <p className="rounded-md bg-mint p-2 text-sm text-success-text">
             קוד השחזור התקבל והאימות הדו-שלבי הקודם הוסר. הגדירו אותו עכשיו מחדש בטלפון.
           </p>
         )}
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-sm text-muted">
           חשבון הנהלה רואה את כל הלקוחות ואת הכספים, ולכן הכניסה אליו דורשת, מלבד הסיסמה, קוד
           מאפליקציית אימות בטלפון. ההגדרה לוקחת כדקה: סורקים קוד, מקלידים את הקוד שהאפליקציה מציגה,
           ושומרים עשרה קודי שחזור למקרה שהטלפון יאבד.
         </p>
         <Link
           href="/auth/mfa/setup?step=scan"
-          className="block w-full rounded-md bg-neutral-900 px-3 py-2 text-center text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
+          className="block w-full rounded-md bg-blue-deep px-3 py-2 text-center text-sm font-medium text-white hover:bg-blue-press"
         >
           התחלת ההגדרה
         </Link>
         <form action={signOut} className="text-center">
-          <button
-            type="submit"
-            className="text-xs text-neutral-500 underline dark:text-neutral-400"
-          >
+          <button type="submit" className="text-xs text-muted underline">
             יציאה
           </button>
         </form>

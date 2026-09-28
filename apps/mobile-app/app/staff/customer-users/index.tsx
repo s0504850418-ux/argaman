@@ -30,6 +30,9 @@ import { FilterRow, FormCard, Heading, OwnerOnly, Picker } from '@/components/st
 import { STATUS_LABELS } from '@/lib/customer-users';
 import { optional, orDash, siteLabel, useAction, useSites } from '@/lib/staff';
 
+import { fieldProfile, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The people on the customer's side, as Argaman manages them: the web's
  * `/customer-users`, on the phone (DECISIONS.md section 18).
@@ -353,7 +356,7 @@ function InviteCard({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  fieldLabel: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  fieldLabel: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

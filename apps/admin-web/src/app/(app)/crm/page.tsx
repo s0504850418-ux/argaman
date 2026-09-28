@@ -173,9 +173,7 @@ function Summary({ dashboard }: { dashboard: CrmDashboard }) {
               const entry = dashboard.by_stage.find((row) => row.stage === stage);
               return (
                 <div key={stage}>
-                  <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                    {LEAD_STAGE_LABELS[stage]}
-                  </div>
+                  <div className="text-xs text-muted">{LEAD_STAGE_LABELS[stage]}</div>
                   <div className="mt-0.5 text-xl font-semibold tabular-nums">
                     <RowLink href={leadsHref({ stage })} label={String(entry?.count ?? 0)} />
                   </div>

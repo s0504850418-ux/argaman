@@ -168,7 +168,7 @@ export default async function QuotePage({
 
           <p className="mt-4 text-sm whitespace-pre-wrap">{quote.description}</p>
 
-          <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="mt-4 text-sm text-muted">
             העסקה נסגרת מחוץ למערכת. אין כאן שליחה ללקוח ואין קישור אישור — רק רישום של מה שסוכם,
             ומי רשם אותו.
           </p>
@@ -217,13 +217,13 @@ export default async function QuotePage({
           </div>
 
           {!stillOpen && (
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="mt-3 text-sm text-muted">
               תוצאת ההצעה כבר נרשמה ואינה ניתנת לשינוי. הצעה שהתקבלה תיהפך לחיוב בהרצת החיובים הבאה.
             </p>
           )}
 
           {stillOpen && needsApproval && !mayApprove && (
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="mt-3 text-sm text-muted">
               ההצעה ממתינה לאישור הנהלה למחיר שאינו לפי מחירון. עד שיינתן האישור לא ניתן לרשום את
               תוצאתה.
             </p>

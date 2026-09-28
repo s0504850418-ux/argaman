@@ -30,6 +30,9 @@ import type { IsoDate } from '@argaman/shared-types';
 import { FormCard, Heading, Loaded, OwnerOnly, Tile, TileRow } from '@/components/staff-ui';
 import { useAction } from '@/lib/staff';
 
+import { fieldProfile, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The technician hour cost, month by month — the web's /expenses/hour-cost
  * on the owner's phone (DECISIONS.md §18 mirror rule, §41 for the figure).
@@ -202,6 +205,6 @@ function EnterFigure({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

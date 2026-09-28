@@ -18,6 +18,9 @@ import { PAGE_LIMIT, optional, useAction, usePagedList } from '@/lib/staff';
 
 import { followUpLabel } from '@/lib/crm-helpers';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * Every lead, filtered the way somebody actually asks for them — the web's
  * `/crm/leads` on the owner's phone (DECISIONS.md section 18).
@@ -320,8 +323,8 @@ function CreateLeadCard({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  label: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  label: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

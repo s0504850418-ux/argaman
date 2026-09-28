@@ -37,6 +37,13 @@ export const PERMISSION_RESOURCES = [
   'financial_dashboard',
   'internal_notes',
   'employees',
+  /**
+   * The team directory: name, role and telephone of active colleagues — the
+   * narrowed projection every staff role may read (owner instruction,
+   * 2026-09-28, item 12ב), unlike the full `employees` resource, which a
+   * technician may not.
+   */
+  'team_directory',
   'audit_log',
   'customer_users',
   'customer_user_site_access',
@@ -521,6 +528,18 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     note: 'includes role changes',
   },
   {
+    resource: 'team_directory',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: A },
+    note:
+      "Added 2026-09-28 on the owner's instruction (design round, item 12ב): every staff role " +
+      'reads the directory — name, role, telephone of active employees, nothing else. It does ' +
+      'not widen employees (R), which still excludes the technician from the full staff list; ' +
+      'the API returns only the three projection fields. Enforced at the API layer; RLS on ' +
+      'employees is deliberately unchanged (a technician still reads only their own row at the ' +
+      'data layer, since row-level security cannot narrow columns).',
+  },
+  {
     resource: 'audit_log',
     action: 'read',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
@@ -704,6 +723,12 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
   },
   { resource: 'audit_log', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
   { resource: 'employees', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
+  {
+    resource: 'team_directory',
+    action: 'read',
+    scopes: { primary_account_owner: N, site_employee: N },
+    note: 'the staff directory is internal; a customer reaches the office through the published number',
+  },
   { resource: 'expenses', action: 'read', scopes: { primary_account_owner: N, site_employee: N } },
   {
     resource: 'site_contract_terms',

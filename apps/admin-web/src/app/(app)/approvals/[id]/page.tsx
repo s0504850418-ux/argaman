@@ -210,7 +210,7 @@ export default async function OveragePage({
             )}
           </FieldGrid>
 
-          <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="mt-4 text-sm text-muted">
             הסכום הוא הערכת הטכנאי כפי שהוצגה ללקוח. המערכת אינה מחשבת אותו מחדש ואינה מחזיקה תעריף
             שעתי.
           </p>
@@ -279,7 +279,7 @@ export default async function OveragePage({
           </div>
 
           {waiting && (
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="mt-3 text-sm text-muted">
               אישור דיגיטלי של הלקוח מתבצע באפליקציית הלקוח על ידי בעל החשבון בלבד. לצוות ארגמן אין
               דרך לאשר במקומו, ולכן אין כאן טופס לכך.
             </p>

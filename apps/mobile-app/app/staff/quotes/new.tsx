@@ -11,6 +11,7 @@ import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { QUOTE_SOURCE_LABELS } from '@/lib/quote-labels';
 import { siteLabel, useAction, useSites } from '@/lib/staff';
 
+import { palette } from '@argaman/design-tokens';
 /**
  * Opening a quote against a site.
  *
@@ -117,5 +118,5 @@ function NewQuoteForm() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
 });

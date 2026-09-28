@@ -82,9 +82,7 @@ export default async function AuditPage({
       <>
         <PageHeader title="יומן פעולות" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            יומן הפעולות פתוח להנהלה בלבד.
-          </p>
+          <p className="text-sm text-muted">יומן הפעולות פתוח להנהלה בלבד.</p>
         </Card>
       </>
     );
@@ -244,7 +242,7 @@ export default async function AuditPage({
       )}
 
       <Section title="על התאריכים">
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-sm text-muted">
           חלון התאריכים נספר לפי שעון ירושלים. רישום שנוצר בעשר בלילה שייך ליום שבו המשרד חושב שהוא
           נוצר, ולא ליום שאחריו.
         </p>

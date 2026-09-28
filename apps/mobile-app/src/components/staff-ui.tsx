@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { nativeFonts, palette, radii } from '@argaman/design-tokens';
 import {
   Button,
   Card,
@@ -12,6 +13,7 @@ import {
   Note,
   SectionTitle,
   useSession,
+  useUiProfile,
 } from '@argaman/mobile-core';
 import type { AsyncState } from '@argaman/mobile-core';
 
@@ -20,7 +22,9 @@ import type { ActionState } from '@/lib/staff';
 /**
  * The few pieces the owner's screens repeat: a loaded-or-not wrapper, a form
  * card with its submit and its outcome, a picker for a long list, and the
- * refusal shown to the office where a screen is the owner's alone.
+ * refusal shown to the office where a screen is the owner's alone. Styled by
+ * the tokens (@argaman/design-tokens) at the profile in context, like
+ * everything else on the phone.
  */
 
 /** Renders one of loading, failed-with-retry, or the content. Never nothing. */
@@ -33,10 +37,11 @@ export function Loaded<T>({
   notFound: string;
   children: (data: T) => ReactNode;
 }) {
+  const profile = useUiProfile();
   if (state.loading) return <Loading />;
   if (state.error !== null || state.data === null) {
     return (
-      <View style={styles.padded}>
+      <View style={{ flex: 1, padding: profile.space.screenPadding, gap: 10 }}>
         <ErrorPanel
           message={state.error ?? notFound}
           reference={state.errorReference}
@@ -57,9 +62,10 @@ export function Loaded<T>({
  */
 export function OwnerOnly({ children }: { children: ReactNode }) {
   const { actor } = useSession();
+  const profile = useUiProfile();
   if (actor?.actor_type === 'employee' && actor.role === 'owner_admin') return <>{children}</>;
   return (
-    <View style={styles.padded}>
+    <View style={{ flex: 1, padding: profile.space.screenPadding, gap: 10 }}>
       <Note>מסך זה פתוח להנהלה בלבד באפליקציה. המשרד עובד בממשק הניהול במחשב.</Note>
     </View>
   );
@@ -85,15 +91,36 @@ export function FormCard({
   tone?: 'primary' | 'secondary' | 'danger';
   children?: ReactNode;
 }) {
+  const profile = useUiProfile();
   return (
     <Card>
-      <Text style={styles.formTitle}>{title}</Text>
-      {description === undefined ? null : <Text style={styles.hint}>{description}</Text>}
+      <Text
+        style={{
+          fontSize: profile.text.cardTitle,
+          fontFamily: nativeFonts.heading.bold,
+          color: palette.ink,
+          textAlign: 'right',
+        }}
+      >
+        {title}
+      </Text>
+      {description === undefined ? null : <HintText>{description}</HintText>}
       {children}
       {action.error === null ? null : (
         <ErrorPanel message={action.error} reference={action.reference} />
       )}
-      {action.done === null ? null : <Text style={styles.done}>{action.done}</Text>}
+      {action.done === null ? null : (
+        <Text
+          style={{
+            fontSize: profile.text.body,
+            fontFamily: nativeFonts.body.semibold,
+            color: palette.successText,
+            textAlign: 'right',
+          }}
+        >
+          {action.done}
+        </Text>
+      )}
       <Button
         label={action.busy ? 'שולח…' : submitLabel}
         onPress={onSubmit}
@@ -132,6 +159,7 @@ export function Picker({
   emptyLabel?: string;
   disabled?: boolean;
 }) {
+  const profile = useUiProfile();
   const [filter, setFilter] = useState('');
   const needle = filter.trim();
   const shown = (
@@ -141,7 +169,16 @@ export function Picker({
 
   return (
     <View style={styles.picker}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+      <Text
+        style={{
+          fontSize: profile.text.label,
+          fontFamily: nativeFonts.heading.bold,
+          color: palette.ink,
+          textAlign: 'right',
+        }}
+      >
+        {label}
+      </Text>
       {options.length > 8 ? (
         <Field label="חיפוש" value={filter} onChangeText={setFilter} editable={!disabled} />
       ) : null}
@@ -168,9 +205,9 @@ export function Picker({
         ))}
       </View>
       {shown.length < options.length ? (
-        <Text style={styles.hint}>
+        <HintText>
           מוצגות {String(shown.length)} מתוך {String(options.length)}. צמצמו בחיפוש.
-        </Text>
+        </HintText>
       ) : null}
     </View>
   );
@@ -185,10 +222,10 @@ export function FilterRow({ children }: { children: ReactNode }) {
 export { LoadMore, PagedList } from '@argaman/mobile-core';
 
 /**
- * One headline number, as the web's `Stat`: a label, the number, a line
- * under it, and the screen it opens. `danger` is for the one tile that must
- * be seen before anything else — an open emergency — and for nothing that is
- * merely large.
+ * One headline number, as the web's `KpiCard`: a label, the Heebo number, a
+ * line under it, and the screen it opens. `danger` is for the one tile that
+ * must be seen before anything else — an open emergency — and for nothing
+ * that is merely large.
  */
 export function Tile({
   label,
@@ -203,11 +240,30 @@ export function Tile({
   onPress?: () => void;
   danger?: boolean;
 }) {
+  const profile = useUiProfile();
   const body = (
     <>
-      <Text style={styles.tileLabel}>{label}</Text>
-      <Text style={[styles.tileValue, danger ? styles.tileValueDanger : null]}>{value}</Text>
-      {hint === undefined ? null : <Text style={styles.hint}>{hint}</Text>}
+      <Text
+        style={{
+          fontSize: profile.text.help,
+          fontFamily: nativeFonts.body.regular,
+          color: palette.muted,
+          textAlign: 'right',
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        style={{
+          fontSize: profile.text.bigNumber - 6,
+          fontFamily: nativeFonts.heading.extrabold,
+          color: danger ? palette.err : palette.ink,
+          textAlign: 'right',
+        }}
+      >
+        {value}
+      </Text>
+      {hint === undefined ? null : <HintText>{hint}</HintText>}
     </>
   );
   const surface = [styles.tile, danger ? styles.tileDanger : null];
@@ -223,7 +279,7 @@ export function Tile({
   );
 }
 
-/** Tiles two abreast, wrapping; the web's three-column grid on a phone. */
+/** Tiles two abreast, wrapping; the web's KPI row on a phone. */
 export function TileRow({ children }: { children: ReactNode }) {
   return <View style={styles.tiles}>{children}</View>;
 }
@@ -233,18 +289,31 @@ export function Heading({ title, description }: { title: string; description?: s
   return (
     <View>
       <SectionTitle>{title}</SectionTitle>
-      {description === undefined ? null : <Text style={styles.hint}>{description}</Text>}
+      {description === undefined ? null : <HintText>{description}</HintText>}
     </View>
   );
 }
 
+/** The small grey explanatory line under a heading or a number. */
+function HintText({ children }: { children: ReactNode }) {
+  const profile = useUiProfile();
+  return (
+    <Text
+      style={{
+        fontSize: profile.text.help,
+        fontFamily: nativeFonts.body.regular,
+        color: palette.muted,
+        textAlign: 'right',
+        lineHeight: Math.round(profile.text.help * 1.5),
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+
 const styles = StyleSheet.create({
-  padded: { flex: 1, padding: 16, gap: 10 },
-  formTitle: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  done: { fontSize: 14, textAlign: 'right', color: '#166534' },
   picker: { gap: 6 },
-  fieldLabel: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
   chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
   tiles: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 },
   tile: {
@@ -252,14 +321,11 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     gap: 4,
     padding: 12,
-    borderRadius: 10,
+    borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: '#e9e5ef',
-    backgroundColor: '#ffffff',
+    borderColor: palette.line,
+    backgroundColor: palette.white,
   },
-  tileDanger: { borderColor: '#fca5a5', backgroundColor: '#fef2f2' },
-  tilePressed: { opacity: 0.75 },
-  tileLabel: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
-  tileValue: { fontSize: 22, fontWeight: '700', textAlign: 'right' },
-  tileValueDanger: { color: '#b91c1c' },
+  tileDanger: { borderColor: palette.errBorder, backgroundColor: palette.errBg },
+  tilePressed: { opacity: 0.8 },
 });

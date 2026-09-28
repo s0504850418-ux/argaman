@@ -274,7 +274,7 @@ export default async function SosDetailPage({
         <SosTestCallNotice testMode={call.test_mode} />
 
         {manual !== null && !isSosClosed(call.status) && (
-          <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <p className="rounded-md bg-tint p-3 text-sm text-warn-text">
             <Badge label="דורשת טיפול ידני" tone="danger" /> אף אחד לא לקח את הקריאה שלוש שעות אחרי
             יעד ההגעה, והתזכורות הופסקו ב־{formatInstant(manual)}. יש לשייך טכנאי, או לסגור את
             הקריאה עם סיבה.
@@ -357,7 +357,7 @@ export default async function SosDetailPage({
           )}
 
           {call.compensation_due && (
-            <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="mt-4 text-sm text-muted">
               הטכנאי הגיע אחרי יעד ההגעה. הסימון הוא דיווח להנהלה בלבד: אין פיצוי ללקוח, והחיוב אינו
               משתנה.
             </p>
@@ -381,7 +381,7 @@ export default async function SosDetailPage({
                 }
               />
             </FieldGrid>
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="mt-3 text-sm text-muted">
               קריאה שנסגרה מנהלית לא טופלה בשטח: אין לה חיוב, ואין בה זמן עבודה או הגעה.
             </p>
           </Card>

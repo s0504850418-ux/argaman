@@ -1,39 +1,99 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { createContext, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Eye, EyeOff } from 'lucide-react-native';
+
+import { fieldProfile, palette } from '@argaman/design-tokens';
+import type { ChipTone, DensityProfile } from '@argaman/design-tokens';
 
 import type { PagedState } from './paging.ts';
+import { chipLook, uiStyles } from './ui-styles.ts';
 
 /**
- * The handful of states every screen in both apps has to render.
+ * The shared visual vocabulary of the one mobile application, in the
+ * approved design language (@argaman/design-tokens): warm cream + blue,
+ * Heebo for headings, buttons and labels, Assistant for text.
  *
- * Not a design system — there is no theme, no tokens and no variants. It is
- * the four outcomes a remote read can have, written once so that no screen
- * quietly forgets one of them and shows a blank page when a request fails.
+ * Every piece reads its sizes from the density profile in context — the
+ * field profile's large targets for every staff role, the portal profile
+ * for a customer (roles.ts `profileFor`) — so one component renders both
+ * surfaces without either writing a size of its own. A colour or a type
+ * size written outside the tokens package fails
+ * tests/unit/design-hardcoded-styles.test.ts.
  *
  * Everything is right-aligned: the entire interface is Hebrew.
  */
 
+const UiProfileContext = createContext<DensityProfile>(fieldProfile);
+
+/** The root wraps the navigator; screens below render at this density. */
+export function UiProfileProvider({
+  profile,
+  children,
+}: {
+  profile: DensityProfile;
+  children: ReactNode;
+}) {
+  return <UiProfileContext.Provider value={profile}>{children}</UiProfileContext.Provider>;
+}
+
+export function useUiProfile(): DensityProfile {
+  return useContext(UiProfileContext);
+}
+
+/** The computed styles for the profile in context, built once per profile. */
+export function useUi() {
+  const profile = useUiProfile();
+  return useMemo(() => StyleSheet.create(flatten(uiStyles(profile))), [profile]);
+}
+
+/*
+ * StyleSheet.create wants a flat map; uiStyles is nested for the test's
+ * readability. The flattening joins the path with '_', so `button.md`
+ * becomes `button_md`.
+ */
+type FlatStyles = Record<string, object>;
+function flatten(styles: object, prefix = ''): FlatStyles {
+  const out: FlatStyles = {};
+  for (const [key, value] of Object.entries(styles) as [string, unknown][]) {
+    const name = prefix === '' ? key : `${prefix}_${key}`;
+    if (typeof value === 'object' && value !== null && !isLeafStyle(value)) {
+      Object.assign(out, flatten(value, name));
+    } else {
+      out[name] = value as object;
+    }
+  }
+  return out;
+}
+function isLeafStyle(value: object): boolean {
+  return Object.values(value).some((inner) => typeof inner !== 'object' || inner === null);
+}
+
 export function Screen({ children }: { children: ReactNode }) {
-  return <View style={styles.screen}>{children}</View>;
+  const ui = useUi();
+  return <View style={ui['screen']}>{children}</View>;
 }
 
 export function SectionTitle({ children }: { children: ReactNode }) {
-  return <Text style={styles.sectionTitle}>{children}</Text>;
+  const ui = useUi();
+  return <Text style={ui['sectionTitle']}>{children}</Text>;
 }
 
 export function Loading({ label = 'טוען…' }: { label?: string }) {
+  const ui = useUi();
   return (
-    <View style={styles.centred}>
-      <ActivityIndicator />
-      <Text style={styles.muted}>{label}</Text>
+    <View style={ui['centred']}>
+      <ActivityIndicator color={palette.blue} />
+      <Text style={ui['muted']}>{label}</Text>
     </View>
   );
 }
 
 export function Empty({ label }: { label: string }) {
+  const ui = useUi();
   return (
-    <View style={styles.centred}>
-      <Text style={styles.muted}>{label}</Text>
+    <View style={ui['centred']}>
+      <Text style={ui['muted']}>{label}</Text>
     </View>
   );
 }
@@ -54,28 +114,35 @@ export function ErrorPanel({
   reference?: string | null;
   onRetry?: (() => void) | undefined;
 }) {
+  const ui = useUi();
   return (
-    <View style={styles.errorPanel}>
-      <Text style={styles.errorText}>{message}</Text>
+    <View style={ui['errorPanel']}>
+      <Text style={ui['errorText']}>{message}</Text>
       {reference == null || reference === '' ? null : (
-        <Text style={styles.reference}>מזהה תקלה: {reference.slice(0, 8)}</Text>
+        <Text style={ui['reference']}>מזהה תקלה: {reference.slice(0, 8)}</Text>
       )}
       {onRetry === undefined ? null : <Button label="נסו שוב" onPress={onRetry} tone="secondary" />}
     </View>
   );
 }
 
+export type ButtonTone = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonSize = 'sm' | 'md' | 'lg';
+
 export function Button({
   label,
   onPress,
   disabled = false,
   tone = 'primary',
+  size = 'md',
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  tone?: 'primary' | 'secondary' | 'danger';
+  tone?: ButtonTone;
+  size?: ButtonSize;
 }) {
+  const ui = useUi();
   return (
     <Pressable
       accessibilityRole="button"
@@ -83,34 +150,40 @@ export function Button({
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
-        styles.button,
-        TONE_STYLE[tone],
-        disabled ? styles.buttonDisabled : null,
-        pressed && !disabled ? styles.buttonPressed : null,
+        ui[`button_${size}`],
+        ui[`buttonTone_${tone}`],
+        disabled ? ui['buttonDisabled'] : null,
+        pressed && !disabled ? ui['buttonPressed'] : null,
       ]}
     >
-      <Text style={[styles.buttonLabel, tone === 'secondary' ? styles.buttonLabelDark : null]}>
-        {label}
-      </Text>
+      <Text style={[ui[`buttonLabel_${size}`], ui[`buttonLabelTone_${tone}`]]}>{label}</Text>
     </Pressable>
   );
 }
 
 /** One labelled value in a detail view. */
 export function Row({ label, value }: { label: string; value: ReactNode }) {
+  const ui = useUi();
   return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value}</Text>
+    <View style={ui['row']}>
+      <Text style={ui['rowLabel']}>{label}</Text>
+      <Text style={ui['rowValue']}>{value}</Text>
     </View>
   );
 }
 
-/** A short status word, so a list can be scanned rather than read. */
-export function Badge({ label }: { label: string }) {
+/**
+ * A short status word, so a list can be scanned rather than read.
+ *
+ * The six looks are the design language's (Main.html "סטטוסים"); the default
+ * is the planned/sky look every existing call site had.
+ */
+export function Badge({ label, tone = 'planned' }: { label: string; tone?: ChipTone }) {
+  const ui = useUi();
+  const look = chipLook(tone);
   return (
-    <View style={styles.badge}>
-      <Text style={styles.badgeText}>{label}</Text>
+    <View style={[ui['badge'], look.badge]}>
+      <Text style={[ui['badgeText'], look.text]}>{label}</Text>
     </View>
   );
 }
@@ -124,7 +197,8 @@ export function Badge({ label }: { label: string }) {
  * better than a button that refuses.
  */
 export function Note({ children }: { children: ReactNode }) {
-  return <Text style={styles.note}>{children}</Text>;
+  const ui = useUi();
+  return <Text style={ui['note']}>{children}</Text>;
 }
 
 /**
@@ -146,20 +220,27 @@ export function Chip({
   disabled?: boolean;
   role?: 'radio' | 'button';
 }) {
+  const ui = useUi();
   return (
     <Pressable
       accessibilityRole={role}
       accessibilityState={{ selected: active, disabled }}
       onPress={onPress}
       disabled={disabled}
-      style={[styles.chip, active ? styles.chipActive : null, disabled ? styles.dimmed : null]}
+      style={[ui['chip'], active ? ui['chipActive'] : null, disabled ? ui['dimmed'] : null]}
     >
-      <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{label}</Text>
+      <Text style={[ui['chipText'], active ? ui['chipTextActive'] : null]}>{label}</Text>
     </Pressable>
   );
 }
 
-/** A labelled text input, single line or multiline. */
+/**
+ * A labelled text input, single line or multiline.
+ *
+ * The one hard rule of every field in the system (owner instruction 5ב):
+ * white ground, sand border, the typed text always at full contrast, the
+ * placeholder in its own colour, and on focus a blue border.
+ */
 export function Field({
   label,
   value,
@@ -170,6 +251,7 @@ export function Field({
   placeholder,
   keyboardType,
   onSubmitEditing,
+  error,
 }: {
   label: string;
   value: string;
@@ -180,21 +262,99 @@ export function Field({
   placeholder?: string;
   keyboardType?: 'default' | 'email-address' | 'number-pad' | 'decimal-pad';
   onSubmitEditing?: () => void;
+  /** Shown under the box, with the err border. */
+  error?: string | null;
 }) {
+  const ui = useUi();
+  const [focused, setFocused] = useState(false);
   return (
-    <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+    <View style={ui['field']}>
+      <Text style={ui['fieldLabel']}>{label}</Text>
       <TextInput
-        style={[styles.input, multiline ? styles.inputMultiline : null]}
+        style={[
+          ui['input'],
+          multiline ? ui['inputMultiline'] : null,
+          focused ? ui['inputFocused'] : null,
+          error == null || error === '' ? null : ui['inputError'],
+        ]}
         value={value}
         onChangeText={onChangeText}
         editable={editable}
         multiline={multiline}
+        placeholderTextColor={palette.placeholder}
+        onFocus={() => {
+          setFocused(true);
+        }}
+        onBlur={() => {
+          setFocused(false);
+        }}
         {...(maxLength === undefined ? {} : { maxLength })}
         {...(placeholder === undefined ? {} : { placeholder })}
         {...(keyboardType === undefined ? {} : { keyboardType })}
         {...(onSubmitEditing === undefined ? {} : { onSubmitEditing })}
       />
+      {error == null || error === '' ? null : <Text style={ui['fieldError']}>{error}</Text>}
+    </View>
+  );
+}
+
+/**
+ * A password box with the show/hide eye every password field must carry
+ * (owner instruction 5ב): a 44px target with its name for the screen
+ * reader, flipping the entry between hidden and shown.
+ */
+export function PasswordField({
+  label,
+  value,
+  onChangeText,
+  editable = true,
+  onSubmitEditing,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (next: string) => void;
+  editable?: boolean;
+  onSubmitEditing?: () => void;
+}) {
+  const ui = useUi();
+  const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(false);
+  return (
+    <View style={ui['field']}>
+      <Text style={ui['fieldLabel']}>{label}</Text>
+      <View>
+        <TextInput
+          style={[ui['input'], focused ? ui['inputFocused'] : null]}
+          value={value}
+          onChangeText={onChangeText}
+          editable={editable}
+          secureTextEntry={!shown}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholderTextColor={palette.placeholder}
+          onFocus={() => {
+            setFocused(true);
+          }}
+          onBlur={() => {
+            setFocused(false);
+          }}
+          {...(onSubmitEditing === undefined ? {} : { onSubmitEditing })}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={shown ? 'הסתר סיסמה' : 'הצג סיסמה'}
+          onPress={() => {
+            setShown((current) => !current);
+          }}
+          style={ui['eyeButton']}
+        >
+          {shown ? (
+            <EyeOff color={palette.muted} size={20} />
+          ) : (
+            <Eye color={palette.muted} size={20} />
+          )}
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -208,10 +368,11 @@ export function Field({
  * already read and says what happened under them.
  */
 export function LoadMore<T>({ state }: { state: PagedState<T> }) {
+  const ui = useUi();
   if (state.loading || state.error !== null) return null;
   if (!state.hasMore && state.moreError === null) return null;
   return (
-    <View style={styles.loadMore}>
+    <View style={ui['loadMore']}>
       {state.moreError === null ? null : <ErrorPanel message={state.moreError} />}
       {state.hasMore ? (
         <Button
@@ -261,95 +422,36 @@ export function PagedList<T>({
   );
 }
 
-export function Card({ children, onPress }: { children: ReactNode; onPress?: () => void }) {
-  if (onPress === undefined) return <View style={styles.card}>{children}</View>;
+/**
+ * A surface. `variant="accent"` carries the 4px blue top bar of the
+ * emphasised reference card; `variant="dark"` is the deep-blue surface for
+ * the one number a screen leads with; `emphasis` adds the raised shadow.
+ */
+export function Card({
+  children,
+  onPress,
+  variant = 'plain',
+  emphasis = false,
+}: {
+  children: ReactNode;
+  onPress?: () => void;
+  variant?: 'plain' | 'accent' | 'dark';
+  emphasis?: boolean;
+}) {
+  const ui = useUi();
+  const surface = [
+    variant === 'dark' ? ui['cardDark'] : ui['card'],
+    variant === 'accent' ? ui['cardAccent'] : null,
+    emphasis ? ui['cardEmphasis'] : null,
+  ];
+  if (onPress === undefined) return <View style={surface}>{children}</View>;
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed ? styles.cardPressed : null]}
+      style={({ pressed }) => [...surface, pressed ? ui['cardPressed'] : null]}
     >
       {children}
     </Pressable>
   );
 }
-
-const TONE_STYLE = StyleSheet.create({
-  primary: { backgroundColor: '#4c1d95' },
-  secondary: { backgroundColor: '#ede9fe' },
-  danger: { backgroundColor: '#b91c1c' },
-});
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 12, backgroundColor: '#faf9fb' },
-  sectionTitle: { fontSize: 17, fontWeight: '600', textAlign: 'right', marginTop: 8 },
-  centred: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
-  muted: { fontSize: 15, textAlign: 'center', opacity: 0.6 },
-  errorPanel: {
-    gap: 8,
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#fca5a5',
-    backgroundColor: '#fef2f2',
-  },
-  errorText: { fontSize: 15, textAlign: 'right', color: '#7f1d1d' },
-  reference: { fontSize: 12, textAlign: 'right', color: '#7f1d1d', opacity: 0.7 },
-  button: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center' },
-  buttonPressed: { opacity: 0.8 },
-  buttonDisabled: { opacity: 0.45 },
-  buttonLabel: { fontSize: 15, fontWeight: '600', color: '#ffffff' },
-  buttonLabelDark: { color: '#4c1d95' },
-  row: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingVertical: 4,
-  },
-  rowLabel: { fontSize: 14, opacity: 0.6, textAlign: 'right' },
-  rowValue: { fontSize: 15, textAlign: 'left', flexShrink: 1 },
-  badge: {
-    alignSelf: 'flex-end',
-    paddingVertical: 2,
-    paddingHorizontal: 8,
-    borderRadius: 999,
-    backgroundColor: '#ede9fe',
-  },
-  badgeText: { fontSize: 12, color: '#4c1d95', fontWeight: '600' },
-  card: {
-    gap: 6,
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#e9e5ef',
-    backgroundColor: '#ffffff',
-  },
-  cardPressed: { opacity: 0.75 },
-  loadMore: { gap: 8, marginTop: 4 },
-  note: { fontSize: 14, textAlign: 'right', opacity: 0.7, lineHeight: 21 },
-  dimmed: { opacity: 0.45 },
-  chip: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#d8d3e0',
-    backgroundColor: '#ffffff',
-  },
-  chipActive: { borderColor: '#4c1d95', backgroundColor: '#ede9fe' },
-  chipText: { fontSize: 14, textAlign: 'right', color: '#3f3a4a' },
-  chipTextActive: { color: '#4c1d95', fontWeight: '600' },
-  field: { gap: 4 },
-  fieldLabel: { fontSize: 14, textAlign: 'right', opacity: 0.7 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#d8d3e0',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    textAlign: 'right',
-    backgroundColor: '#ffffff',
-  },
-  inputMultiline: { minHeight: 96, textAlignVertical: 'top' },
-});

@@ -20,6 +20,9 @@ import {
 import { TICKET_STATUS_LABELS, TICKET_STATUSES, labelFor } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /** Every ticket this customer user may see, newest first, filterable by status. */
 export default function TicketsScreen() {
   const { api } = useSession();
@@ -79,9 +82,9 @@ export default function TicketsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  screen: { flex: 1, padding: 16, gap: 10, backgroundColor: palette.base },
   filters: { gap: 8, flexDirection: 'row-reverse', paddingBottom: 4 },
   list: { gap: 10, paddingBottom: 24 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  meta: { fontSize: 13, textAlign: 'right', opacity: 0.6 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

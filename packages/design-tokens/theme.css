@@ -1,0 +1,67 @@
+/*
+ * The Argaman design language as a Tailwind v4 theme.
+ *
+ * Values are the ones src/tokens.ts holds — tests/unit/design-tokens.test.ts
+ * parses this file and fails if the two ever disagree. Utility names follow
+ * the token names: bg-base, bg-surface, border-sand, border-line, text-ink,
+ * text-body, text-muted, bg-sky, bg-mint, bg-gold, text-err-text and so on.
+ * The radius scale is the design's 8/12/16 with a 999px pill.
+ */
+@theme {
+  --color-base: #fdf7f0;
+  --color-surface: #f9eada;
+  --color-tint: #f6e6d6;
+  --color-sand: #e4cfb8;
+  --color-line: #ebdbc8;
+  --color-blue: #1c7fc4;
+  --color-blue-deep: #12557f;
+  --color-blue-press: #0f4569;
+  --color-blue-grad-end: #166faf;
+  --color-ink: #0d4f6c;
+  --color-body: #42525f;
+  --color-muted: #5c6b77;
+  --color-placeholder: #8a96a0;
+  --color-sky: #dcebf8;
+  --color-sky-2: #c9e0f4;
+  --color-sky-border: #b9d5ee;
+  --color-mist: #c9d8e3;
+  --color-mint: #e1efeb;
+  --color-gold: #e9c79b;
+  --color-err: #b3261e;
+  --color-err-bg: #fbf1ef;
+  --color-err-border: #e7b4ae;
+  --color-err-text: #7a1f17;
+  --color-success-text: #1f5f4a;
+  --color-warn-text: #6b4e1a;
+
+  --font-heading: var(--font-heebo, 'Heebo'), 'Heebo', sans-serif;
+  --font-sans: var(--font-assistant, 'Assistant'), 'Assistant', 'Segoe UI', system-ui, sans-serif;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Control heights — the office (desktop) density profile; the web is
+     always office. min-h-btn-md, min-h-field, size-icon-btn and friends. */
+  --spacing-btn-sm: 34px;
+  --spacing-btn-md: 42px;
+  --spacing-btn-lg: 44px;
+  --spacing-field: 46px;
+  --spacing-icon-btn: 42px;
+
+  /* The type scale's steps that the default Tailwind scale lacks:
+     helper text 13, label / large button 15, and the KPI number. */
+  --text-detail: 13px;
+  --text-detail--line-height: 1.4;
+  --text-label: 15px;
+  --text-label--line-height: 1.45;
+  --text-kpi: 28px;
+  --text-kpi--line-height: 1.15;
+
+  --shadow-button: 0 10px 24px -10px rgba(18, 85, 127, 0.75);
+  --shadow-card-hover: 0 16px 32px -20px rgba(13, 79, 108, 0.35);
+
+  --background-image-gradient-button: linear-gradient(180deg, #1c7fc4, #166faf);
+  --background-image-gradient-dark: linear-gradient(160deg, #0f4569, #12557f, #166faf);
+}

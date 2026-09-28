@@ -25,24 +25,21 @@ export default function ErrorBoundary({
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 p-6">
       <h1 className="text-xl font-semibold">משהו השתבש בטעינת המסך</h1>
-      <p className="text-sm text-neutral-600 dark:text-neutral-400">
+      <p className="text-sm text-muted">
         התקלה נרשמה. אפשר לנסות שוב; אם היא חוזרת, פנו למנהל המערכת ומסרו את המזהה שלמטה.
       </p>
       {error.digest === undefined ? null : (
-        <p className="text-xs text-neutral-500 dark:text-neutral-400">מזהה תקלה: {error.digest}</p>
+        <p className="text-xs text-muted">מזהה תקלה: {error.digest}</p>
       )}
       <div className="flex gap-2">
         <button
           type="button"
           onClick={reset}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900"
+          className="rounded-md bg-blue-deep px-4 py-2 text-sm text-white"
         >
           ניסיון נוסף
         </button>
-        <a
-          href="/"
-          className="rounded-md border border-neutral-300 px-4 py-2 text-sm dark:border-neutral-700"
-        >
+        <a href="/" className="rounded-md border border-sand px-4 py-2 text-sm">
           למסך הראשי
         </a>
       </div>

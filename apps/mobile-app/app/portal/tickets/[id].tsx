@@ -38,6 +38,9 @@ import {
 } from '@argaman/shared-types';
 import type { IsoDate } from '@argaman/shared-types';
 
+import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+
+const T = portalProfile.text;
 /**
  * One ticket, and the only action a customer has on it.
  *
@@ -218,12 +221,12 @@ export default function TicketDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
+  title: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   photos: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 },
   photo: { gap: 4 },
-  image: { width: 104, height: 104, borderRadius: 8, backgroundColor: '#ede9fe' },
-  photoTag: { fontSize: 12, textAlign: 'center', opacity: 0.6 },
+  image: { width: 104, height: 104, borderRadius: 8, backgroundColor: palette.sky },
+  photoTag: { fontSize: T.caption, textAlign: 'center', opacity: 0.6 },
 });

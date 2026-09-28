@@ -25,6 +25,9 @@ import { FilterRow, FormCard, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { QUOTE_OUTCOME_LABELS, QUOTE_SOURCE_LABELS } from '@/lib/quote-labels';
 import { optional, useAction } from '@/lib/staff';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * One quote: the price, who sanctioned it, and what the customer said.
  *
@@ -187,8 +190,8 @@ function QuoteBody({ quote, reload }: { quote: QuoteSummary; reload: () => void 
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  heading: { fontSize: 20, fontWeight: '700', textAlign: 'right' },
-  body: { fontSize: 15, textAlign: 'right', lineHeight: 22 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

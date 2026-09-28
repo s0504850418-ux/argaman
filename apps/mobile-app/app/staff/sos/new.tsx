@@ -11,6 +11,7 @@ import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/compon
 import { FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { siteLabel, useAction, useSites } from '@/lib/staff';
 
+import { palette } from '@argaman/design-tokens';
 /**
  * Opening an emergency on a customer's behalf.
  *
@@ -125,5 +126,5 @@ function NewSosForm() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
 });

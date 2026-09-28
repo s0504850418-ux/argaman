@@ -24,6 +24,9 @@ import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/sh
 
 import { useOffline } from '@/lib/offline';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * What has not finished travelling yet.
  *
@@ -341,8 +344,8 @@ function serverStatus(state: unknown): string | null {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb' },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  body: { fontSize: 14, textAlign: 'right', opacity: 0.8 },
-  error: { fontSize: 13, textAlign: 'right', color: '#7f1d1d' },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  body: { fontSize: T.help, textAlign: 'right', opacity: 0.8 },
+  error: { fontSize: T.help, textAlign: 'right', color: palette.errText },
 });

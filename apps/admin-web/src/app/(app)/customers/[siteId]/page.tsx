@@ -221,9 +221,7 @@ export default async function SitePage({
         >
           {notes === null ? (
             <Card>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                אין לך הרשאה לקרוא הערות פנימיות.
-              </p>
+              <p className="text-sm text-muted">אין לך הרשאה לקרוא הערות פנימיות.</p>
             </Card>
           ) : (
             <div className="grid gap-3 lg:grid-cols-2">
@@ -240,9 +238,7 @@ export default async function SitePage({
         <Section title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את הסניף הזה.">
           {users === null ? (
             <Card>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                אין לך הרשאה לראות את משתמשי הלקוח.
-              </p>
+              <p className="text-sm text-muted">אין לך הרשאה לראות את משתמשי הלקוח.</p>
             </Card>
           ) : (
             <UsersTable users={users} />
@@ -276,9 +272,7 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
     return (
       <Section title="המסלול">
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            לא ניתן לקרוא את המסלול של הסניף.
-          </p>
+          <p className="text-sm text-muted">לא ניתן לקרוא את המסלול של הסניף.</p>
         </Card>
       </Section>
     );
@@ -319,7 +313,7 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
       >
         {plan.current === null ? (
           <Card>
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="text-sm text-muted">
               {plan.upcoming === null
                 ? 'לסניף זה אין מסלול בתוקף. עד שייקבע מסלול לא ייווצרו לו ביקורים ולא יונפק חיוב חודשי.'
                 : 'לסניף זה אין מסלול בתוקף היום.'}

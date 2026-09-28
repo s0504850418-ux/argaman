@@ -22,6 +22,9 @@ import {
 import { FilterRow, FormCard, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { useAction } from '@/lib/staff';
 
+import { fieldProfile, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The plan catalog, as the web's `/plan-templates` (DECISIONS.md §29).
  *
@@ -192,6 +195,6 @@ function TemplateCard({ template, onSaved }: { template?: PlanTemplate; onSaved:
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 10, backgroundColor: '#faf9fb', paddingBottom: 32 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

@@ -267,7 +267,7 @@ export default async function PlanPage({
         <Section title="המסלול בתוקף">
           {current === null ? (
             <Card>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              <p className="text-sm text-muted">
                 {upcoming === null ? 'לסניף זה אין מסלול בתוקף.' : 'לסניף זה אין מסלול בתוקף היום.'}
               </p>
             </Card>

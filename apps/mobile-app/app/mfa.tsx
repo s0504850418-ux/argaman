@@ -14,6 +14,9 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The second step of signing in, on the phone (Doc 2 §19.2).
  *
@@ -123,19 +126,19 @@ export default function MfaScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', backgroundColor: '#faf9fb' },
+  container: { flex: 1, justifyContent: 'center', backgroundColor: palette.base },
   form: { padding: 24, gap: 10 },
-  heading: { fontSize: 24, fontWeight: '700', textAlign: 'center' },
-  subheading: { fontSize: 15, textAlign: 'center', opacity: 0.7, marginBottom: 8 },
+  heading: { fontSize: T.screenTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'center' },
+  subheading: { fontSize: T.body, textAlign: 'center', opacity: 0.7, marginBottom: 8 },
   input: {
     borderWidth: 1,
-    borderColor: '#d8d3e0',
+    borderColor: palette.sand,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 20,
+    fontSize: T.cardTitle,
     letterSpacing: 4,
     textAlign: 'center',
-    backgroundColor: '#ffffff',
+    backgroundColor: palette.white,
   },
 });

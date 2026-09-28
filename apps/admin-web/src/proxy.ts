@@ -19,6 +19,11 @@ import { NO_REALTIME } from '@/lib/supabase/no-realtime';
  * Edge-only API.
  */
 export async function proxy(request: NextRequest) {
+  // The menu marks the screen the person is on (active item, bg-sky). A
+  // server component cannot see the URL it is rendered for, so the path
+  // rides in as a request header and `lib/current-path.ts` reads it back.
+  request.headers.set('x-argaman-path', request.nextUrl.pathname);
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

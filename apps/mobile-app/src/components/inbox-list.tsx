@@ -22,6 +22,9 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
  * The in-app inbox, shared by every surface that has one.
  *
@@ -177,7 +180,7 @@ export function InboxList({
             <Text style={styles.body}>{item.body}</Text>
             <Text style={styles.meta}>{formatInstant(item.created_at)}</Text>
             {item.read_at === null ? (
-              <Badge label={choosing && chosen.has(item.id) ? '✓ נבחרה' : 'חדש'} />
+              <Badge label={choosing && chosen.has(item.id) ? 'נבחרה' : 'חדש'} />
             ) : null}
           </Card>
         )}
@@ -188,13 +191,13 @@ export function InboxList({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 10, backgroundColor: '#faf9fb' },
+  screen: { flex: 1, padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
   filters: { flexDirection: 'row-reverse', gap: 8 },
   list: { gap: 10, paddingBottom: 24, paddingTop: 6 },
-  title: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  body: { fontSize: 14, textAlign: 'right', lineHeight: 21 },
-  meta: { fontSize: 12, textAlign: 'right', opacity: 0.6 },
+  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  body: { fontSize: T.help, textAlign: 'right', lineHeight: 21 },
+  meta: { fontSize: T.caption, textAlign: 'right', opacity: 0.6 },
   actions: { gap: 8 },
-  problem: { fontSize: 13, textAlign: 'right', color: '#7f1d1d' },
+  problem: { fontSize: T.help, textAlign: 'right', color: palette.errText },
 });

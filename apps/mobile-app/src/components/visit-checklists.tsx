@@ -28,6 +28,9 @@ import { CHECKLIST_ITEM_RESULTS } from '@argaman/shared-types';
 import type { ChecklistItemResult } from '@argaman/shared-types';
 import { useOffline } from '@/lib/offline';
 
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /** One partial write: only the items touched, each with its note settled. */
 type ChecklistWrite = Record<string, { result: ChecklistItemResult; note: string | null }>;
 
@@ -338,10 +341,10 @@ const styles = StyleSheet.create({
   section: { gap: 10 },
   picker: { gap: 6 },
   chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
-  templateName: { fontSize: 16, fontWeight: '600', textAlign: 'right' },
-  row: { gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#e9e5ef' },
+  templateName: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  row: { gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: palette.line },
   rowHeader: { flexDirection: 'row-reverse', justifyContent: 'space-between', gap: 8 },
-  itemLabel: { fontSize: 15, textAlign: 'right', flexShrink: 1 },
-  itemState: { fontSize: 13, textAlign: 'left', opacity: 0.7 },
-  hint: { fontSize: 13, textAlign: 'right', opacity: 0.7 },
+  itemLabel: { fontSize: T.body, textAlign: 'right', flexShrink: 1 },
+  itemState: { fontSize: T.help, textAlign: 'left', opacity: 0.7 },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

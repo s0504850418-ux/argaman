@@ -174,9 +174,7 @@ export default async function EmployeesPage({
             header: 'שינוי',
             cell: (employee: EmployeeSummary) =>
               employee.id === self?.id ? (
-                <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                  לא ניתן לשנות את עצמך
-                </span>
+                <span className="text-xs text-muted">לא ניתן לשנות את עצמך</span>
               ) : (
                 <form action={update} className="flex flex-wrap items-end gap-2">
                   <HiddenField name="back" value={here} />
@@ -186,7 +184,7 @@ export default async function EmployeesPage({
                     <select
                       name="role"
                       defaultValue={employee.role}
-                      className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+                      className="rounded-md border border-sand bg-white px-2 py-1.5 text-sm"
                     >
                       {EMPLOYEE_ROLES.map((value) => (
                         <option key={value} value={value}>
@@ -200,7 +198,7 @@ export default async function EmployeesPage({
                     <select
                       name="status"
                       defaultValue="active"
-                      className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+                      className="rounded-md border border-sand bg-white px-2 py-1.5 text-sm"
                     >
                       <option value="active">פעיל</option>
                       <option value="disabled">מושבת</option>
@@ -278,7 +276,7 @@ export default async function EmployeesPage({
             <SubmitButton label="שליחת הזמנה" />
           </FormCard>
           <p className="mt-2 text-sm">
-            <a href="/employees" className="text-violet-700 hover:underline dark:text-violet-400">
+            <a href="/employees" className="text-blue-deep hover:underline">
               ביטול
             </a>
           </p>

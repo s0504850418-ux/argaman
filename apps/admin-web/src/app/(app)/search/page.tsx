@@ -76,9 +76,7 @@ export default async function SearchPage({
       <>
         <PageHeader title="חיפוש" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            החיפוש הכללי פתוח למשרד, להנהלה ולטכנאי בכיר.
-          </p>
+          <p className="text-sm text-muted">החיפוש הכללי פתוח למשרד, להנהלה ולטכנאי בכיר.</p>
         </Card>
       </>
     );
@@ -89,7 +87,7 @@ export default async function SearchPage({
       <>
         <PageHeader title="חיפוש" />
         <Card>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="text-sm text-muted">
             יש להזין לפחות שני תווים. תו בודד מתאים כמעט לכל דבר, ותוצאה כזו אינה אומרת דבר.
           </p>
         </Card>
