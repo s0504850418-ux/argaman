@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'v
 import type { Pool } from 'pg';
 
 import { SyncEngine } from '@argaman/offline-core';
+import type { PhotoUploader } from '@argaman/offline-core';
 
 import { createTestApi, expectData } from '../helpers/api.ts';
 import type { TestApi } from '../helpers/api.ts';
@@ -533,9 +534,19 @@ describe('photo upload failure and retry', () => {
     });
 
     let attempt = 0;
-    const flakyUpload = () => {
+    const flakyUpload: PhotoUploader = (input) => {
       attempt += 1;
-      return attempt === 1 ? Promise.reject(new Error('connection reset')) : Promise.resolve();
+      if (attempt === 1) return Promise.reject(new Error('connection reset'));
+
+      // Stands in for the client's PUT to the signed upload URL, which this
+      // harness never performs for real — confirm now reads the object back
+      // and checks its magic bytes, so a "successful" simulated upload has
+      // to actually leave real bytes behind.
+      api.storage.objects.set(
+        `ticket-attachments/${input.uploadPath}`,
+        new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]),
+      );
+      return Promise.resolve();
     };
 
     const first = await harness.engine.uploadPhotos(flakyUpload);

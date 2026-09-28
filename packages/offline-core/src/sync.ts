@@ -455,40 +455,41 @@ export class SyncEngine {
       try {
         await this.store.updatePhoto(photo.id, { status: 'syncing' });
 
-        // Reuses the attachment record from a previous attempt rather than
-        // creating a second one for the same photo.
-        let attachmentId = photo.attachmentId;
-        let created: {
-          upload_url: string | null;
-          upload_token: string | null;
-          upload_path: string;
-        } | null = null;
-
-        if (attachmentId === null) {
-          const attachment = await createTicketAttachment(
-            this.options.api,
-            photo.ticketId,
-            {
-              file_name: `${photo.tag}.jpg`,
-              declared_mime_type: photo.mimeType,
-              file_size_bytes: photo.sizeBytes,
-              tag: photo.tag,
-              client_change_id: photo.clientChangeId,
-            },
-            { idempotencyKey: photo.clientChangeId },
-          );
-          attachmentId = attachment.id;
-          created = attachment;
+        // Idempotent on `client_change_id`, so this never creates a second
+        // record for the same photo — a retry replays the first call's exact
+        // response (server-core's idempotency.ts) rather than re-running the
+        // handler. That is also why it is called on every attempt, not only
+        // the first: a prior attempt's *upload* can fail (a dropped
+        // connection) after its *create* already succeeded, and without a
+        // fresh signed URL to retry with, that upload could never be
+        // reattempted — the previous version of this method skipped the
+        // create call whenever `photo.attachmentId` already existed, which
+        // skipped the upload along with it and went straight to confirming
+        // bytes that were never actually sent.
+        const attachment = await createTicketAttachment(
+          this.options.api,
+          photo.ticketId,
+          {
+            file_name: `${photo.tag}.jpg`,
+            declared_mime_type: photo.mimeType,
+            file_size_bytes: photo.sizeBytes,
+            tag: photo.tag,
+            client_change_id: photo.clientChangeId,
+          },
+          { idempotencyKey: photo.clientChangeId },
+        );
+        const attachmentId = attachment.id;
+        if (photo.attachmentId === null) {
           await this.store.updatePhoto(photo.id, { attachmentId });
         }
 
-        if (created?.upload_url != null && created.upload_token != null) {
+        if (attachment.upload_url != null && attachment.upload_token != null) {
           await upload({
             localUri: photo.localUri,
             mimeType: photo.mimeType,
-            uploadUrl: created.upload_url,
-            uploadToken: created.upload_token,
-            uploadPath: created.upload_path,
+            uploadUrl: attachment.upload_url,
+            uploadToken: attachment.upload_token,
+            uploadPath: attachment.upload_path,
           });
         }
 
