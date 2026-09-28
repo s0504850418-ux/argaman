@@ -7,8 +7,11 @@ import { Chip, Field, Note, newClientChangeId, useSession } from '@argaman/mobil
 import { TICKET_PRIORITIES, TICKET_PRIORITY_LABELS } from '@argaman/shared-types';
 import type { TicketPriority } from '@argaman/shared-types';
 import { createTicketSchema } from '@argaman/shared-validation';
+import { DEFAULT_TICKET_WHEN, sosDescriptionFromTicket } from '@argaman/client-core';
+import type { TicketWhen } from '@argaman/client-core';
 
 import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
+import { TicketWhenPicker } from '@/components/ticket-when';
 import { optional, siteLabel, useAction, useSites } from '@/lib/staff';
 
 import { palette } from '@argaman/design-tokens';
@@ -20,6 +23,9 @@ import { palette } from '@argaman/design-tokens';
  * lost response is the same ticket rather than a second one. The visit is not
  * chosen: the server attaches the ticket to the site's next scheduled visit,
  * or leaves it open for the office to place.
+ *
+ * "מתי" (round 2a item 2): "היום — קריאת חירום" opens no ticket; it goes on to
+ * the emergency form with the site and what was typed.
  */
 export default function NewTicketScreen() {
   return (
@@ -40,6 +46,7 @@ function NewTicketForm() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TicketPriority>('normal');
+  const [when, setWhen] = useState<TicketWhen>(DEFAULT_TICKET_WHEN);
   const [invalid, setInvalid] = useState<string | null>(null);
 
   const submit = () => {
@@ -52,6 +59,16 @@ function NewTicketForm() {
     });
     if (!parsed.success) {
       setInvalid('בדקו את השדות: סניף, נושא ודחיפות הם חובה.');
+      return;
+    }
+    if (when === 'emergency') {
+      router.push({
+        pathname: '/staff/sos/new',
+        params: {
+          site_id: parsed.data.site_id,
+          description: sosDescriptionFromTicket(parsed.data.title, parsed.data.description ?? ''),
+        },
+      });
       return;
     }
     action.run(async () => {
@@ -76,7 +93,8 @@ function NewTicketForm() {
         title="קריאה חדשה"
         description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה."
         action={action}
-        submitLabel="פתיחת קריאה"
+        submitLabel={when === 'emergency' ? 'המשך לקריאת חירום' : 'פתיחת קריאה'}
+        tone={when === 'emergency' ? 'danger' : 'primary'}
         onSubmit={submit}
         disabled={siteId === null || title.trim() === ''}
       >
@@ -106,6 +124,7 @@ function NewTicketForm() {
             />
           ))}
         </FilterRow>
+        <TicketWhenPicker value={when} onChange={setWhen} disabled={action.busy} />
         {invalid === null ? null : <Note>{invalid}</Note>}
       </FormCard>
     </ScrollView>

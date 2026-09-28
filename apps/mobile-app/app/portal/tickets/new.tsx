@@ -9,7 +9,6 @@ import {
   ErrorPanel,
   Field,
   Loading,
-  Note,
   SectionTitle,
   displayMessage,
   errorReference,
@@ -20,6 +19,10 @@ import {
 import { TICKET_PRIORITIES, TICKET_PRIORITY_LABELS } from '@argaman/shared-types';
 import type { TicketPriority } from '@argaman/shared-types';
 import { createTicketSchema } from '@argaman/shared-validation';
+import { DEFAULT_TICKET_WHEN, sosDescriptionFromTicket } from '@argaman/client-core';
+import type { TicketWhen } from '@argaman/client-core';
+
+import { TicketWhenPicker } from '@/components/ticket-when';
 
 import { palette, portalProfile } from '@argaman/design-tokens';
 
@@ -34,6 +37,9 @@ const T = portalProfile.text;
  * The visit is not chosen here. A ticket attaches to the site's next scheduled
  * visit server-side, because asking a customer to pick one from a list is a
  * worse experience than letting the office move it later.
+ *
+ * "מתי" (round 2a item 2): "היום — קריאת חירום" opens no ticket; it goes on to
+ * the emergency screen with the site and what was typed.
  */
 export default function NewTicketScreen() {
   const { api, actor } = useSession();
@@ -48,6 +54,7 @@ export default function NewTicketScreen() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TicketPriority>('normal');
+  const [when, setWhen] = useState<TicketWhen>(DEFAULT_TICKET_WHEN);
   const [error, setError] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -86,6 +93,17 @@ export default function NewTicketScreen() {
 
     if (!parsed.success) {
       setFieldError(parsed.error.issues[0]?.message ?? 'הטופס אינו תקין.');
+      return;
+    }
+
+    if (when === 'emergency') {
+      router.push({
+        pathname: '/portal/sos/new',
+        params: {
+          site_id: parsed.data.site_id,
+          description: sosDescriptionFromTicket(parsed.data.title, parsed.data.description ?? ''),
+        },
+      });
       return;
     }
 
@@ -190,10 +208,11 @@ export default function NewTicketScreen() {
       {/* SOS is not a priority a customer sets on a ticket: it is a separate
           request with its own arrival commitment, and is opened from its own
           flow rather than by picking a word from this list. */}
-      <Note>לתקלה שאינה יכולה להמתין לביקור הקרוב פתחו קריאת חירום מהמסך הראשי.</Note>
+      <TicketWhenPicker value={when} onChange={setWhen} disabled={busy} />
 
       <Button
-        label={busy ? 'שולח…' : 'פתיחת הקריאה'}
+        label={busy ? 'שולח…' : when === 'emergency' ? 'המשך לקריאת חירום' : 'פתיחת הקריאה'}
+        tone={when === 'emergency' ? 'danger' : 'primary'}
         onPress={submit}
         disabled={busy || actor === null}
       />

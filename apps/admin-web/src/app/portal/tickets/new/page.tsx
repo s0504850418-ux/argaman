@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 
 import { createTicket, listSites } from '@argaman/api-client';
 import type { SiteSummary, TicketSummary } from '@argaman/api-client';
+import { sosDescriptionFromTicket } from '@argaman/client-core';
 import { TICKET_PRIORITIES } from '@argaman/shared-types';
 import { createTicketSchema } from '@argaman/shared-validation';
 
@@ -14,10 +15,10 @@ import {
   Note,
   PageHeader,
   SelectField,
-  SubmitButton,
   TextAreaField,
   TextField,
 } from '@/components/ui';
+import { TicketWhenField, TicketWhenSubmit } from '@/components/ticket-when-field';
 import { serverApiClient } from '@/lib/api';
 import { optionalTextField, runAction, textField, withError } from '@/lib/forms';
 import { TICKET_PRIORITY_LABELS } from '@/lib/labels';
@@ -35,6 +36,10 @@ export const dynamic = 'force-dynamic';
  * The visit is not chosen here. A ticket attaches to the site's next scheduled
  * visit server-side, because asking a customer to pick one from a list is a
  * worse experience than letting the office move it later.
+ *
+ * "מתי" (owner instruction, round 2a item 2): "בביקור הקרוב" is this ticket;
+ * "היום — קריאת חירום" opens no ticket and goes on to the emergency form with
+ * what was typed, where the fee and the arrival commitment come before sending.
  */
 
 const NEW_TICKET = '/portal/tickets/new';
@@ -49,6 +54,14 @@ async function openTicket(formData: FormData) {
     priority: textField(formData, 'priority'),
   });
   if (!parsed.success) redirect(withError(NEW_TICKET, 'VALIDATION_FAILED'));
+
+  if (textField(formData, 'when') === 'emergency') {
+    const query = new URLSearchParams({
+      site_id: parsed.data.site_id,
+      description: sosDescriptionFromTicket(parsed.data.title, parsed.data.description ?? ''),
+    });
+    redirect(`/portal/sos/new?${query.toString()}`);
+  }
 
   const changeId = textField(formData, 'client_change_id');
   const created: { ticket: TicketSummary | null } = { ticket: null };
@@ -112,44 +125,45 @@ export default async function NewTicketPage({
         action={openTicket}
       >
         <HiddenField name="client_change_id" value={newChangeId()} />
+        <div className="group space-y-3">
+          {single === undefined ? (
+            <SelectField
+              name="site_id"
+              label="סניף"
+              required
+              options={sites.map((site) => ({ value: site.id, label: site.name }))}
+            />
+          ) : (
+            <>
+              <HiddenField name="site_id" value={single.id} />
+              <Note>
+                {single.name} — {single.address}
+              </Note>
+            </>
+          )}
 
-        {single === undefined ? (
-          <SelectField
-            name="site_id"
-            label="סניף"
+          <TextField
+            name="title"
+            label="נושא הקריאה"
             required
-            options={sites.map((site) => ({ value: site.id, label: site.name }))}
+            placeholder="לדוגמה: תקלה במקרר"
+            hint="עד 200 תווים"
           />
-        ) : (
-          <>
-            <HiddenField name="site_id" value={single.id} />
-            <Note>
-              {single.name} — {single.address}
-            </Note>
-          </>
-        )}
-
-        <TextField
-          name="title"
-          label="נושא הקריאה"
-          required
-          placeholder="לדוגמה: תקלה במקרר"
-          hint="עד 200 תווים"
-        />
-        <TextAreaField name="description" label="תיאור (לא חובה)" rows={4} />
-        <SelectField
-          name="priority"
-          label="דחיפות"
-          defaultValue="normal"
-          options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
-            value,
-            label: TICKET_PRIORITY_LABELS[value],
-          }))}
-        />
-        {/* SOS is not a priority a customer sets on a ticket: it is a separate
+          <TextAreaField name="description" label="תיאור (לא חובה)" rows={4} />
+          <SelectField
+            name="priority"
+            label="דחיפות"
+            defaultValue="normal"
+            options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
+              value,
+              label: TICKET_PRIORITY_LABELS[value],
+            }))}
+          />
+          {/* SOS is not a priority a customer sets on a ticket: it is a separate
             request with its own arrival commitment, opened from its own flow. */}
-
-        <SubmitButton label="פתיחת הקריאה" />
+          <TicketWhenField />
+          <TicketWhenSubmit label="פתיחת הקריאה" />
+        </div>
       </FormCard>
     </>
   );

@@ -39,6 +39,7 @@ import {
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { SosCommitmentNotice } from '@/components/sos-commitment-notice';
+import { SosFeeNotice } from '@/components/sos-fee-notice';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
@@ -129,6 +130,8 @@ export default async function SosPage({
     error?: string;
     done?: string;
     new?: string;
+    /** What was typed on the ticket form that chose "היום — קריאת חירום" (round 2a item 2). */
+    description?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -288,6 +291,9 @@ export default async function SosPage({
           {chosenSite === null ? (
             <form className="flex flex-wrap items-end gap-3" method="get" action="/sos">
               <input type="hidden" name="new" value="1" />
+              {params.description !== undefined && (
+                <input type="hidden" name="description" value={params.description} />
+              )}
               <div className="min-w-72">
                 <SelectField
                   name="site_id"
@@ -313,6 +319,7 @@ export default async function SosPage({
               action={open}
             >
               {preview !== null && <SosCommitmentNotice preview={preview} />}
+              {actor !== null && <SosFeeNotice siteId={chosenSite} actor={actor} />}
               <HiddenField name="site_id" value={chosenSite} />
               {(preview?.reasons ?? []).length > 0 && (
                 <SelectField
@@ -327,7 +334,13 @@ export default async function SosPage({
                   ]}
                 />
               )}
-              <TextAreaField name="description" label="תיאור התקלה" required rows={3} />
+              <TextAreaField
+                name="description"
+                label="תיאור התקלה"
+                required
+                rows={3}
+                {...(params.description === undefined ? {} : { defaultValue: params.description })}
+              />
               <SelectField
                 name="assigned_employee_id"
                 label="טכנאי"

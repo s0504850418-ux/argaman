@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet } from 'react-native';
 
 import { createSos, listEmployees } from '@argaman/api-client';
@@ -8,6 +8,7 @@ import { Field, newClientChangeId, useAsync, useSession } from '@argaman/mobile-
 import { SOS_TEST_CALL_LABEL } from '@argaman/shared-types';
 
 import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/components/catalog-work';
+import { SosFeeNoticeCard } from '@/components/sos-fee-notice';
 import { FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { siteLabel, useAction, useSites } from '@/lib/staff';
 
@@ -31,6 +32,8 @@ export default function NewSosScreen() {
 function NewSosForm() {
   const { api } = useSession();
   const router = useRouter();
+  // From a ticket form that chose "היום — קריאת חירום" (round 2a item 2).
+  const params = useLocalSearchParams<{ site_id?: string; description?: string }>();
   const sites = useSites(api);
   const techniciansLoad = useCallback(
     () => listEmployees(api, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
@@ -40,8 +43,8 @@ function NewSosForm() {
   const action = useAction();
   const changeId = useMemo(() => newClientChangeId(), []);
 
-  const [siteId, setSiteId] = useState<string | null>(null);
-  const [description, setDescription] = useState('');
+  const [siteId, setSiteId] = useState<string | null>(params.site_id ?? null);
+  const [description, setDescription] = useState(params.description ?? '');
   const [technicianId, setTechnicianId] = useState<string | null>(null);
   const [reasonId, setReasonId] = useState<string | null>(null);
   // A drill (release gates item 25): every notification goes to the sink.
@@ -88,6 +91,7 @@ function NewSosForm() {
           disabled={action.busy}
         />
         {siteId === null ? null : <SosCommitmentNotice preview={preview} />}
+        <SosFeeNoticeCard siteId={siteId} />
         <SosReasonPicker preview={preview} value={reasonId} onChange={setReasonId} />
         <Field
           label="תיאור התקלה"

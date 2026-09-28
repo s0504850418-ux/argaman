@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { createTicket, listSites, listTickets } from '@argaman/api-client';
 import type { SiteSummary, TicketSummary } from '@argaman/api-client';
+import { sosDescriptionFromTicket } from '@argaman/client-core';
 import { TICKET_PRIORITIES, TICKET_STATUSES } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 import { createTicketSchema } from '@argaman/shared-validation';
@@ -29,6 +30,7 @@ import {
   TextField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
+import { TicketWhenField, TicketWhenSubmit } from '@/components/ticket-when-field';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDate, formatInstant, formatTime, orDash } from '@/lib/format';
@@ -90,6 +92,18 @@ async function openTicket(formData: FormData) {
   });
   // A refusal reopens the form (`new=1`), so the reason is read beside it.
   if (!parsed.success) redirect(withError('/tickets?new=1', 'VALIDATION_FAILED'));
+
+  // "היום — קריאת חירום" (round 2a item 2): no ticket. On to the emergency
+  // call form, with the site and what was typed, where the fee and the
+  // arrival commitment are shown before the call is sent.
+  if (textField(formData, 'when') === 'emergency') {
+    const query = new URLSearchParams({
+      new: '1',
+      site_id: parsed.data.site_id,
+      description: sosDescriptionFromTicket(parsed.data.title, parsed.data.description ?? ''),
+    });
+    redirect(`/sos?${query.toString()}`);
+  }
 
   const changeId = textField(formData, 'client_change_id');
   const failure = await runAction(async () => {
@@ -251,30 +265,33 @@ export default async function TicketsPage({
               action={openTicket}
             >
               <HiddenField name="client_change_id" value={newChangeId()} />
-              <SelectField
-                name="site_id"
-                label="סניף"
-                required
-                defaultValue={siteId ?? ''}
-                options={[{ value: '', label: 'בחרו סניף' }, ...siteOptions]}
-              />
-              <TextField
-                name="title"
-                label="נושא הקריאה"
-                required
-                placeholder="לדוגמה: תקלה במקרר"
-              />
-              <TextAreaField name="description" label="תיאור (לא חובה)" rows={3} />
-              <SelectField
-                name="priority"
-                label="דחיפות"
-                defaultValue="normal"
-                options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
-                  value,
-                  label: TICKET_PRIORITY_LABELS[value],
-                }))}
-              />
-              <SubmitButton label="פתיחת קריאה" />
+              <div className="group space-y-3">
+                <SelectField
+                  name="site_id"
+                  label="סניף"
+                  required
+                  defaultValue={siteId ?? ''}
+                  options={[{ value: '', label: 'בחרו סניף' }, ...siteOptions]}
+                />
+                <TextField
+                  name="title"
+                  label="נושא הקריאה"
+                  required
+                  placeholder="לדוגמה: תקלה במקרר"
+                />
+                <TextAreaField name="description" label="תיאור (לא חובה)" rows={3} />
+                <SelectField
+                  name="priority"
+                  label="דחיפות"
+                  defaultValue="normal"
+                  options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
+                    value,
+                    label: TICKET_PRIORITY_LABELS[value],
+                  }))}
+                />
+                <TicketWhenField />
+                <TicketWhenSubmit label="פתיחת קריאה" />
+              </div>
             </FormCard>
           )}
           <CancelLink href={ticketsHref({ status, siteId })} />

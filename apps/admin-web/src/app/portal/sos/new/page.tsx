@@ -18,6 +18,8 @@ import {
   TextAreaField,
 } from '@/components/ui';
 import { SosCommitmentNotice } from '@/components/sos-commitment-notice';
+import { SosFeeNotice } from '@/components/sos-fee-notice';
+import { currentActor } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { runAction, textField, withError } from '@/lib/forms';
 import { newChangeId } from '@/lib/portal';
@@ -33,9 +35,11 @@ export const dynamic = 'force-dynamic';
  * — and does not set the arrival time, because a three-hour commitment
  * measured from a moment the caller supplies is not a commitment.
  *
- * What it costs is not shown here: the rate belongs to the site's contract or
- * package, is billed from arrival to departure, and appears on the charge
- * (DECISIONS.md section 32).
+ * What it costs is shown before sending (owner instruction, round 2a item 2,
+ * 2026-09-29): the call-out fee of the site's plan, to those allowed to read
+ * the plan — a site employee is told a fee applies, without the figure
+ * (`SosFeeNotice`). It is billed from arrival to departure and appears on the
+ * charge (DECISIONS.md section 32).
  *
  * What it promises **is** shown, before sending (section 38): the date and hour
  * the three hours start and end, computed by the server for that site now.
@@ -86,9 +90,10 @@ async function raise(formData: FormData) {
 export default async function NewSosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; site_id?: string }>;
+  searchParams: Promise<{ error?: string; site_id?: string; description?: string }>;
 }) {
-  const { error, site_id: siteParam } = await searchParams;
+  const { error, site_id: siteParam, description } = await searchParams;
+  const actor = await currentActor();
 
   let sites: SiteSummary[];
   try {
@@ -140,6 +145,9 @@ export default async function NewSosPage({
         >
           <h2 className="text-sm font-semibold">באיזה סניף</h2>
           <p className="text-xs text-muted">בחרו את הסניף, ונציג את יעד ההגעה לפני שליחת הקריאה.</p>
+          {description !== undefined && (
+            <input type="hidden" name="description" value={description} />
+          )}
           <SelectField
             name="site_id"
             label="באיזה סניף"
@@ -155,6 +163,7 @@ export default async function NewSosPage({
           action={raise}
         >
           {preview !== null && <SosCommitmentNotice preview={preview} />}
+          {actor !== null && <SosFeeNotice siteId={chosen.id} actor={actor} />}
           <HiddenField name="client_change_id" value={newChangeId()} />
           <HiddenField name="site_id" value={chosen.id} />
           <Note>
@@ -176,7 +185,13 @@ export default async function NewSosPage({
             />
           )}
 
-          <TextAreaField name="description" label="תיאור התקלה" required rows={4} />
+          <TextAreaField
+            name="description"
+            label="תיאור התקלה"
+            required
+            rows={4}
+            {...(description === undefined ? {} : { defaultValue: description })}
+          />
 
           <SubmitButton label="פתיחת קריאת חירום" tone="danger" />
         </FormCard>

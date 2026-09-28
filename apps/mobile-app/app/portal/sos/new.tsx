@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { createSos, listSites } from '@argaman/api-client';
@@ -20,6 +20,7 @@ import {
 import { createSosSchema } from '@argaman/shared-validation';
 
 import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/components/catalog-work';
+import { SosFeeNoticeCard } from '@/components/sos-fee-notice';
 
 import { palette, portalProfile } from '@argaman/design-tokens';
 
@@ -34,9 +35,11 @@ const T = portalProfile.text;
  * because a three-hour commitment measured from a moment the caller supplies is
  * not a commitment.
  *
- * What it costs is not shown, because nobody has decided what it costs. No
- * document in the frozen specification prices an emergency call-out, and a
- * figure invented here would be the number a customer remembers.
+ * What it costs is shown before sending (owner instruction, round 2a item 2,
+ * 2026-09-29; DECISIONS.md §32 prices the call): the call-out fee of the
+ * site's plan for the account owner, and to a site employee — who may not read
+ * the plan — that a fee applies (`SosFeeNoticeCard`). A ticket form that chose
+ * "היום — קריאת חירום" arrives here with the site and what was typed.
  *
  * A site with no visit history cannot be routed to anybody, and the server says
  * so rather than accepting a request that nobody would receive. That refusal is
@@ -46,14 +49,15 @@ const T = portalProfile.text;
 export default function NewSosScreen() {
   const { api } = useSession();
   const router = useRouter();
+  const params = useLocalSearchParams<{ site_id?: string; description?: string }>();
 
   const sites = useAsync(
     useCallback(() => listSites(api, { limit: 100 }), [api]),
     [api],
   );
 
-  const [siteId, setSiteId] = useState<string | null>(null);
-  const [description, setDescription] = useState('');
+  const [siteId, setSiteId] = useState<string | null>(params.site_id ?? null);
+  const [description, setDescription] = useState(params.description ?? '');
   const [error, setError] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -154,6 +158,7 @@ export default function NewSosScreen() {
       )}
 
       {chosen === null ? null : <SosCommitmentNotice preview={preview} />}
+      <SosFeeNoticeCard siteId={chosen} />
 
       <SectionTitle>מה קרה</SectionTitle>
       <SosReasonPicker preview={preview} value={reasonId} onChange={setReasonId} />
