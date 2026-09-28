@@ -8,6 +8,7 @@ import { upcomingVersionLine } from '@argaman/client-core';
 import { PaymentTermsSection } from '@/components/payment-terms-section';
 import {
   ActionRow,
+  CancelLink,
   Card,
   DataTable,
   ErrorPanel,
@@ -29,7 +30,7 @@ import {
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDate, formatMoney, orDash } from '@/lib/format';
+import { formatDate, formatInstantDate, formatMoney, orDash } from '@/lib/format';
 import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
 import { STATUS_LABELS, labelFor } from '@/lib/labels';
 
@@ -70,6 +71,65 @@ async function update(formData: FormData) {
   redirect(withDone(customerHref(customerId)));
 }
 
+/*
+ * "ארכוב לקוח" and "החזרה מהארכיון" (owner instruction, round 2a item 4,
+ * 2026-09-29): management only, each a deliberate second step on this page
+ * (`?archive=1`, `?restore=1`). Archiving takes a reason; nothing is deleted.
+ */
+
+async function archive(formData: FormData) {
+  'use server';
+
+  const customerId = textField(formData, 'customer_id');
+  const reason = textField(formData, 'archive_reason');
+  const here = customerHref(customerId);
+  if (reason === '') redirect(withError(`${here}?archive=1`, 'VALIDATION_FAILED'));
+
+  let cancelled = 0;
+  const failure = await runAction(async () => {
+    const result = await updateCustomer(serverApiClient(), customerId, {
+      archived: true,
+      archive_reason: reason,
+    });
+    cancelled = result.visits_cancelled ?? 0;
+  });
+
+  revalidatePath(here);
+  revalidatePath('/customers');
+
+  if (failure !== null) redirect(withError(`${here}?archive=1`, failure));
+  redirect(`${here}?done=archived&visits=${String(cancelled)}`);
+}
+
+async function restore(formData: FormData) {
+  'use server';
+
+  const customerId = textField(formData, 'customer_id');
+  const here = customerHref(customerId);
+
+  let created = 0;
+  const failure = await runAction(async () => {
+    const result = await updateCustomer(serverApiClient(), customerId, { archived: false });
+    created = result.visits_created ?? 0;
+  });
+
+  revalidatePath(here);
+  revalidatePath('/customers');
+
+  if (failure !== null) redirect(withError(`${here}?restore=1`, failure));
+  redirect(`${here}?done=restored&visits=${String(created)}`);
+}
+
+function doneMessage(done: string | undefined, visits: string | undefined): string | undefined {
+  const count = String(Number(visits ?? '0'));
+  if (done === '1') return 'פרטי הלקוח נשמרו.';
+  if (done === 'archived') return `הלקוח הועבר לארכיון. ${count} ביקורים עתידיים בוטלו.`;
+  if (done === 'restored') {
+    return `הלקוח הוחזר מהארכיון. ${count} ביקורים נוצרו מחדש לפי המסלול.`;
+  }
+  return undefined;
+}
+
 type SiteWithPlan = CustomerSiteSummary & { plan: SitePlanHistory | null };
 
 export default async function CustomerPage({
@@ -77,14 +137,22 @@ export default async function CustomerPage({
   searchParams,
 }: {
   params: Promise<{ customerId: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    done?: string;
+    visits?: string;
+    archive?: string;
+    restore?: string;
+  }>;
 }) {
   const { customerId } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, visits, archive: archiveStep, restore: restoreStep } = await searchParams;
   const client = serverApiClient();
   const actor = await currentActor();
   const mayEdit = hasRole(actor, ['owner_admin', 'office_staff']);
   const mayReadMoney = hasRole(actor, ['owner_admin']);
+  // `sites` (D) in the matrix: the archive is management's alone.
+  const mayArchive = hasRole(actor, ['owner_admin']);
 
   try {
     const customer = await getCustomer(client, customerId);
@@ -95,6 +163,7 @@ export default async function CustomerPage({
       ...site,
       plan: plans[index] ?? null,
     }));
+    const archived = customer.archived_at != null;
 
     const columns: readonly Column<SiteWithPlan>[] = [
       {
@@ -164,16 +233,76 @@ export default async function CustomerPage({
                   label="הוספת סניף"
                 />
               )}
+              {mayArchive && !archived && archiveStep !== '1' && (
+                <LinkButton
+                  href={`${customerHref(customer.id)}?archive=1`}
+                  label="ארכוב לקוח"
+                  tone="danger"
+                />
+              )}
               <StatusBadge
                 status={customer.status}
-                label={labelFor(STATUS_LABELS, customer.status)}
+                label={archived ? 'בארכיון' : labelFor(STATUS_LABELS, customer.status)}
               />
             </ActionRow>
           }
         />
 
         <FormError code={error} />
-        <FormSuccess message={done === '1' ? 'פרטי הלקוח נשמרו.' : undefined} />
+        <FormSuccess message={doneMessage(done, visits)} />
+
+        {archived && (
+          <Section title="הלקוח בארכיון">
+            <Card>
+              <FieldGrid>
+                <Field label="בארכיון מאז" value={formatInstantDate(customer.archived_at)} />
+                <Field label="סיבה" value={orDash(customer.archived_reason)} />
+                <Field label="הועבר על ידי" value={orDash(customer.archived_by_name)} />
+              </FieldGrid>
+              <p className="mt-2 text-sm text-muted">
+                הביקורים העתידיים בוטלו והסניפים אינם מחויבים בחודש חדש. החיובים, התשלומים
+                וההיסטוריה נשמרו כפי שהם.
+              </p>
+              {mayArchive && restoreStep !== '1' && (
+                <div className="mt-3">
+                  <LinkButton
+                    href={`${customerHref(customer.id)}?restore=1`}
+                    label="החזרה מהארכיון"
+                  />
+                </div>
+              )}
+            </Card>
+          </Section>
+        )}
+
+        {mayArchive && !archived && archiveStep === '1' && (
+          <Section title="ארכוב לקוח">
+            <FormCard
+              title={`העברת ${customer.name} לארכיון`}
+              description="הלקוח וכל הסניפים שלו יעברו לארכיון, והביקורים העתידיים שלהם יבוטלו עם הסיבה. דבר אינו נמחק: החיובים, התשלומים, הקריאות וההיסטוריה נשמרים, ואפשר להחזיר את הלקוח מהארכיון."
+              action={archive}
+            >
+              <HiddenField name="customer_id" value={customer.id} />
+              <TextAreaField name="archive_reason" label="סיבת הארכוב" required rows={3} />
+              <SubmitButton label="העברה לארכיון" tone="danger" />
+            </FormCard>
+            <CancelLink href={customerHref(customer.id)} />
+          </Section>
+        )}
+
+        {mayArchive && archived && restoreStep === '1' && (
+          <Section title="החזרה מהארכיון">
+            <FormCard
+              title={`החזרת ${customer.name} מהארכיון`}
+              description="הלקוח והסניפים שלו יחזרו לפעילות, והביקורים ייווצרו מחדש לפי המסלול מהיום והלאה. ביקורים שבוטלו בארכוב נשארים מבוטלים."
+              action={restore}
+            >
+              <HiddenField name="customer_id" value={customer.id} />
+              <SubmitButton label="החזרה מהארכיון" />
+            </FormCard>
+            <CancelLink href={customerHref(customer.id)} />
+          </Section>
+        )}
 
         <Card>
           <FieldGrid>

@@ -6,12 +6,14 @@ import {
   getSite,
   getSitePlan,
   listCustomerUsers,
+  listEmployees,
   listInternalNotes,
   listServiceAreas,
   updateSite,
 } from '@argaman/api-client';
 import type {
   CustomerUserSummary,
+  EmployeeSummary,
   InternalNote,
   RecurringPattern,
   SitePlan,
@@ -20,6 +22,7 @@ import type {
 import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
 
 import {
+  CancelLink,
   Card,
   DataTable,
   ErrorPanel,
@@ -34,6 +37,7 @@ import {
   PhoneLink,
   RowLink,
   Section,
+  SelectField,
   ServiceAreaField,
   StatusBadge,
   SubmitButton,
@@ -98,9 +102,12 @@ async function addNote(formData: FormData) {
 }
 
 /**
- * The three fields the office may correct — name, address, service area —
- * which are the whole of `sites` (U)'s non-financial list. Status moves only
- * through the plan screen's freeze and the cancel action.
+ * The fields the office may correct — name, address, service area, and since
+ * round 2a the branch's contact person and telephone — which are `sites`
+ * (U)'s non-financial list. Status moves only through the plan screen's
+ * freeze and the customer's archive. An empty name, address or area stays as
+ * it was; an empty contact field clears it (owner instruction, round 2a item
+ * 4, 2026-09-29).
  */
 async function edit(formData: FormData) {
   'use server';
@@ -112,6 +119,8 @@ async function edit(formData: FormData) {
       name: optionalTextField(formData, 'name'),
       address: optionalTextField(formData, 'address'),
       service_area: serviceAreaField(formData, 'service_area'),
+      contact_name: optionalTextField(formData, 'contact_name'),
+      contact_phone: optionalTextField(formData, 'contact_phone'),
     });
   });
 
@@ -121,15 +130,55 @@ async function edit(formData: FormData) {
   redirect(`${siteHref(siteId)}?saved=1`);
 }
 
+/**
+ * "טכנאי קבוע" → "החלפה" (owner instruction, round 2a items 4 and 9): an
+ * active technician or senior technician, or nobody. The API moves the future
+ * visits the system had given the previous one to the new one; a visit the
+ * office assigned by hand stays where it is.
+ */
+async function setTechnician(formData: FormData) {
+  'use server';
+
+  const siteId = textField(formData, 'site_id');
+
+  const failure = await runAction(async () => {
+    await updateSite(serverApiClient(), siteId, {
+      default_technician_id: optionalTextField(formData, 'default_technician_id'),
+    });
+  });
+
+  revalidatePath(siteHref(siteId));
+
+  if (failure !== null) redirect(withError(`${siteHref(siteId)}?technician=1`, failure));
+  redirect(`${siteHref(siteId)}?saved=1`);
+}
+
+/** The regular technician as the card reads: the name, "(מושבת)", or "לא נקבע". */
+function regularTechnicianLabel(site: {
+  default_technician_id?: string | null;
+  default_technician_name?: string | null;
+  default_technician_active?: boolean;
+}): string {
+  if (site.default_technician_id == null) return 'לא נקבע';
+  const name = site.default_technician_name ?? '—';
+  return site.default_technician_active === false ? `${name} (מושבת)` : name;
+}
+
 export default async function SitePage({
   params,
   searchParams,
 }: {
   params: Promise<{ siteId: string }>;
-  searchParams: Promise<{ error?: string; done?: string; saved?: string; created?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    done?: string;
+    saved?: string;
+    created?: string;
+    technician?: string;
+  }>;
 }) {
   const { siteId } = await params;
-  const { error, done, saved, created } = await searchParams;
+  const { error, done, saved, created, technician } = await searchParams;
   const client = serverApiClient();
   const actor = await currentActor();
   const mayEdit = hasRole(actor, ['owner_admin', 'office_staff']);
@@ -145,13 +194,21 @@ export default async function SitePage({
      * shown. The site itself is not softened — without it there is no screen,
      * and its refusal is the one the catch below reports.
      */
-    const [site, plan, notes, users, areas] = await Promise.all([
+    const choosingTechnician = mayEdit && technician === '1';
+    const [site, plan, notes, users, areas, staff] = await Promise.all([
       getSite(client, siteId),
       getSitePlan(client, siteId).catch(() => null),
       listInternalNotes(client, siteId).catch(() => null),
       listCustomerUsers(client, { site_id: siteId }).catch(() => null),
       mayEdit ? listServiceAreas(client).catch(() => []) : Promise.resolve([]),
+      choosingTechnician
+        ? listEmployees(client).catch((): EmployeeSummary[] => [])
+        : Promise.resolve<EmployeeSummary[]>([]),
     ]);
+    // Only an active technician or senior technician may be the regular one.
+    const technicians = staff.filter(
+      (employee) => employee.role === 'technician' || employee.role === 'senior_technician',
+    );
 
     return (
       <>
@@ -188,6 +245,19 @@ export default async function SitePage({
             />
             <Field label="כתובת" value={site.address} />
             <Field label="אזור שירות" value={orDash(site.service_area)} />
+            <Field label="איש קשר בסניף" value={orDash(site.contact_name)} />
+            <Field label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone} />} />
+            <Field
+              label="טכנאי קבוע"
+              value={
+                <span className="flex flex-wrap gap-x-3 gap-y-1">
+                  <span>{regularTechnicianLabel(site)}</span>
+                  {mayEdit && !choosingTechnician && (
+                    <RowLink href={`${siteHref(site.id)}?technician=1`} label="החלפה" />
+                  )}
+                </span>
+              }
+            />
             <Field
               label="כספים"
               value={<RowLink href={`/finance/sites/${site.id}`} label="חיובים ותשלומים לסניף" />}
@@ -202,6 +272,38 @@ export default async function SitePage({
             />
           </FieldGrid>
         </Card>
+
+        {choosingTechnician && (
+          <Section title="החלפת הטכנאי הקבוע">
+            <FormCard
+              title="טכנאי קבוע"
+              description="הביקורים העתידיים שהמערכת שיבצה לטכנאי הקודם יעברו לטכנאי החדש, וכל ביקור עתידי שאיש לא שובץ אליו יקבל אותו. ביקור ששובץ ידנית נשאר כפי שהוא."
+              action={setTechnician}
+            >
+              <HiddenField name="site_id" value={site.id} />
+              <SelectField
+                name="default_technician_id"
+                label="טכנאי קבוע"
+                defaultValue={site.default_technician_id ?? ''}
+                options={[
+                  { value: '', label: 'ללא טכנאי קבוע' },
+                  // The current one stays selectable even if since disabled,
+                  // so saving without a change does not clear it.
+                  ...(site.default_technician_id != null &&
+                  !technicians.some((employee) => employee.id === site.default_technician_id)
+                    ? [{ value: site.default_technician_id, label: regularTechnicianLabel(site) }]
+                    : []),
+                  ...technicians.map((employee) => ({
+                    value: employee.id,
+                    label: employee.full_name,
+                  })),
+                ]}
+              />
+              <SubmitButton label="שמירה" />
+            </FormCard>
+            <CancelLink href={siteHref(site.id)} />
+          </Section>
+        )}
 
         <PlanSection plan={plan} siteId={site.id} />
 
@@ -248,14 +350,24 @@ export default async function SitePage({
         {mayEdit && (
           <Section title="עריכת פרטי הסניף">
             <FormCard
-              title="שם, כתובת ואזור שירות"
-              description="שדה ריק נשאר כפי שהוא. הסטטוס משתנה רק דרך הקפאה או ביטול, ולא כאן."
+              title="שם, כתובת, אזור שירות ואיש קשר"
+              description="שם, כתובת ואזור ריקים נשארים כפי שהם; איש קשר או טלפון ריקים מתרוקנים. הסטטוס משתנה רק דרך הקפאה או ארכוב הלקוח, ולא כאן."
               action={edit}
             >
               <HiddenField name="site_id" value={site.id} />
               <TextField name="name" label="שם הסניף" defaultValue={site.name} />
               <TextField name="address" label="כתובת" defaultValue={site.address} />
               <ServiceAreaField name="service_area" areas={areas} current={site.service_area} />
+              <TextField
+                name="contact_name"
+                label="איש קשר בסניף"
+                defaultValue={site.contact_name ?? ''}
+              />
+              <TextField
+                name="contact_phone"
+                label="טלפון איש הקשר"
+                defaultValue={site.contact_phone ?? ''}
+              />
               <SubmitButton label="שמירה" />
             </FormCard>
           </Section>

@@ -28,7 +28,7 @@ import {
 import type { Column, FilterOption } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { orDash } from '@/lib/format';
+import { formatInstantDate, orDash } from '@/lib/format';
 import { optionalTextField, runAction, serviceAreaField, textField, withError } from '@/lib/forms';
 import { STATUS_LABELS, labelFor } from '@/lib/labels';
 
@@ -61,6 +61,11 @@ export const dynamic = 'force-dynamic';
  * site, "הוספת סניף" the form for one more site of an existing customer —
  * one form at a time, above the list rather than at the bottom of it. The
  * customer card's own "הוספת סניף" arrives here with the customer chosen.
+ *
+ * The third view (`?view=archived`) is "בארכיון" (owner instruction, round
+ * 2a item 4, 2026-09-29): the customers management archived, with when and
+ * why, and the way back to each card, where "החזרה מהארכיון" is. The
+ * customer view leaves them out, so the list is the customers being served.
  */
 
 const PAGE_SIZE = 100;
@@ -86,6 +91,13 @@ function customersHref(cursor?: string): string {
   return cursor === undefined
     ? '/customers'
     : `/customers?${new URLSearchParams({ cursor }).toString()}`;
+}
+
+/** The archived customers ("בארכיון"), from their start or from a cursor. */
+function archivedHref(cursor?: string): string {
+  const query = new URLSearchParams({ view: 'archived' });
+  if (cursor !== undefined) query.set('cursor', cursor);
+  return `/customers?${query.toString()}`;
 }
 
 /** The site list: it names its view, so "הכול" and paging stay on the sites. */
@@ -143,9 +155,12 @@ export default async function CustomersPage({
   const params = await searchParams;
   // Asked for by name, or implied by a status filter, which only sites have.
   const showSites = params.view === 'sites' || params.status !== undefined;
+  const showArchived = !showSites && params.view === 'archived';
   const status = isSiteStatus(params.status) ? params.status : undefined;
   const actor = await currentActor();
   const mayCreate = hasRole(actor, ['owner_admin', 'office_staff']);
+  // Restoring is `sites` (D), management's alone; the card does it.
+  const mayRestore = hasRole(actor, ['owner_admin']);
   const adding = mayCreate ? newMode(params.new) : null;
 
   let sites: SiteSummary[];
@@ -160,12 +175,21 @@ export default async function CustomersPage({
     // One list per view; the form's customer choices are read as they were.
     const [sitePage, customerListPage, customerPage, areaList] = await Promise.all([
       showSites ? listSites(client, { status, cursor, limit: PAGE_SIZE }) : null,
-      showSites ? null : listCustomers(client, { cursor, limit: PAGE_SIZE }),
+      showSites
+        ? null
+        : listCustomers(client, {
+            cursor,
+            limit: PAGE_SIZE,
+            ...(showArchived ? { status: 'cancelled' } : {}),
+          }),
       mayCreate ? listCustomers(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
       mayCreate ? listServiceAreas(client).catch(() => []) : Promise.resolve([]),
     ]);
     sites = sitePage?.items ?? [];
-    customerRows = customerListPage?.items ?? [];
+    // An archived customer is listed under "בארכיון", not among those served.
+    customerRows = (customerListPage?.items ?? []).filter(
+      (customer) => showArchived || customer.status !== 'cancelled',
+    );
     nextCursor = (sitePage ?? customerListPage)?.meta.next_cursor ?? null;
     customers = customerPage?.items ?? [];
     areas = areaList;
@@ -186,6 +210,27 @@ export default async function CustomersPage({
         <StatusBadge status={customer.status} label={labelFor(STATUS_LABELS, customer.status)} />
       ),
     },
+  ];
+
+  const archivedColumns: readonly Column<CustomerSummary>[] = [
+    {
+      header: 'לקוח',
+      cell: (customer) => <RowLink href={`/customers/c/${customer.id}`} label={customer.name} />,
+    },
+    { header: 'סניפים', cell: (customer) => String(customer.site_count), numeric: true },
+    { header: 'בארכיון מאז', cell: (customer) => formatInstantDate(customer.archived_at) },
+    { header: 'סיבה', cell: (customer) => orDash(customer.archived_reason) },
+    { header: 'הועבר על ידי', cell: (customer) => orDash(customer.archived_by_name) },
+    ...(mayRestore
+      ? [
+          {
+            header: 'החזרה',
+            cell: (customer: CustomerSummary) => (
+              <RowLink href={`/customers/c/${customer.id}?restore=1`} label="החזרה מהארכיון" />
+            ),
+          },
+        ]
+      : []),
   ];
 
   const siteColumns: readonly Column<SiteSummary>[] = [
@@ -210,8 +255,9 @@ export default async function CustomersPage({
   ];
 
   const views: FilterOption[] = [
-    { href: customersHref(), label: 'לקוחות', active: !showSites },
+    { href: customersHref(), label: 'לקוחות', active: !showSites && !showArchived },
     { href: sitesHref(undefined), label: 'סניפים', active: showSites },
+    { href: archivedHref(), label: 'בארכיון', active: showArchived },
   ];
 
   const tabs: FilterOption[] = [
@@ -230,7 +276,9 @@ export default async function CustomersPage({
         description={
           showSites
             ? 'כל הסניפים בתחום האחריות, לפי שם הסניף. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
-            : 'כל הלקוחות, לפי שם. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
+            : showArchived
+              ? 'לקוחות שהועברו לארכיון: הביקורים העתידיים שלהם בוטלו, והחיובים וההיסטוריה נשמרו. ההחזרה מהארכיון נעשית בכרטיס הלקוח.'
+              : 'כל הלקוחות, לפי שם. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
         }
         {...(mayCreate && adding === null
           ? {
@@ -304,6 +352,13 @@ export default async function CustomersPage({
             empty="אין סניפים שעונים על הסינון הזה."
           />
         </>
+      ) : showArchived ? (
+        <DataTable
+          columns={archivedColumns}
+          rows={customerRows}
+          rowKey={(customer) => customer.id}
+          empty="אין לקוחות בארכיון."
+        />
       ) : (
         <DataTable
           columns={customerColumns}
@@ -319,7 +374,11 @@ export default async function CustomersPage({
             ...(params.cursor !== undefined
               ? [
                   {
-                    href: showSites ? sitesHref(status) : customersHref(),
+                    href: showSites
+                      ? sitesHref(status)
+                      : showArchived
+                        ? archivedHref()
+                        : customersHref(),
                     label: 'חזרה לתחילת הרשימה',
                     active: false,
                   },
@@ -328,7 +387,11 @@ export default async function CustomersPage({
             ...(nextCursor !== null
               ? [
                   {
-                    href: showSites ? sitesHref(status, nextCursor) : customersHref(nextCursor),
+                    href: showSites
+                      ? sitesHref(status, nextCursor)
+                      : showArchived
+                        ? archivedHref(nextCursor)
+                        : customersHref(nextCursor),
                     label: showSites ? 'לסניפים הבאים' : 'ללקוחות הבאים',
                     active: false,
                   },
