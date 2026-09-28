@@ -17,7 +17,14 @@ import type {
   SiteSummary,
 } from '@argaman/api-client';
 import { isValidIsoDate } from '@argaman/business-rules';
-import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
+import {
+  DEFAULT_VISIT_START,
+  VISIT_DAYS,
+  upcomingVersionLine,
+  versionEndLabel,
+  versionStatusLabel,
+  visitPatternFor,
+} from '@argaman/client-core';
 import {
   Button,
   Card,
@@ -25,8 +32,10 @@ import {
   DateField,
   Empty,
   Field,
+  Note,
   NumberField,
   Row,
+  TimeField,
   formatAmount,
   formatIsoDate,
   formatMoney,
@@ -205,6 +214,7 @@ function PlanBody({
         siteId={site.id}
         current={latest}
         templates={page.templates}
+        needsPattern={plan.patterns.length === 0}
         action={change}
         onDone={reload}
       />
@@ -256,12 +266,19 @@ function ChangeForm({
   siteId,
   current,
   templates,
+  needsPattern,
   action,
   onDone,
 }: {
   siteId: string;
   current: SitePlan | null;
   templates: readonly PlanTemplate[];
+  /**
+   * The site has no weekly pattern yet, so the form asks for the visit day
+   * and hour (round 2a, 2026-09-29): a plan without one rolls forward no
+   * visits at all, which is what a first plan set here used to do.
+   */
+  needsPattern: boolean;
   action: ActionState;
   onDone: () => void;
 }) {
@@ -280,6 +297,8 @@ function ChangeForm({
   const [validFrom, setValidFrom] = useState('');
   const [discountNotes, setDiscountNotes] = useState('');
   const [changeReason, setChangeReason] = useState('');
+  const [visitDay, setVisitDay] = useState(0);
+  const [visitTime, setVisitTime] = useState(DEFAULT_VISIT_START);
 
   const visitsCount = wholeNumber(visits);
   const minVisitsCount = wholeNumber(minVisits);
@@ -304,6 +323,17 @@ function ChangeForm({
         discount_notes: optional(discountNotes),
         valid_from: validFrom.trim(),
         change_reason: optional(changeReason),
+        ...(needsPattern
+          ? {
+              pattern: visitPatternFor({
+                visitsPerMonth: visitsCount,
+                hoursPerVisit: hours.trim(),
+                validFrom: validFrom.trim(),
+                dayOfWeek: visitDay,
+                startTime: visitTime,
+              }),
+            }
+          : {}),
       });
       onDone();
       return outcomeLine(result);
@@ -398,6 +428,32 @@ function ChangeForm({
         onChange={setValidFrom}
         editable={!action.busy}
       />
+      {needsPattern ? (
+        <>
+          <Note>
+            לסניף עוד אין יום ושעה קבועים לביקורים. בלעדיהם לא נוצרים ביקורים מתגלגלים — בחרו אותם
+            כאן.
+          </Note>
+          <Text style={styles.fieldLabel}>יום הביקור הקבוע</Text>
+          <FilterRow>
+            {VISIT_DAYS.map((day) => (
+              <Chip
+                key={day.value}
+                label={day.label}
+                active={visitDay === day.value}
+                disabled={action.busy}
+                onPress={() => setVisitDay(day.value)}
+              />
+            ))}
+          </FilterRow>
+          <TimeField
+            label="שעת הביקור"
+            value={visitTime}
+            onChange={setVisitTime}
+            editable={!action.busy}
+          />
+        </>
+      ) : null}
       <Field
         label="הערות הנחה"
         value={discountNotes}

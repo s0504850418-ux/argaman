@@ -63,13 +63,34 @@ export function initialPlanFromTemplate(
     sos_hourly_rate: template.sos_hourly_rate,
     valid_from: choice.validFrom,
     change_reason: 'הקמת לקוח',
-    pattern: {
-      frequency: template.visits_per_month >= 4 ? 'weekly' : 'biweekly',
-      day_of_week: choice.dayOfWeek,
-      start_time_local: choice.startTime,
-      duration_minutes: Math.round(Number(template.hours_per_visit) * 60),
-      anchor_date: choice.validFrom,
-    },
+    pattern: visitPatternFor({
+      visitsPerMonth: template.visits_per_month,
+      hoursPerVisit: template.hours_per_visit,
+      ...choice,
+    }),
+  };
+}
+
+/**
+ * The weekly pattern a plan's visits are generated from: the chosen weekday
+ * and hour, lasting the plan's hours, counted from the plan's first day. Also
+ * what the plan screen sends for a site that has no pattern yet — a site whose
+ * first plan was set there, or a converted lead's — since a plan without one
+ * rolls forward no visits at all.
+ */
+export function visitPatternFor(input: {
+  visitsPerMonth: number;
+  hoursPerVisit: string;
+  validFrom: string;
+  dayOfWeek: number;
+  startTime: string;
+}): InitialPlanBody['pattern'] {
+  return {
+    frequency: input.visitsPerMonth >= 4 ? 'weekly' : 'biweekly',
+    day_of_week: input.dayOfWeek,
+    start_time_local: input.startTime,
+    duration_minutes: Math.round(Number(input.hoursPerVisit) * 60),
+    anchor_date: input.validFrom,
   };
 }
 

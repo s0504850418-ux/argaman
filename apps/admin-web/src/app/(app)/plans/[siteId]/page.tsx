@@ -9,7 +9,14 @@ import {
   listPlanTemplates,
 } from '@argaman/api-client';
 import type { PlanTemplate, SitePlan } from '@argaman/api-client';
-import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
+import {
+  DEFAULT_VISIT_START,
+  VISIT_DAYS,
+  upcomingVersionLine,
+  versionEndLabel,
+  versionStatusLabel,
+  visitPatternFor,
+} from '@argaman/client-core';
 import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
 import {
@@ -29,6 +36,7 @@ import {
   RowLink,
   Section,
   SelectField,
+  TimeField,
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
@@ -68,6 +76,26 @@ function planHref(siteId: string): string {
   return `/plans/${siteId}`;
 }
 
+/**
+ * The weekly pattern, when the form asked for one: only for a site that has
+ * none yet (round 2a, 2026-09-29). Without a pattern a plan rolls forward no
+ * visits at all, which is what a first plan set here used to do.
+ */
+function patternFrom(
+  formData: FormData,
+  terms: { visitsPerMonth: number; hoursPerVisit: string; validFrom: string },
+): { pattern: ReturnType<typeof visitPatternFor> } | Record<string, never> {
+  const day = textField(formData, 'visit_day');
+  if (day === '') return {};
+  return {
+    pattern: visitPatternFor({
+      ...terms,
+      dayOfWeek: Number(day),
+      startTime: textField(formData, 'visit_time') || DEFAULT_VISIT_START,
+    }),
+  };
+}
+
 async function change(formData: FormData) {
   'use server';
 
@@ -89,6 +117,11 @@ async function change(formData: FormData) {
       discount_notes: optionalTextField(formData, 'discount_notes'),
       valid_from: textField(formData, 'valid_from'),
       change_reason: optionalTextField(formData, 'change_reason'),
+      ...patternFrom(formData, {
+        visitsPerMonth: Number(textField(formData, 'visits_per_month')),
+        hoursPerVisit: textField(formData, 'hours_per_visit'),
+        validFrom: textField(formData, 'valid_from'),
+      }),
     });
     withdrawn = result.visits_withdrawn;
     created = result.visits_created;
@@ -140,6 +173,11 @@ async function fromTemplate(formData: FormData) {
       discount_notes: optionalTextField(formData, 'discount_notes'),
       valid_from: textField(formData, 'valid_from'),
       change_reason: optionalTextField(formData, 'change_reason') ?? `מסלול ${template.name}`,
+      ...patternFrom(formData, {
+        visitsPerMonth: template.visits_per_month,
+        hoursPerVisit: template.hours_per_visit,
+        validFrom: textField(formData, 'valid_from'),
+      }),
     });
     withdrawn = result.visits_withdrawn;
     created = result.visits_created;
@@ -245,6 +283,29 @@ export default async function PlanPage({
      * History is newest first.
      */
     const latest = plan.history[0] ?? null;
+    // No weekly pattern yet: the change forms ask for the visit day and hour.
+    const needsPattern = plan.patterns.length === 0;
+    const patternFields = needsPattern ? (
+      <>
+        <Note>
+          לסניף עוד אין יום ושעה קבועים לביקורים. בלעדיהם לא נוצרים ביקורים מתגלגלים — בחרו אותם
+          כאן.
+        </Note>
+        <SelectField
+          name="visit_day"
+          label="יום הביקור הקבוע"
+          required
+          defaultValue="0"
+          options={VISIT_DAYS.map((day) => ({ value: String(day.value), label: day.label }))}
+        />
+        <TimeField
+          name="visit_time"
+          label="שעת הביקור"
+          required
+          defaultValue={DEFAULT_VISIT_START}
+        />
+      </>
+    ) : null;
 
     return (
       <>
@@ -327,6 +388,7 @@ export default async function PlanPage({
                     }))}
                   />
                   <DateField name="valid_from" label="בתוקף מתאריך" required />
+                  {patternFields}
                   <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
                   <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
                   <SubmitButton label="החלת המסלול" />
@@ -388,6 +450,7 @@ export default async function PlanPage({
                   }
                 />
                 <DateField name="valid_from" label="בתוקף מתאריך" required />
+                {patternFields}
                 <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
                 <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
                 <SubmitButton label="החלת המסלול" />
