@@ -68,7 +68,7 @@ General conventions:
 - `visits_per_month`
 - `hours_per_visit`
 - `monthly_price` NUMERIC
-- `sos_hourly_rate` NUMERIC NULL — **added after the freeze.** The emergency hourly rate this package charges. Three are in use: 400, 300 and 200 ILS. Copied into a `site_plans` row as a snapshot, so a template edit never rewrites what a site agreed to.
+- `sos_hourly_rate` NUMERIC NULL — **added after the freeze.** The emergency hourly rate this package charges. Four are in use: 400, 300, 250 and 200 ILS (250 added 2026-09-24 with the owner's price list, `DECISIONS.md` §1/§29 — it is שירות שבועי's rate). Copied into a `site_plans` row as a snapshot, so a template edit never rewrites what a site agreed to.
 - `is_active` BOOLEAN
 
 ### `site_plans` (the actual plan instance applied to a site — fully versioned)

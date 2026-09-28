@@ -16,9 +16,9 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 |---|---|---|---|---|
 | `sites` (R) | ✔ | ✔ | ✔ | ✔* (sites with a visit assigned to them) |
 | `sites` (C/U) | ✔ | ✘ | ✔ (C only; U limited to non-financial fields) | ✘ |
-| `sites` (D / cancel) | ✔ | ✘ | ✘ | ✘ |
 | `site_plans` (R) | ✔ | ✘ | ✔ | ✘ |
 | `site_plans` (C — change/freeze) | ✔ | ✘ | ✔ | ✘ |
+| `plan_templates` (C/U — edit the reusable template price list; narrowed to `owner_admin`, distinct from the `site_plans` row above) | ✔ | ✘ | ✘ | ✘ |
 | `visits` (R) | ✔ | ✔ | ✔ | ✔* |
 | `visits` (As — assign technician) | ✔ | ✔ | ✔ | ✘ |
 | `visits` (cancel) | ✔ | ✘ | ✔ | ✘ |
@@ -30,6 +30,8 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `sos_requests` (claim/escalate) | ✘ (views only) | ✔ (claim) | ✘ | ✔* (claim own; escalate own only) |
 | `sos_requests` (As — manual assignment) | ✔ | ✔ | ✔ | ✘ |
 | `sos_requests` (close, with a reason — added 2026-09-24) | ✔ (any call not yet closed) | ✔* (the call they are working) | ✘ | ✔* (the call they are working) |
+| `sos_requests` (record technician departure — added 2026-09-27, `DECISIONS.md` §39) | ✔ (any open call) | ✔* (the call they are working) | ✘ | ✔* (the call they are working) |
+| `sos_requests` (billing decision — bill or waive a resolved, departed call with no charge yet; added 2026-09-27, `DECISIONS.md` §39) | ✔ | ✘ | ✘ | ✘ |
 | `time_overages` (R) | ✔ | ✘ | ✔ | ✔* (create + view own) |
 | `time_overages` (C) | ✔ | ✘ | ✔ | ✔ (create from own ticket/visit) |
 | `time_overages` (Ap — manual approval) | ✔ | ✘ | ✔ | ✘ |
@@ -43,6 +45,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `leads` (As — assign owner) | ✔ | ✘ | ✔ | ✘ |
 | `leads` (D — soft-delete) | ✔ | ✘ | ✘ | ✘ |
 | `leads` (Convert to customer) | ✔ | ✘ | ✔ | ✘ |
+| `leads` (bulk CSV import from the temporary CRM; narrowed to `owner_admin`, distinct from the `leads` (C/U) row above) | ✔ | ✘ | ✘ | ✘ |
 | `lead_activities` (R, C) | ✔ | ✘ | ✔ | ✘ |
 | `device_tokens` (manage — register/revoke) | ✔* | ✔* | ✔* | ✔* |
 | `charges` / `payments` (R, VF) | ✔ | ✘ | ✘ | ✘ |
@@ -63,7 +66,6 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `maintenance_checklist_templates` (C/U) | ✔ | ✘ | ✔ | ✘ |
 | `maintenance_catalog` (R — tiers A/B/C, their items, surcharges, SOS reasons; added 2026-09-24) | ✔ | ✔ | ✔ | ✔ |
 | `maintenance_catalog` (C/U — added 2026-09-24) | ✔ | ✘ | ✘ | ✘ |
-| Super-admin tenant-boundary override | ✔ (only if explicitly enabled per Doc 2 §19.18 — off by default, requires separate hardened flag, always logged to `audit_log`) | ✘ | ✘ | ✘ |
 
 ## Customer-side resources (scoped to the customer_user's own `site_id` access list — enforced via `customer_user_site_access`)
 
@@ -72,7 +74,6 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `visits` (R, own site) | ✔ | ✔ |
 | `tickets` (R, C, own site) | ✔ | ✔ |
 | `tickets` (cancel, within window) | ✔ | ✔ |
-| `tickets` (VF — cost implications shown) | ✔ | ✘ |
 | `charges` / `payments` (R, VF) | ✔ | ✘ |
 | `site_plans` (R — read own current + summary) | ✔ | ✘ |
 | `time_overages` (Ap — customer digital approval) | ✔ | ✘ (site_employee cannot approve spend) |
@@ -99,7 +100,7 @@ so the reasoning can be checked rather than trusted:
 | Added row | Mirrors | Why that one |
 |---|---|---|
 | `leads` (R, C/U, As) | `quotes` (R, C) | Both are commercial pre-work owned by management and the office. No technician role holds any commercial row anywhere in this matrix, and CRM does not become the first. |
-| `leads` (D) | `sites` (D / cancel) | Destroying a record of a business relationship is management's alone, as it already is for a site. |
+| `leads` (D) | `sites` (D / cancel) *(that row was later removed as dead code, 2026-09-27 — see Enforcement notes; the reasoning here does not depend on it having a route)* | Destroying a record of a business relationship is management's alone. |
 | `leads` (Convert to customer) | `sites` (C) | Conversion literally performs `sites` (C) plus `customers` (C). It can hold no wider authority than the thing it does. |
 | `lead_activities` (R, C) | `leads` (R, C/U) | The timeline is the lead; splitting their audiences would let somebody act on a lead whose history they cannot read. |
 | `sos_requests` (As) | `visits` (As — assign technician) | Attaching a technician to work is one authority, whether the work is a scheduled visit or an emergency. Needed because an SOS at a site with no visit history now arrives unassigned instead of being refused. |
@@ -134,6 +135,30 @@ whose recorder is not `owner_admin` on every connection, the server's
 privileged one included. The expense-category list stays owner-managed
 (`DECISIONS.md` §16): its writes are authorized under `expenses` (VF).
 
+### Rows added 2026-09-27, found by the frozen-docs audit and confirmed by the owner
+
+Two rows narrow a general row above to `owner_admin` alone in the code, but
+had no row of their own naming that narrowing — a reader of only this
+document would wrongly conclude `office_staff` can exercise them, since the
+general row grants it:
+
+| New row | General row it narrows | Why the code is stricter |
+|---|---|---|
+| `leads` (bulk CSV import from the temporary CRM) | `leads` (C/U) | A bulk import can create or silently overwrite many records at once from an external file; the owner confined it to `owner_admin` (`lead-imports.ts`, citing `IMPLEMENTATION_PLAN.md` interpretation 16) rather than extend the office's ordinary create/update authority to it. |
+| `plan_templates` (C/U — the reusable template price list) | `site_plans` (C — change/freeze) | Editing the *template* changes what every future plan is priced from; changing one *site's* plan (the general row) does not. `plan-templates.ts` narrows editing the shared catalog to `owner_admin`. |
+
+Two more rows exist in code (2026-09-27, `DECISIONS.md` §39 — the SOS
+arrival-to-departure billing mechanism) with no row naming them at all:
+
+| New row | Mirrors | Why that one |
+|---|---|---|
+| `sos_requests` (record technician departure) | `sos_requests` (close, with a reason) | Recording that the handling technician left is part of working the same call, by the same person, the same way closing it is — not a separate authority. |
+| `sos_requests` (billing decision) | `charges` / `payments` (R, VF) | Deciding whether an unbillable-so-far call becomes a charge or a waiver is a financial decision on the call, not an operational one — the same authority that already gates seeing and issuing charges generally. |
+
 ### Enforcement notes (continued)
 
 - `office_staff` "✔ (U limited to non-financial fields)" on `sites` needs a concrete column-level allow-list defined at implementation time (e.g. contact info, address — not billing fields) — flagged here as a detail to finalize during Step 0, not a blocker to freezing this matrix's shape.
+- **Two rows removed, found by the 2026-09-27 frozen-docs audit and confirmed by the owner as dead, not aspirational:**
+  - `sites` (D / cancel) — no route anywhere in the API, and cancellation is a status change on `sites.status` (the enum already has `cancelled`), not a delete; no code path sets it either. Nobody, including `owner_admin`, could exercise this row. If a cancel action is ever built, it earns its row back then, against the code that actually implements it.
+  - `tickets` (VF — cost implications shown, customer side) — was defined in `permissions.ts` but no route ever called it. The one financially-adjacent field a ticket exposes today, its quota/remaining-hours, is gated through `site_plans` (R) instead, which happens to carry the same `primary_account_owner`/`site_employee` split — correct by coincidence, not because this row was wired up.
+- **Super-admin tenant-boundary override — removed, not just disabled.** The row that used to describe it (an owner_admin-only flag, off by default) is gone from this document: the capability was permanently retired by the owner's decision on 2026-09-24 (`DECISIONS.md` §35), and no code path can turn it back on (`packages/server-core/src/routes/employees.ts` refuses any request to enable it). There is nothing left to grant, so there is no row.
