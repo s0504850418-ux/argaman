@@ -14,6 +14,8 @@ import { Heebo_500Medium, Heebo_700Bold, Heebo_800ExtraBold } from '@expo-google
 
 import type { ApiClient } from '@argaman/api-client';
 import {
+  ConfirmDialog,
+  PUSH_PERMISSION_EXPLANATION,
   SessionProvider,
   UiProfileProvider,
   createChunkedStore,
@@ -125,8 +127,10 @@ function AuthenticatedNavigator() {
   const router = useRouter();
 
   // Registers the phone for push once the server has said who this is;
-  // non-fatal, and it never delays the navigator.
-  usePushRegistration();
+  // non-fatal, and it never delays the navigator. A phone never asked about
+  // notifications is told why first, in the app's own window (owner
+  // instruction, round 2a item 1, 2026-09-29).
+  const pushExplanation = usePushRegistration();
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -146,14 +150,25 @@ function AuthenticatedNavigator() {
   if (status === 'loading') return <BrandedLoading label="טוען את היום שלך…" />;
 
   return (
-    <Stack screenOptions={{ headerTitleAlign: 'center' }}>
-      <Stack.Screen name="index" options={{ headerShown: false }} />
-      <Stack.Screen name="sign-in" options={{ title: 'כניסה', headerShown: false }} />
-      <Stack.Screen name="mfa" options={{ title: 'אימות דו-שלבי', headerShown: false }} />
-      {/* Each surface is its own navigator with its own headers. */}
-      <Stack.Screen name="field" options={{ headerShown: false }} />
-      <Stack.Screen name="portal" options={{ headerShown: false }} />
-      <Stack.Screen name="staff" options={{ headerShown: false }} />
-    </Stack>
+    <>
+      <Stack screenOptions={{ headerTitleAlign: 'center' }}>
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="sign-in" options={{ title: 'כניסה', headerShown: false }} />
+        <Stack.Screen name="mfa" options={{ title: 'אימות דו-שלבי', headerShown: false }} />
+        {/* Each surface is its own navigator with its own headers. */}
+        <Stack.Screen name="field" options={{ headerShown: false }} />
+        <Stack.Screen name="portal" options={{ headerShown: false }} />
+        <Stack.Screen name="staff" options={{ headerShown: false }} />
+      </Stack>
+      <ConfirmDialog
+        visible={pushExplanation.visible}
+        title={PUSH_PERMISSION_EXPLANATION.title}
+        message={PUSH_PERMISSION_EXPLANATION.message}
+        confirmLabel={PUSH_PERMISSION_EXPLANATION.confirmLabel}
+        cancelLabel={PUSH_PERMISSION_EXPLANATION.cancelLabel}
+        onConfirm={pushExplanation.allow}
+        onCancel={pushExplanation.notNow}
+      />
+    </>
   );
 }
