@@ -12,6 +12,7 @@ import { asBranded } from '@argaman/shared-types';
 
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
 import type { Database, SqlExecutor } from './database.ts';
+import { recordBusinessEvent } from './events.ts';
 import { inEffectDuringSql } from './versions-sql.ts';
 
 /**
@@ -557,4 +558,134 @@ export async function replaceRegularTechnician(
     fromDate: input.fromDate,
   });
   return { withdrawn, assigned };
+}
+
+// ---------------------------------------------------------------------------
+// An employee disabled, a customer archived and restored (owner instruction,
+// round 2a item 4, 2026-09-29). Each changes whose visits these are, so the
+// writes live here, beside the generator and the regular technician.
+// ---------------------------------------------------------------------------
+
+/**
+ * A disabled employee's future work goes back to "ממתין לשיבוץ".
+ *
+ * Every live assignment of theirs on a scheduled visit from `fromDate` on is
+ * withdrawn — soft-deleted, as `POST /visits/:id/assign` withdraws one — and
+ * each withdrawal is audited as `visit.unassigned` with the reason. The visit
+ * itself is not cancelled: the customer is still owed it, and the office
+ * gives it to somebody else. A visit in progress or completed, and anything
+ * before `fromDate`, is history and is not touched.
+ */
+export async function withdrawEmployeeFromFutureVisits(
+  sql: SqlExecutor,
+  context: RequestContext,
+  input: { employeeId: string; fromDate: IsoDate; reason: string },
+): Promise<number> {
+  const rows = await sql.query<{ visit_id: string; site_id: string }>(
+    `update public.visit_assignments va
+        set deleted_at = now()
+       from public.visits v
+      where va.visit_id = v.id
+        and va.employee_id = $1
+        and va.deleted_at is null
+        and v.deleted_at is null
+        and v.status = 'scheduled'
+        and v.scheduled_date >= $2::date
+      returning va.visit_id, v.site_id`,
+    [input.employeeId, input.fromDate],
+  );
+  for (const row of rows) {
+    await writeAuditEntry(sql, context, {
+      action: AUDIT_ACTIONS.VISIT_UNASSIGNED,
+      entityType: 'visits',
+      entityId: row.visit_id,
+      siteId: asBranded<SiteId>(row.site_id),
+      previousValue: { employee_id: input.employeeId },
+      newValue: { reason: input.reason },
+    });
+  }
+  return rows.length;
+}
+
+/**
+ * An archived customer's site: its scheduled visits from `fromDate` on are
+ * cancelled with the reason.
+ *
+ * The same act as the office's "ביטול הביקור" (`PATCH /visits/:id/status`),
+ * repeated for each visit: status, time and reason on the visit, a
+ * `visit.cancelled` audit entry and a `visit_cancelled` business event each.
+ * Like that act it leaves the tickets on the visit as they are. A visit in
+ * progress or completed, and everything before `fromDate`, is history.
+ */
+export async function cancelFutureSiteVisits(
+  sql: SqlExecutor,
+  context: RequestContext,
+  input: { siteId: string; fromDate: IsoDate; reason: string },
+): Promise<number> {
+  // The same lock the generator takes, so a roll running for this site
+  // cannot fill a date between this read and the cancellation.
+  await lockSiteSchedule(sql, input.siteId);
+  const cancelled = await sql.query<{ id: string }>(
+    `update public.visits
+        set status = 'cancelled', cancelled_at = now(), cancelled_reason = $3
+      where site_id = $1
+        and deleted_at is null
+        and status = 'scheduled'
+        and scheduled_date >= $2::date
+      returning id`,
+    [input.siteId, input.fromDate, input.reason],
+  );
+  for (const visit of cancelled) {
+    await writeAuditEntry(sql, context, {
+      action: AUDIT_ACTIONS.VISIT_CANCELLED,
+      entityType: 'visits',
+      entityId: visit.id,
+      siteId: asBranded<SiteId>(input.siteId),
+      previousValue: { status: 'scheduled' },
+      newValue: { status: 'cancelled', reason: input.reason },
+    });
+    await recordBusinessEvent(sql, {
+      type: 'visit_cancelled',
+      relatedEntityType: 'visits',
+      relatedEntityId: visit.id,
+      siteId: asBranded<SiteId>(input.siteId),
+      payload: { from: 'scheduled', to: 'cancelled' },
+    });
+  }
+  return cancelled.length;
+}
+
+/**
+ * A restored site's rolling window, filled again inside the caller's
+ * transaction — the plan versions `rollVisitWindow` would pick, generated
+ * the way it generates them, so a restore and its visits commit together.
+ * The site must already be `active` in this transaction; the regular
+ * technician takes the new visits (`generateVisitsForPlan`).
+ */
+export async function regenerateSiteWindow(
+  sql: SqlExecutor,
+  input: { siteId: string; now: Date },
+): Promise<number> {
+  const window = generationWindow(input.now);
+  const plans = await sql.query<{ id: string }>(
+    `select p.id
+       from public.site_plans p
+       join public.sites s on s.id = p.site_id
+      where s.deleted_at is null
+        and s.status = 'active'
+        and ${inEffectDuringSql('p', '$1::date', '$3::date')}
+        and p.site_id = $2::uuid
+      order by p.valid_from`,
+    [window.from, input.siteId, window.to],
+  );
+  let created = 0;
+  for (const plan of plans) {
+    const outcome = await generateVisitsForPlan(sql, {
+      sitePlanId: plan.id,
+      siteId: input.siteId,
+      now: input.now,
+    });
+    created += outcome.created;
+  }
+  return created;
 }

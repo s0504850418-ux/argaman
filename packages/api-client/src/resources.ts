@@ -83,6 +83,8 @@ export interface EmployeeSummary {
   id: string;
   full_name: string;
   role: string;
+  /** `active` or `disabled` — which list the row came from (added 2026-09-29). */
+  status?: string;
   phone: string | null;
   territory: string | null;
 }
@@ -296,7 +298,8 @@ export async function listVisits(
 
 export async function listEmployees(
   client: ApiClient,
-  params: { role?: string | undefined } = {},
+  /** `status: 'disabled'` reads the "מושבתים" list; active staff otherwise. */
+  params: { role?: string | undefined; status?: 'active' | 'disabled' | undefined } = {},
   options: RequestOptions = {},
 ): Promise<EmployeeSummary[]> {
   const response = await client.get<{ items: EmployeeSummary[] }>('/employees', {
@@ -387,6 +390,15 @@ export async function getCustomer(
   return response.data;
 }
 
+export interface UpdateCustomerResult extends CustomerSummary {
+  /** What an archive did (added 2026-09-29). */
+  sites_cancelled?: number;
+  visits_cancelled?: number;
+  /** What a restore did. */
+  sites_restored?: number;
+  visits_created?: number;
+}
+
 export interface UpdateCustomerBody {
   name?: string | null;
   legal_name?: string | null;
@@ -404,8 +416,12 @@ export async function updateCustomer(
   customerId: string,
   body: UpdateCustomerBody,
   options: RequestOptions = {},
-): Promise<CustomerSummary> {
-  const response = await client.patch<CustomerSummary>(`/customers/${customerId}`, body, options);
+): Promise<UpdateCustomerResult> {
+  const response = await client.patch<UpdateCustomerResult>(
+    `/customers/${customerId}`,
+    body,
+    options,
+  );
   return response.data;
 }
 

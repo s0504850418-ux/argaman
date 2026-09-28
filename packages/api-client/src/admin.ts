@@ -300,6 +300,13 @@ export interface EmployeeRecord {
   phone: string | null;
   territory: string | null;
   tenant_boundary_override_enabled: boolean;
+  /**
+   * Present when the status changed (added 2026-09-29): the future visits a
+   * disablement returned to "ממתין לשיבוץ", and those a re-enable gave back
+   * at the sites where the employee is the regular technician.
+   */
+  visits_unassigned?: number;
+  visits_assigned?: number;
 }
 
 export interface UpdateEmployeeBody {
@@ -307,6 +314,17 @@ export interface UpdateEmployeeBody {
   status?: 'active' | 'disabled' | null;
   /** Doc 2 §19.18: off by default, management only, every change logged. */
   tenant_boundary_override_enabled?: boolean | null;
+  /**
+   * The employee card's "עריכה" (added 2026-09-29): absent leaves a field as
+   * it is; null clears the telephone or the service area. These three may be
+   * corrected on one's own record; role and status may not.
+   */
+  full_name?: string | null;
+  phone?: string | null;
+  /** The service area ("אזור שירות"). */
+  territory?: string | null;
+  /** Why the status changed — both screens require it for a disablement. */
+  status_reason?: string | null;
 }
 
 export async function updateEmployee(
