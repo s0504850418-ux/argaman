@@ -4,11 +4,13 @@ import { upcomingVersionLine, versionPeriodLabel, versionStatusLabel } from '@ar
 
 import {
   DataTable,
+  DateField,
   Field,
   FieldGrid,
   FormCard,
   HiddenField,
   Note,
+  NumberField,
   Section,
   SelectField,
   SubmitButton,
@@ -141,41 +143,43 @@ export async function PaymentTermsSection({
             נטו. שדות של הצורה הלא-רלוונטית יש להשאיר ריקים.
           </Note>
           <div className="grid gap-2 sm:grid-cols-2">
-            <TextField
+            <NumberField
               name="invoice_day_of_month"
               label="יום חיוב בחודש (1-28)"
-              type="number"
+              kind="integer"
               defaultValue={latest?.invoice_day_of_month?.toString() ?? ''}
               hint="חודשי בלבד."
             />
-            <TextField
+            <NumberField
               name="due_day_of_month"
               label="יום תשלום בחודש שלאחר החיוב (1-28)"
-              type="number"
+              kind="integer"
               defaultValue={latest?.due_day_of_month?.toString() ?? ''}
               hint="חודשי בלבד."
             />
           </div>
-          <TextField
+          <NumberField
             name="due_days_after_charge"
             label="ימי נטו מכל חיוב"
-            type="number"
+            kind="integer"
             defaultValue={latest?.due_days_after_charge?.toString() ?? ''}
             hint="לפי קריאה בלבד."
           />
-          <TextField
+          <NumberField
             name="late_fee_percent"
             label="קנס איחור (% מהסכום שאיחר)"
+            kind="decimal"
             defaultValue={latest?.late_fee_percent ?? ''}
             hint="ריק = ללא קנס. תצוגה וחישוב בלבד — לא נוצר חיוב אוטומטי."
           />
-          <TextField
+          <NumberField
             name="credit_limit"
             label="מגבלת אשראי (₪)"
+            kind="decimal"
             defaultValue={latest?.credit_limit ?? ''}
             hint="ריק = ללא מגבלה. חריגה מסומנת אצל הבעלים בלבד — אינה חוסמת עבודה."
           />
-          <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
+          <DateField name="valid_from" label="בתוקף מתאריך" required />
           <TextField name="change_reason" label="סיבת השינוי" />
           <TextAreaField name="notes" label="הערות" rows={2} />
           <SubmitButton label="שמירת גרסה חדשה" />

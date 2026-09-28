@@ -15,6 +15,7 @@ import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 import {
   Card,
   DataTable,
+  DateField,
   ErrorPanel,
   Field,
   FieldGrid,
@@ -23,13 +24,13 @@ import {
   FormSuccess,
   HiddenField,
   Note,
+  NumberField,
   PageHeader,
   RowLink,
   Section,
   SelectField,
   SubmitButton,
   TextAreaField,
-  TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -325,7 +326,7 @@ export default async function PlanPage({
                       label: `${template.name} · ${String(template.visits_per_month)} ביקורים · ${template.hours_per_visit} שעות · ${formatMoney(template.monthly_price)}`,
                     }))}
                   />
-                  <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
+                  <DateField name="valid_from" label="בתוקף מתאריך" required />
                   <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
                   <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
                   <SubmitButton label="החלת המסלול" />
@@ -346,44 +347,47 @@ export default async function PlanPage({
                     { value: 'frozen', label: 'מוקפא' },
                   ]}
                 />
-                <TextField
+                <NumberField
                   name="visits_per_month"
                   label="ביקורים בחודש"
-                  type="number"
+                  kind="integer"
                   required
                   defaultValue={latest === null ? '' : String(latest.visits_per_month)}
                 />
-                <TextField
+                <NumberField
                   name="hours_per_visit"
                   label="שעות לביקור"
+                  kind="decimal"
                   required
                   defaultValue={latest?.hours_per_visit ?? ''}
                   hint="מספר עשרוני, למשל 2.00"
                 />
-                <TextField
+                <NumberField
                   name="monthly_price"
                   label="מחיר חודשי"
+                  kind="decimal"
                   required
                   defaultValue={formatAmount(latest?.monthly_price)}
                   hint="מספר עשרוני בשקלים, למשל 2,400"
                 />
-                <TextField
+                <NumberField
                   name="sos_hourly_rate"
                   label="דמי קריאת חירום"
+                  kind="decimal"
                   defaultValue={formatAmount(latest?.sos_hourly_rate)}
                   hint={`תעריף קריאת החירום הוא גם דמי הקריאה, הכוללים את שעת העבודה הראשונה, וגם המחיר של כל שעה נוספת — לפי הזמן בפועל. התעריפים במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. תעריף מוסכם בתנאי החוזה של הסניף גובר על תעריף המסלול. אם אין תעריף לא כאן ולא בחוזה, קריאת חירום בסניף הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
                 />
-                <TextField
+                <NumberField
                   name="min_visits_guaranteed"
                   label="מינימום ביקורים מובטח"
-                  type="number"
+                  kind="integer"
                   defaultValue={
                     latest?.min_visits_guaranteed == null
                       ? ''
                       : String(latest.min_visits_guaranteed)
                   }
                 />
-                <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
+                <DateField name="valid_from" label="בתוקף מתאריך" required />
                 <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
                 <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
                 <SubmitButton label="החלת המסלול" />
@@ -395,16 +399,17 @@ export default async function PlanPage({
                 action={freeze}
               >
                 <HiddenField name="site_id" value={siteId} />
-                <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
-                <TextField
+                <DateField name="valid_from" label="בתוקף מתאריך" required />
+                <NumberField
                   name="monthly_price"
                   label="מחיר חודשי בהקפאה"
+                  kind="decimal"
                   hint="ריק = חצי ממחיר המסלול האחרון שנקבע"
                 />
-                <TextField
+                <NumberField
                   name="min_visits_guaranteed"
                   label="מינימום ביקורים בהקפאה"
-                  type="number"
+                  kind="integer"
                   hint="ריק = 2 ביקורים בחודש"
                 />
                 <TextAreaField name="change_reason" label="סיבת ההקפאה" rows={2} />

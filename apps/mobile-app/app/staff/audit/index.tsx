@@ -7,7 +7,7 @@ import { isValidIsoDate } from '@argaman/business-rules';
 import {
   Button,
   Card,
-  Field,
+  DateField,
   Note,
   Row,
   formatInstant,
@@ -130,8 +130,10 @@ function AuditLog() {
         value={actorEmployeeId}
         onChange={setActorEmployeeId}
       />
-      <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
-      <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
+      {/* Picked from the calendar, never typed (owner instruction, round 2a item 5,
+          2026-09-29); an empty date still means every date, so each can be cleared. */}
+      <DateField label="מתאריך" value={from} onChange={setFrom} placeholder="הכול" clearable />
+      <DateField label="עד תאריך" value={to} onChange={setTo} placeholder="הכול" clearable />
       <Button label="סינון" tone="secondary" onPress={apply} />
 
       <PagedList

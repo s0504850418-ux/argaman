@@ -11,6 +11,7 @@ import {
   Chip,
   Field,
   Note,
+  NumberField,
   Row,
   SectionTitle,
   formatInstant,
@@ -163,11 +164,11 @@ function QuoteBody({ quote, reload }: { quote: QuoteSummary; reload: () => void 
               onPress={() => setOutcome('declined')}
             />
           </FilterRow>
-          <Field
+          <NumberField
             label="הסכום שסוכם (ריק = הסכום שכבר רשום על ההצעה)"
+            kind="decimal"
             value={agreedPrice}
             onChangeText={setAgreedPrice}
-            keyboardType="decimal-pad"
             editable={!record.busy}
           />
           <Field

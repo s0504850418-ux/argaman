@@ -20,10 +20,13 @@ import {
   Button,
   Card,
   Chip,
+  DateField,
   ErrorPanel,
   Field,
   Note,
+  NumberField,
   Row,
+  TimeField,
   formatInstant,
   formatMoney,
   normaliseAmount,
@@ -269,7 +272,11 @@ function NextStep({
   const follow = useAction();
   const assign = useAction();
 
-  const [typedAt, setTypedAt] = useState('');
+  // The "other time" is picked, never typed (owner instruction, round 2a item 5,
+  // 2026-09-29): a day from the calendar and an hour from the clock, joined
+  // back into the `YYYY-MM-DD HH:MM` that `typedFollowUpInstant` reads.
+  const [typedDate, setTypedDate] = useState('');
+  const [typedTime, setTypedTime] = useState('');
   const [typedInvalid, setTypedInvalid] = useState(false);
   const [assignee, setAssignee] = useState<string | null>(lead.assigned_employee_id);
 
@@ -294,7 +301,7 @@ function NextStep({
   };
 
   const scheduleTyped = () => {
-    const at = typedFollowUpInstant(typedAt);
+    const at = typedFollowUpInstant(`${typedDate} ${typedTime}`);
     /*
      * An empty or half-typed box is somebody changing their mind, not a
      * completed follow-up. `at: null` is how the API is told a follow-up was
@@ -361,10 +368,16 @@ function NextStep({
             />
           )}
         </FilterRow>
-        <Field
-          label="מועד אחר (YYYY-MM-DD HH:MM, שעון ישראל)"
-          value={typedAt}
-          onChangeText={setTypedAt}
+        <DateField
+          label="מועד אחר — תאריך"
+          value={typedDate}
+          onChange={setTypedDate}
+          editable={!follow.busy}
+        />
+        <TimeField
+          label="מועד אחר — שעה (שעון ישראל)"
+          value={typedTime}
+          onChange={setTypedTime}
           editable={!follow.busy}
         />
         {typedInvalid ? <Note>אחד השדות אינו תקין.</Note> : null}
@@ -585,11 +598,11 @@ function CreateQuoteCard({ lead, reload }: { lead: LeadDetail; reload: () => voi
         multiline
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="הסכום (מספר עשרוני בשקלים, למשל 1450.00. אפשר להשאיר ריק.)"
+        kind="decimal"
         value={agreedPrice}
         onChangeText={setAgreedPrice}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
       <FilterRow>

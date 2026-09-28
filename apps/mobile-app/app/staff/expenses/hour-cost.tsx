@@ -16,6 +16,7 @@ import {
   Card,
   Field,
   Note,
+  NumberField,
   Row,
   formatInstant,
   formatMoney,
@@ -186,11 +187,11 @@ function EnterFigure({
         }, 'הנתון נשמר.');
       }}
     >
-      <Field
+      <NumberField
         label="סכום לשעה (מספר עשרוני בשקלים)"
+        kind="decimal"
         value={amount}
         onChangeText={setAmount}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
       <Field

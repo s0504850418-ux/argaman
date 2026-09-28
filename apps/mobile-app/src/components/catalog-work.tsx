@@ -36,9 +36,12 @@ import {
   Badge,
   Card,
   Chip,
+  DateField,
   Field,
   Note,
+  NumberField,
   Row,
+  TimeField,
   formatInstant,
   formatIsoDate,
   formatMinutes,
@@ -284,18 +287,27 @@ function ContractTermsForm({
                 />
                 {days[day] == null ? null : (
                   <>
-                    <Field
+                    <TimeField
                       label="משעה"
                       value={days[day]?.open ?? ''}
-                      onChangeText={(open) =>
-                        setDay(day, { open, close: days[day]?.close ?? '21:00' })
-                      }
+                      onChange={(open) => setDay(day, { open, close: days[day]?.close ?? '21:00' })}
                     />
-                    <Field
-                      label="עד שעה (24:00 לסוף היום)"
+                    {/*
+                     * The hours are picked, never typed (owner instruction,
+                     * round 2a item 5, 2026-09-29). A clock picker stops at
+                     * 23:59, so the end of the day is its own choice: the chip
+                     * writes the same '24:00' the box used to take typed.
+                     */}
+                    <TimeField
+                      label="עד שעה"
                       value={days[day]?.close ?? ''}
-                      onChangeText={(close) =>
-                        setDay(day, { open: days[day]?.open ?? '07:00', close })
+                      onChange={(close) => setDay(day, { open: days[day]?.open ?? '07:00', close })}
+                    />
+                    <Chip
+                      label="עד סוף היום (24:00)"
+                      active={days[day]?.close === '24:00'}
+                      onPress={() =>
+                        setDay(day, { open: days[day]?.open ?? '07:00', close: '24:00' })
                       }
                     />
                   </>
@@ -307,13 +319,13 @@ function ContractTermsForm({
         <Chip label="בלי כיסוי לילה" active={!night} onPress={() => setNight(false)} />
         <Chip label="כיסוי לילה: כל שעות היממה" active={night} onPress={() => setNight(true)} />
       </FilterRow>
-      <Field
+      <NumberField
         label="תעריף קריאת חירום מוסכם (₪ לפני מע״מ, ריק = המסלול)"
+        kind="decimal"
         value={rate}
         onChangeText={setRate}
-        keyboardType="decimal-pad"
       />
-      <Field label="בתוקף מתאריך (YYYY-MM-DD)" value={validFrom} onChangeText={setValidFrom} />
+      <DateField label="בתוקף מתאריך" value={validFrom} onChange={setValidFrom} />
       <Field label="סיבת השינוי" value={reason} onChangeText={setReason} />
     </FormCard>
   );
@@ -426,8 +438,8 @@ export function SosBillingBlock({ call, reload }: { call: SosSummary; reload: ()
                   }, 'החיוב הופק.');
                 }}
               >
-                <Field label="תאריך היציאה (YYYY-MM-DD)" value={date} onChangeText={setDate} />
-                <Field label="שעת היציאה (HH:MM)" value={time} onChangeText={setTime} />
+                <DateField label="תאריך היציאה" value={date} onChange={setDate} />
+                <TimeField label="שעת היציאה" value={time} onChange={setTime} />
                 <Field
                   label="על מה ההחלטה מבוססת"
                   value={reason}

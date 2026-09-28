@@ -102,15 +102,16 @@ export function localInputToInstant(value: string | null): string | null {
 }
 
 /**
- * The typed "other time" box on the phone.
+ * The "other time" on the phone.
  *
- * React Native has no `datetime-local` input, so the box takes
- * `YYYY-MM-DD HH:MM` the way the visit and expense screens take a date, and
- * is read by the web's rule above once the space becomes the `T` that rule
- * expects. Null for anything else, so a half-typed value is refused rather
- * than sent — and never sent as `at: null`, which is how the API is told a
- * follow-up was completed (the web's `followUpInstantFrom` refuses for the
- * same reason).
+ * React Native has no `datetime-local` input, so the screen picks a day from
+ * the calendar and an hour from the clock (owner instruction, round 2a item
+ * 5, 2026-09-29) and joins them as `YYYY-MM-DD HH:MM`, which is read by the
+ * web's rule above once the space becomes the `T` that rule expects. Null for
+ * anything else — a day with no hour, or an hour with no day — so a
+ * half-chosen value is refused rather than sent, and never sent as
+ * `at: null`, which is how the API is told a follow-up was completed (the
+ * web's `followUpInstantFrom` refuses for the same reason).
  */
 export function typedFollowUpInstant(text: string): string | null {
   const trimmed = text.trim();

@@ -9,7 +9,7 @@ import {
   Badge,
   Button,
   Card,
-  Field,
+  DateField,
   Note,
   Row,
   SectionTitle,
@@ -94,8 +94,10 @@ function FinanceDashboard() {
         <BillingRunCard onDone={state.reload} initialSiteId={params.site_id ?? null} />
       ) : null}
 
-      <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
-      <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
+      {/* Picked from the calendar, never typed (owner instruction, round 2a item 5,
+          2026-09-29); an empty date still means every date, so each can be cleared. */}
+      <DateField label="מתאריך" value={from} onChange={setFrom} placeholder="הכול" clearable />
+      <DateField label="עד תאריך" value={to} onChange={setTo} placeholder="הכול" clearable />
       <Button label="הצגה" tone="secondary" onPress={apply} />
 
       <Loaded state={state} notFound="נתוני הכספים לא נטענו.">
@@ -306,10 +308,13 @@ function BillingRunCard({
         onSubmit={run}
         disabled={periodStart !== '' && !isValidIsoDate(periodStart)}
       >
-        <Field
-          label="חודש החיוב (כל תאריך בתוך החודש, YYYY-MM-DD; ריק = החודש הנוכחי)"
+        {/* Any day of the month picks the month; cleared, it is the current month. */}
+        <DateField
+          label="חודש החיוב (כל תאריך בתוך החודש)"
           value={periodStart}
-          onChangeText={setPeriodStart}
+          onChange={setPeriodStart}
+          placeholder="החודש הנוכחי"
+          clearable
           editable={!action.busy}
         />
         <Picker

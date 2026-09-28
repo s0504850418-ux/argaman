@@ -10,15 +10,18 @@ import {
 import {
   CheckboxField,
   DataTable,
+  DateField,
   Field,
   FieldGrid,
   FormCard,
   HiddenField,
   Note,
+  NumberField,
   Section,
   SubmitButton,
   TextAreaField,
   TextField,
+  TimeField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
@@ -125,7 +128,7 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
           <HiddenField name="back" value={back} />
           <HiddenField name="site_id" value={siteId} />
           <ContractTermsFields latest={latest} />
-          <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
+          <DateField name="valid_from" label="בתוקף מתאריך" required />
           <TextField name="change_reason" label="סיבת השינוי" />
           <TextAreaField name="notes" label="הערות" rows={2} />
           <SubmitButton label="שמירת גרסה חדשה" />
@@ -133,6 +136,11 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
       </div>
     </Section>
   );
+}
+
+/** A day open to the end of the day: the one closing hour a time box cannot show. */
+function endsAtMidnight(schedule: ContractTerms['service_schedule'], day: number): boolean {
+  return schedule?.[day]?.close === '24:00';
 }
 
 /**
@@ -167,16 +175,29 @@ export function ContractTermsFields({
                 defaultChecked={schedule === null ? day <= 4 : (schedule[day] ?? null) !== null}
                 label={name}
               />
-              <TextField
+              <TimeField
                 name={`day_${String(day)}_from`}
                 label="משעה"
                 defaultValue={schedule?.[day]?.open ?? '07:00'}
               />
-              <TextField
+              {/*
+               * The hours are picked, never typed (owner instruction, round 2a
+               * item 5, 2026-09-29). A time box stops at 23:59, so the end of
+               * the day is its own checkbox, read back as the same '24:00'
+               * the box used to take typed (`contractTermsFromForm`).
+               */}
+              <TimeField
                 name={`day_${String(day)}_to`}
                 label="עד שעה"
-                defaultValue={schedule?.[day]?.close ?? '21:00'}
-                hint="24:00 לסוף היום"
+                defaultValue={
+                  endsAtMidnight(schedule, day) ? '' : (schedule?.[day]?.close ?? '21:00')
+                }
+              />
+              <CheckboxField
+                name={`day_${String(day)}_to_end`}
+                value="1"
+                defaultChecked={endsAtMidnight(schedule, day)}
+                label="עד סוף היום (24:00)"
               />
             </div>
           ),
@@ -188,9 +209,10 @@ export function ContractTermsFields({
         defaultChecked={latest?.night_coverage === true}
         label="כיסוי לילה: ימי השירות מכוסים כל שעות היממה (קריאת לילה רגילה, התחייבות מרגע הפתיחה)"
       />
-      <TextField
+      <NumberField
         name="agreed_sos_rate"
         label="תעריף קריאת חירום מוסכם (₪ לפני מע״מ)"
+        kind="decimal"
         defaultValue={latest?.agreed_sos_rate ?? ''}
         hint="ריק = תעריף המסלול. התעריף הוא גם דמי הקריאה (כולל שעה ראשונה) וגם המחיר לכל שעה נוספת."
       />

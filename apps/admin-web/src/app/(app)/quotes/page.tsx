@@ -17,6 +17,7 @@ import {
   FormError,
   FormSuccess,
   LinkButton,
+  NumberField,
   PageHeader,
   RowLink,
   Section,
@@ -24,7 +25,6 @@ import {
   StatusBadge,
   SubmitButton,
   TextAreaField,
-  TextField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -225,9 +225,10 @@ export default async function QuotesPage({
             />
             <TextAreaField name="description" label="תיאור העבודה" required rows={3} />
             <CheckboxField name="is_standard" value="1" label="מחיר לפי מחירון" defaultChecked />
-            <TextField
+            <NumberField
               name="agreed_price"
               label="הסכום שסוכם"
+              kind="decimal"
               hint="מספר עשרוני בשקלים, למשל 1450.00. אפשר להשאיר ריק ולרשום את הסכום בעת סגירת ההצעה."
             />
             <SubmitButton label="פתיחת הצעה" />

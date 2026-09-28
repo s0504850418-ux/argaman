@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet } from 'react-native';
 
 import { createQuote } from '@argaman/api-client';
-import { Chip, Field, normaliseAmount, useSession } from '@argaman/mobile-core';
+import { Chip, Field, NumberField, normaliseAmount, useSession } from '@argaman/mobile-core';
 import { QUOTE_SOURCES } from '@argaman/shared-types';
 import type { QuoteSource } from '@argaman/shared-types';
 
@@ -105,11 +105,11 @@ function NewQuoteForm() {
             onPress={() => setIsStandard(false)}
           />
         </FilterRow>
-        <Field
+        <NumberField
           label="הסכום שסוכם (מספר עשרוני בשקלים, למשל 1450.00; אפשר להשאיר ריק)"
+          kind="decimal"
           value={agreedPrice}
           onChangeText={setAgreedPrice}
-          keyboardType="decimal-pad"
           editable={!action.busy}
         />
       </FormCard>

@@ -8,7 +8,9 @@ import {
   Badge,
   Card,
   Chip,
+  DateField,
   Field,
+  NumberField,
   Row,
   formatInstant,
   formatIsoDate,
@@ -197,13 +199,8 @@ function ExpenseBody({
                 value={categoryId}
                 onChange={setCategoryId}
               />
-              <Field label="תאריך (YYYY-MM-DD)" value={date} onChangeText={setDate} />
-              <Field
-                label="סכום"
-                value={amount}
-                onChangeText={setAmount}
-                keyboardType="decimal-pad"
-              />
+              <DateField label="תאריך" value={date} onChange={setDate} />
+              <NumberField label="סכום" kind="decimal" value={amount} onChangeText={setAmount} />
               <Field label="תיאור" value={description} onChangeText={setDescription} multiline />
               <FilterRow>
                 {Object.entries(CHOICES).map(([value, entry]) => (

@@ -11,6 +11,7 @@ import {
   Card,
   CheckboxField,
   DataTable,
+  DateField,
   ErrorPanel,
   Field,
   FieldGrid,
@@ -18,13 +19,13 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  NumberField,
   PageHeader,
   RowLink,
   Section,
   SelectField,
   SubmitButton,
   TextAreaField,
-  TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -230,8 +231,13 @@ export default async function ExpensePage({
                 defaultValue={expense.category_id}
                 options={active.map((category) => ({ value: category.id, label: category.name }))}
               />
-              <TextField name="date" label="תאריך" type="date" defaultValue={expense.date} />
-              <TextField name="amount" label="סכום" defaultValue={expense.amount} />
+              <DateField name="date" label="תאריך" defaultValue={expense.date} />
+              <NumberField
+                name="amount"
+                label="סכום"
+                kind="decimal"
+                defaultValue={expense.amount}
+              />
               <TextAreaField
                 name="description"
                 label="תיאור"

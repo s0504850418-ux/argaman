@@ -19,7 +19,13 @@ export function contractTermsFromForm(
         if (day === 5 || formData.get(`day_${String(day)}_open`) !== '1') return null;
         return {
           open: textField(formData, `day_${String(day)}_from`),
-          close: textField(formData, `day_${String(day)}_to`),
+          // "עד סוף היום" is a checkbox beside the time box, which stops at
+          // 23:59 (owner instruction, round 2a item 5, 2026-09-29); it sends
+          // the '24:00' that used to be typed, so the body is unchanged.
+          close:
+            formData.get(`day_${String(day)}_to_end`) === '1'
+              ? '24:00'
+              : textField(formData, `day_${String(day)}_to`),
         };
       });
   const rate = optionalTextField(formData, 'agreed_sos_rate');

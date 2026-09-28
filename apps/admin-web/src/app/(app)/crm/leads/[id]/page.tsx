@@ -39,6 +39,7 @@ import {
   FormError,
   FormSuccess,
   InlineForm,
+  NumberField,
   PageHeader,
   PhoneLink,
   QuickAction,
@@ -612,9 +613,10 @@ export default async function LeadPage({
             <FormCard title="פתיחת הצעת מחיר" action={openQuote}>
               <input type="hidden" name="lead_id" value={lead.id} />
               <TextAreaField name="description" label="תיאור העבודה" rows={2} required />
-              <TextField
+              <NumberField
                 name="agreed_price"
                 label="הסכום"
+                kind="decimal"
                 hint="מספר עשרוני בשקלים, למשל 1450.00. אפשר להשאיר ריק."
               />
               <label className="flex items-center gap-2 text-sm">
