@@ -220,6 +220,14 @@ export async function updateVisitStatus(
 
 /** One visit as it appears in a technician's day, with the work on it. */
 export interface DayVisit extends VisitSummary {
+  /**
+   * The site's contact person, for the day card's "התקשר" (owner instruction,
+   * round 2a item 7, 2026-09-29). Only `GET /technicians/:id/day` carries
+   * them; optional because a day cached on the phone before the field existed
+   * must still render, and null when the site has none.
+   */
+  contact_name?: string | null;
+  contact_phone?: string | null;
   tickets: {
     id: string;
     title: string;

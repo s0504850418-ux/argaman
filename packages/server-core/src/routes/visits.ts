@@ -83,6 +83,16 @@ interface VisitListRow {
   cancelled_reason?: string | null;
 }
 
+/**
+ * A visit as the technician's day reads it: the site's contact person rides
+ * along, so the day card can ring the branch on the way (owner instruction,
+ * round 2a item 7, 2026-09-29). Kept to the day read, not every visit read.
+ */
+interface DayVisitRow extends VisitListRow {
+  contact_name: string | null;
+  contact_phone: string | null;
+}
+
 interface DayTicketRow {
   id: string;
   visit_id: string;
@@ -232,10 +242,11 @@ export const technicianDayRoute: RouteDefinition<
       ownership: { isOwnRecord: isSelf },
     });
 
-    const visits = await database.query<VisitListRow>(
+    const visits = await database.query<DayVisitRow>(
       `select v.id, v.site_id, s.name as site_name, s.address as site_address,
               v.scheduled_date, v.scheduled_start_time, v.planned_duration_minutes,
-              v.status::text as status, v.version, v.actual_start_at, v.actual_end_at
+              v.status::text as status, v.version, v.actual_start_at, v.actual_end_at,
+              s.contact_name, s.contact_phone
          from public.visits v
          join public.sites s on s.id = v.site_id
          join public.visit_assignments va on va.visit_id = v.id
@@ -261,6 +272,8 @@ export const technicianDayRoute: RouteDefinition<
           date: query.date,
           visits: visits.map((visit) => ({
             ...serialiseVisit(visit),
+            contact_name: visit.contact_name,
+            contact_phone: visit.contact_phone,
             tickets: tickets
               .filter((ticket) => ticket.visit_id === visit.id)
               .map(serialiseDayTicket),
