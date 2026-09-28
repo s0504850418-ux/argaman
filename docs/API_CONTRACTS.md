@@ -169,7 +169,7 @@ Round 2a additions, 2026-09-29 (additive): `PATCH /api/v1/employees/:id` also ta
 - `GET /api/v1/notifications` (read/unread list, per recipient)
 - `POST /api/v1/notifications/:id/read`
 - `POST /api/v1/notifications/read` (added 2026-09-24: `ids` or `all_unread: true`; only the caller's own in-app deliveries; returns `{ marked }`)
-- Delivery timing (round 2a item 1, 2026-09-29; no endpoint changes): a successful state-changing request that queued deliveries has them dispatched within seconds, in the background after the answer has gone; the five-minute scheduled dispatch stays as the safety net. A push is sent on the Android channel of its event — `sos` ("קריאות חירום", high importance) for a new, escalated or reassigned SOS call and its reminders, `updates` ("עדכונים") for everything else — with FCM priority `high` on the `sos` channel and `normal` on the other.
+- Delivery timing (round 2a item 1, 2026-09-29; no endpoint changes): a request that queued deliveries has them dispatched within seconds, in the background after the answer has gone and its transaction has committed; the five-minute scheduled dispatch stays as the safety net. A push is sent on the Android channel of its event — `sos` ("קריאות חירום", high importance) for a new, escalated or reassigned SOS call, its reminders and the notice to management that the reminders stopped; `updates` ("עדכונים") for everything else — with Expo priority `high` (FCM high) on `sos` and `default` (FCM normal; APNs unchanged) on `updates`. Neither channel bypasses Do Not Disturb.
 
 ### Global Search (admin only)
 - `GET /api/v1/search?q=` — returns grouped results by entity type (customer, site, ticket, visit)
