@@ -18,6 +18,11 @@ export default tseslint.config(
       // Local agent/editor session state, including git worktrees an assistant
       // may open under it. Git-ignored already; never part of the codebase.
       '.claude/**',
+      // Root-level git worktrees (git worktree add ../.worktrees/<name> or
+      // similar) — the same local, git-ignored, not-part-of-the-codebase case
+      // as .claude/** above, just at the repo root instead of under .claude.
+      // Each worktree's own checkout lints itself when verify runs there.
+      '.worktrees/**',
       // Deno-runtime entrypoints: linted by `deno lint`, not by the Node ESLint
       // toolchain, since they use Deno globals and URL/npm: import specifiers.
       'supabase/functions/**',
