@@ -124,6 +124,11 @@ describe('every list is bounded', () => {
      *     each, for the "אזור שירות" list (owner instruction, part E). Grows
      *     with the map, not with traffic, and a list with its last area cut
      *     off would send the next person to type it again.
+     *   * `/team/directory` — the active employees' name, role and telephone
+     *     (owner instruction, 2026-09-28, item 12ב). Bounded by who is on the
+     *     payroll, read whole so the phone can cache it for offline calling,
+     *     and a directory with its last technician cut off is a colleague
+     *     nobody can ring.
      *
      * None is tenant-scoped in a way that grows with traffic, and none is
      * truncated: a cap would make the last template silently invisible, which
@@ -153,6 +158,7 @@ describe('every list is bounded', () => {
       '/maintenance-catalog',
       '/device-tokens',
       '/service-areas',
+      '/team/directory',
     ]);
 
     const unbounded = allRoutes
@@ -194,8 +200,10 @@ describe('every list is bounded', () => {
     );
 
     const ONE_PAGE_BY_DESIGN: Readonly<Record<string, string>> = {
-      'app/staff/index.tsx':
-        "the staff home: the inbox's unread count rides on a page of one notification; the owner's counts and short 'needs me now' lists come from /business-summary, each list with its full count",
+      'src/components/app-header.tsx':
+        "the header's bell: the unread count rides on a page of one notification; the inbox screen behind it pages properly",
+      'app/field/index.tsx':
+        "the day's dark crown: the emergencies this person is working, from one page of open calls — bounded by what one pair of hands can hold, and the SOS screen behind it pages properly",
       'app/portal/index.tsx':
         "the customer's home: the next visits and the newest tickets, each with a screen of its own",
       'src/lib/staff.ts':
