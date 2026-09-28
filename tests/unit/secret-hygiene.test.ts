@@ -29,6 +29,15 @@ function read(relative: string): string {
   return readFileSync(join(ROOT, relative), 'utf8');
 }
 
+/**
+ * For the two tests that read the whole tree. Their time is the disk's, not
+ * the code's: 2.4 seconds with the files cached, 34 on a cold cache — and in a
+ * full verify, after the lint, the typecheck and the database suites have
+ * pushed the tree out of memory, the default five seconds failed the scan
+ * twice in a row (round 2a, 2026-09-29) with no finding at all.
+ */
+const TREE_SCAN_TIMEOUT_MS = 120_000;
+
 const ENV_EXAMPLES = [
   '.env.example',
   'apps/admin-web/.env.example',
@@ -176,37 +185,41 @@ describe('the service role key', () => {
     }
   });
 
-  it('is read by nothing in the three application shells', () => {
-    const appSources: string[] = [];
+  it(
+    'is read by nothing in the three application shells',
+    () => {
+      const appSources: string[] = [];
 
-    const walk = (directory: string): void => {
-      for (const entry of readdirSync(join(ROOT, directory))) {
-        if (entry === 'node_modules' || entry === '.next' || entry === '.expo') continue;
-        const relative = `${directory}/${entry}`;
-        if (statSync(join(ROOT, relative)).isDirectory()) {
-          walk(relative);
-        } else if (/\.(ts|tsx)$/.test(entry)) {
-          appSources.push(relative);
+      const walk = (directory: string): void => {
+        for (const entry of readdirSync(join(ROOT, directory))) {
+          if (entry === 'node_modules' || entry === '.next' || entry === '.expo') continue;
+          const relative = `${directory}/${entry}`;
+          if (statSync(join(ROOT, relative)).isDirectory()) {
+            walk(relative);
+          } else if (/\.(ts|tsx)$/.test(entry)) {
+            appSources.push(relative);
+          }
         }
+      };
+
+      for (const app of ['apps/admin-web/src', 'apps/mobile-app']) {
+        walk(app);
       }
-    };
 
-    for (const app of ['apps/admin-web/src', 'apps/mobile-app']) {
-      walk(app);
-    }
+      const offenders = appSources.filter((path) => {
+        const contents = read(path);
+        return (
+          contents.includes('SERVICE_ROLE') &&
+          // A comment saying it must never appear here is the opposite of a
+          // problem, and both mobile apps carry one.
+          !contents.includes('never appear')
+        );
+      });
 
-    const offenders = appSources.filter((path) => {
-      const contents = read(path);
-      return (
-        contents.includes('SERVICE_ROLE') &&
-        // A comment saying it must never appear here is the opposite of a
-        // problem, and both mobile apps carry one.
-        !contents.includes('never appear')
-      );
-    });
-
-    expect(offenders).toEqual([]);
-  });
+      expect(offenders).toEqual([]);
+    },
+    TREE_SCAN_TIMEOUT_MS,
+  );
 });
 
 /**
@@ -321,19 +334,23 @@ describe('the secret scan', () => {
     expect(status).toBe(0);
   });
 
-  it('finds no secret in any tracked file', () => {
-    // The same scan CI runs, over the tree as it is now. Public keys and the
-    // reviewed allow-list entries are listed; only a secret fails it.
-    const result = spawnSync(process.execPath, [SCANNER, '--tracked'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-    });
+  it(
+    'finds no secret in any tracked file',
+    () => {
+      // The same scan CI runs, over the tree as it is now. Public keys and the
+      // reviewed allow-list entries are listed; only a secret fails it.
+      const result = spawnSync(process.execPath, [SCANNER, '--tracked'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+      });
 
-    const secrets = result.stdout.split('\n').filter((line) => line.startsWith('SECRET'));
-    expect(secrets).toEqual([]);
-    expect(result.stdout).toMatch(/findings: 0 secret/);
-    expect(result.status).toBe(0);
-  });
+      const secrets = result.stdout.split('\n').filter((line) => line.startsWith('SECRET'));
+      expect(secrets).toEqual([]);
+      expect(result.stdout).toMatch(/findings: 0 secret/);
+      expect(result.status).toBe(0);
+    },
+    TREE_SCAN_TIMEOUT_MS,
+  );
 });
 
 describe('the workflows', () => {

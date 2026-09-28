@@ -89,7 +89,8 @@ export function createOfflineHarness(
      * default), or an unsigned JWT carrying it as `sub` — the shape of a
      * phone's Supabase session, which the app's own sync client reads through
      * its token guard (`accessTokenSubject`). The router is handed the id
-     * either way.
+     * either way. Only a token the harness minted is unwrapped: a real one —
+     * a session a test revokes, say — reaches the router as it is.
      */
     token?: 'user-id' | 'jwt';
   },
@@ -140,7 +141,8 @@ export function createOfflineHarness(
     const authorization = headers.get('Authorization');
     const bearer =
       authorization?.startsWith('Bearer ') === true ? authorization.slice('Bearer '.length) : null;
-    const asUser = bearer === null ? null : (accessTokenSubject(bearer) ?? bearer);
+    const asUser =
+      bearer === null || options.token !== 'jwt' ? bearer : (accessTokenSubject(bearer) ?? bearer);
 
     const idempotencyKey = headers.get('Idempotency-Key');
 
