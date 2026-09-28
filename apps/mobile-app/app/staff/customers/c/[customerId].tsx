@@ -9,9 +9,13 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
+  ErrorPanel,
   Field,
+  Note,
   Row,
   SectionTitle,
+  formatInstant,
   formatIsoDate,
   formatMoney,
   useAsync,
@@ -29,6 +33,11 @@ const T = fieldProfile.text;
  * The customer card: one customer, every site of theirs, and the way into
  * each site's card. The plan summaries are read softly: a site with no plan
  * shows a dash rather than an error.
+ *
+ * "ארכוב לקוח" and "החזרה מהארכיון" (owner instruction, round 2a item 4,
+ * 2026-09-29) each ask first in the app's own window; archiving takes a
+ * reason there. Nothing is deleted. The screen reads again after either, so
+ * the confirmation is held above the reload.
  */
 interface CustomerPage {
   customer: CustomerDetail;
@@ -55,18 +64,61 @@ function CustomerCard() {
     return { customer, plans };
   }, [api, customerId]);
   const state = useAsync(load, [api, customerId]);
+  const [notice, setNotice] = useState<string | null>(null);
 
   return (
     <Loaded state={state} notFound="הלקוח לא נמצא.">
-      {(page) => <CustomerBody page={page} reload={state.reload} />}
+      {(page) => (
+        <CustomerBody page={page} reload={state.reload} notice={notice} onNotice={setNotice} />
+      )}
     </Loaded>
   );
 }
 
-function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void }) {
+function CustomerBody({
+  page,
+  reload,
+  notice,
+  onNotice,
+}: {
+  page: CustomerPage;
+  reload: () => void;
+  notice: string | null;
+  onNotice: (message: string | null) => void;
+}) {
   const { api } = useSession();
   const router = useRouter();
   const { customer, plans } = page;
+  const archived = customer.archived_at != null;
+
+  const archiveAction = useAction();
+  const [confirming, setConfirming] = useState<'archive' | 'restore' | null>(null);
+  const [reason, setReason] = useState('');
+
+  const confirmArchive = () => {
+    archiveAction.run(async () => {
+      const result = await updateCustomer(api, customer.id, {
+        archived: true,
+        archive_reason: reason.trim(),
+      });
+      setConfirming(null);
+      onNotice(
+        `הלקוח הועבר לארכיון. ${String(result.visits_cancelled ?? 0)} ביקורים עתידיים בוטלו.`,
+      );
+      reload();
+    });
+  };
+
+  const confirmRestore = () => {
+    archiveAction.run(async () => {
+      const result = await updateCustomer(api, customer.id, { archived: false });
+      setConfirming(null);
+      onNotice(
+        `הלקוח הוחזר מהארכיון. ${String(result.visits_created ?? 0)} ביקורים נוצרו מחדש לפי המסלול.`,
+      );
+      reload();
+    });
+  };
 
   const edit = useAction();
   const [name, setName] = useState(customer.name);
@@ -92,13 +144,40 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
           ? `${String(customer.site_count)} סניפים`
           : `${customer.legal_name} · ${String(customer.site_count)} סניפים`}
       </Text>
-      <Badge label={labelFor(SITE_STATUS_LABELS, customer.status)} />
-
-      {/* The site form opens at the top of the customers screen, with this customer chosen. */}
-      <Button
-        label="הוספת סניף"
-        onPress={() => router.push(`/staff/customers/new?existing=1&customer_id=${customer.id}`)}
+      <Badge
+        label={archived ? 'בארכיון' : labelFor(SITE_STATUS_LABELS, customer.status)}
+        {...(archived ? { tone: 'cancelled' as const } : {})}
       />
+      {notice === null ? null : <Text style={styles.done}>{notice}</Text>}
+
+      {archived ? (
+        <Card>
+          <Text style={styles.title}>הלקוח בארכיון</Text>
+          <Row label="בארכיון מאז" value={formatInstant(customer.archived_at ?? null)} />
+          <Row label="סיבה" value={orDash(customer.archived_reason)} />
+          <Row label="הועבר על ידי" value={orDash(customer.archived_by_name)} />
+          <Note>
+            הביקורים העתידיים בוטלו והסניפים אינם מחויבים בחודש חדש. החיובים, התשלומים וההיסטוריה
+            נשמרו כפי שהם.
+          </Note>
+          <Button
+            label="החזרה מהארכיון"
+            onPress={() => {
+              archiveAction.clear();
+              setConfirming('restore');
+            }}
+          />
+        </Card>
+      ) : null}
+
+      {/* The set-up wizard (round 2a item 9), with this customer chosen; an archived
+          customer takes no new branch until restored. */}
+      {customer.archived_at != null ? null : (
+        <Button
+          label="הוספת סניף"
+          onPress={() => router.push(`/staff/customers/new?existing=1&customer_id=${customer.id}`)}
+        />
+      )}
 
       <Card>
         <Row label="שם" value={customer.name} />
@@ -143,6 +222,55 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
           );
         })
       )}
+      {archived ? null : (
+        <Button
+          label="ארכוב לקוח"
+          tone="danger"
+          onPress={() => {
+            archiveAction.clear();
+            setReason('');
+            setConfirming('archive');
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        visible={confirming === 'archive'}
+        title={`העברת ${customer.name} לארכיון`}
+        message="הלקוח וכל הסניפים שלו יעברו לארכיון, והביקורים העתידיים שלהם יבוטלו עם הסיבה. דבר אינו נמחק: החיובים, התשלומים, הקריאות וההיסטוריה נשמרים, ואפשר להחזיר את הלקוח מהארכיון."
+        confirmLabel="העברה לארכיון"
+        tone="danger"
+        busy={archiveAction.busy}
+        confirmDisabled={reason.trim() === ''}
+        onConfirm={confirmArchive}
+        onCancel={() => setConfirming(null)}
+      >
+        <Field
+          label="סיבת הארכוב"
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          editable={!archiveAction.busy}
+        />
+        {archiveAction.error === null ? null : (
+          <ErrorPanel message={archiveAction.error} reference={archiveAction.reference} />
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        visible={confirming === 'restore'}
+        title={`החזרת ${customer.name} מהארכיון`}
+        message="הלקוח והסניפים שלו יחזרו לפעילות, והביקורים ייווצרו מחדש לפי המסלול מהיום והלאה. ביקורים שבוטלו בארכוב נשארים מבוטלים."
+        confirmLabel="החזרה מהארכיון"
+        busy={archiveAction.busy}
+        onConfirm={confirmRestore}
+        onCancel={() => setConfirming(null)}
+      >
+        {archiveAction.error === null ? null : (
+          <ErrorPanel message={archiveAction.error} reference={archiveAction.reference} />
+        )}
+      </ConfirmDialog>
+
       <FormCard
         title="עריכת פרטי הלקוח"
         description="שדה ריק נשאר כפי שהוא. שינוי שם אינו נוגע בסניפים, במסלולים או בחיובים."
@@ -175,4 +303,10 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

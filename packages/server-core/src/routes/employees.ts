@@ -1,14 +1,22 @@
-import { API_ERROR_CODES, EMPLOYEE_ROLES } from '@argaman/shared-types';
-import { paginationSchema } from '@argaman/shared-validation';
+import { businessDate } from '@argaman/business-rules';
+import { API_ERROR_CODES, EMPLOYEE_ROLES, EMPLOYEE_STATUSES } from '@argaman/shared-types';
+import type { IsoDate } from '@argaman/shared-types';
+import { nonEmptyText, optionalText, paginationSchema } from '@argaman/shared-validation';
 import { z } from 'zod';
 
 import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
+import type { SqlExecutor } from '../database.ts';
 import { revokeAllDeviceTokens } from '../device-tokens.ts';
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { lockIdentityBestEffort } from '../identity.ts';
 import type { RouteDefinition } from '../router.ts';
+import {
+  assignRegularTechnician,
+  withdrawEmployeeFromFutureVisits,
+} from '../scheduling-service.ts';
+import { canonicalServiceArea } from '../service-areas.ts';
 import { revokeAllSessions } from '../session.ts';
 
 /**
@@ -22,10 +30,17 @@ import { revokeAllSessions } from '../session.ts';
  * Only what a dispatcher needs is returned. The auth identity is deliberately
  * absent: nothing in the interface needs it, and a list endpoint is a poor
  * place to hand out account identifiers.
+ *
+ * Active staff by default, so nobody is offered work after losing access.
+ * `status=disabled` is the "מושבתים" list the staff screens show under it,
+ * where management re-enables somebody (owner instruction, round 2a item 4,
+ * 2026-09-29) — a disabled employee is kept, never deleted, so there is
+ * somebody to bring back. Each row says which list it came from.
  */
 
 const listEmployeesQuerySchema = paginationSchema.extend({
   role: z.enum(EMPLOYEE_ROLES).nullish(),
+  status: z.enum(EMPLOYEE_STATUSES).nullish(),
 });
 
 type ListEmployeesQuery = z.infer<typeof listEmployeesQuerySchema>;
@@ -34,6 +49,7 @@ interface EmployeeRow {
   id: string;
   full_name: string;
   role: string;
+  status: string;
   phone: string | null;
   territory: string | null;
 }
@@ -51,14 +67,14 @@ export const listEmployeesRoute: RouteDefinition<never, ListEmployeesQuery> = {
     });
 
     const rows = await database.query<EmployeeRow>(
-      `select id, full_name, role::text as role, phone, territory
+      `select id, full_name, role::text as role, status::text as status, phone, territory
          from public.employees
-        where status = 'active'
+        where status::text = $3::text
           and deleted_at is null
           and ($1::text is null or role::text = $1::text)
         order by full_name
         limit $2`,
-      [query.role ?? null, query.limit],
+      [query.role ?? null, query.limit, query.status ?? 'active'],
     );
 
     return {
@@ -90,20 +106,76 @@ export const listEmployeesRoute: RouteDefinition<never, ListEmployeesQuery> = {
  * Creating a member of staff is not here. An employee row references an auth
  * identity, and issuing one is a Supabase Auth admin operation rather than an
  * insert, so it lives behind the identity boundary in routes/identity.ts.
+ *
+ * Round 2a item 4 (owner instruction, 2026-09-29): the employee card's
+ * "עריכה" corrects the name, the telephone and the service area as well —
+ * details, not checks, so unlike the three above they may be corrected on
+ * one's own record — and "השבתת עובד" takes a reason. Disabling returns the
+ * person's future scheduled visits to "ממתין לשיבוץ" in the same
+ * transaction; re-enabling gives them back the unassigned future visits of
+ * the sites where they are the regular technician. Nothing is deleted.
  */
 const updateEmployeeSchema = z
   .object({
     role: z.enum(EMPLOYEE_ROLES).nullish(),
     status: z.enum(['active', 'disabled']).nullish(),
     tenant_boundary_override_enabled: z.boolean().nullish(),
+    /** Absent or null leaves the name as it is; a name cannot be emptied. */
+    full_name: nonEmptyText(200, 'שם מלא').nullish(),
+    /** Absent leaves it; null or empty clears it. */
+    phone: optionalText(40).optional(),
+    /** The service area ("אזור שירות"). Absent leaves it; null or empty clears it. */
+    territory: optionalText(200).optional(),
+    /**
+     * Why the status changed. Both screens require it for a disablement; the
+     * API still accepts a disablement without one, so an older client keeps
+     * working. Recorded in the status change's audit entry.
+     */
+    status_reason: optionalText(1000),
   })
   .refine(
     (value) =>
-      value.role != null || value.status != null || value.tenant_boundary_override_enabled != null,
+      value.role != null ||
+      value.status != null ||
+      value.tenant_boundary_override_enabled != null ||
+      value.full_name != null ||
+      value.phone !== undefined ||
+      value.territory !== undefined,
     { message: 'לא נשלח שינוי.' },
   );
 
 type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
+
+/** The details "עריכה" corrects, as they are written on the row. */
+type EmployeeDetails = Partial<Record<'full_name' | 'phone' | 'territory', string | null>>;
+
+const UNASSIGNED_BY_DISABLEMENT = 'העובד הושבת — הביקור חזר לממתין לשיבוץ';
+
+/**
+ * A re-enabled technician takes back the future visits nobody holds at the
+ * sites where they are the regular technician — what the daily roll would
+ * give them the next night, given now. Anything the office has meanwhile
+ * given somebody else stays with that person.
+ */
+async function reassignRegularSites(
+  sql: SqlExecutor,
+  input: { employeeId: string; fromDate: IsoDate },
+): Promise<number> {
+  const sites = await sql.query<{ id: string }>(
+    `select id from public.sites
+      where default_technician_id = $1 and deleted_at is null and status = 'active'
+      order by id`,
+    [input.employeeId],
+  );
+  let assigned = 0;
+  for (const site of sites) {
+    assigned += await assignRegularTechnician(sql, {
+      siteId: site.id,
+      fromDate: input.fromDate,
+    });
+  }
+  return assigned;
+}
 
 interface EmployeeRecord {
   id: string;
@@ -140,14 +212,19 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'העובד לא נמצא.');
     }
 
-    if (context.actor.kind === 'employee' && context.actor.employeeId === employee.id) {
+    const isSelf = context.actor.kind === 'employee' && context.actor.employeeId === employee.id;
+    const changesChecks =
+      body.role != null || body.status != null || body.tenant_boundary_override_enabled != null;
+    if (isSelf && changesChecks) {
       /*
        * Not on yourself.
        *
        * Each of these three changes is a check on the person making it, and a
        * check somebody can apply to themselves is not one. This is the
        * separation the matrix implies by giving the row to management over the
-       * staff list rather than to everybody over their own record.
+       * staff list rather than to everybody over their own record. One's own
+       * name, telephone and service area are details, not checks, and may be
+       * corrected (round 2a item 4, 2026-09-29).
        */
       throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'לא ניתן לשנות תפקיד או מצב של עצמך.');
     }
@@ -191,17 +268,60 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
       employee.tenant_boundary_override_enabled &&
       (body.tenant_boundary_override_enabled === false || role !== 'owner_admin');
 
-    const updated = await database.transaction(async (tx) => {
+    // The details that actually change. The service area is stored in the
+    // spelling already in use, as a site's is (service-areas.ts).
+    const details: EmployeeDetails = {};
+    if (body.full_name != null && body.full_name !== employee.full_name) {
+      details.full_name = body.full_name;
+    }
+    if (body.phone !== undefined && body.phone !== employee.phone) details.phone = body.phone;
+    if (body.territory !== undefined) {
+      const territory = await canonicalServiceArea(database, body.territory);
+      if (territory !== employee.territory) details.territory = territory;
+    }
+    const statusChanges = body.status != null && body.status !== employee.status;
+    const today = businessDate(context.now);
+
+    const outcome = await database.transaction(async (tx) => {
       const rows = await tx.query<EmployeeRecord>(
         `update public.employees
             set role = coalesce($2::public.employee_role, role),
                 status = coalesce($3::public.employee_status, status),
                 tenant_boundary_override_enabled =
-                  case when $4::boolean then false else tenant_boundary_override_enabled end
+                  case when $4::boolean then false else tenant_boundary_override_enabled end,
+                full_name = coalesce($5, full_name),
+                phone = case when $6::boolean then $7 else phone end,
+                territory = case when $8::boolean then $9 else territory end
           where id = $1 and deleted_at is null
           returning ${EMPLOYEE_COLUMNS}`,
-        [employee.id, body.role ?? null, body.status ?? null, overrideOff],
+        [
+          employee.id,
+          body.role ?? null,
+          body.status ?? null,
+          overrideOff,
+          details.full_name ?? null,
+          'phone' in details,
+          details.phone ?? null,
+          'territory' in details,
+          details.territory ?? null,
+        ],
       );
+
+      if (Object.keys(details).length > 0) {
+        await writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.EMPLOYEE_UPDATED,
+          entityType: 'employees',
+          entityId: employee.id,
+          siteId: null,
+          previousValue: Object.fromEntries(
+            Object.keys(details).map((key) => [key, employee[key as keyof EmployeeDetails]]),
+          ),
+          newValue: details,
+        });
+      }
+
+      let visitsUnassigned = 0;
+      let visitsAssigned = 0;
 
       if (body.role != null && body.role !== employee.role) {
         await writeAuditEntry(tx, context, {
@@ -226,14 +346,17 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
         await revokeAllSessions(tx, employee.auth_user_id);
       }
 
-      if (body.status != null && body.status !== employee.status) {
+      if (statusChanges) {
         await writeAuditEntry(tx, context, {
           action: AUDIT_ACTIONS.EMPLOYEE_STATUS_CHANGED,
           entityType: 'employees',
           entityId: employee.id,
           siteId: null,
           previousValue: { status: employee.status },
-          newValue: { status: body.status },
+          newValue:
+            body.status_reason == null
+              ? { status: body.status }
+              : { status: body.status, reason: body.status_reason },
         });
 
         /*
@@ -253,6 +376,28 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
           // revoked"). Refused already; this is what stops a later re-enable
           // bringing a lost phone's session back to life.
           await revokeAllSessions(tx, employee.auth_user_id);
+          /*
+           * And their future work (owner instruction, round 2a item 4,
+           * 2026-09-29): every scheduled visit from today on that they were
+           * sent to goes back to "ממתין לשיבוץ" for the office to give to
+           * somebody else. Nobody can do a visit whose technician cannot sign
+           * in. The visits are not cancelled; the past is not touched.
+           */
+          visitsUnassigned = await withdrawEmployeeFromFutureVisits(tx, context, {
+            employeeId: employee.id,
+            fromDate: today,
+            reason:
+              body.status_reason == null
+                ? UNASSIGNED_BY_DISABLEMENT
+                : `${UNASSIGNED_BY_DISABLEMENT}: ${body.status_reason}`,
+          });
+        } else {
+          // Back at work: their regular sites' unassigned future visits
+          // return to them at once rather than at the next nightly roll.
+          visitsAssigned = await reassignRegularSites(tx, {
+            employeeId: employee.id,
+            fromDate: today,
+          });
         }
       }
 
@@ -267,10 +412,10 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
         });
       }
 
-      return rows[0]!;
+      return { record: rows[0]!, visitsUnassigned, visitsAssigned };
     });
 
-    if (body.status != null && body.status !== employee.status) {
+    if (statusChanges) {
       /*
        * After the commit, and best-effort.
        *
@@ -290,7 +435,23 @@ export const updateEmployeeRoute: RouteDefinition<UpdateEmployeeInput, never> = 
       });
     }
 
-    return { status: 200, body: success(updated, meta) };
+    return {
+      status: 200,
+      body: success(
+        {
+          ...outcome.record,
+          // What the status change did to the schedule, for the screen's
+          // confirmation line. Present only when the status changed.
+          ...(statusChanges
+            ? {
+                visits_unassigned: outcome.visitsUnassigned,
+                visits_assigned: outcome.visitsAssigned,
+              }
+            : {}),
+        },
+        meta,
+      ),
+    };
   },
 };
 

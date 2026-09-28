@@ -7,7 +7,6 @@ import {
   assignLead,
   changeLeadStage,
   createQuote,
-  deleteLead,
   getLead,
   listEmployees,
   logLeadCall,
@@ -176,7 +175,12 @@ function LeadBody({ page, reload }: { page: LeadPage; reload: () => void }) {
       <Heading title="היסטוריה" />
       <History activities={lead.activities} />
 
-      {lead.converted_at === null ? <DeleteSection lead={lead} /> : null}
+      {/*
+       * No "מחיקה" here any more (owner instruction, round 2a item 4,
+       * 2026-09-29: "no deletion anywhere"). A lead that goes nowhere is
+       * closed without a deal and keeps its history; DELETE /leads/:id stays
+       * in the API for older clients.
+       */}
 
       <Button
         label="חזרה ללידים"
@@ -770,44 +774,6 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   site_id: 'סניף',
   quote_id: 'הצעת מחיר',
 };
-
-/**
- * Deleting the lead. The web offers this to `owner_admin` alone; every
- * screen here is the owner's, so the only condition left is the web's other
- * one — a converted lead stays.
- */
-function DeleteSection({ lead }: { lead: LeadDetail }) {
-  const { api } = useSession();
-  const router = useRouter();
-  const remove = useAction();
-
-  const confirmDelete = () => {
-    Alert.alert('מחיקת הליד', 'למחוק את הליד ואת ההיסטוריה שלו?', [
-      { text: 'חזרה', style: 'cancel' },
-      {
-        text: 'מחיקת הליד',
-        style: 'destructive',
-        onPress: () => {
-          remove.run(async () => {
-            await deleteLead(api, lead.id);
-            router.replace('/staff/crm/leads');
-          }, 'הליד נמחק.');
-        },
-      },
-    ]);
-  };
-
-  return (
-    <>
-      <Heading
-        title="מחיקה"
-        description="מסירה את הליד ואת ההיסטוריה שלו מהמסכים. ליד שכבר הומר ללקוח אינו ניתן למחיקה — מחיקתו הייתה משאירה סניף שאיש אינו יודע מאיפה הגיע."
-      />
-      <Button label="מחיקת הליד" tone="danger" onPress={confirmDelete} disabled={remove.busy} />
-      <Outcome action={remove} />
-    </>
-  );
-}
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },

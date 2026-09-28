@@ -10,6 +10,7 @@ import {
   Chip,
   PagedList,
   Row,
+  formatInstant,
   usePagedList,
   useSession,
 } from '@argaman/mobile-core';
@@ -40,6 +41,11 @@ const T = fieldProfile.text;
  * (`/staff/customers/new`, owner instruction, round 2a item 9): customer and
  * branch, the plan it may not finish without, and the regular technician.
  * The form that made a customer with no plan is gone.
+ *
+ * "בארכיון" (`view=archived`) is the third view (owner instruction, round 2a
+ * item 4, 2026-09-29): the customers management archived, with when and why;
+ * each opens its card, where "החזרה מהארכיון" is. The customer view leaves
+ * them out, so it lists the customers being served.
  */
 export default function StaffCustomersScreen() {
   return (
@@ -49,15 +55,16 @@ export default function StaffCustomersScreen() {
   );
 }
 
-type ListView = 'customers' | 'sites';
+type ListView = 'customers' | 'sites' | 'archived';
 
 function isSiteStatus(value: string | undefined): value is SiteStatus {
   return value !== undefined && (SITE_STATUSES as readonly string[]).includes(value);
 }
 
-/** The site list for `view=sites` or any `status`; the customers otherwise. */
+/** The site list for `view=sites` or any `status`; the archive for `view=archived`. */
 function listView(params: { view?: string; status?: string }): ListView {
-  return params.view === 'sites' || params.status !== undefined ? 'sites' : 'customers';
+  if (params.view === 'sites' || params.status !== undefined) return 'sites';
+  return params.view === 'archived' ? 'archived' : 'customers';
 }
 
 function CustomersScreen() {
@@ -77,10 +84,13 @@ function CustomersScreen() {
       <FilterRow>
         <Chip label="לקוחות" active={view === 'customers'} onPress={() => setView('customers')} />
         <Chip label="סניפים" active={view === 'sites'} onPress={() => setView('sites')} />
+        <Chip label="בארכיון" active={view === 'archived'} onPress={() => setView('archived')} />
       </FilterRow>
 
       {view === 'customers' ? (
         <CustomersList />
+      ) : view === 'archived' ? (
+        <ArchivedList />
       ) : (
         <SitesList status={status} onStatus={setStatus} />
       )}
@@ -102,12 +112,48 @@ function CustomersList() {
   return (
     <PagedList state={state} empty="אין לקוחות עדיין." notLoaded="הלקוחות לא נטענו.">
       {(items) =>
+        // An archived customer is listed under "בארכיון", not among those served.
+        items
+          .filter((customer) => customer.status !== 'cancelled')
+          .map((customer) => (
+            <Card
+              key={customer.id}
+              onPress={() => router.push(`/staff/customers/c/${customer.id}`)}
+            >
+              <Text style={styles.title}>{customer.name}</Text>
+              <Row label="שם משפטי" value={orDash(customer.legal_name)} />
+              <Row label="סניפים" value={String(customer.site_count)} />
+              <Badge label={labelFor(SITE_STATUS_LABELS, customer.status)} />
+            </Card>
+          ))
+      }
+    </PagedList>
+  );
+}
+
+/** "בארכיון": the archived customers, page by page, each opening its card. */
+function ArchivedList() {
+  const { api } = useSession();
+  const router = useRouter();
+
+  const load = useCallback(
+    (cursor: string | null) =>
+      listCustomers(api, { status: 'cancelled', cursor, limit: PAGE_LIMIT }),
+    [api],
+  );
+  const state = usePagedList(load, [api]);
+
+  return (
+    <PagedList state={state} empty="אין לקוחות בארכיון." notLoaded="הארכיון לא נטען.">
+      {(items) =>
         items.map((customer) => (
           <Card key={customer.id} onPress={() => router.push(`/staff/customers/c/${customer.id}`)}>
             <Text style={styles.title}>{customer.name}</Text>
-            <Row label="שם משפטי" value={orDash(customer.legal_name)} />
             <Row label="סניפים" value={String(customer.site_count)} />
-            <Badge label={labelFor(SITE_STATUS_LABELS, customer.status)} />
+            <Row label="בארכיון מאז" value={formatInstant(customer.archived_at ?? null)} />
+            <Row label="סיבה" value={orDash(customer.archived_reason)} />
+            <Row label="הועבר על ידי" value={orDash(customer.archived_by_name)} />
+            <Badge label="בארכיון" tone="cancelled" />
           </Card>
         ))
       }
