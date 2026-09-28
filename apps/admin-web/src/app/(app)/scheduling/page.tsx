@@ -11,6 +11,7 @@ import {
   CancelLink,
   Card,
   DataTable,
+  DateField,
   ErrorPanel,
   FilterTabs,
   FormCard,
@@ -25,7 +26,6 @@ import {
   StackedList,
   StatusBadge,
   SubmitButton,
-  TextField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -250,8 +250,8 @@ export default async function SchedulingPage({
       )}
 
       <form className="mb-4 flex flex-wrap items-end gap-3">
-        <TextField name="from" label="מתאריך" type="date" defaultValue={from} />
-        <TextField name="to" label="עד תאריך" type="date" defaultValue={to} />
+        <DateField name="from" label="מתאריך" defaultValue={from} />
+        <DateField name="to" label="עד תאריך" defaultValue={to} />
         <div className="min-w-64">
           <SelectField
             name="site_id"

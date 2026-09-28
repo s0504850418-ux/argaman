@@ -25,13 +25,13 @@ import {
   FormSuccess,
   HiddenField,
   Note,
+  NumberField,
   PageHeader,
   RowLink,
   Section,
   Stat,
   SubmitButton,
   TextAreaField,
-  TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -193,7 +193,13 @@ export default async function HourCostPage({
           action={enterFigure}
         >
           <HiddenField name="month" value={month} />
-          <TextField name="amount" label="סכום לשעה" required hint="מספר עשרוני בשקלים" />
+          <NumberField
+            name="amount"
+            label="סכום לשעה"
+            kind="decimal"
+            required
+            hint="מספר עשרוני בשקלים"
+          />
           <TextAreaField name="reason" label="סיבה" required rows={2} />
           <SubmitButton label="שמירת הנתון" />
         </FormCard>

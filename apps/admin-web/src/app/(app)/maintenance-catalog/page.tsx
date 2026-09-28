@@ -32,6 +32,7 @@ import {
   HiddenField,
   LinkButton,
   Note,
+  NumberField,
   PageHeader,
   Section,
   SelectField,
@@ -252,8 +253,10 @@ export default async function MaintenanceCatalogPage({
               <form action={saveSurcharge} className="flex flex-wrap items-center gap-2">
                 <HiddenField name="surcharge_id" value={row.id} />
                 <input name="name" defaultValue={row.name} className={INPUT} aria-label="שם" />
+                {/* The decimal keyboard on a phone (owner instruction, round 2a item 5, 2026-09-29). */}
                 <input
                   name="amount"
+                  inputMode="decimal"
                   defaultValue={formatAmount(row.amount)}
                   className={`${INPUT} w-24`}
                   aria-label="מחיר"
@@ -332,25 +335,26 @@ export default async function MaintenanceCatalogPage({
             <FormCard title={`הגדרות ${tier.name}`} action={saveTier}>
               <HiddenField name="tier_id" value={tier.id} />
               <TextField name="name" label="שם התעריף" required defaultValue={tier.name} />
-              <TextField
+              <NumberField
                 name="max_items"
                 label="מספר פריטים מרבי"
-                type="number"
+                kind="integer"
                 defaultValue={tier.max_items === null ? '' : String(tier.max_items)}
                 hint="ריק = ללא הגבלה"
               />
-              <TextField
+              <NumberField
                 name="max_repairs_per_item"
                 label="תיקונים מרביים מכל פריט"
-                type="number"
+                kind="integer"
                 defaultValue={
                   tier.max_repairs_per_item === null ? '' : String(tier.max_repairs_per_item)
                 }
                 hint="ריק = ללא הגבלה נפרדת"
               />
-              <TextField
+              <NumberField
                 name="quota_hours"
                 label="שעות מהמכסה החודשית"
+                kind="decimal"
                 required
                 defaultValue={tier.quota_hours}
                 hint="למשל 1.00"
@@ -377,7 +381,13 @@ export default async function MaintenanceCatalogPage({
         {mayEdit && (
           <FormCard title="הוספת תוספת" action={addSurcharge}>
             <TextField name="name" label="שם התוספת" required />
-            <TextField name="amount" label="מחיר, לפני מע״מ" required hint="למשל 400" />
+            <NumberField
+              name="amount"
+              label="מחיר, לפני מע״מ"
+              kind="decimal"
+              required
+              hint="למשל 400"
+            />
             <SubmitButton label="הוספה" />
           </FormCard>
         )}

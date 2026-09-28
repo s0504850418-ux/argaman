@@ -16,6 +16,7 @@ import {
   ErrorPanel,
   Field,
   Note,
+  NumberField,
   SectionTitle,
   displayMessage,
   errorReference,
@@ -116,19 +117,19 @@ export function RaiseOverage({
       ) : (
         <>
           <Note>{OVERAGE_FORM_EXPLANATION}</Note>
-          <Field
+          <NumberField
             label="זמן נוסף (דקות)"
+            kind="integer"
             value={minutes}
             onChangeText={setMinutes}
-            keyboardType="number-pad"
             editable={!busy}
             maxLength={4}
           />
-          <Field
+          <NumberField
             label="עלות מוערכת (₪, לפני מע״מ)"
+            kind="decimal"
             value={cost}
             onChangeText={setCost}
-            keyboardType="decimal-pad"
             editable={!busy}
             placeholder="300.00"
             maxLength={13}

@@ -10,6 +10,7 @@ import {
   Card,
   CardGrid,
   DataTable,
+  DateField,
   ErrorPanel,
   FormCard,
   FormError,
@@ -22,7 +23,6 @@ import {
   Stat,
   StatusBadge,
   SubmitButton,
-  TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -257,10 +257,9 @@ export default async function FinancePage({
             action={bill}
           >
             <input type="hidden" name="back" value={here} />
-            <TextField
+            <DateField
               name="period_start"
               label="חודש החיוב"
-              type="date"
               hint="כל תאריך בתוך החודש המבוקש. ריק = החודש הנוכחי."
             />
             <SelectField
@@ -287,8 +286,8 @@ export default async function FinancePage({
       )}
 
       <form className="mb-4 flex flex-wrap items-end gap-3">
-        <TextField name="from" label="מתאריך" type="date" defaultValue={params.from ?? ''} />
-        <TextField name="to" label="עד תאריך" type="date" defaultValue={params.to ?? ''} />
+        <DateField name="from" label="מתאריך" defaultValue={params.from ?? ''} />
+        <DateField name="to" label="עד תאריך" defaultValue={params.to ?? ''} />
         <SubmitButton label="הצגה" />
       </form>
 

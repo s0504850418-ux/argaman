@@ -10,6 +10,7 @@ import {
   Card,
   Field,
   Note,
+  NumberField,
   Row,
   SectionTitle,
   formatAmount,
@@ -185,11 +186,11 @@ function ChargeBody({
           onSubmit={submitPayment}
           disabled={amount.trim() === '' || method.trim() === ''}
         >
-          <Field
+          <NumberField
             label="סכום"
+            kind="decimal"
             value={amount}
             onChangeText={setAmount}
-            keyboardType="decimal-pad"
             editable={!pay.busy}
           />
           <Field
@@ -219,11 +220,11 @@ function ChargeBody({
         onSubmit={submitCredit}
         disabled={creditAmount.trim() === '' || reason.trim() === ''}
       >
-        <Field
+        <NumberField
           label="סכום הזיכוי"
+          kind="decimal"
           value={creditAmount}
           onChangeText={setCreditAmount}
-          keyboardType="decimal-pad"
           editable={!credit.busy}
         />
         <Field

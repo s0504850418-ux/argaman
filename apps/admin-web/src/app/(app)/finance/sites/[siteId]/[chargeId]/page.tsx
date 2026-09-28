@@ -15,6 +15,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  NumberField,
   PageHeader,
   RowLink,
   Section,
@@ -222,9 +223,10 @@ export default async function ChargePage({
               >
                 <HiddenField name="site_id" value={siteId} />
                 <HiddenField name="charge_id" value={charge.id} />
-                <TextField
+                <NumberField
                   name="amount"
                   label="סכום"
+                  kind="decimal"
                   required
                   defaultValue={formatAmount(charge.total)}
                   hint={`הסכום המדויק לתשלום: ${formatAmount(charge.total)}`}
@@ -242,9 +244,10 @@ export default async function ChargePage({
             >
               <HiddenField name="site_id" value={siteId} />
               <HiddenField name="charge_id" value={charge.id} />
-              <TextField
+              <NumberField
                 name="amount"
                 label="סכום הזיכוי"
+                kind="decimal"
                 required
                 hint="מספר חיובי בשקלים, למשל 250. מקטין את היתרה; לא יותר ממה שנשאר מהחיוב (כולל מע״מ), ולא יותר מהיתרה הפתוחה של הלקוח."
               />

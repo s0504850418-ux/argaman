@@ -11,6 +11,7 @@ import {
   Empty,
   Field,
   Note,
+  NumberField,
   Row,
   formatAmount,
   formatMoney,
@@ -151,32 +152,32 @@ function TemplateCard({ template, onSaved }: { template?: PlanTemplate; onSaved:
         </>
       )}
       <Field label="שם המסלול" value={name} onChangeText={setName} editable={!action.busy} />
-      <Field
+      <NumberField
         label="ביקורים בחודש (2 = כל שבועיים, 4 = שבועי)"
+        kind="integer"
         value={visits}
         onChangeText={setVisits}
-        keyboardType="number-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="שעות לביקור (למשל 2.00)"
+        kind="decimal"
         value={hours}
         onChangeText={setHours}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="מחיר חודשי, לפני מע״מ (למשל 2,400)"
+        kind="decimal"
         value={price}
         onChangeText={setPrice}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="דמי קריאת חירום"
+        kind="decimal"
         value={sosRate}
         onChangeText={setSosRate}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
       <Text style={styles.hint}>{SOS_HINT}</Text>

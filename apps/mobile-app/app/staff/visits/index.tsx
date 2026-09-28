@@ -10,11 +10,10 @@ import {
   Button,
   Card,
   Chip,
+  DateField,
   Empty,
   ErrorPanel,
-  Field,
   Loading,
-  Note,
   Row,
   formatIsoDateLong,
   formatLocalTime,
@@ -119,9 +118,11 @@ function VisitsBoard() {
         />
       ) : null}
 
-      <Field label="מתאריך (YYYY-MM-DD)" value={from} onChangeText={setFrom} />
-      <Field label="עד תאריך (YYYY-MM-DD)" value={to} onChangeText={setTo} />
-      {windowValid ? null : <Note>התאריכים נקראים בצורה YYYY-MM-DD, למשל 2026-09-23.</Note>}
+      {/* Picked from the calendar, never typed (owner instruction, round 2a item 5,
+          2026-09-29): the window is always a valid pair of dates, so the old
+          "write it as YYYY-MM-DD" note has nothing left to explain. */}
+      <DateField label="מתאריך" value={from} onChange={setFrom} />
+      <DateField label="עד תאריך" value={to} onChange={setTo} />
 
       <FilterRow>
         <Chip label="הכול" active={status === null} onPress={() => setStatus(null)} />

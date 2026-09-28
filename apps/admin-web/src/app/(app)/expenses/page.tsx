@@ -23,6 +23,7 @@ import {
   Card,
   CheckboxField,
   DataTable,
+  DateField,
   ErrorPanel,
   FormCard,
   FormError,
@@ -30,6 +31,7 @@ import {
   HiddenField,
   LinkButton,
   Note,
+  NumberField,
   PageHeader,
   RowLink,
   Section,
@@ -458,10 +460,11 @@ export default async function ExpensesPage({
                 ...CLASSIFICATION_OPTIONS,
               ]}
             />
-            <TextField name="date" label="תאריך" type="date" required />
-            <TextField
+            <DateField name="date" label="תאריך" required />
+            <NumberField
               name="amount"
               label="סכום"
+              kind="decimal"
               required
               hint="מספר עשרוני בשקלים, למשל 1250.40"
             />
@@ -507,8 +510,8 @@ export default async function ExpensesPage({
       )}
 
       <form className="mb-4 flex flex-wrap items-end gap-3">
-        <TextField name="from" label="מתאריך" type="date" defaultValue={params.from ?? ''} />
-        <TextField name="to" label="עד תאריך" type="date" defaultValue={params.to ?? ''} />
+        <DateField name="from" label="מתאריך" defaultValue={params.from ?? ''} />
+        <DateField name="to" label="עד תאריך" defaultValue={params.to ?? ''} />
         <div className="min-w-56">
           <SelectField
             name="category_id"

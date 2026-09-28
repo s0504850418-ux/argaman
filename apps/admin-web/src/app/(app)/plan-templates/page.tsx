@@ -17,6 +17,7 @@ import {
   HiddenField,
   LinkButton,
   Note,
+  NumberField,
   PageHeader,
   Section,
   SubmitButton,
@@ -100,31 +101,34 @@ function TermsFields({ template }: { template?: PlanTemplate }) {
   return (
     <>
       <TextField name="name" label="שם המסלול" required defaultValue={template?.name ?? ''} />
-      <TextField
+      <NumberField
         name="visits_per_month"
         label="ביקורים בחודש"
-        type="number"
+        kind="integer"
         required
         defaultValue={template === undefined ? '' : String(template.visits_per_month)}
         hint="2 = כל שבועיים, 4 = שבועי"
       />
-      <TextField
+      <NumberField
         name="hours_per_visit"
         label="שעות לביקור"
+        kind="decimal"
         required
         defaultValue={template?.hours_per_visit ?? ''}
         hint="למשל 2.00"
       />
-      <TextField
+      <NumberField
         name="monthly_price"
         label="מחיר חודשי, לפני מע״מ"
+        kind="decimal"
         required
         defaultValue={formatAmount(template?.monthly_price)}
         hint="למשל 2,400"
       />
-      <TextField
+      <NumberField
         name="sos_hourly_rate"
         label="דמי קריאת חירום"
+        kind="decimal"
         defaultValue={formatAmount(template?.sos_hourly_rate)}
         hint={SOS_HINT}
       />

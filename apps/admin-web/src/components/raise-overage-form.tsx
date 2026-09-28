@@ -5,9 +5,9 @@ import {
   CheckboxField,
   FormCard,
   HiddenField,
+  NumberField,
   SubmitButton,
   TextAreaField,
-  TextField,
 } from '@/components/ui';
 import { raiseOverage } from '@/lib/overage-actions';
 
@@ -31,16 +31,17 @@ export function RaiseOverageForm({
       <HiddenField name="source_kind" value={kind} />
       <HiddenField name="source_id" value={sourceId} />
       <HiddenField name="client_change_id" value={crypto.randomUUID()} />
-      <TextField
+      <NumberField
         name="estimated_extra_minutes"
         label="זמן נוסף (דקות)"
-        type="number"
+        kind="integer"
         required
         hint="מספר דקות שלם."
       />
-      <TextField
+      <NumberField
         name="estimated_extra_cost"
         label="עלות מוערכת (₪, לפני מע״מ)"
+        kind="decimal"
         required
         placeholder="300.00"
         hint="הסכום שהלקוח יתבקש לאשר."

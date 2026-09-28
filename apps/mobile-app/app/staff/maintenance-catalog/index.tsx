@@ -24,6 +24,7 @@ import {
   Chip,
   Field,
   Note,
+  NumberField,
   formatAmount,
   normaliseAmount,
   useAsync,
@@ -147,25 +148,25 @@ function TierCard({ tier, onSaved }: { tier: MaintenanceTier; onSaved: () => voi
         ))}
       </FilterRow>
       <Text style={styles.hint}>לחיצה על פריט משביתה אותו או מחזירה אותו.</Text>
-      <Field
+      <NumberField
         label="מספר פריטים מרבי (ריק = ללא הגבלה)"
+        kind="integer"
         value={maxItems}
         onChangeText={setMaxItems}
-        keyboardType="number-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="תיקונים מרביים מכל פריט (ריק = ללא הגבלה נפרדת)"
+        kind="integer"
         value={maxRepairs}
         onChangeText={setMaxRepairs}
-        keyboardType="number-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="שעות מהמכסה החודשית (למשל 1.00)"
+        kind="decimal"
         value={hours}
         onChangeText={setHours}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
     </FormCard>
@@ -267,11 +268,11 @@ function SurchargeCard({
     >
       {surcharge === undefined ? null : <Badge label={surcharge.is_active ? 'פעיל' : 'הושבת'} />}
       <Field label="שם התוספת" value={name} onChangeText={setName} editable={!action.busy} />
-      <Field
+      <NumberField
         label="מחיר, לפני מע״מ (למשל 400)"
+        kind="decimal"
         value={amount}
         onChangeText={setAmount}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
       {surcharge === undefined ? null : (

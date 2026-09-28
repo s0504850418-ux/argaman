@@ -22,8 +22,10 @@ import {
   Button,
   Card,
   Chip,
+  DateField,
   Empty,
   Field,
+  NumberField,
   Row,
   formatAmount,
   formatIsoDate,
@@ -352,48 +354,48 @@ function ChangeForm({
           />
         ))}
       </FilterRow>
-      <Field
+      <NumberField
         label="ביקורים בחודש"
+        kind="integer"
         value={visits}
         onChangeText={setVisits}
-        keyboardType="number-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="שעות לביקור (מספר עשרוני, למשל 2.00)"
+        kind="decimal"
         value={hours}
         onChangeText={setHours}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="מחיר חודשי (מספר עשרוני בשקלים, למשל 2,400)"
+        kind="decimal"
         value={price}
         onChangeText={setPrice}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="דמי קריאת חירום"
+        kind="decimal"
         value={sosRate}
         onChangeText={setSosRate}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
       <Text style={styles.hint}>
         {`תעריף קריאת החירום הוא גם דמי הקריאה, הכוללים את שעת העבודה הראשונה, וגם המחיר של כל שעה נוספת — לפי הזמן בפועל. התעריפים במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. תעריף מוסכם בתנאי החוזה של הסניף גובר על תעריף המסלול. אם אין תעריף לא כאן ולא בחוזה, קריאת חירום בסניף הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
       </Text>
-      <Field
+      <NumberField
         label="מינימום ביקורים מובטח"
+        kind="integer"
         value={minVisits}
         onChangeText={setMinVisits}
-        keyboardType="number-pad"
         editable={!action.busy}
       />
-      <Field
-        label="בתוקף מתאריך (YYYY-MM-DD)"
+      <DateField
+        label="בתוקף מתאריך"
         value={validFrom}
-        onChangeText={setValidFrom}
+        onChange={setValidFrom}
         editable={!action.busy}
       />
       <Field
@@ -459,24 +461,24 @@ function FreezeForm({
       onSubmit={submit}
       disabled={!canSubmit}
     >
-      <Field
-        label="בתוקף מתאריך (YYYY-MM-DD)"
+      <DateField
+        label="בתוקף מתאריך"
         value={validFrom}
-        onChangeText={setValidFrom}
+        onChange={setValidFrom}
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="מחיר חודשי בהקפאה (ריק = חצי ממחיר המסלול האחרון שנקבע)"
+        kind="decimal"
         value={price}
         onChangeText={setPrice}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
-      <Field
+      <NumberField
         label="מינימום ביקורים בהקפאה (ריק = 2 ביקורים בחודש)"
+        kind="integer"
         value={minVisits}
         onChangeText={setMinVisits}
-        keyboardType="number-pad"
         editable={!action.busy}
       />
       <Field

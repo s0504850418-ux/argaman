@@ -13,6 +13,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  NumberField,
   PageHeader,
   RowLink,
   Section,
@@ -20,7 +21,6 @@ import {
   StatusBadge,
   SubmitButton,
   TextAreaField,
-  TextField,
 } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
@@ -204,9 +204,10 @@ export default async function QuotePage({
                     { value: 'declined', label: 'הלקוח דחה' },
                   ]}
                 />
-                <TextField
+                <NumberField
                   name="agreed_price"
                   label="הסכום שסוכם"
+                  kind="decimal"
                   defaultValue={quote.agreed_price ?? ''}
                   hint="ריק = הסכום שכבר רשום על ההצעה"
                 />

@@ -4,6 +4,7 @@ import type { AuditEntry } from '@argaman/api-client';
 import {
   Card,
   DataTable,
+  DateField,
   ErrorPanel,
   FilterTabs,
   HiddenField,
@@ -11,7 +12,6 @@ import {
   Section,
   SelectField,
   SubmitButton,
-  TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -208,8 +208,8 @@ export default async function AuditPage({
           // A single record, reached from a link; kept while the other filters change.
           <HiddenField name="entity_id" value={params.entity_id} />
         )}
-        <TextField name="from" label="מתאריך" type="date" defaultValue={params.from ?? ''} />
-        <TextField name="to" label="עד תאריך" type="date" defaultValue={params.to ?? ''} />
+        <DateField name="from" label="מתאריך" defaultValue={params.from ?? ''} />
+        <DateField name="to" label="עד תאריך" defaultValue={params.to ?? ''} />
         <div>
           <SubmitButton label="סינון" />
         </div>

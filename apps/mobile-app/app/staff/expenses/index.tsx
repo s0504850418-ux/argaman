@@ -24,8 +24,10 @@ import {
   Button,
   Card,
   Chip,
+  DateField,
   Field,
   Note,
+  NumberField,
   PagedList,
   Row,
   formatInstant,
@@ -178,8 +180,10 @@ function Expenses({ management }: { management: boolean }) {
           onDone={reloadAll}
         />
       ) : null}
-      <Field label="מתאריך (YYYY-MM-DD, ריק = הכול)" value={from} onChangeText={setFrom} />
-      <Field label="עד תאריך (YYYY-MM-DD, ריק = הכול)" value={to} onChangeText={setTo} />
+      {/* Picked from the calendar, never typed (owner instruction, round 2a item 5,
+          2026-09-29); an empty date still means every date, so each can be cleared. */}
+      <DateField label="מתאריך" value={from} onChange={setFrom} placeholder="הכול" clearable />
+      <DateField label="עד תאריך" value={to} onChange={setTo} placeholder="הכול" clearable />
       <Button label="סינון" tone="secondary" onPress={apply} />
 
       <Loaded state={state} notFound="ההוצאות לא נטענו.">
@@ -421,17 +425,12 @@ function RecordExpenseCard({
         onChange={chooseClassification}
         disabled={action.busy || categoryId === null}
       />
-      <Field
-        label="תאריך (YYYY-MM-DD)"
-        value={date}
-        onChangeText={setDate}
-        editable={!action.busy}
-      />
-      <Field
+      <DateField label="תאריך" value={date} onChange={setDate} editable={!action.busy} />
+      <NumberField
         label="סכום (מספר עשרוני בשקלים, למשל 1250.40)"
+        kind="decimal"
         value={amount}
         onChangeText={setAmount}
-        keyboardType="decimal-pad"
         editable={!action.busy}
       />
       <Field
