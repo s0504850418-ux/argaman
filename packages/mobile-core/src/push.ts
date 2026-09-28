@@ -63,6 +63,98 @@ export function registrationBody(input: {
   };
 }
 
+/**
+ * The Android notification channels (owner instruction, round 2a item 1,
+ * 2026-09-29).
+ *
+ * The server names one of these on every push (server-core `pushRoutingFor`:
+ * an emergency, its escalation and its reminders on `sos`, everything else on
+ * `updates`), and the channel decides how the phone announces it. The app
+ * creates both at start-up, before it asks for the permission or a token —
+ * Android 13 wants a channel first. `tests/unit/push-channels.test.ts` holds
+ * this list to the server's.
+ *
+ * Neither bypasses Do Not Disturb: silent mode and "do not disturb" are the
+ * person's decision, and an emergency is heard only when the phone is allowed
+ * to ring. Android fixes a channel's importance, sound and vibration when it
+ * is first created — after that they are the person's to change in the
+ * phone's settings — so a change here reaches existing phones only under a
+ * new channel id.
+ */
+export type PushChannelId = 'sos' | 'updates';
+
+export interface PushChannelDefinition {
+  id: PushChannelId;
+  /** What the phone's notification settings call it. */
+  name: string;
+  description: string;
+  /** `high` makes a heads-up alert with sound; `default` sounds without popping up. */
+  importance: 'high' | 'default';
+  /** Milliseconds, alternating wait and vibrate. Null leaves vibration to the phone. */
+  vibrationPattern: readonly number[] | null;
+}
+
+export const PUSH_CHANNELS: readonly PushChannelDefinition[] = [
+  {
+    id: 'sos',
+    name: 'קריאות חירום',
+    description: 'קריאת חירום חדשה, הסלמה ותזכורות. עם צליל ורטט.',
+    importance: 'high',
+    vibrationPattern: [0, 500, 250, 500],
+  },
+  {
+    id: 'updates',
+    name: 'עדכונים',
+    description: 'קריאות שירות, ביקורים, אישורים ועדכונים שוטפים.',
+    importance: 'default',
+    vibrationPattern: null,
+  },
+];
+
+/**
+ * The window shown before the phone's own permission prompt, which Android 13
+ * and iOS each allow to be shown only so many times. Asked without an
+ * explanation, a person refuses a prompt they did not expect; once refused,
+ * only the phone's settings can undo it.
+ */
+export const PUSH_PERMISSION_EXPLANATION = {
+  title: 'התראות מארגמן',
+  message:
+    'כדי שקריאות חירום ועדכונים יגיעו אליכם מיד ועם צליל, נבקש את אישורכם לשלוח התראות. מצב שקט ו"נא לא להפריע" בטלפון תמיד נשמרים.',
+  confirmLabel: 'אישור',
+  cancelLabel: 'לא עכשיו',
+} as const;
+
+export type PushPermissionStep =
+  /** Already allowed: register. */
+  | { kind: 'ready' }
+  /** Never asked: explain first, and ask the phone only if the person agrees. */
+  | { kind: 'explain' }
+  | { kind: 'skip'; reason: 'permission_denied' | 'not_now' };
+
+/**
+ * What to do with the phone's answer to "may this app notify?".
+ *
+ * Only a question never put is asked, and only after the explanation: a
+ * person who refused at the phone's prompt has answered, and asking again on
+ * every start would be nagging (the phone's settings are where they change
+ * their mind). "Not now" in the explanation holds until the app next starts.
+ */
+export function pushPermissionStep(input: {
+  /** What the OS reports: granted, or a status of granted, denied or undetermined. */
+  granted: boolean;
+  status: string;
+  canAskAgain: boolean;
+  declinedThisSession: boolean;
+}): PushPermissionStep {
+  if (input.granted) return { kind: 'ready' };
+  if (input.status !== 'undetermined' || !input.canAskAgain) {
+    return { kind: 'skip', reason: 'permission_denied' };
+  }
+  if (input.declinedThisSession) return { kind: 'skip', reason: 'not_now' };
+  return { kind: 'explain' };
+}
+
 /** The EAS project id, as `expo-constants` exposes it, or undefined when the build has none. */
 export function projectIdFrom(extra: unknown): string | undefined {
   if (typeof extra !== 'object' || extra === null) return undefined;

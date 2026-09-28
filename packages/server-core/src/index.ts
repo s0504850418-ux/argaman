@@ -4,6 +4,7 @@ export * from './authorization.ts';
 export * from './context.ts';
 export * from './cors.ts';
 export * from './customer-service.ts';
+export * from './notifications/dispatch-kicker.ts';
 export * from './notifications/expo-push.ts';
 export * from './notifications/sink.ts';
 export * from './sos-reminders.ts';

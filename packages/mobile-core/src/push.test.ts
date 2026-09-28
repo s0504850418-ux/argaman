@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { devicePlatform, planPushRegistration, projectIdFrom, registrationBody } from './push.ts';
+import {
+  PUSH_CHANNELS,
+  PUSH_PERMISSION_EXPLANATION,
+  devicePlatform,
+  planPushRegistration,
+  projectIdFrom,
+  pushPermissionStep,
+  registrationBody,
+} from './push.ts';
 
 /**
  * Registration is skipped, never failed, whenever the phone cannot be
@@ -66,5 +74,84 @@ describe('projectIdFrom', () => {
     expect(projectIdFrom({ eas: {} })).toBeUndefined();
     expect(projectIdFrom(undefined)).toBeUndefined();
     expect(projectIdFrom({ eas: { projectId: 42 } })).toBeUndefined();
+  });
+});
+
+/**
+ * Owner instruction, round 2a item 1 (2026-09-29): two channels, an
+ * emergency one that is loud and an everyday one that is ordinary, and the
+ * phone's silent mode respected by both — nothing here may bypass it.
+ */
+describe('PUSH_CHANNELS', () => {
+  it('has the emergency channel at high importance, with vibration', () => {
+    const sos = PUSH_CHANNELS.find((channel) => channel.id === 'sos');
+    expect(sos).toMatchObject({ name: 'קריאות חירום', importance: 'high' });
+    expect(sos?.vibrationPattern?.some((milliseconds) => milliseconds > 0)).toBe(true);
+  });
+
+  it('has the updates channel at default importance', () => {
+    expect(PUSH_CHANNELS.find((channel) => channel.id === 'updates')).toMatchObject({
+      name: 'עדכונים',
+      importance: 'default',
+    });
+  });
+
+  it('declares no way around Do Not Disturb', () => {
+    for (const channel of PUSH_CHANNELS) {
+      expect(Object.keys(channel)).not.toContain('bypassDnd');
+    }
+  });
+});
+
+describe('pushPermissionStep', () => {
+  const never = { granted: false, status: 'undetermined', canAskAgain: true };
+
+  it('registers a phone that already allows notifications, without asking', () => {
+    expect(
+      pushPermissionStep({
+        granted: true,
+        status: 'granted',
+        canAskAgain: true,
+        declinedThisSession: false,
+      }),
+    ).toEqual({ kind: 'ready' });
+  });
+
+  it('explains before the first question, and never puts the question bare', () => {
+    expect(pushPermissionStep({ ...never, declinedThisSession: false })).toEqual({
+      kind: 'explain',
+    });
+  });
+
+  it('does not ask again in the same run after "not now"', () => {
+    expect(pushPermissionStep({ ...never, declinedThisSession: true })).toEqual({
+      kind: 'skip',
+      reason: 'not_now',
+    });
+  });
+
+  it('leaves a refusal at the phone to the phone, rather than asking on every start', () => {
+    expect(
+      pushPermissionStep({
+        granted: false,
+        status: 'denied',
+        canAskAgain: true,
+        declinedThisSession: false,
+      }),
+    ).toEqual({ kind: 'skip', reason: 'permission_denied' });
+    expect(
+      pushPermissionStep({
+        granted: false,
+        status: 'undetermined',
+        canAskAgain: false,
+        declinedThisSession: false,
+      }),
+    ).toEqual({ kind: 'skip', reason: 'permission_denied' });
+  });
+
+  it('explains in Hebrew that silent mode is kept, with a way to say not now', () => {
+    expect(PUSH_PERMISSION_EXPLANATION.message).toContain('נא לא להפריע');
+    expect(PUSH_PERMISSION_EXPLANATION.confirmLabel).toBe('אישור');
+    expect(PUSH_PERMISSION_EXPLANATION.cancelLabel).toBe('לא עכשיו');
   });
 });

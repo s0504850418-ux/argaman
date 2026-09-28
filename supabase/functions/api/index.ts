@@ -10,6 +10,7 @@ import {
   assuranceFromAccessToken,
   bearerTokenOf,
   corsHeadersFor,
+  createDispatchKicker,
   deepHealth,
   dispatchNotifications,
   expoPushAdapter,
@@ -55,6 +56,13 @@ declare const Deno: {
   env: { get(key: string): string | undefined };
   serve(handler: (request: Request) => Promise<Response>): void;
 };
+
+/**
+ * Supabase's Edge Runtime global. `waitUntil` keeps the isolate alive for
+ * work that finishes after the response has gone — the immediate dispatch
+ * below. Read through `typeof`, so a runtime without it still serves.
+ */
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 function requireEnv(name: string): string {
   const value = Deno.env.get(name);
@@ -368,6 +376,8 @@ const router = new Router({
     console.log(JSON.stringify(entry));
   },
   ...(reportError === null ? {} : { reportError }),
+  // A request that queued deliveries sends them now (dispatchSoon, below).
+  notificationsQueued: () => dispatchSoon(),
 });
 
 for (const route of allRoutes) router.register(route);
@@ -419,6 +429,61 @@ const notificationAdapters: NotificationAdapters =
         in_app: inAppAdapter,
         push: expoPushAdapter({ accessToken: Deno.env.get('EXPO_PUSH_ACCESS_TOKEN') ?? null }),
       };
+
+/**
+ * Sending as soon as something is queued (owner instruction, round 2a item 1,
+ * 2026-09-29: a notification within seconds, not at the next five-minute run).
+ *
+ * The router calls `dispatchSoon` after a request whose handler queued
+ * deliveries, once its transaction has committed (router.ts,
+ * `notificationsQueued`). The run uses the same adapters and the same
+ * delivery mode as the job below, so the sink switch and a test call's
+ * routing hold here exactly as there. It records no job run and sweeps no
+ * reminders: it is the job's second step brought forward, not the job. The
+ * pg_cron call every five minutes stays, untouched, as the safety net — for a
+ * kick lost with its isolate, a retry whose time has come, and the reminders.
+ *
+ * Kicks are coalesced (packages/server-core/src/notifications/dispatch-kicker.ts):
+ * one run in flight per isolate and at most one queued behind it. The response
+ * never waits; the run is handed to EdgeRuntime.waitUntil, which keeps the
+ * isolate alive until the sends are done, and is fire-and-forget where that
+ * does not exist.
+ */
+const dispatchKicker = createDispatchKicker(
+  async () => {
+    const summary = await dispatchNotifications(database, {
+      adapters: notificationAdapters,
+      mode: DELIVERY_MODE.mode,
+    });
+    if (summary.attempted === 0 && summary.released === 0) return;
+    const entry = {
+      level: summary.exhausted > 0 ? 'error' : 'info',
+      at: 'dispatch.immediate',
+      ...summary,
+    };
+    console.log(JSON.stringify(entry));
+    // As the job does: messages nobody will ever receive belong in front of
+    // a person.
+    if (summary.exhausted > 0) reportError?.(entry);
+  },
+  {
+    onError: (error) => {
+      const entry = {
+        level: 'error',
+        at: 'dispatch.immediate',
+        message: 'the immediate dispatch failed; the scheduled job will retry',
+        error: error instanceof Error ? error.message : String(error),
+      };
+      console.error(JSON.stringify(entry));
+      reportError?.(entry);
+    },
+  },
+);
+
+function dispatchSoon(): void {
+  const pending = dispatchKicker.kick();
+  if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(pending);
+}
 
 /**
  * The delivery job (Doc 2 section 11: sending notifications and retries).
