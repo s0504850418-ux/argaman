@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
-import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
+import { generateVisitsForPlan } from '@argaman/server-core';
+
+import { createTestApi, errorCode, expectData, pgDatabase } from '../helpers/api.ts';
 import type { TestApi } from '../helpers/api.ts';
 import { createPool } from '../helpers/database.ts';
 import {
@@ -197,6 +199,23 @@ describe('archiving a customer', () => {
         visits_cancelled: 2,
       },
     });
+  });
+
+  it('leaves the archived sites out of every later generation, a plan change’s included', async () => {
+    await archive(owner.authUserId);
+
+    // What a plan change, a first plan and the daily roll all call.
+    const outcome = await pgDatabase(pool).transaction((tx) =>
+      generateVisitsForPlan(tx, { sitePlanId: planA1, siteId: siteA1, now: NOW }),
+    );
+
+    expect(outcome.created).toBe(0);
+    const { rows } = await pool.query<{ count: number }>(
+      `select count(*)::int as count from public.visits
+        where site_id = $1 and status = 'scheduled'`,
+      [siteA1],
+    );
+    expect(rows[0]!.count).toBe(0);
   });
 
   it('belongs to management alone', async () => {

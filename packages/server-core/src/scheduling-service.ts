@@ -230,7 +230,16 @@ export async function generateVisitsForPlan(
   await lockSiteSchedule(sql, input.siteId);
   const window = generationWindow(input.now);
   const terms = await planTerms(sql, input.sitePlanId);
-  if (terms === null) {
+  // An archived customer's site (`cancelled`, round 2a item 4, 2026-09-29)
+  // is given no visits by anything: a plan change, a first plan, or a roll
+  // that read the site as active just before the archive committed. Read
+  // under the schedule lock the archive's cancellation also takes, so the
+  // two cannot interleave.
+  const site = await sql.query<{ status: string }>(
+    `select status::text as status from public.sites where id = $1`,
+    [input.siteId],
+  );
+  if (terms === null || site[0]?.status === 'cancelled') {
     return {
       siteId: input.siteId,
       sitePlanId: input.sitePlanId,
