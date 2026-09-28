@@ -6,6 +6,7 @@ import { SOS_LIVE_CHARGE_EXISTS_SQL } from './billing-service.ts';
 import type { SqlExecutor } from './database.ts';
 import { demoFilter } from './demo.ts';
 import { businessDateSql, inEffectOnSql } from './versions-sql.ts';
+import { isLatestResponseSql } from './visit-responses.ts';
 
 /**
  * "What needs me now" — the first layer of the owner's home screen (owner
@@ -16,6 +17,8 @@ import { businessDateSql, inEffectOnSql } from './versions-sql.ts';
  *   2. an overage the customer approved, waiting for
  *      management's review (STATE_MACHINES.md §4)     → the overage
  *   3. a visit tomorrow with no technician assigned    → the visit
+ *      a customer's request to move a future visit
+ *      (added in round 2a item 8, 2026-09-29)          → the visit
  *   4. work that is finished and not billed            → where it is billed
  *   5. a customer late in paying                       → the customer card
  *   6. a lead whose follow-up date has passed          → the lead
@@ -82,6 +85,18 @@ interface VisitRow extends Counted {
   site_id: string;
   site_name: string;
   scheduled_start_time: string;
+}
+
+interface ChangeRequestRow extends Counted {
+  id: string;
+  site_id: string;
+  site_name: string;
+  scheduled_date: string;
+  scheduled_start_time: string;
+  requested_date: string | null;
+  note: string | null;
+  responded_at: Date;
+  responded_by_name: string;
 }
 
 type UnbilledKind = 'sos' | 'overage' | 'quote' | 'surcharge';
@@ -173,6 +188,32 @@ export async function loadOwnerAttention(
       order by v.scheduled_start_time asc, v.id asc
       limit $2`,
     [tomorrow, ATTENTION_ROWS],
+  );
+
+  /*
+   * "בקשות לשינוי מועד" (owner instruction, round 2a item 8, 2026-09-29): a
+   * future scheduled visit whose customer's latest answer asks to move it.
+   * The request moves nothing; the office decides, so it waits here until the
+   * visit is cancelled or done, the customer confirms after all, or the day
+   * passes. The nearest visit first: it is the one that runs out of time.
+   * Read from the answers, which are few, rather than from every future visit.
+   */
+  const changeRequests = await sql.query<ChangeRequestRow>(
+    `select v.id, v.site_id, si.name as site_name, v.scheduled_date::text as scheduled_date,
+            v.scheduled_start_time::text as scheduled_start_time,
+            r.requested_date::text as requested_date, r.note, r.created_at as responded_at,
+            cu.full_name as responded_by_name,
+            count(*) over ()::text as total
+       from public.visit_customer_responses r
+       join public.visits v on v.id = r.visit_id
+       join public.sites si on si.id = v.site_id
+       join public.customer_users cu on cu.id = r.customer_user_id
+      where r.action = 'request_change'
+        and ${isLatestResponseSql('r')}
+        and v.status = 'scheduled' and v.deleted_at is null and v.scheduled_date >= $1::date${demoFilter(context, 'v')}
+      order by v.scheduled_date asc, v.scheduled_start_time asc, v.id asc
+      limit $2`,
+    [today, ATTENTION_ROWS],
   );
 
   /*
@@ -336,6 +377,18 @@ export async function loadOwnerAttention(
         scheduled_start_time: row.scheduled_start_time,
       })),
     },
+    /** A customer asked to move a future visit (round 2a item 8) → the visit. */
+    visit_change_requests: listOf(changeRequests, (row) => ({
+      id: row.id,
+      site_id: row.site_id,
+      site_name: row.site_name,
+      scheduled_date: row.scheduled_date,
+      scheduled_start_time: row.scheduled_start_time,
+      requested_date: row.requested_date,
+      note: row.note,
+      responded_at: row.responded_at.toISOString(),
+      responded_by_name: row.responded_by_name,
+    })),
     unbilled_work: listOf(unbilled, (row) => ({
       kind: row.kind,
       id: row.id,

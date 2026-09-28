@@ -81,6 +81,23 @@ const full = (): OwnerAttention => ({
       { id: 'visit-1', site_id: 'site-2', site_name: 'מלון', scheduled_start_time: '08:00:00' },
     ],
   },
+  // Round 2a item 8 (2026-09-29): a customer asked to move a future visit.
+  visit_change_requests: {
+    count: 1,
+    items: [
+      {
+        id: 'visit-2',
+        site_id: 'site-1',
+        site_name: 'קפה צפון',
+        scheduled_date: '2026-10-12',
+        scheduled_start_time: '09:00:00',
+        requested_date: '2026-10-19',
+        note: 'סגורים לשיפוץ',
+        responded_at: '2026-09-27T08:00:00Z',
+        responded_by_name: 'דנה',
+      },
+    ],
+  },
   unbilled_work: {
     count: 2,
     items: [
@@ -146,6 +163,7 @@ describe('the rows of "what needs me now"', () => {
       'open_sos',
       'overage_awaiting_review',
       'unassigned_visit_tomorrow',
+      'visit_change_request',
       'unbilled_work',
       'late_customer',
       'overdue_lead',
@@ -154,6 +172,7 @@ describe('the rows of "what needs me now"', () => {
       'קריאת חירום פתוחה',
       'חריגה שאושרה וממתינה לך',
       'ביקור מחר בלי טכנאי משובץ',
+      'בקשה לשינוי מועד ביקור',
       'עבודה שהסתיימה ולא חויבה',
       'לקוח באיחור בתשלום',
       'ליד שמועד המעקב שלו עבר',
@@ -164,7 +183,15 @@ describe('the rows of "what needs me now"', () => {
     const attention = { ...full(), overdue_leads: { count: 0, items: [] } };
     const kinds = new Set(rowsOf(attention, WEB_ATTENTION_PATHS).map((row) => row.kind));
     expect(kinds.has('overdue_lead')).toBe(false);
-    expect(kinds.size).toBe(5);
+    expect(kinds.size).toBe(6);
+  });
+
+  it('leave out the change requests of a server older than the list', () => {
+    const older = full();
+    delete older.visit_change_requests;
+    const kinds = new Set(rowsOf(older, WEB_ATTENTION_PATHS).map((row) => row.kind));
+    expect(kinds.has('visit_change_request')).toBe(false);
+    expect(kinds.size).toBe(6);
   });
 
   it('open the record each names, on the web', () => {
@@ -175,6 +202,7 @@ describe('the rows of "what needs me now"', () => {
       'sos-sos-1': '/sos/sos-1',
       'overage-ovr-1': '/approvals/ovr-1',
       'visit-visit-1': '/scheduling/visit-1',
+      'change-visit-2': '/scheduling/visit-2',
       // A call closed without a departure is decided on the call (§39) …
       'unbilled-sos-sos-2': '/sos/sos-2',
       // … anything else is issued by the billing run, the site already chosen.
@@ -192,6 +220,7 @@ describe('the rows of "what needs me now"', () => {
       'sos-sos-1': '/staff/sos/sos-1',
       'overage-ovr-1': '/staff/approvals/ovr-1',
       'visit-visit-1': '/staff/visits/visit-1',
+      'change-visit-2': '/staff/visits/visit-2',
       'unbilled-sos-sos-2': '/staff/sos/sos-2',
       'unbilled-quote-quote-1': '/staff/finance?run=1&site_id=site-2',
       'late-cust-1': '/staff/customers/c/cust-1',
@@ -207,6 +236,11 @@ describe('the rows of "what needs me now"', () => {
     expect(sos.flags).toEqual(['חלף היעד', 'פתוחה מעל 6 שעות']);
     const undecided = rows.find((row) => row.key === 'unbilled-sos-sos-2')!;
     expect(undecided.detail).toContain('נסגרה בלי חתימת יציאה — ממתינה להחלטתך');
+    const change = rows.find((row) => row.key === 'change-visit-2')!;
+    expect(change.label).toBe('קפה צפון');
+    expect(change.detail).toBe(
+      'הביקור: d:2026-10-12 · t:09:00:00 · מבוקש: d:2026-10-19 · סגורים לשיפוץ · דנה, i:2026-09-27T08:00:00Z',
+    );
     const late = rows.find((row) => row.key === 'late-cust-1')!;
     expect(late.label).toBe('רשת קפה');
     expect(late.detail).toContain('m:1180.00 כולל מע״מ');
@@ -283,6 +317,7 @@ function everyHref(paths: AttentionPaths): string[] {
     paths.overageList,
     paths.visit('x'),
     paths.visitList('2026-09-28'),
+    paths.changeRequests,
     paths.billingRun('x'),
     paths.billingRun(null),
     paths.balances,

@@ -40,6 +40,7 @@ import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock } from '@/components/catalog-work';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { openNavigation } from '@/lib/maps';
+import { VisitCustomerResponseBlock } from '@/components/visit-customer-response';
 import { optional, orDash, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -174,6 +175,11 @@ function VisitBody({
         ) : null}
         <Text style={styles.hint}>לחיצה פותחת את כרטיס הסניף.</Text>
       </Card>
+
+      {/* The customer's answer, read-only (owner instruction, round 2a item 8). */}
+      {visit.customer_response == null ? null : (
+        <VisitCustomerResponseBlock response={visit.customer_response} />
+      )}
 
       <SectionTitle>העבודה בביקור</SectionTitle>
       {visit.tickets.length === 0 ? (

@@ -27,3 +27,4 @@ export * from './sos-fee-notice.ts';
 export * from './sos-field.ts';
 export * from './sos-timeline.ts';
 export * from './versions.ts';
+export * from './visit-answers.ts';

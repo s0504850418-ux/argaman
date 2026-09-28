@@ -46,6 +46,7 @@ import {
   StatusBadge,
 } from '@/components/ui';
 import { DemoDataSwitch } from '@/components/demo-data-switch';
+import { VisitChangeRequestsTable } from '@/components/visit-change-requests';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
@@ -572,17 +573,26 @@ async function AttentionBoard({ actor }: { actor: CurrentActor | null }) {
   // Every read is a `softRead`: the board is six unrelated queries and the
   // permission matrix does not hand the same six to everybody, so a refusal
   // costs one card rather than the whole screen.
-  const [sosRead, overagesRead, openTicketsRead, assignedTicketsRead, visitsRead, quotesRead] =
-    await Promise.all([
-      softRead(() => listSos(client, { open_only: true, limit: PAGE_LIMIT })),
-      softRead(() => listOverages(client, { pending_only: true, limit: PAGE_LIMIT })),
-      softRead(() => listTickets(client, { status: 'open', limit: PAGE_LIMIT })),
-      softRead(() => listTickets(client, { status: 'assigned_to_visit', limit: PAGE_LIMIT })),
-      softRead(() => listVisits(client, { from: today, to: today, limit: PAGE_LIMIT })),
-      mayReadQuotes
-        ? softRead(() => listQuotes(client, { pending_only: true, limit: PAGE_LIMIT }))
-        : Promise.resolve(null),
-    ]);
+  const [
+    sosRead,
+    overagesRead,
+    openTicketsRead,
+    assignedTicketsRead,
+    visitsRead,
+    quotesRead,
+    changeRequestsRead,
+  ] = await Promise.all([
+    softRead(() => listSos(client, { open_only: true, limit: PAGE_LIMIT })),
+    softRead(() => listOverages(client, { pending_only: true, limit: PAGE_LIMIT })),
+    softRead(() => listTickets(client, { status: 'open', limit: PAGE_LIMIT })),
+    softRead(() => listTickets(client, { status: 'assigned_to_visit', limit: PAGE_LIMIT })),
+    softRead(() => listVisits(client, { from: today, to: today, limit: PAGE_LIMIT })),
+    mayReadQuotes
+      ? softRead(() => listQuotes(client, { pending_only: true, limit: PAGE_LIMIT }))
+      : Promise.resolve(null),
+    // "בקשות לשינוי מועד" (owner instruction, round 2a item 8, 2026-09-29).
+    softRead(() => listVisits(client, { change_requested: true, limit: TABLE_ROWS })),
+  ]);
 
   const heading = (
     <PageHeader
@@ -726,6 +736,19 @@ async function AttentionBoard({ actor }: { actor: CurrentActor | null }) {
             rows={todayVisits}
             rowKey={(visit) => visit.id}
             empty="ביקורים שנקבעו להיום יופיעו כאן."
+          />
+        </Section>
+      )}
+
+      {changeRequestsRead.value !== null && changeRequestsRead.value.items.length > 0 && (
+        <Section
+          title="בקשות לשינוי מועד"
+          description="ביקורים שהלקוח ביקש להזיז, הקרוב ראשון. הבקשה אינה מזיזה את הביקור."
+          actions={<RowLink href="/scheduling/change-requests" label="כל הבקשות" />}
+        >
+          <VisitChangeRequestsTable
+            visits={changeRequestsRead.value.items}
+            empty="אין בקשות פתוחות לשינוי מועד."
           />
         </Section>
       )}

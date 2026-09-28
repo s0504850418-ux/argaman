@@ -286,6 +286,7 @@ export const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
   visit_scheduled: 'נקבע ביקור',
   visit_cancelled: 'בוטל ביקור',
   visit_completed: 'הושלם ביקור',
+  visit_change_requested: 'לקוח ביקש לשנות מועד ביקור',
   technician_en_route: 'טכנאי בדרך',
   ticket_created: 'נפתחה קריאה',
   ticket_assigned_to_visit: 'קריאה שויכה לביקור',

@@ -2,7 +2,15 @@ import { listVisits } from '@argaman/api-client';
 import type { VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 
-import { DataTable, ErrorPanel, Note, PageHeader, Section, StatusBadge } from '@/components/ui';
+import {
+  DataTable,
+  ErrorPanel,
+  Note,
+  PageHeader,
+  RowLink,
+  Section,
+  StatusBadge,
+} from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
 import { formatDateLong, formatMinutes, formatTime } from '@/lib/format';
@@ -16,11 +24,12 @@ export const dynamic = 'force-dynamic';
  * Bounded rather than unbounded: a site on a weekly plan accumulates hundreds
  * of visits, and a list that loads all of them to show the next one is slow.
  *
- * Read-only, and that is the permission matrix rather than an omission. The
- * customer half grants visits for reading and nothing else: moving or
- * cancelling one is the office's, because a cancelled slot has to be offered
- * to somebody on the waitlist rather than simply disappearing. The page says
- * so instead of leaving a person looking for a button that was never there.
+ * Moving or cancelling a visit is the office's, because a cancelled slot has
+ * to be offered to somebody on the waitlist rather than simply disappearing.
+ * Since round 2a item 8 (owner instruction, 2026-09-29) the customer may
+ * confirm their next visit or ask to move it, from the home page's "הביקור
+ * הבא" card — a request, never a move. The page says where, instead of
+ * leaving a person looking for a button here. Each date opens the visit.
  */
 export default async function PortalVisitsPage() {
   const today = businessDate(new Date());
@@ -37,7 +46,12 @@ export default async function PortalVisitsPage() {
   const columns: readonly Column<VisitSummary>[] = [
     { header: 'סניף', cell: (visit) => visit.site_name },
     { header: 'כתובת', cell: (visit) => visit.site_address },
-    { header: 'מועד', cell: (visit) => formatDateLong(visit.scheduled_date) },
+    {
+      header: 'מועד',
+      cell: (visit) => (
+        <RowLink href={`/portal/visits/${visit.id}`} label={formatDateLong(visit.scheduled_date)} />
+      ),
+    },
     { header: 'שעה', cell: (visit) => formatTime(visit.scheduled_start_time) },
     { header: 'משך מתוכנן', cell: (visit) => formatMinutes(visit.planned_duration_minutes) },
     {
@@ -60,7 +74,10 @@ export default async function PortalVisitsPage() {
       />
 
       <Section>
-        <Note>לשינוי מועד או לביטול ביקור פנו למשרד.</Note>
+        <Note>
+          לאישור הביקור הבא או לבקשת שינוי מועד — בכרטיס „הביקור הבא” בעמוד הראשי, עד שבוע לפני
+          הביקור. לביטול ביקור, או לשינוי בפחות משבוע, פנו למשרד.
+        </Note>
       </Section>
     </>
   );

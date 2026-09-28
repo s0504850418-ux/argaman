@@ -205,7 +205,7 @@ describe('every list is bounded', () => {
       'app/field/index.tsx':
         "the day's dark crown: the emergencies this person is working, from one page of open calls — bounded by what one pair of hands can hold, and the SOS screen behind it pages properly",
       'app/portal/index.tsx':
-        "the customer's home: the next visits and the newest tickets, each with a screen of its own",
+        "the customer's home: the next visit, the three newest documents and the newest tickets — a preview, each with a paged screen of its own (the documents' is app/portal/documents.tsx; round 2a item 8, 2026-09-29)",
       'src/lib/staff.ts':
         "useSites: a picker over every site the caller may see, at the server's page ceiling; past 200 sites a picker must search (PERFORMANCE.md §7)",
       'app/staff/customers/new.tsx':

@@ -10,11 +10,27 @@ import {
   uuidSchema,
 } from './primitives.ts';
 
+/**
+ * A yes/no query flag. Strict on purpose: `z.coerce.boolean()` reads the
+ * string "false" as true, and a filter that turns on when asked to be off
+ * would show the office a list that is not the one it asked for.
+ */
+const queryFlag = z
+  .enum(['true', 'false', '1', '0'])
+  .nullish()
+  .transform((value) => (value == null ? null : value === 'true' || value === '1'));
+
 export const listVisitsQuerySchema = paginationSchema.extend({
   site_id: uuidSchema.nullish(),
   from: isoDateSchema.nullish(),
   to: isoDateSchema.nullish(),
   status: z.enum(VISIT_STATUSES).nullish(),
+  /**
+   * Future scheduled visits whose customer's latest answer is a request to
+   * move them — "בקשות לשינוי מועד" (owner instruction, round 2a item 8,
+   * 2026-09-29).
+   */
+  change_requested: queryFlag,
 });
 
 export type ListVisitsQuery = z.infer<typeof listVisitsQuerySchema>;
@@ -66,3 +82,38 @@ export const updateVisitStatusSchema = z.object({
 });
 
 export type UpdateVisitStatusInput = z.infer<typeof updateVisitStatusSchema>;
+
+/** A customer's two answers to an upcoming visit (owner instruction, round 2a item 8). */
+export const VISIT_RESPONSE_ACTIONS = ['confirm', 'request_change'] as const;
+export type VisitResponseAction = (typeof VISIT_RESPONSE_ACTIONS)[number];
+
+/**
+ * `POST /portal/visits/:id/respond` (owner instruction, round 2a item 8a,
+ * 2026-09-29). A requested date belongs to a change request only — the
+ * database refuses it on a confirmation too. Whether the date is in the
+ * future, and whether the visit is far enough away to move, need the
+ * business clock and are the handler's.
+ */
+export const respondToVisitSchema = z
+  .object({
+    action: z.enum(VISIT_RESPONSE_ACTIONS),
+    requested_date: isoDateSchema.nullish(),
+    note: optionalText(1000),
+    client_change_id: clientChangeIdSchema.nullish(),
+  })
+  .refine((body) => body.action === 'request_change' || body.requested_date == null, {
+    message: 'תאריך מבוקש נשלח רק עם בקשה לשינוי מועד.',
+    path: ['requested_date'],
+  });
+
+export type RespondToVisitInput = z.infer<typeof respondToVisitSchema>;
+
+/**
+ * `GET /portal/documents` (owner instruction, round 2a item 8b): the
+ * customer's documents, newest first, a page at a time, optionally one site's.
+ */
+export const listPortalDocumentsQuerySchema = paginationSchema.extend({
+  site_id: uuidSchema.nullish(),
+});
+
+export type ListPortalDocumentsQuery = z.infer<typeof listPortalDocumentsQuerySchema>;

@@ -77,6 +77,21 @@ export interface VisitSummary {
   version: number;
   actual_start_at: string | null;
   actual_end_at: string | null;
+  /**
+   * The customer's latest answer to the visit — "אישור" or "שינוי מועד" —
+   * or null when nobody answered (round 2a item 8, 2026-09-29). Optional for
+   * a server older than the field.
+   */
+  customer_response?: VisitCustomerResponse | null;
+}
+
+export interface VisitCustomerResponse {
+  action: 'confirm' | 'request_change';
+  /** `YYYY-MM-DD`, on a change request that named a date. */
+  requested_date: string | null;
+  note: string | null;
+  responded_at: string;
+  responded_by_name: string;
 }
 
 export interface EmployeeSummary {
@@ -281,6 +296,11 @@ export interface ListVisitsParams {
   from?: string | undefined;
   to?: string | undefined;
   status?: VisitStatus | undefined;
+  /**
+   * Only future scheduled visits whose customer's latest answer asks to move
+   * them — "בקשות לשינוי מועד" (round 2a item 8).
+   */
+  change_requested?: boolean | undefined;
   limit?: number | undefined;
 }
 

@@ -1,4 +1,4 @@
-import { evaluateVisitTransition } from '@argaman/business-rules';
+import { businessDate, evaluateVisitTransition } from '@argaman/business-rules';
 import type { TransitionActor } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { IsoDate, RequestContext, SiteId } from '@argaman/shared-types';
@@ -26,6 +26,7 @@ import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isAssignedToVisit, loadVisit } from '../repositories.ts';
 import type { VisitRecord } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
+import { latestAnswerIsChangeRequestSql, loadCustomerResponses } from '../visit-responses.ts';
 
 /**
  * Visit endpoints.
@@ -175,6 +176,11 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
           )
           and ($9::date is null
                or (v.scheduled_date, v.scheduled_start_time, v.id) > ($9::date, $10::time, $11::uuid))
+          -- "בקשות לשינוי מועד" (round 2a item 8): a future scheduled visit
+          -- whose customer's latest answer asks to move it.
+          and ($12::boolean is not true or (
+                v.status = 'scheduled' and v.scheduled_date >= $13::date
+                and ${latestAnswerIsChangeRequestSql('v')}))
         order by v.scheduled_date, v.scheduled_start_time, v.id
         limit $8`,
       [
@@ -189,6 +195,8 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
         cursor?.date ?? null,
         cursor?.time ?? null,
         cursor?.id ?? null,
+        query.change_requested === true,
+        businessDate(context.now),
       ],
     );
 
@@ -198,11 +206,22 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
         ? encodeCursor(last.scheduled_date, last.scheduled_start_time, last.id)
         : null;
 
+    // Every visit read carries the customer's latest answer (round 2a item 8).
+    const responses = await loadCustomerResponses(
+      database,
+      rows.map((row) => row.id),
+    );
+
     return {
       status: 200,
       body: {
         success: true,
-        data: { items: rows.map(serialiseVisit) },
+        data: {
+          items: rows.map((row) => ({
+            ...serialiseVisit(row),
+            customer_response: responses.get(row.id) ?? null,
+          })),
+        },
         meta: { ...meta, next_cursor: nextCursor },
       },
     };
@@ -264,6 +283,7 @@ export const technicianDayRoute: RouteDefinition<
       visitIds.length === 0
         ? []
         : await database.query<DayTicketRow>(TICKETS_ON_VISITS_SQL, [visitIds]);
+    const responses = await loadCustomerResponses(database, visitIds);
 
     return {
       status: 200,
@@ -274,6 +294,7 @@ export const technicianDayRoute: RouteDefinition<
             ...serialiseVisit(visit),
             contact_name: visit.contact_name,
             contact_phone: visit.contact_phone,
+            customer_response: responses.get(visit.id) ?? null,
             tickets: tickets
               .filter((ticket) => ticket.visit_id === visit.id)
               .map(serialiseDayTicket),
@@ -328,12 +349,14 @@ export const getVisitRoute: RouteDefinition<never, never> = {
     );
 
     const tickets = await database.query<DayTicketRow>(TICKETS_ON_VISITS_SQL, [[visit.id]]);
+    const responses = await loadCustomerResponses(database, [visit.id]);
 
     return {
       status: 200,
       body: success(
         {
           ...serialiseVisit(rows[0]!),
+          customer_response: responses.get(visit.id) ?? null,
           // When and why it was cancelled — for staff. A customer sees the
           // visit was cancelled, not the office's reason.
           ...(context.actor.kind === 'employee'

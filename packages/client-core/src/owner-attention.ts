@@ -9,7 +9,7 @@ import { LEAD_STAGE_LABELS, labelFor } from '@argaman/shared-types';
  * The web and the phone show the same rows from the same endpoint
  * (DECISIONS.md §18: the owner's phone mirrors the web), so the rows are built
  * once, here, and each surface supplies only its own addresses and its own
- * formatting. Six kinds in the owner's order; a kind with nothing in it adds
+ * formatting. The kinds come in the owner's order; a kind with nothing in it adds
  * no row — that is the whole of "a row with no content disappears" — and a
  * kind with more than a few ends in a row that opens its full list.
  *
@@ -20,6 +20,8 @@ import { LEAD_STAGE_LABELS, labelFor } from '@argaman/shared-types';
  *     review is given;
  *   * a visit tomorrow with no technician → the visit, where technicians are
  *     assigned;
+ *   * a customer's request to move a future visit (round 2a item 8,
+ *     2026-09-29) → the visit, where the request is shown;
  *   * finished work not billed → the call, when it lacks the times a charge
  *     is priced from (a closing without a departure waits for management,
  *     §39); otherwise the billing run, with the site already chosen;
@@ -31,6 +33,7 @@ export type AttentionKind =
   | 'open_sos'
   | 'overage_awaiting_review'
   | 'unassigned_visit_tomorrow'
+  | 'visit_change_request'
   | 'unbilled_work'
   | 'late_customer'
   | 'overdue_lead';
@@ -40,6 +43,7 @@ export const ATTENTION_KIND_LABELS: Readonly<Record<AttentionKind, string>> = {
   open_sos: 'קריאת חירום פתוחה',
   overage_awaiting_review: 'חריגה שאושרה וממתינה לך',
   unassigned_visit_tomorrow: 'ביקור מחר בלי טכנאי משובץ',
+  visit_change_request: 'בקשה לשינוי מועד ביקור',
   unbilled_work: 'עבודה שהסתיימה ולא חויבה',
   late_customer: 'לקוח באיחור בתשלום',
   overdue_lead: 'ליד שמועד המעקב שלו עבר',
@@ -53,6 +57,8 @@ export interface AttentionPaths {
   overageList: string;
   visit: (id: string) => string;
   visitList: (date: string) => string;
+  /** Every open request to move a visit (round 2a item 8). */
+  changeRequests: string;
   billingRun: (siteId: string | null) => string;
   balances: string;
   customer: (id: string) => string;
@@ -67,6 +73,7 @@ export const WEB_ATTENTION_PATHS: AttentionPaths = {
   overageList: '/approvals?status=approved',
   visit: (id) => `/scheduling/${id}`,
   visitList: (date) => `/scheduling?from=${date}&to=${date}`,
+  changeRequests: '/scheduling/change-requests',
   billingRun: (siteId) =>
     siteId === null ? '/finance?run=1' : `/finance?run=1&site_id=${encodeURIComponent(siteId)}`,
   balances: '/finance#balances',
@@ -82,6 +89,8 @@ export const PHONE_ATTENTION_PATHS: AttentionPaths = {
   overageList: '/staff/approvals',
   visit: (id) => `/staff/visits/${id}`,
   visitList: () => '/staff/visits',
+  // The phone's visit board; each request is opened from its own row.
+  changeRequests: '/staff/visits',
   billingRun: (siteId) =>
     siteId === null
       ? '/staff/finance?run=1'
@@ -222,6 +231,26 @@ export function ownerAttentionRows(
     }),
     paths.visitList(tomorrow),
   );
+
+  // Optional for a server older than the list (round 2a item 8).
+  if (attention.visit_change_requests !== undefined) {
+    add(
+      'visit_change_request',
+      attention.visit_change_requests,
+      (visit) => ({
+        key: `change-${visit.id}`,
+        label: visit.site_name,
+        href: paths.visit(visit.id),
+        detail: joined([
+          `הביקור: ${format.date(visit.scheduled_date)} · ${format.time(visit.scheduled_start_time)}`,
+          visit.requested_date === null ? null : `מבוקש: ${format.date(visit.requested_date)}`,
+          visit.note,
+          `${visit.responded_by_name}, ${format.instant(visit.responded_at)}`,
+        ]),
+      }),
+      paths.changeRequests,
+    );
+  }
 
   add(
     'unbilled_work',

@@ -31,7 +31,9 @@ export default function PortalLayout() {
             <Stack.Screen name="tickets/index" options={{ title: 'הקריאות שלי' }} />
             <Stack.Screen name="tickets/new" options={{ title: 'פתיחת קריאה' }} />
             <Stack.Screen name="tickets/[id]" options={{ title: 'פרטי קריאה' }} />
-            <Stack.Screen name="visits" options={{ title: 'ביקורים' }} />
+            <Stack.Screen name="visits/index" options={{ title: 'ביקורים' }} />
+            <Stack.Screen name="visits/[id]" options={{ title: 'ביקור' }} />
+            <Stack.Screen name="documents" options={{ title: 'מסמכים' }} />
             <Stack.Screen name="notifications" options={{ title: 'הודעות' }} />
             <Stack.Screen name="sos/index" options={{ title: 'קריאות חירום' }} />
             <Stack.Screen name="sos/new" options={{ title: 'פתיחת קריאת חירום' }} />
