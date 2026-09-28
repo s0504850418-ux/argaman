@@ -201,6 +201,34 @@ describe('linking to an attachment', () => {
     expect(listed.items[0]!.upload_status).toBe('failed');
   });
 
+  it('refuses to confirm before the bytes arrive, and stays pending for a retry', async () => {
+    const created = await registerAfterPhoto(technician.authUserId);
+    // No simulateUpload: the signed URL's PUT never happened.
+
+    const response = await api.post(
+      `/tickets/${ticketId}/attachments/${created.id}/confirm`,
+      {},
+      { as: technician.authUserId },
+    );
+
+    expect(response.status).toBe(404);
+    expect(errorCode(response)).toBe('NOT_FOUND');
+
+    const listed = expectData<{ items: { id: string; upload_status: string }[] }>(
+      await api.get(`/tickets/${ticketId}/attachments`, { as: technician.authUserId }),
+    );
+    expect(listed.items[0]!.upload_status).toBe('pending');
+
+    // The upload finishes; confirming again now succeeds.
+    simulateUpload(created);
+    const confirmed = await api.post(
+      `/tickets/${ticketId}/attachments/${created.id}/confirm`,
+      {},
+      { as: technician.authUserId },
+    );
+    expect(confirmed.status).toBe(200);
+  });
+
   it('refuses to link to bytes that never arrived', async () => {
     const created = await registerAfterPhoto(technician.authUserId);
 

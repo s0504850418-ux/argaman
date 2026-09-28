@@ -15,6 +15,7 @@ import type {
   NotificationDeliveryMode,
   OutboundNotification,
 } from '@argaman/server-core';
+import { TICKET_ATTACHMENTS_BUCKET } from '@argaman/shared-types';
 
 import { createTestApi, expectData, pgDatabase } from '../helpers/api.ts';
 import type { TestApi } from '../helpers/api.ts';
@@ -385,7 +386,7 @@ describe('the business cycle, notifications to the sink', () => {
     );
 
     // The completion photo, then the ticket closes, then the visit.
-    const photo = expectData<{ id: string }>(
+    const photo = expectData<{ id: string; upload_path: string }>(
       await api.post(
         `/tickets/${ticket.id}/attachments`,
         {
@@ -396,6 +397,12 @@ describe('the business cycle, notifications to the sink', () => {
         },
         { as: technician.authUserId, now: minutes(VISIT_AT, 80) },
       ),
+    );
+    // Stands in for the client's PUT to the signed upload URL — confirm reads
+    // the object back and checks its declared MIME type against real bytes.
+    api.storage.objects.set(
+      `${TICKET_ATTACHMENTS_BUCKET}/${photo.upload_path}`,
+      new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]),
     );
     expectData(
       await api.post(

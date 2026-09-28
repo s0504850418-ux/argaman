@@ -285,7 +285,15 @@ export const confirmTicketAttachmentRoute: RouteDefinition<never, never> = {
      * graceful-degradation the upload route already applies).
      */
     if (storage !== null) {
-      const bytes = await storage.readObject(TICKET_ATTACHMENTS_BUCKET, attachment.file_path);
+      let bytes: Uint8Array;
+      try {
+        bytes = await storage.readObject(TICKET_ATTACHMENTS_BUCKET, attachment.file_path);
+      } catch {
+        // The signed upload URL's PUT never landed (still in flight, dropped,
+        // or never sent) — a clean, retryable refusal, not a crash. The row
+        // stays 'pending': a client that finishes the upload can confirm again.
+        throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקובץ שהועלה לא נמצא באחסון.');
+      }
       if (!matchesDeclaredMimeType(bytes, attachment.file_type)) {
         await database.query(
           `update public.ticket_attachments set upload_status = 'failed' where id = $1`,

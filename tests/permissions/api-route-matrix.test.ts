@@ -13,6 +13,7 @@ import {
 import {
   CUSTOMER_USER_ROLES,
   EMPLOYEE_ROLES,
+  TICKET_ATTACHMENTS_BUCKET,
   customerPermissionScope,
   employeePermissionScope,
 } from '@argaman/shared-types';
@@ -1530,6 +1531,11 @@ async function one(sql: string, params: unknown[] = []): Promise<string> {
   return result.rows[0]!.id;
 }
 
+/** Real JPEG magic bytes — confirm now reads a pending attachment's object back and checks them. */
+const JPEG_MAGIC_BYTES = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46,
+]);
+
 /** A verified TOTP factor, as Supabase Auth would hold it, on the given connection. */
 async function addFactorOn(
   client: PoolClient,
@@ -1586,13 +1592,19 @@ async function viewOf(
       [fixture.ticketId, fixture.siteId, handler.employeeId, status],
     );
 
+  const pendingAttachmentPath = `tickets/${fixture.ticketId}/${randomUUID()}.jpg`;
   const pendingAttachmentId = await one(
     `insert into public.ticket_attachments
        (ticket_id, uploaded_by_employee_id, file_path, file_type, file_size_bytes, tag,
         upload_status)
      values ($1, $2, $3, 'image/jpeg', 1024, 'general', 'pending')
      returning id`,
-    [fixture.ticketId, handler.employeeId, `tickets/${fixture.ticketId}/${randomUUID()}.jpg`],
+    [fixture.ticketId, handler.employeeId, pendingAttachmentPath],
+  );
+  // confirm now reads the object back to check its declared MIME type.
+  setupApi.storage.objects.set(
+    `${TICKET_ATTACHMENTS_BUCKET}/${pendingAttachmentPath}`,
+    JPEG_MAGIC_BYTES,
   );
 
   const chargeUnpaidId = await one(
@@ -1686,13 +1698,16 @@ async function secondBranchOf(
      values ($1, $2, $3, 'image/jpeg', 1024, 'after', 'uploaded', now()) returning id`,
     [ticketId, base.employees.technician.employeeId, `tickets/${ticketId}/${randomUUID()}.jpg`],
   );
+  const pendingPath = `tickets/${ticketId}/${randomUUID()}.jpg`;
   const pending = await one(
     `insert into public.ticket_attachments
        (ticket_id, uploaded_by_employee_id, file_path, file_type, file_size_bytes, tag,
         upload_status)
      values ($1, $2, $3, 'image/jpeg', 1024, 'general', 'pending') returning id`,
-    [ticketId, base.employees.technician.employeeId, `tickets/${ticketId}/${randomUUID()}.jpg`],
+    [ticketId, base.employees.technician.employeeId, pendingPath],
   );
+  // confirm now reads the object back to check its declared MIME type.
+  setupApi.storage.objects.set(`${TICKET_ATTACHMENTS_BUCKET}/${pendingPath}`, JPEG_MAGIC_BYTES);
   const sos = await one(
     `insert into public.sos_requests
        (site_id, assigned_employee_id, arrival_target_at, created_by_customer_user_id)
