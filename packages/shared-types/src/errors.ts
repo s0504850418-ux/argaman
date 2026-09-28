@@ -44,6 +44,12 @@ export const API_ERROR_CODES = {
   INCOMPLETE_REASON_REQUIRED: 'INCOMPLETE_REASON_REQUIRED',
   CANCELLATION_WINDOW_CLOSED: 'CANCELLATION_WINDOW_CLOSED',
   TICKET_REQUIRES_VISIT: 'TICKET_REQUIRES_VISIT',
+  /**
+   * A customer asked to move a visit less than seven days before it (round
+   * 2a, 2026-09-29): the customer's visit window of STATE_MACHINES.md
+   * section 2 has closed, and the office decides by telephone.
+   */
+  VISIT_CHANGE_WINDOW_CLOSED: 'VISIT_CHANGE_WINDOW_CLOSED',
 
   // --- plans ---------------------------------------------------------------
   PLAN_DOWNGRADE_NOT_PERMITTED: 'PLAN_DOWNGRADE_NOT_PERMITTED',
@@ -132,6 +138,7 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   INCOMPLETE_REASON_REQUIRED: 422,
   CANCELLATION_WINDOW_CLOSED: 409,
   TICKET_REQUIRES_VISIT: 422,
+  VISIT_CHANGE_WINDOW_CLOSED: 409,
 
   PLAN_DOWNGRADE_NOT_PERMITTED: 409,
   PLAN_NOTICE_PERIOD_NOT_MET: 409,

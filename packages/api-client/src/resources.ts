@@ -8,6 +8,7 @@ import type {
   VisitStatus,
 } from '@argaman/shared-types';
 
+import type { RecurringPatternBody, SitePlan } from './admin.ts';
 import type { ApiClient, RequestOptions } from './client.ts';
 import type { MeMfa } from './mfa.ts';
 
@@ -186,6 +187,17 @@ export interface SiteSummary {
   address: string;
   service_area: string | null;
   status: string;
+  /** The branch's contact person and telephone (added 2026-09-29). */
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  /**
+   * "טכנאי קבוע" (added 2026-09-29): who the site's rolling visits go to.
+   * Staff only — a customer's answer does not carry these three.
+   */
+  default_technician_id?: string | null;
+  default_technician_name?: string | null;
+  /** False when the regular technician has since been disabled. */
+  default_technician_active?: boolean;
 }
 
 export interface ListSitesParams {
@@ -333,6 +345,10 @@ export interface CustomerSummary {
   notes: string | null;
   site_count: number;
   created_at: string;
+  /** Set while the customer is archived (added 2026-09-29). */
+  archived_at?: string | null;
+  archived_reason?: string | null;
+  archived_by_name?: string | null;
 }
 
 export interface CustomerSiteSummary extends SiteSummary {
@@ -375,6 +391,12 @@ export interface UpdateCustomerBody {
   name?: string | null;
   legal_name?: string | null;
   notes?: string | null;
+  /**
+   * Archive (true, with `archive_reason`) or restore (false) the customer —
+   * owner only (added 2026-09-29). Nothing is deleted.
+   */
+  archived?: boolean;
+  archive_reason?: string | null;
 }
 
 export async function updateCustomer(
@@ -471,19 +493,39 @@ export interface CreateSiteBody {
   name: string;
   address: string;
   service_area?: string | null;
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  default_technician_id?: string | null;
+  /** The site's first plan, made in the same transaction (added 2026-09-29). */
+  plan?: InitialPlanBody | null;
   client_change_id?: string | null;
+}
+
+export interface InitialPlanBody {
+  based_on_template_id?: string | null;
+  visits_per_month: number;
+  hours_per_visit: string;
+  monthly_price: string;
+  sos_hourly_rate?: string | null;
+  discount_notes?: string | null;
+  valid_from: string;
+  change_reason?: string | null;
+  pattern: RecurringPatternBody;
+}
+
+export interface CreatedSite extends SiteSummary {
+  created_customer: boolean;
+  /** Present when the request carried a first plan. */
+  plan?: SitePlan;
+  visits_created?: number;
 }
 
 export async function createSite(
   client: ApiClient,
   body: CreateSiteBody,
   options: RequestOptions = {},
-): Promise<SiteSummary & { created_customer: boolean }> {
-  const response = await client.post<SiteSummary & { created_customer: boolean }>(
-    '/sites',
-    body,
-    options,
-  );
+): Promise<CreatedSite> {
+  const response = await client.post<CreatedSite>('/sites', body, options);
   return response.data;
 }
 
@@ -491,6 +533,10 @@ export interface UpdateSiteBody {
   name?: string | null;
   address?: string | null;
   service_area?: string | null;
+  /** Absent is unchanged; null clears (added 2026-09-29). */
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  default_technician_id?: string | null;
 }
 
 export async function updateSite(

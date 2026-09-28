@@ -47,14 +47,24 @@ export async function createSiteWithCustomer(
   let createdCustomer = false;
 
   if (customerId !== null) {
-    const rows = await tx.query<{ id: string }>(
-      `select id from public.customers where id = $1 and deleted_at is null`,
+    const rows = await tx.query<{ id: string; archived: boolean }>(
+      `select id, archived_at is not null as archived
+         from public.customers where id = $1 and deleted_at is null`,
       [customerId],
     );
     if (rows[0] === undefined) {
       throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הלקוח שנבחר לא נמצא.', {
         field: 'customer_id',
       });
+    }
+    // An archived customer takes no new branch: it is restored first, so a
+    // live site never hangs under a customer the lists call archived.
+    if (rows[0].archived) {
+      throw new ApiError(
+        API_ERROR_CODES.CONFLICT,
+        'הלקוח בארכיון. יש להחזיר אותו מהארכיון לפני הוספת סניף.',
+        { field: 'customer_id' },
+      );
     }
   } else {
     if (input.customerName === null || input.customerName === '') {

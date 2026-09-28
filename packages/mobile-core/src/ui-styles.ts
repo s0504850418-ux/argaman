@@ -219,6 +219,62 @@ export function uiStyles(profile: DensityProfile) {
       justifyContent: 'center' as const,
       borderRadius: radii.sm,
     },
+    /*
+     * Round 2a (2026-09-29): the date/time box that opens the phone's own
+     * picker (item 5), and the confirmation window every new question uses
+     * instead of Alert.alert.
+     */
+    pickerValue: {
+      fontSize: controls.input.fontSize,
+      fontFamily: nativeFonts.body.regular,
+      textAlign: 'right' as const,
+      color: palette.body,
+    },
+    pickerPlaceholder: {
+      fontSize: controls.input.fontSize,
+      fontFamily: nativeFonts.body.regular,
+      textAlign: 'right' as const,
+      color: palette.placeholder,
+    },
+    pickerBox: { justifyContent: 'center' as const },
+    pickerClear: {
+      fontSize: text.help,
+      fontFamily: nativeFonts.heading.bold,
+      textAlign: 'right' as const,
+      color: palette.blueDeep,
+      paddingVertical: 4,
+    },
+    dialogRoot: {
+      flex: 1,
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
+      padding: 20,
+    },
+    dialogBackdrop: {
+      position: 'absolute' as const,
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: palette.bluePress,
+      opacity: 0.45,
+    },
+    dialogCard: {
+      width: '100%' as const,
+      maxWidth: 420,
+      gap: 12,
+      padding: profile.space.cardPadding + 4,
+      borderRadius: radii.lg,
+      backgroundColor: palette.white,
+      ...cardShadow,
+    },
+    dialogTitle: {
+      fontSize: text.cardTitle,
+      fontFamily: nativeFonts.heading.bold,
+      textAlign: 'right' as const,
+      color: palette.ink,
+    },
+    dialogActions: { gap: 8, marginTop: 4 },
   };
 }
 

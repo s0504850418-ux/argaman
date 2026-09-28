@@ -275,6 +275,10 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'surcharge.decided': 'החלטה על תוספת',
   'import.duplicate_confirmed': 'אישור ייבוא קובץ זהה לייבוא קודם',
   'expense.corrected': 'תיקון הוצאה (שורת תיקון)',
+  'customer.archived': 'העברת לקוח לארכיון',
+  'customer.restored': 'החזרת לקוח מהארכיון',
+  'employee.updated': 'עדכון פרטי עובד',
+  'visit.customer_responded': 'תשובת הלקוח לביקור',
 };
 
 /** The event a notification was raised for. Free text for the same reason. */
@@ -347,6 +351,7 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   OVERAGE_REASON_REQUIRED: 'יש לכתוב את סיבת החריגה.',
   RECONCILIATION_NOTE_REQUIRED: 'יש לבחור מה נעשה ולתעד את הטיפול.',
   CANCELLATION_WINDOW_CLOSED: 'חלון הביטול נסגר.',
+  VISIT_CHANGE_WINDOW_CLOSED: 'לא ניתן לשנות ביקור בפחות משבוע — פנו למשרד.',
   PLAN_DOWNGRADE_NOT_PERMITTED: 'לא ניתן להוריד מסלול. שינוי מסלול הוא שדרוג בלבד.',
   PLAN_NOTICE_PERIOD_NOT_MET: 'שינוי מסלול דורש הודעה מראש. בחרו תאריך מאוחר יותר.',
   PLAN_VERSION_OVERLAP: 'קיימת כבר גרסת מסלול בתאריכים האלה.',

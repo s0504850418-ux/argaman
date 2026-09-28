@@ -16,14 +16,14 @@ import { ERROR_LABELS } from '@/lib/labels';
  * Tailwind class of its own. Since 2026-09-28 the pieces themselves are
  * written in terms of @argaman/design-tokens (the owner-approved design
  * language: warm cream + blue, Heebo for headings and numbers, Assistant for
- * text) ג€” the colour names below (base, sand, line, sky, mint, gold, errג€¦)
+ * text) — the colour names below (base, sand, line, sky, mint, gold, err…)
  * are that package's theme.css, and a raw hex anywhere in this application
  * fails tests/unit/design-hardcoded-styles.test.ts.
  *
  * Everything here is a server component. Nothing holds React state and no
- * `use client` directive appears anywhere in the interface ג€” the session and
+ * `use client` directive appears anywhere in the interface — the session and
  * the access token stay on the server. The one interactive affordance a
- * design rule demands ג€” the show/hide eye on every password field ג€” is a
+ * design rule demands — the show/hide eye on every password field — is a
  * small plain script, not a client component (see PasswordField).
  *
  * Right-to-left is structural rather than a stylesheet override: the document
@@ -32,7 +32,7 @@ import { ERROR_LABELS } from '@/lib/labels';
  */
 
 // ---------------------------------------------------------------------------
-// Buttons ג€” one vocabulary for everything that looks like an action
+// Buttons — one vocabulary for everything that looks like an action
 // ---------------------------------------------------------------------------
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -94,7 +94,7 @@ export function PageHeader({
           >
             <path d="M15 18l-6-6 6-6" />
           </svg>
-          {backLabel ?? '׳—׳–׳¨׳”'}
+          {backLabel ?? 'חזרה'}
         </Link>
       )}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
@@ -134,8 +134,8 @@ export function Section({
 }
 
 /**
- * A heading with the one action that belongs beside it ג€” "׳‘׳™׳§׳•׳¨׳™׳ ׳׳—׳¨׳•׳ ׳™׳"
- * and "׳›׳ ׳”׳”׳™׳¡׳˜׳•׳¨׳™׳”" on one line, as every reference screen draws them.
+ * A heading with the one action that belongs beside it — "ביקורים אחרונים"
+ * and "כל ההיסטוריה" on one line, as every reference screen draws them.
  */
 export function SectionHeader({ title, action }: { title: string; action?: ReactNode }) {
   return (
@@ -189,7 +189,7 @@ export function KpiRow({ children }: { children: ReactNode }) {
  * One headline number. The dashboard is made of these.
  *
  * `tone="danger"` is for the one tile that must be seen before anything else
- * on the screen ג€” an open emergency ג€” and for nothing that is merely large.
+ * on the screen — an open emergency — and for nothing that is merely large.
  */
 export function Stat({
   label,
@@ -234,7 +234,7 @@ export function KpiCard({
   hint?: string;
   href?: string;
   tone?: 'neutral' | 'danger';
-  /** A small chip beside the label, e.g. "9 ׳”׳•׳©׳׳׳•". */
+  /** A small chip beside the label, e.g. "9 הושלמו". */
   chip?: ReactNode;
   /** 0..1 fills the bar under the number. */
   progress?: number;
@@ -295,7 +295,7 @@ function Placeholder({ width }: { width: 'short' | 'long' }) {
  *
  * Rendered by each route group's `loading.tsx`, which Next shows inside the
  * shell while the page's reads are in flight. The logo stands where the
- * content will be ג€” the owner's rule that a long "thinking" state shows the
+ * content will be — the owner's rule that a long "thinking" state shows the
  * brand, not a generic spinner.
  */
 export function LoadingState() {
@@ -303,7 +303,7 @@ export function LoadingState() {
     <div role="status" aria-busy="true" aria-live="polite">
       <div className="mb-3 flex items-center gap-3">
         <img src="/argaman-logo.png" alt="" aria-hidden="true" className="h-10 w-auto opacity-80" />
-        <p className="text-sm text-muted">׳˜׳•׳¢׳ג€¦</p>
+        <p className="text-sm text-muted">טוען…</p>
       </div>
       <Section>
         <CardGrid>
@@ -350,7 +350,7 @@ export function FieldGrid({ children }: { children: ReactNode }) {
 export type Tone = 'neutral' | 'positive' | 'warning' | 'danger' | 'info' | 'inverse';
 
 /**
- * The six chip looks of the design language (Main.html "׳¡׳˜׳˜׳•׳¡׳™׳"):
+ * The six chip looks of the design language (Main.html "סטטוסים"):
  * planned (sky), in-progress (gold on tint), done (mint), SOS (err),
  * awaiting-payment (filled blue-deep) and cancelled (outline).
  */
@@ -451,7 +451,7 @@ export function DataTable<T>({
   rows: readonly T[];
   rowKey: (row: T) => string;
   empty: string;
-  /** `'sos'` paints the row err-bg ג€” the one row that must be seen first. */
+  /** `'sos'` paints the row err-bg — the one row that must be seen first. */
   rowTone?: (row: T) => 'sos' | undefined;
 }) {
   if (rows.length === 0) return <EmptyState label={empty} />;
@@ -516,12 +516,12 @@ export function RowLink({ href, label }: { href: string; label: string }) {
 /**
  * Closing a form that a page's top button opened (`?new=1`): back to the
  * list, nothing saved. Under the form, as on the staff list's invitation
- * (owner instructions 7׳” and part F).
+ * (owner instructions 7ה and part F).
  */
 export function CancelLink({ href }: { href: string }) {
   return (
     <p className="mt-2 text-sm">
-      <RowLink href={href} label="׳‘׳™׳˜׳•׳" />
+      <RowLink href={href} label="ביטול" />
     </p>
   );
 }
@@ -531,7 +531,7 @@ export function CancelLink({ href }: { href: string }) {
  *
  * A six-column table on a phone is a horizontal scroll with the link off the
  * edge of it. This shows each row as a short card: its heading (the link),
- * its status, and the three or four fields worth a phone's width ג€” the same
+ * its status, and the three or four fields worth a phone's width — the same
  * `Column` definitions the table uses, so the two never say different things
  * about a row.
  */
@@ -583,7 +583,7 @@ export function StackedList<T>({
  * Cards on a phone, a table from `md` up.
  *
  * Both are rendered and CSS shows one of them, because this interface has no
- * client bundle to measure a viewport with ג€” and a server cannot know the
+ * client bundle to measure a viewport with — and a server cannot know the
  * width of the screen that asked. The rows are small enough that sending
  * them twice costs less than a wrong guess.
  */
@@ -662,7 +662,7 @@ export function LinkButton({
 }
 
 /**
- * An icon-only control, always with its name for the screen reader ג€” the
+ * An icon-only control, always with its name for the screen reader — the
  * bell, the search, the add. 42px, the office profile's icon target.
  */
 export function IconLink({
@@ -749,9 +749,9 @@ export function FilterTabs({ options }: { options: readonly FilterOption[] }) {
 // ---------------------------------------------------------------------------
 
 /**
- * Every text control in the system (owner rule 5׳‘): white ground, 1.5px sand
- * border, body-colour text at full contrast, placeholder in its own colour ג€”
- * never the text's ג€” and on focus a blue border with a 3px sky ring.
+ * Every text control in the system (owner rule 5ב): white ground, 1.5px sand
+ * border, body-colour text at full contrast, placeholder in its own colour —
+ * never the text's — and on focus a blue border with a 3px sky ring.
  */
 const CONTROL_CLASS =
   'w-full min-h-field rounded-md border-[1.5px] border-sand bg-white px-3.5 text-sm text-body placeholder:text-placeholder outline-none focus:border-blue focus:ring-3 focus:ring-sky aria-invalid:border-err';
@@ -813,10 +813,10 @@ export function TextField({
 
 /**
  * A password box with the show/hide eye every password field must carry
- * (owner rule 5׳‘): a 44px control with an aria-label, flipping the input
+ * (owner rule 5ב): a 44px control with an aria-label, flipping the input
  * between password and text.
  *
- * The flip is a few lines of plain script delegated from the document ג€” not
+ * The flip is a few lines of plain script delegated from the document — not
  * a client component, so the interface keeps its no-client-bundle
  * arrangement. Delivered once no matter how many password fields render.
  */
@@ -835,7 +835,7 @@ export function PasswordField({
   required?: boolean;
   minLength?: number;
   hint?: string;
-  /** E.g. the "׳©׳›׳—׳×׳™ ׳¡׳™׳¡׳׳”" link, on the label's other side. */
+  /** E.g. the "שכחתי סיסמה" link, on the label's other side. */
   trailing?: ReactNode;
 }) {
   return (
@@ -855,7 +855,7 @@ export function PasswordField({
         />
         <button
           type="button"
-          aria-label="׳”׳¦׳’ ׳¡׳™׳¡׳׳”"
+          aria-label="הצג סיסמה"
           aria-pressed="false"
           data-password-toggle
           className="absolute end-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-blue-deep"
@@ -867,7 +867,7 @@ export function PasswordField({
         // Plain, dependency-free, and idempotent: the first field installs the
         // delegated listener, the rest see the flag and add nothing.
         dangerouslySetInnerHTML={{
-          __html: `(function(){if(window.__argamanPasswordEye)return;window.__argamanPasswordEye=true;document.addEventListener('click',function(event){var toggle=event.target&&event.target.closest?event.target.closest('[data-password-toggle]'):null;if(!toggle)return;var field=toggle.closest('[data-password-field]');var input=field?field.querySelector('input'):null;if(!input)return;var reveal=input.type==='password';input.type=reveal?'text':'password';toggle.setAttribute('aria-label',reveal?'׳”׳¡׳×׳¨ ׳¡׳™׳¡׳׳”':'׳”׳¦׳’ ׳¡׳™׳¡׳׳”');toggle.setAttribute('aria-pressed',reveal?'true':'false');});})();`,
+          __html: `(function(){if(window.__argamanPasswordEye)return;window.__argamanPasswordEye=true;document.addEventListener('click',function(event){var toggle=event.target&&event.target.closest?event.target.closest('[data-password-toggle]'):null;if(!toggle)return;var field=toggle.closest('[data-password-field]');var input=field?field.querySelector('input'):null;if(!input)return;var reveal=input.type==='password';input.type=reveal?'text':'password';toggle.setAttribute('aria-label',reveal?'הסתר סיסמה':'הצג סיסמה');toggle.setAttribute('aria-pressed',reveal?'true':'false');});})();`,
         }}
       />
       {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}
@@ -920,8 +920,8 @@ export function SelectField({
       <span className={LABEL_CLASS}>{label}</span>
       {/*
        * Named by its label alone. Wrapped in the label and unnamed, a select
-       * takes its selected option into its name ("׳¡׳ ׳™׳£ ׳‘׳—׳¨׳• ׳¡׳ ׳™׳£"), so neither a
-       * screen reader nor getByLabel('׳¡׳ ׳™׳£', { exact: true }) finds it by label.
+       * takes its selected option into its name ("סניף בחרו סניף"), so neither a
+       * screen reader nor getByLabel('סניף', { exact: true }) finds it by label.
        */}
       <select
         name={name}
@@ -941,12 +941,12 @@ export function SelectField({
 }
 
 /**
- * "׳׳–׳•׳¨ ׳©׳™׳¨׳•׳×": one of the areas already in use, or a new one.
+ * "אזור שירות": one of the areas already in use, or a new one.
  *
  * Owner instruction, part E (2026-09-27): a list rather than a text box, so
- * the person sees "׳™׳¨׳•׳©׳׳™׳" before typing "׳™-׳". Choosing "׳׳–׳•׳¨ ׳—׳“׳©ג€¦" opens
- * the text field for a new area, in CSS alone ג€” the wrapper `:has()` the
- * checked option ג€” because nothing on this interface runs in the browser.
+ * the person sees "ירושלים" before typing "י-ם". Choosing "אזור חדש…" opens
+ * the text field for a new area, in CSS alone — the wrapper `:has()` the
+ * checked option — because nothing on this interface runs in the browser.
  * `new-area` in the class below is `NEW_SERVICE_AREA` (client-core), written
  * out because the stylesheet is generated from this file's text. The server
  * action reads both fields through `serviceAreaField` (lib/forms.ts), and the
@@ -954,7 +954,7 @@ export function SelectField({
  */
 export function ServiceAreaField({
   name,
-  label = '׳׳–׳•׳¨ ׳©׳™׳¨׳•׳×',
+  label = 'אזור שירות',
   areas,
   current,
 }: {
@@ -982,7 +982,7 @@ export function ServiceAreaField({
         <TextField
           name={`${name}_new`}
           label={SERVICE_AREA_LABELS.typed}
-          hint="׳¨׳§ ׳׳׳–׳•׳¨ ׳©׳׳™׳ ׳• ׳‘׳¨׳©׳™׳׳”."
+          hint="רק לאזור שאינו ברשימה."
         />
       </div>
     </div>
@@ -1018,6 +1018,146 @@ export function HiddenField({ name, value }: { name: string; value: string }) {
   return <input type="hidden" name={name} value={value} />;
 }
 
+/*
+ * Dates and numbers (owner instruction, round 2a item 5, 2026-09-29): a date
+ * is chosen from the browser's calendar (`type="date"`, which submits
+ * `YYYY-MM-DD`), and an amount or a count brings up the digits keyboard on
+ * a phone (`inputmode`). tests/unit/date-number-fields.test.ts holds every
+ * form to it.
+ */
+
+export function DateField({
+  name,
+  label,
+  required = false,
+  defaultValue,
+  min,
+  max,
+  hint,
+}: {
+  name: string;
+  label: string;
+  required?: boolean;
+  /** `YYYY-MM-DD`. */
+  defaultValue?: string;
+  min?: string;
+  max?: string;
+  hint?: string;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className={LABEL_CLASS}>{label}</span>
+      <input
+        name={name}
+        type="date"
+        required={required}
+        defaultValue={defaultValue}
+        {...(min === undefined ? {} : { min })}
+        {...(max === undefined ? {} : { max })}
+        className={CONTROL_CLASS}
+      />
+      {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+    </label>
+  );
+}
+
+/**
+ * An amount (`kind="decimal"`) or a count (`kind="integer"`).
+ *
+ * An amount stays a text box with the decimal keyboard, not `type="number"`:
+ * the forms prefill amounts as the screens show them ("2,400"), and
+ * `normaliseAmount` reads the grouping back out (lib/forms.ts). A count is a
+ * number box.
+ */
+export function NumberField({
+  name,
+  label,
+  kind,
+  required = false,
+  defaultValue,
+  placeholder,
+  hint,
+  min,
+  max,
+}: {
+  name: string;
+  label: string;
+  kind: 'decimal' | 'integer';
+  required?: boolean;
+  defaultValue?: string;
+  placeholder?: string;
+  hint?: string;
+  min?: number;
+  max?: number;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className={LABEL_CLASS}>{label}</span>
+      <input
+        name={name}
+        type={kind === 'integer' ? 'number' : 'text'}
+        inputMode={kind === 'integer' ? 'numeric' : 'decimal'}
+        {...(kind === 'integer' ? { step: 1 } : {})}
+        {...(min === undefined ? {} : { min })}
+        {...(max === undefined ? {} : { max })}
+        required={required}
+        defaultValue={defaultValue}
+        placeholder={placeholder}
+        className={CONTROL_CLASS}
+      />
+      {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+    </label>
+  );
+}
+
+/**
+ * One choice of a few, shown whole — "מתי" on the ticket forms (round 2a
+ * item 2). Plain radio buttons in a fieldset, so it submits with no script;
+ * a `peer` class on each input lets a sibling note react to the choice in
+ * CSS alone.
+ */
+export function RadioGroupField({
+  name,
+  legend,
+  options,
+  defaultValue,
+  hint,
+}: {
+  name: string;
+  legend: string;
+  options: readonly { value: string; label: string; description?: string }[];
+  defaultValue: string;
+  hint?: string;
+}) {
+  return (
+    <fieldset className="space-y-2 text-sm">
+      <legend className={LABEL_CLASS}>{legend}</legend>
+      {options.map((option) => (
+        <label
+          key={option.value}
+          className="flex min-h-field cursor-pointer items-start gap-3 rounded-md border-[1.5px] border-sand bg-white px-3.5 py-2.5 has-[:checked]:border-blue has-[:checked]:bg-sky"
+        >
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            defaultChecked={option.value === defaultValue}
+            required
+            className="mt-1 accent-blue"
+          />
+          <span className="block">
+            <span className="block font-heading font-bold text-ink">{option.label}</span>
+            {option.description !== undefined && (
+              <span className="block text-xs text-muted">{option.description}</span>
+            )}
+          </span>
+        </label>
+      ))}
+      {hint !== undefined && <span className="block text-xs text-muted">{hint}</span>}
+    </fieldset>
+  );
+}
+
 export function SubmitButton({
   label,
   tone = 'primary',
@@ -1042,7 +1182,7 @@ export function SubmitButton({
  * What the API said, rather than a generic apology.
  *
  * The messages the API returns are written to be shown to a person
- * (API_CONTRACTS.md ֲ§2), so they are shown. The request id goes with them,
+ * (API_CONTRACTS.md §2), so they are shown. The request id goes with them,
  * because that is what turns a telephone call about "an error" into a line in
  * a server log.
  */
@@ -1052,10 +1192,10 @@ export function ErrorPanel({ error }: { error: unknown }) {
   return (
     <section className="rounded-lg border border-err-border bg-err-bg p-4 text-sm">
       <p className="font-heading font-bold text-err-text">
-        {apiError?.message ?? '׳׳™׳¨׳¢׳” ׳©׳’׳™׳׳” ׳‘׳˜׳¢׳™׳ ׳× ׳”׳ ׳×׳•׳ ׳™׳.'}
+        {apiError?.message ?? 'אירעה שגיאה בטעינת הנתונים.'}
       </p>
       {apiError?.requestId !== undefined && (
-        <p className="mt-1 text-xs text-err-text/80">׳׳–׳”׳” ׳‘׳§׳©׳”: {apiError.requestId}</p>
+        <p className="mt-1 text-xs text-err-text/80">מזהה בקשה: {apiError.requestId}</p>
       )}
     </section>
   );
@@ -1074,7 +1214,7 @@ export function FormError({ code }: { code: string | undefined }) {
 
   return (
     <p className="rounded-md border border-err-border bg-err-bg p-2 text-sm text-err-text">
-      {ERROR_LABELS[code] ?? '׳”׳₪׳¢׳•׳׳” ׳ ׳›׳©׳׳”.'}
+      {ERROR_LABELS[code] ?? 'הפעולה נכשלה.'}
     </p>
   );
 }
@@ -1090,7 +1230,7 @@ export function FormSuccess({ message }: { message: string | undefined }) {
  * A note that an area is deliberately unbuilt, with the reason.
  *
  * Used where an endpoint exists but a business decision or a credential does
- * not ג€” an empty screen with no explanation reads as a bug, and the office
+ * not — an empty screen with no explanation reads as a bug, and the office
  * should be able to see that somebody knows.
  */
 export function BlockedNotice({ title, detail }: { title: string; detail: string }) {
@@ -1117,13 +1257,13 @@ export function OfflineBanner({
   if (state === 'syncing') {
     return (
       <p className="rounded-md bg-sky px-3.5 py-2 font-heading text-detail font-bold text-blue-deep">
-        ׳׳¡׳ ׳›׳¨׳ג€¦
+        מסנכרן…
       </p>
     );
   }
   return (
     <p className="rounded-md border border-gold bg-tint px-3.5 py-2 font-heading text-detail font-bold text-warn-text">
-      ׳׳•׳₪׳׳™׳™׳ ֲ· {String(pending)} ׳₪׳¢׳•׳׳•׳× ׳׳׳×׳™׳ ׳•׳×
+      אופליין · {String(pending)} פעולות ממתינות
     </p>
   );
 }
@@ -1134,7 +1274,7 @@ export function OfflineBanner({
 // The CRM screens are operated between telephone calls, on a desktop and on a
 // narrow browser, and the difference between a lead being followed up and
 // forgotten is often how many taps it takes. These pieces exist so the common
-// acts ג€” move a stage, set a follow-up, write two lines ג€” cost one submission
+// acts — move a stage, set a follow-up, write two lines — cost one submission
 // rather than a form, a page and a confirmation.
 //
 // None of them is interactive in the React sense. They are plain forms with
@@ -1147,7 +1287,7 @@ export function OfflineBanner({
  *
  * A whole form collapsed into a single control: the values ride as hidden
  * fields and the button is the only thing on screen. Several sit side by side
- * as a row of choices ג€” the stages a lead can move to next, the three dates a
+ * as a row of choices — the stages a lead can move to next, the three dates a
  * follow-up is usually set for.
  */
 export function QuickAction({
@@ -1201,8 +1341,8 @@ export function InlineForm({
 /**
  * Telephoning or messaging the person, from the record.
  *
- * A plain anchor, because `tel:` and `https://wa.me/ג€¦` are what the operating
- * system already knows how to open ג€” on a desk telephone integration, on a
+ * A plain anchor, because `tel:` and `https://wa.me/…` are what the operating
+ * system already knows how to open — on a desk telephone integration, on a
  * mobile browser, in the WhatsApp desktop application. Anything cleverer would
  * need a client bundle to do something the browser does for free.
  *
@@ -1228,7 +1368,7 @@ export function ContactAction({ href, label }: { href: string | null; label: str
  * right; a value too short to be a number is shown as plain text.
  */
 export function PhoneLink({ phone }: { phone: string | null | undefined }) {
-  if (phone == null || phone.trim() === '') return <>ג€”</>;
+  if (phone == null || phone.trim() === '') return <>—</>;
   const href = telephoneHref(phone);
   if (href === null) return <>{phone}</>;
   return (
@@ -1285,7 +1425,7 @@ export interface TimelineEntry {
  */
 export function Timeline({ entries }: { entries: readonly TimelineEntry[] }) {
   if (entries.length === 0) {
-    return <EmptyState label="׳׳™׳ ׳¢׳“׳™׳™׳ ׳”׳™׳¡׳˜׳•׳¨׳™׳”." />;
+    return <EmptyState label="אין עדיין היסטוריה." />;
   }
 
   return (
@@ -1296,7 +1436,7 @@ export function Timeline({ entries }: { entries: readonly TimelineEntry[] }) {
             <span className="font-heading text-sm font-bold text-ink">{entry.title}</span>
             <span className="text-xs text-placeholder">
               {entry.at}
-              {entry.who == null ? '' : ` ֲ· ${entry.who}`}
+              {entry.who == null ? '' : ` · ${entry.who}`}
             </span>
           </div>
           {entry.detail == null ? null : <p className="mt-1 text-xs text-muted">{entry.detail}</p>}

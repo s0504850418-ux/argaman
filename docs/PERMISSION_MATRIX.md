@@ -16,6 +16,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 |---|---|---|---|---|
 | `sites` (R) | ✔ | ✔ | ✔ | ✔* (sites with a visit assigned to them) |
 | `sites` (C/U) | ✔ | ✘ | ✔ (C only; U limited to non-financial fields) | ✘ |
+| `sites` (D — archive and restore a customer: the customer and its sites move to `cancelled`, their future scheduled visits are cancelled, nothing is deleted; `PATCH /customers/:id` with `archived`. Reinstated 2026-09-29 on the owner's instruction, round 2a item 4 — see Enforcement notes) | ✔ | ✘ | ✘ | ✘ |
 | `site_plans` (R) | ✔ | ✘ | ✔ | ✘ |
 | `site_plans` (C — change/freeze) | ✔ | ✘ | ✔ | ✘ |
 | `plan_templates` (C/U — edit the reusable template price list; narrowed to `owner_admin`, distinct from the `site_plans` row above) | ✔ | ✘ | ✘ | ✘ |
@@ -73,6 +74,8 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | Resource | primary_account_owner | site_employee |
 |---|---|---|
 | `visits` (R, own site) | ✔ | ✔ |
+| `visits` (respond — confirm an upcoming visit, or ask to move it while it is at least seven days away; `POST /portal/visits/:id/respond`; added 2026-09-29, round 2a item 8a. A request moves nothing: it puts the visit on the office's and the owner's "needs attention" lists) | ✔ | ✔ |
+| Portal documents (R — `GET /portal/documents`: the visit reports of their sites, and the charges and payments of those sites; added 2026-09-29, round 2a item 8b. Composed of the rows above and below it, no new authority: visit reports under `visits` (R), charges and payments under `charges` / `payments` (R, VF)) | ✔ (visit reports, charges and payments) | ✔* (visit reports only — charges and payments stay the account owner's) |
 | `tickets` (R, C, own site) | ✔ | ✔ |
 | `tickets` (cancel, within window) | ✔ | ✔ |
 | `charges` / `payments` (R, VF) | ✔ | ✘ |
@@ -158,7 +161,8 @@ arrival-to-departure billing mechanism) with no row naming them at all:
 
 ### Enforcement notes (continued)
 
-- `office_staff` "✔ (U limited to non-financial fields)" on `sites` needs a concrete column-level allow-list defined at implementation time (e.g. contact info, address — not billing fields) — flagged here as a detail to finalize during Step 0, not a blocker to freezing this matrix's shape.
+- `office_staff` "✔ (U limited to non-financial fields)" on `sites` needs a concrete column-level allow-list defined at implementation time (e.g. contact info, address — not billing fields) — flagged here as a detail to finalize during Step 0, not a blocker to freezing this matrix's shape. *(Finalized in code as `SITE_NON_FINANCIAL_COLUMNS`: name, address, service area; on 2026-09-29, round 2a, the branch's contact name and telephone and its regular technician joined it — contact info is this note's own example, and choosing who is sent is the office's `visits` (As) authority.)*
+- **`sites` (D) reinstated, 2026-09-29.** The 2026-09-27 audit removed the row below as having no route and said it would earn its row back "against the code that actually implements it". Round 2a item 4 built it: archiving a customer (`PATCH /customers/:id` with `archived: true` and a reason) moves the customer and all its sites to `cancelled` and cancels their future scheduled visits; restoring (`archived: false`) moves them back to `active`, and the daily roll regenerates the visits. Nothing is deleted, charges and history stay, and a cancelled site is neither rolled forward nor billed for a new month. `owner_admin` only, as the removed row said.
 - **Two rows removed, found by the 2026-09-27 frozen-docs audit and confirmed by the owner as dead, not aspirational:**
   - `sites` (D / cancel) — no route anywhere in the API, and cancellation is a status change on `sites.status` (the enum already has `cancelled`), not a delete; no code path sets it either. Nobody, including `owner_admin`, could exercise this row. If a cancel action is ever built, it earns its row back then, against the code that actually implements it.
   - `tickets` (VF — cost implications shown, customer side) — was defined in `permissions.ts` but no route ever called it. The one financially-adjacent field a ticket exposes today, its quota/remaining-hours, is gated through `site_plans` (R) instead, which happens to carry the same `primary_account_owner`/`site_employee` split — correct by coincidence, not because this row was wired up.

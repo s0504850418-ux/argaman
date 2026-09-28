@@ -82,6 +82,8 @@ export const PERMISSION_ACTIONS = [
   'manage',
   'view_financials',
   'override',
+  /** A customer's answer to an upcoming visit: confirm it, or ask to move it (2026-09-29). */
+  'respond',
 ] as const;
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 
@@ -139,7 +141,12 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     resource: 'sites',
     action: 'delete',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
-    note: 'soft-delete / cancel',
+    note:
+      'Archive (and restore) a customer: the customer and its sites move to status cancelled and ' +
+      'their future scheduled visits are cancelled — nothing is deleted. The row the frozen-docs ' +
+      'audit removed from PERMISSION_MATRIX.md on 2026-09-27 as having no route; it earned the ' +
+      "route back on the owner's instruction of 2026-09-29 (round 2a, item 4): PATCH " +
+      '/customers/:id with `archived`.',
   },
   {
     resource: 'site_plans',
@@ -641,6 +648,17 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
     note: 'accessible sites only',
   },
   {
+    resource: 'visits',
+    action: 'respond',
+    scopes: { primary_account_owner: A, site_employee: A },
+    note:
+      "Added 2026-09-29 on the owner's instruction (round 2a, item 8a): POST " +
+      '/portal/visits/:id/respond — confirm an upcoming visit, or ask to move it while it is at ' +
+      'least seven days away (the customer visit window of STATE_MACHINES.md section 2). Both ' +
+      'roles, bounded by the site access list: an answer moves nothing and spends nothing — a ' +
+      'change request only puts the visit in front of the office.',
+  },
+  {
     resource: 'sos_requests',
     action: 'create',
     scopes: { primary_account_owner: A, site_employee: A },
@@ -790,7 +808,17 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
  * to non-financial fields". PERMISSION_MATRIX.md flags this as a detail to pin
  * down at implementation time; anything not listed here is owner_admin-only.
  */
-export const SITE_NON_FINANCIAL_COLUMNS = ['name', 'address', 'service_area'] as const;
+export const SITE_NON_FINANCIAL_COLUMNS = [
+  'name',
+  'address',
+  'service_area',
+  // Added 2026-09-29 (round 2a, items 4, 7 and 9). The matrix's own example
+  // of a non-financial field is "contact info"; the regular technician is
+  // who is sent, the authority `visits` (As) already gives the office.
+  'contact_name',
+  'contact_phone',
+  'default_technician_id',
+] as const;
 export type SiteNonFinancialColumn = (typeof SITE_NON_FINANCIAL_COLUMNS)[number];
 
 export function employeePermissionScope(

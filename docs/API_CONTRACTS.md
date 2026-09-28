@@ -57,6 +57,10 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `GET /api/v1/sites` (admin: all in tenant scope; customer: sites the logged-in customer_user has access to)
 - `GET /api/v1/sites/:id`
 - `PATCH /api/v1/sites/:id` (admin only — opens as Modal per UX decision, not inline)
+- Round 2a additions, 2026-09-29 (all additive under §7):
+  - Every site read (`GET /sites`, `GET /sites/:id`, the sites of `GET /customers/:id`) also carries `contact_name` and `contact_phone`; for staff also `default_technician_id`, `default_technician_name` and `default_technician_active` ("טכנאי קבוע"). `PATCH /sites/:id` accepts the same three (absent = unchanged, null = none): the office may set them under the non-financial allow-list. Changing the regular technician moves the future visits the system had given the previous one (`assigned_by_employee_id` null, the only one on the visit) to the new one, audits each withdrawal as `visit.unassigned`, and gives the new one every future visit nobody holds; a visit the office assigned by hand is left alone. The regular technician must be an active technician or senior technician (`VALIDATION_FAILED` otherwise). The daily roll and every plan change give each generated visit to the site's regular technician.
+  - `POST /sites` also takes `contact_name`, `contact_phone`, `default_technician_id` and `plan` — the site's first plan (`initialPlanSchema`: the plan terms, `valid_from`, and a required `pattern`), created in the same transaction under `site_plans` (C), with its visits generated at once; the answer adds `plan` and `visits_created`. Adding a site to an archived customer is `CONFLICT`.
+  - `PATCH /customers/:id` also takes `archived` (true, with a required `archive_reason`; false restores) — `sites` (D), `owner_admin` only (`ROLE_NOT_PERMITTED` otherwise). Archiving moves the customer and its sites to `cancelled` and cancels their future scheduled visits with the reason; restoring moves them back to `active` and regenerates the visits. Customer reads add `archived_at`, `archived_reason`, `archived_by_name`; `GET /customers?status=cancelled` is the "בארכיון" list.
 - `GET /api/v1/service-areas` (added 2026-09-27 under §7, owner instruction part E: the choices of the "אזור שירות" list — the distinct areas already written on sites and, for a caller who may read leads, on leads; one spelling each, in Hebrew alphabetical order, as `items: [{ name }]`. Read under `sites` (R) with the same scoping as `GET /sites`; a technician is refused. A closed vocabulary, not paged. Every write of `service_area` — `POST /sites`, `PATCH /sites/:id`, `POST /leads`, `PATCH /leads/:id`, `POST /leads/:id/convert` and the lead import — trims it, collapses inner whitespace, and stores the spelling already in use when the value matches an existing area ignoring case and spacing)
 
 ### Plans
@@ -71,6 +75,11 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `GET /api/v1/technicians/:id/day?date=` (technician's day view — offline-cacheable)
 - `POST /api/v1/visits/:id/cancel` (enforces the 7-day and role-based rules from STATE_MACHINES.md)
 - `POST /api/v1/visits/:id/assign` (assign/reassign technician(s) — office staff, senior tech, or management only)
+- Round 2a additions, 2026-09-29 (additive): `GET /technicians/:id/day` carries each visit's `contact_name` and `contact_phone` (the site's); every visit read carries `customer_response` — the latest answer of the customer (`action`, `requested_date`, `note`, `responded_at`, `responded_by_name`) or null — and `GET /visits` takes `change_requested=true`: future scheduled visits whose latest answer is a change request (staff).
+
+### Customer portal (added 2026-09-29, round 2a item 8)
+- `POST /api/v1/portal/visits/:id/respond` — body `{ action: "confirm" | "request_change", requested_date?, note? }`; requires `Idempotency-Key`. Customer roles only, both of them, on a site their access list reaches (`visits` (respond)). The visit must be scheduled and not in the past (`INVALID_STATUS_TRANSITION` otherwise). `request_change` only while the visit is at least seven days away (`VISIT_CHANGE_WINDOW_CLOSED`, 409, "לא ניתן לשנות ביקור בפחות משבוע — פנו למשרד"); `requested_date`, when given, is a future date. Records the answer (append-only `visit_customer_responses`) and audits `visit.customer_responded`; a change request moves nothing and appears on the owner's and the office's "needs attention" lists. Returns the answer.
+- `GET /api/v1/portal/documents?cursor&limit&site_id` — the customer's documents, newest first, paged: `visit_report` (a completed visit of their sites), and for the account owner only `charge` and `payment` (the `charges` / `payments` (R) row; a site employee receives visit reports only). Each item: `kind`, `id`, `date`, `site_id`, `site_name`, `title`, and for money `amount` (and `charge_id` for a payment). There is no document file behind these: they are the records the portal already shows, listed together. Staff are refused (`ROLE_NOT_PERMITTED`).
 
 ### Tickets
 - `POST /api/v1/tickets` (customer or technician creation — duplicate-detection check runs server-side before insert, per the double-click prevention rule)
@@ -138,6 +147,8 @@ are both a link Supabase sends to the address on the record. A deployment with
 no identity adapter configured answers `NOT_CONFIGURED` rather than pretending
 to have sent one.
 
+Round 2a additions, 2026-09-29 (additive): `PATCH /api/v1/employees/:id` also takes `full_name`, `phone` and `territory` (the employee's service area, stored in the spelling already in use, like a site's) — any of them may be sent alone, and they may be corrected on one's own record, unlike role and status — and `status_reason` beside `status: "disabled"`. Disabling ends every session and device (as before) and returns each future scheduled visit the employee was assigned to to "waiting for assignment" (the assignment is withdrawn, audited as `visit.unassigned`; the visit is not cancelled). `GET /api/v1/employees` takes `status` (`active`, the default, or `disabled`) and each row carries `status`. The item that asked for an initial password set by management, and for a management password reset through the same mechanism, was not built: `DECISIONS.md` §8 ("No password is ever invented… A password travels in neither direction") and the paragraph above forbid it until the owner amends them.
+
 ### Finance
 - `GET /api/v1/sites/:id/charges`
 - `GET /api/v1/sites/:id/charges/:charge_id` (drill-down breakdown)
@@ -158,6 +169,7 @@ to have sent one.
 - `GET /api/v1/notifications` (read/unread list, per recipient)
 - `POST /api/v1/notifications/:id/read`
 - `POST /api/v1/notifications/read` (added 2026-09-24: `ids` or `all_unread: true`; only the caller's own in-app deliveries; returns `{ marked }`)
+- Delivery timing (round 2a item 1, 2026-09-29; no endpoint changes): a successful state-changing request that queued deliveries has them dispatched within seconds, in the background after the answer has gone; the five-minute scheduled dispatch stays as the safety net. A push is sent on the Android channel of its event — `sos` ("קריאות חירום", high importance) for a new, escalated or reassigned SOS call and its reminders, `updates` ("עדכונים") for everything else — with FCM priority `high` on the `sos` channel and `normal` on the other.
 
 ### Global Search (admin only)
 - `GET /api/v1/search?q=` — returns grouped results by entity type (customer, site, ticket, visit)

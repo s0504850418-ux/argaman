@@ -19,6 +19,7 @@
     "@argaman/shared-types": "workspace:*"
   },
   "peerDependencies": {
+    "@react-native-community/datetimepicker": "9.1.0",
     "@supabase/supabase-js": "^2.116.0",
     "expo-crypto": "~57.0.3",
     "expo-secure-store": "~57.0.4",

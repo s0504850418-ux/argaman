@@ -15,6 +15,7 @@ import { changePlanSchema, freezePlanSchema } from '@argaman/shared-validation';
 import type {
   ChangePlanInput,
   FreezePlanInput,
+  InitialPlanInput,
   RecurringPatternInput,
 } from '@argaman/shared-validation';
 
@@ -337,6 +338,56 @@ async function applyPlanChange(
   });
 
   return { plan, withdrawn, created: generation.created };
+}
+
+/**
+ * A new site's first plan, inside the transaction that creates the site
+ * (`POST /sites` with `plan`, round 2a item 9).
+ *
+ * The same shared rules and the same writer a plan change uses — a first
+ * version has nothing to follow, so the notice and upgrade rules pass by
+ * themselves (`checkPlanChange` with no current version) — and the pattern
+ * is required, so the site's visits are generated here and now.
+ */
+export async function createFirstPlan(
+  tx: SqlExecutor,
+  context: Parameters<typeof writeAuditEntry>[1],
+  input: { siteId: string; plan: InitialPlanInput },
+): Promise<{ plan: ReturnType<typeof serialisePlan>; visitsCreated: number }> {
+  const proposed: PlanTerms = {
+    planType: 'standard',
+    visitsPerMonth: input.plan.visits_per_month,
+    hoursPerVisit: input.plan.hours_per_visit,
+    monthlyPrice: asBranded<MoneyString>(input.plan.monthly_price),
+    minVisitsGuaranteed: null,
+  };
+  const verdict = checkPlanChange({
+    current: null,
+    proposed,
+    validFrom: asBranded<IsoDate>(input.plan.valid_from),
+    now: context.now,
+  });
+  if (!verdict.ok) {
+    throw new ApiError(verdict.code, verdict.message, {
+      field: `plan.${verdict.field ?? 'valid_from'}`,
+    });
+  }
+  const result = await applyPlanChange(tx, context, {
+    siteId: input.siteId,
+    current: null,
+    proposed,
+    basedOnTemplateId: input.plan.based_on_template_id ?? null,
+    validFrom: asBranded<IsoDate>(input.plan.valid_from),
+    changeReason: input.plan.change_reason,
+    discountNotes: input.plan.discount_notes,
+    sosHourlyRate: input.plan.sos_hourly_rate ?? null,
+    pattern: input.plan.pattern,
+    audit: AUDIT_ACTIONS.PLAN_CHANGED,
+  });
+  return {
+    plan: serialisePlan(result.plan, businessDate(context.now)),
+    visitsCreated: result.created,
+  };
 }
 
 export const changeSitePlanRoute: RouteDefinition<ChangePlanInput, never> = {

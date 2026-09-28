@@ -91,6 +91,30 @@ export const changePlanSchema = z
 export type ChangePlanInput = z.infer<typeof changePlanSchema>;
 
 /**
+ * A new site's first plan, sent with the site itself (`POST /sites`, round 2a
+ * item 9: the set-up wizard may not finish without one).
+ *
+ * The same terms a plan change takes, with the pattern required: a site's
+ * visits are generated from its pattern, and a first plan with none rolls
+ * forward nothing at all — which is what the plan screens had been doing,
+ * since neither ever sent one. A standard plan only: a new customer is not
+ * frozen on the day it signs.
+ */
+export const initialPlanSchema = z.object({
+  based_on_template_id: uuidSchema.nullish(),
+  visits_per_month: planTermsShape.visits_per_month,
+  hours_per_visit: planTermsShape.hours_per_visit,
+  monthly_price: planTermsShape.monthly_price,
+  sos_hourly_rate: planTermsShape.sos_hourly_rate,
+  discount_notes: planTermsShape.discount_notes,
+  valid_from: isoDateSchema,
+  change_reason: optionalText(1000),
+  pattern: recurringPatternSchema,
+});
+
+export type InitialPlanInput = z.infer<typeof initialPlanSchema>;
+
+/**
  * Freezing takes only what is negotiated per customer.
  *
  * The rest is derived from the plan in force — half the price and two

@@ -91,6 +91,10 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'surcharge.decided': 'החלטה על תוספת',
   'import.duplicate_confirmed': 'אישור ייבוא קובץ זהה לייבוא קודם',
   'expense.corrected': 'תיקון הוצאה (שורת תיקון)',
+  'customer.archived': 'העברת לקוח לארכיון',
+  'customer.restored': 'החזרת לקוח מהארכיון',
+  'employee.updated': 'עדכון פרטי עובד',
+  'visit.customer_responded': 'תשובת הלקוח לביקור',
 };
 
 /**

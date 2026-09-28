@@ -396,7 +396,25 @@ export interface PlanChangeResult {
   visits_created: number;
 }
 
+/**
+ * The weekly rhythm a plan's visits are generated from: the weekday and the
+ * hour (DECISIONS.md §34 — the plan's monthly count decides how many).
+ */
+export interface RecurringPatternBody {
+  frequency: 'weekly' | 'biweekly' | 'custom';
+  /** 0 is Sunday. Argaman does not work on Friday. */
+  day_of_week: number;
+  /** Local time, `HH:MM`. */
+  start_time_local: string;
+  duration_minutes: number;
+  /** What a biweekly or custom cadence counts from. */
+  anchor_date: string;
+  interval_days?: number | null;
+}
+
 export interface ChangePlanBody {
+  /** The new schedule. Omitted keeps the current pattern (added to the type 2026-09-29). */
+  pattern?: RecurringPatternBody | null;
   plan_type?: PlanType;
   based_on_template_id?: string | null;
   visits_per_month: number;

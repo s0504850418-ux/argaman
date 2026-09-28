@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { CUSTOMER_STATUSES, SITE_STATUSES } from '@argaman/shared-types';
 
+import { initialPlanSchema } from './plans.ts';
 import {
   clientChangeIdSchema,
   nonEmptyText,
@@ -42,6 +43,17 @@ export const createSiteSchema = z
     name: nonEmptyText(200, 'שם הסניף'),
     address: nonEmptyText(500, 'כתובת'),
     service_area: optionalText(200),
+    /** The contact person at the branch and their telephone (round 2a). */
+    contact_name: optionalText(200),
+    contact_phone: optionalText(40),
+    /** "טכנאי קבוע": an active technician or senior technician, or nobody. */
+    default_technician_id: uuidSchema.nullish(),
+    /**
+     * The site's first plan, created in the same transaction (round 2a item
+     * 9). Omitted, the site is created with no plan, exactly as before —
+     * lead conversion and older clients send none.
+     */
+    plan: initialPlanSchema.nullish(),
     client_change_id: clientChangeIdSchema.nullish(),
   })
   .refine((value) => value.customer_id != null || value.customer_name !== null, {
@@ -53,18 +65,33 @@ export type CreateSiteInput = z.infer<typeof createSiteSchema>;
 
 /**
  * The columns `sites` (U) may touch. PERMISSION_MATRIX.md limits the office to
- * non-financial fields, and these three are the whole of that list
- * (`SITE_NON_FINANCIAL_COLUMNS`); status moves only through cancel/freeze.
+ * non-financial fields, and these are the whole of that list
+ * (`SITE_NON_FINANCIAL_COLUMNS`); status moves only through the customer's
+ * archive and freeze.
+ *
+ * The first three keep their original meaning — absent or empty is
+ * "unchanged". The round 2a fields can be cleared, so for them absent is
+ * "unchanged" and an explicit null (or an empty string) is "none".
  */
 export const updateSiteSchema = z
   .object({
     name: optionalText(200),
     address: optionalText(500),
     service_area: optionalText(200),
+    contact_name: optionalText(200).optional(),
+    contact_phone: optionalText(40).optional(),
+    default_technician_id: uuidSchema.nullable().optional(),
   })
-  .refine((value) => value.name !== null || value.address !== null || value.service_area !== null, {
-    message: 'לא נשלח שום שדה לעדכון.',
-  });
+  .refine(
+    (value) =>
+      value.name !== null ||
+      value.address !== null ||
+      value.service_area !== null ||
+      value.contact_name !== undefined ||
+      value.contact_phone !== undefined ||
+      value.default_technician_id !== undefined,
+    { message: 'לא נשלח שום שדה לעדכון.' },
+  );
 
 export type UpdateSiteInput = z.infer<typeof updateSiteSchema>;
 
@@ -79,10 +106,26 @@ export const updateCustomerSchema = z
     name: optionalText(200),
     legal_name: optionalText(200).optional(),
     notes: optionalText(2000).optional(),
+    /**
+     * Archive (true) or restore (false) the customer — round 2a item 4.
+     * `sites` (D), management only. Archiving takes a reason; it moves the
+     * customer and its sites to `cancelled` and cancels their future
+     * scheduled visits. Nothing is deleted.
+     */
+    archived: z.boolean().optional(),
+    archive_reason: optionalText(1000).optional(),
   })
   .refine(
-    (value) => value.name !== null || value.legal_name !== undefined || value.notes !== undefined,
+    (value) =>
+      value.name !== null ||
+      value.legal_name !== undefined ||
+      value.notes !== undefined ||
+      value.archived !== undefined,
     { message: 'לא נשלח שום שדה לעדכון.' },
-  );
+  )
+  .refine((value) => value.archived !== true || (value.archive_reason ?? null) !== null, {
+    message: 'יש לכתוב את סיבת ההעברה לארכיון.',
+    path: ['archive_reason'],
+  });
 
 export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;

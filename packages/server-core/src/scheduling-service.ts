@@ -319,6 +319,10 @@ export async function generateVisitsForPlan(
     now: input.now,
   });
 
+  // The site's regular technician takes every visit nobody has been sent to
+  // yet (round 2a item 9) — the ones just written, and any older gap.
+  await assignRegularTechnician(sql, { siteId: input.siteId, fromDate: from });
+
   return {
     siteId: input.siteId,
     sitePlanId: input.sitePlanId,
@@ -447,4 +451,110 @@ export async function rollVisitWindow(
     visits_created: outcomes.reduce((total, outcome) => total + outcome.created, 0),
     per_site: outcomes,
   };
+}
+
+/**
+ * The site's regular technician ("טכנאי קבוע", round 2a item 9) takes every
+ * scheduled visit of the site, from `fromDate` on, that nobody has been sent
+ * to.
+ *
+ * Only a visit with no live assignment at all is touched: a visit the office
+ * gave to somebody else stays theirs. An assignment made here carries no
+ * `assigned_by_employee_id` — it is the site's setting at work, not a
+ * person's choice — which is how `replaceRegularTechnician` later tells it
+ * apart from one the office made by hand.
+ *
+ * Nothing happens when the site has no regular technician, or when the one
+ * named is no longer an active technician or senior technician: a disabled
+ * employee is never sent anywhere, and the visits stay "ממתין לשיבוץ".
+ */
+export async function assignRegularTechnician(
+  sql: SqlExecutor,
+  input: { siteId: string; fromDate: IsoDate },
+): Promise<number> {
+  const assigned = await sql.query<{ visit_id: string }>(
+    `insert into public.visit_assignments (visit_id, employee_id, role_on_visit)
+     select v.id, s.default_technician_id, 'primary'
+       from public.visits v
+       join public.sites s on s.id = v.site_id
+       join public.employees e on e.id = s.default_technician_id
+      where v.site_id = $1
+        and v.deleted_at is null
+        and v.status = 'scheduled'
+        and v.scheduled_date >= $2::date
+        and e.status = 'active'
+        and e.deleted_at is null
+        and e.role in ('technician', 'senior_technician')
+        and not exists (
+          select 1 from public.visit_assignments va
+           where va.visit_id = v.id and va.deleted_at is null
+        )
+     on conflict (visit_id, employee_id) do update
+       set role_on_visit = 'primary',
+           assigned_by_employee_id = null,
+           assigned_at = now(),
+           deleted_at = null
+     returning visit_id`,
+    [input.siteId, input.fromDate],
+  );
+  return assigned.length;
+}
+
+/**
+ * A site's regular technician changed: the future visits that were theirs
+ * because of the setting move to the new one.
+ *
+ * "Theirs because of the setting" is an assignment this system made
+ * (`assigned_by_employee_id` null) of the previous regular technician, on a
+ * future scheduled visit where they are the only one assigned. Those are
+ * withdrawn and the new regular technician — or nobody, when the setting was
+ * cleared — takes the visit. A visit the office assigned by hand is left as
+ * it is. Each withdrawal is audited as `visit.unassigned`, by whoever changed
+ * the setting.
+ */
+export async function replaceRegularTechnician(
+  sql: SqlExecutor,
+  context: RequestContext,
+  input: { siteId: string; previousTechnicianId: string | null; fromDate: IsoDate },
+): Promise<{ withdrawn: number; assigned: number }> {
+  let withdrawn = 0;
+  if (input.previousTechnicianId !== null) {
+    const rows = await sql.query<{ visit_id: string }>(
+      `update public.visit_assignments va
+          set deleted_at = now()
+         from public.visits v
+        where va.visit_id = v.id
+          and v.site_id = $1
+          and v.deleted_at is null
+          and v.status = 'scheduled'
+          and v.scheduled_date >= $3::date
+          and va.employee_id = $2
+          and va.deleted_at is null
+          and va.assigned_by_employee_id is null
+          and not exists (
+            select 1 from public.visit_assignments other
+             where other.visit_id = v.id
+               and other.deleted_at is null
+               and other.employee_id <> $2
+          )
+        returning va.visit_id`,
+      [input.siteId, input.previousTechnicianId, input.fromDate],
+    );
+    withdrawn = rows.length;
+    for (const row of rows) {
+      await writeAuditEntry(sql, context, {
+        action: AUDIT_ACTIONS.VISIT_UNASSIGNED,
+        entityType: 'visits',
+        entityId: row.visit_id,
+        siteId: asBranded<SiteId>(input.siteId),
+        previousValue: { employee_id: input.previousTechnicianId },
+        newValue: { reason: 'החלפת הטכנאי הקבוע של הסניף' },
+      });
+    }
+  }
+  const assigned = await assignRegularTechnician(sql, {
+    siteId: input.siteId,
+    fromDate: input.fromDate,
+  });
+  return { withdrawn, assigned };
 }

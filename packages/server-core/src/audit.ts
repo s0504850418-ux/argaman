@@ -112,6 +112,16 @@ export const AUDIT_ACTIONS = {
   EXPENSE_CATEGORY_UPDATED: 'expense_category.updated',
   DEMO_DATA_PREFERENCE_CHANGED: 'preferences.demo_data_changed',
   TENANT_BOUNDARY_OVERRIDE_REFUSED: 'tenant_boundary.override_refused',
+  /*
+   * Added 2026-09-29 (round 2a): archiving and restoring a customer (item
+   * 4 — a status, never a delete), an employee's details corrected (name,
+   * telephone, service area; item 4), and a customer's answer to an
+   * upcoming visit (item 8a).
+   */
+  CUSTOMER_ARCHIVED: 'customer.archived',
+  CUSTOMER_RESTORED: 'customer.restored',
+  EMPLOYEE_UPDATED: 'employee.updated',
+  VISIT_CUSTOMER_RESPONDED: 'visit.customer_responded',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
