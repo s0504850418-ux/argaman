@@ -209,6 +209,13 @@ describe('the complete flow, customer to technician and back', () => {
     expect(expectData<{ status: string }>(closed).status).toBe('done');
 
     // 9. The upload finishes and is confirmed.
+    // Real JPEG magic bytes (0xFF 0xD8 0xFF...) — confirm reads the object
+    // back and checks them, standing in for the client's PUT to the signed
+    // upload URL, which this suite never performs for real.
+    api.storage.objects.set(
+      `ticket-attachments/${attachmentData.upload_path}`,
+      new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]),
+    );
     const confirmed = await api.post(
       `/tickets/${ticket.id}/attachments/${attachmentData.id}/confirm`,
       {},

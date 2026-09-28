@@ -98,6 +98,16 @@ async function registerAfterPhoto(as: string): Promise<CreatedAttachment> {
   return expectData<CreatedAttachment>(response);
 }
 
+/** Real JPEG magic bytes (0xFF 0xD8 0xFF...) — confirm now reads the object back and checks them. */
+const JPEG_MAGIC_BYTES = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46,
+]);
+
+/** Stands in for the client's PUT to the signed upload URL, which this suite never performs for real. */
+function simulateUpload(created: CreatedAttachment): void {
+  api.storage.objects.set(`ticket-attachments/${created.upload_path}`, JPEG_MAGIC_BYTES);
+}
+
 describe('registering an attachment', () => {
   it('returns an upload URL for the key the server chose, not one the client named', async () => {
     const created = await registerAfterPhoto(technician.authUserId);
@@ -146,6 +156,7 @@ describe('registering an attachment', () => {
 describe('linking to an attachment', () => {
   it('signs a short-lived download URL once the upload is confirmed', async () => {
     const created = await registerAfterPhoto(technician.authUserId);
+    simulateUpload(created);
     await api.post(
       `/tickets/${ticketId}/attachments/${created.id}/confirm`,
       {},
@@ -166,6 +177,30 @@ describe('linking to an attachment', () => {
     expect(api.storage.downloads[0]?.key).toBe(created.upload_path);
   });
 
+  it('refuses to confirm a declared image/jpeg whose bytes are actually a PNG', async () => {
+    const created = await registerAfterPhoto(technician.authUserId);
+    // A PNG signature where the client declared image/jpeg — real bytes, just
+    // not the type that was declared for them.
+    api.storage.objects.set(
+      `ticket-attachments/${created.upload_path}`,
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+
+    const response = await api.post(
+      `/tickets/${ticketId}/attachments/${created.id}/confirm`,
+      {},
+      { as: technician.authUserId },
+    );
+
+    expect(response.status).toBe(415);
+    expect(errorCode(response)).toBe('UNSUPPORTED_FILE_TYPE');
+
+    const listed = expectData<{ items: { id: string; upload_status: string }[] }>(
+      await api.get(`/tickets/${ticketId}/attachments`, { as: technician.authUserId }),
+    );
+    expect(listed.items[0]!.upload_status).toBe('failed');
+  });
+
   it('refuses to link to bytes that never arrived', async () => {
     const created = await registerAfterPhoto(technician.authUserId);
 
@@ -179,6 +214,7 @@ describe('linking to an attachment', () => {
 
   it('lets the customer whose ticket it is see the photo', async () => {
     const created = await registerAfterPhoto(technician.authUserId);
+    simulateUpload(created);
     await api.post(
       `/tickets/${ticketId}/attachments/${created.id}/confirm`,
       {},
@@ -194,6 +230,7 @@ describe('linking to an attachment', () => {
 
   it('refuses another customer, without signing anything', async () => {
     const created = await registerAfterPhoto(technician.authUserId);
+    simulateUpload(created);
     await api.post(
       `/tickets/${ticketId}/attachments/${created.id}/confirm`,
       {},

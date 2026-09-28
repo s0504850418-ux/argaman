@@ -10,6 +10,7 @@ import type { CreateTicketAttachmentInput } from '@argaman/shared-validation';
 
 import { assertAuthorized } from '../authorization.ts';
 import { ApiError } from '../errors.ts';
+import { matchesDeclaredMimeType } from '../file-signatures.ts';
 import { success } from '../http.ts';
 import { isAttachedToTicket, loadTicket } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
@@ -160,7 +161,7 @@ export const createTicketAttachmentRoute: RouteDefinition<CreateTicketAttachment
 export const confirmTicketAttachmentRoute: RouteDefinition<never, never> = {
   method: 'POST',
   pattern: '/tickets/:id/attachments/:attachmentId/confirm',
-  handle: async ({ context, database, params, meta }) => {
+  handle: async ({ context, database, storage, params, meta }) => {
     const ticket = await loadTicket(database, params['id']!);
     const isAttached = await isAttachedToTicket(database, context, ticket);
 
@@ -173,20 +174,51 @@ export const confirmTicketAttachmentRoute: RouteDefinition<never, never> = {
       ownership: { isOwnRecord: isAttached },
     });
 
-    const rows = await database.query<{ id: string; upload_status: string }>(
-      `update public.ticket_attachments
-          set upload_status = 'uploaded', uploaded_at = now()
-        where id = $1 and ticket_id = $2 and deleted_at is null
-        returning id, upload_status::text as upload_status`,
+    const pending = await database.query<{ id: string; file_path: string; file_type: string }>(
+      `select id, file_path, file_type
+         from public.ticket_attachments
+        where id = $1 and ticket_id = $2 and deleted_at is null`,
       [params['attachmentId'], ticket.id],
     );
-
-    const attachment = rows[0];
+    const attachment = pending[0];
     if (attachment === undefined) {
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקובץ המצורף לא נמצא.');
     }
 
-    return { status: 200, body: success(attachment, meta) };
+    /*
+     * Real, byte-level inspection — not the client's word for it.
+     *
+     * `declared_mime_type` was validated on POST against an allowlist, but
+     * that only checks the string a client sent, never the bytes it
+     * uploaded. This is the first point the server can see the bytes: a
+     * deployment with no storage configured has nothing to read, so it
+     * keeps the prior behaviour and trusts the declaration (the same
+     * graceful-degradation the upload route already applies).
+     */
+    if (storage !== null) {
+      const bytes = await storage.readObject(TICKET_ATTACHMENTS_BUCKET, attachment.file_path);
+      if (!matchesDeclaredMimeType(bytes, attachment.file_type)) {
+        await database.query(
+          `update public.ticket_attachments set upload_status = 'failed' where id = $1`,
+          [attachment.id],
+        );
+        throw new ApiError(
+          API_ERROR_CODES.UNSUPPORTED_FILE_TYPE,
+          'הקובץ שהועלה אינו מהסוג שהוצהר עליו.',
+          { field: 'declared_mime_type' },
+        );
+      }
+    }
+
+    const rows = await database.query<{ id: string; upload_status: string }>(
+      `update public.ticket_attachments
+          set upload_status = 'uploaded', uploaded_at = now()
+        where id = $1
+        returning id, upload_status::text as upload_status`,
+      [attachment.id],
+    );
+
+    return { status: 200, body: success(rows[0]!, meta) };
   },
 };
 
