@@ -125,4 +125,7 @@
       120 שניות, הבדיקות עצמן לא השתנו.
 - [x] verify מלא שלישי, לבד (3d5fbe3) — **ירוק**: prettier, eslint, typecheck (12 חבילות),
       204 קבצי בדיקה — 3,757 עברו, 12 מדולגים, 0 נכשלו — ו-build של הווב והטלפון.
-- [ ] push, מיזוג ל-staging (fast-forward) ו-build של EAS (preview, android).
+- [x] push של `round2a-2026-09-29`; staging ב-fast-forward 5cc8f66 → f4822e4 (בלי rebase).
+      build של EAS (preview, android) מ-f4822e4 — הסתיים בהצלחה:
+      https://expo.dev/accounts/argaman-il/projects/argaman/builds/de5953cd-7444-4563-8e6a-4414332c2877
+      (ה-deploy האוטומטי ל-Staging לא נצפה מכאן — אין גישה ל-GitHub Actions ממכונה זו.)
