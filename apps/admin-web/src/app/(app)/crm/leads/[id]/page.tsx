@@ -6,7 +6,6 @@ import {
   assignLead,
   changeLeadStage,
   createQuote,
-  deleteLead,
   getLead,
   listEmployees,
   listServiceAreas,
@@ -54,7 +53,6 @@ import {
   Timeline,
 } from '@/components/ui';
 import type { Column, TimelineEntry } from '@/components/ui';
-import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { QUOTE_OUTCOME_LABELS } from '@/lib/labels';
 import {
@@ -280,21 +278,6 @@ async function openQuote(formData: FormData) {
   redirect(withDone(leadHref(id)));
 }
 
-async function remove(formData: FormData) {
-  'use server';
-
-  const id = textField(formData, 'lead_id');
-
-  const failure = await runAction(async () => {
-    await deleteLead(serverApiClient(), id);
-  });
-
-  revalidatePath('/crm/leads');
-
-  if (failure !== null) redirect(withError(leadHref(id), failure));
-  redirect('/crm/leads');
-}
-
 /** The outcome a call entry carries, in words. */
 function callOutcomeLabel(value: unknown): string {
   const outcome =
@@ -370,8 +353,6 @@ export default async function LeadPage({
   const { error, done } = await searchParams;
 
   const client = serverApiClient();
-  const actor = await currentActor();
-  const mayDelete = hasRole(actor, ['owner_admin']);
 
   let lead: LeadDetail;
   let employees: EmployeeSummary[] = [];
@@ -696,19 +677,13 @@ export default async function LeadPage({
         <Timeline entries={timelineEntries(lead)} />
       </Section>
 
-      {mayDelete && lead.converted_at === null && (
-        <Section
-          title="מחיקה"
-          description="מסירה את הליד ואת ההיסטוריה שלו מהמסכים. ליד שכבר הומר ללקוח אינו ניתן למחיקה — מחיקתו הייתה משאירה סניף שאיש אינו יודע מאיפה הגיע."
-        >
-          <QuickAction
-            action={remove}
-            label="מחיקת הליד"
-            values={{ lead_id: lead.id }}
-            tone="danger"
-          />
-        </Section>
-      )}
+      {/*
+       * No "מחיקה" here any more (owner instruction, round 2a item 4,
+       * 2026-09-29: "no deletion anywhere — a delete button, if one exists, is
+       * removed"). A lead that goes nowhere is closed with "סגירה ללא עסקה" and
+       * keeps its history. DELETE /leads/:id stays in the API for older
+       * clients (API_CONTRACTS.md section 7).
+       */}
     </>
   );
 }
