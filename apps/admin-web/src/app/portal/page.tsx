@@ -1,12 +1,39 @@
-import { listNotifications, listOverages, listTickets, listVisits } from '@argaman/api-client';
-import type { TicketSummary, VisitSummary } from '@argaman/api-client';
-import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
-import { isAccountOwner } from '@argaman/client-core';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 
 import {
+  listNotifications,
+  listOverages,
+  listPortalDocuments,
+  listTickets,
+  listVisits,
+  respondToVisit,
+} from '@argaman/api-client';
+import type { PortalDocument, TicketSummary, VisitSummary } from '@argaman/api-client';
+import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
+import {
+  HOME_DOCUMENTS_SHOWN,
+  isAccountOwner,
+  portalDocumentHref,
+  visitAnswerOptions,
+  visitAnswerSummary,
+  wazeWebUrl,
+} from '@argaman/client-core';
+
+import {
+  ActionRow,
+  Card,
   CardGrid,
+  CancelLink,
   DataTable,
+  DateField,
   ErrorPanel,
+  Field,
+  FieldGrid,
+  FormCard,
+  FormError,
+  FormSuccess,
+  HiddenField,
   LinkButton,
   Note,
   PageHeader,
@@ -14,12 +41,16 @@ import {
   Section,
   Stat,
   StatusBadge,
+  SubmitButton,
+  TextAreaField,
+  buttonClass,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
-import { formatDateLong, formatInstant, formatTime } from '@/lib/format';
+import { formatDate, formatDateLong, formatInstant, formatMoney, formatTime } from '@/lib/format';
+import { optionalTextField, runAction, textField, withError } from '@/lib/forms';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS } from '@/lib/labels';
-import { currentCustomer } from '@/lib/portal';
+import { PORTAL, currentCustomer, newChangeId } from '@/lib/portal';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,8 +64,52 @@ export const dynamic = 'force-dynamic';
  * The counts are read together and fail independently. A site employee has no
  * approval queue at all, and an account owner whose approvals request fails
  * should still see their visits — one refused read must not blank the page.
+ *
+ * Round 2a item 8 (owner instruction, 2026-09-29): the next visit has a card
+ * of its own with "אישור" and "שינוי מועד", each a second step on this page
+ * (`?respond=confirm`, `?respond=change`) rather than a click that sends at
+ * once; "מסמכים אחרונים" stands where the recent tickets stood, and the
+ * tickets move to the row below it.
  */
-export default async function PortalHomePage() {
+
+type Respond = 'confirm' | 'change';
+
+async function respond(formData: FormData) {
+  'use server';
+
+  const visitId = textField(formData, 'visit_id');
+  const action = textField(formData, 'action') === 'request_change' ? 'request_change' : 'confirm';
+  const changeId = textField(formData, 'client_change_id');
+
+  const failure = await runAction(async () => {
+    await respondToVisit(serverApiClient(), visitId, {
+      action,
+      ...(action === 'request_change'
+        ? {
+            requested_date: optionalTextField(formData, 'requested_date'),
+            note: optionalTextField(formData, 'note'),
+          }
+        : {}),
+      client_change_id: changeId === '' ? null : changeId,
+    });
+  });
+
+  revalidatePath(PORTAL);
+
+  if (failure !== null) {
+    redirect(
+      withError(`${PORTAL}?respond=${action === 'confirm' ? 'confirm' : 'change'}`, failure),
+    );
+  }
+  redirect(`${PORTAL}?answered=${action}`);
+}
+
+export default async function PortalHomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ respond?: string; answered?: string; error?: string }>;
+}) {
+  const query = await searchParams;
   const customer = await currentCustomer();
   if (customer === null) return null;
 
@@ -42,16 +117,21 @@ export default async function PortalHomePage() {
   const client = serverApiClient();
   const today = businessDate(new Date());
   const horizon = addDaysToIsoDate(today, 30);
+  const respondStep: Respond | null =
+    query.respond === 'confirm' || query.respond === 'change' ? query.respond : null;
 
   let visits: VisitSummary[];
   let tickets: TicketSummary[];
+  let documents: PortalDocument[] | null;
   let unread: number;
   let waiting: number;
 
   try {
-    const [visitPage, ticketPage, inbox, approvals] = await Promise.all([
+    const [visitPage, ticketPage, documentPage, inbox, approvals] = await Promise.all([
       listVisits(client, { from: today, to: horizon, status: 'scheduled', limit: 5 }),
       listTickets(client, { limit: 5 }),
+      // Its own failure costs its own section, not the page.
+      listPortalDocuments(client, { limit: HOME_DOCUMENTS_SHOWN }).catch(() => null),
       listNotifications(client, { limit: 1 }).catch(() => null),
       mayApprove
         ? listOverages(client, { status: 'pending_customer_approval', limit: 50 }).catch(() => null)
@@ -59,6 +139,7 @@ export default async function PortalHomePage() {
     ]);
     visits = visitPage.items;
     tickets = ticketPage.items;
+    documents = documentPage?.items ?? null;
     unread = inbox?.unread_count ?? 0;
     waiting = approvals?.items.length ?? 0;
   } catch (error) {
@@ -74,6 +155,23 @@ export default async function PortalHomePage() {
       cell: (visit) => (
         <StatusBadge status={visit.status} label={VISIT_STATUS_LABELS[visit.status]} />
       ),
+    },
+  ];
+
+  const documentColumns: readonly Column<PortalDocument>[] = [
+    { header: 'תאריך', cell: (document) => formatDate(document.date) },
+    {
+      header: 'מסמך',
+      cell: (document) => {
+        const href = portalDocumentHref(document);
+        return href === null ? document.title : <RowLink href={href} label={document.title} />;
+      },
+    },
+    { header: 'סניף', cell: (document) => document.site_name },
+    {
+      header: 'סכום',
+      cell: (document) => (document.amount === undefined ? '—' : formatMoney(document.amount)),
+      numeric: true,
     },
   ];
 
@@ -115,6 +213,13 @@ export default async function PortalHomePage() {
         )}
       </CardGrid>
 
+      <NextVisit
+        visit={visits[0] ?? null}
+        step={respondStep}
+        answered={query.answered}
+        error={query.error}
+      />
+
       <Section
         title="הביקורים הקרובים"
         actions={<RowLink href="/portal/visits" label="כל הביקורים" />}
@@ -125,6 +230,23 @@ export default async function PortalHomePage() {
           rowKey={(visit) => visit.id}
           empty="אין ביקורים מתוכננים בחודש הקרוב."
         />
+      </Section>
+
+      <Section title="מסמכים אחרונים" actions={<RowLink href="/portal/documents" label="הכול" />}>
+        {documents === null ? (
+          <Note>לא ניתן לטעון את המסמכים כרגע. נסו שוב בעוד רגע.</Note>
+        ) : (
+          <DataTable
+            columns={documentColumns}
+            rows={documents}
+            rowKey={(document) => `${document.kind}-${document.id}`}
+            empty={
+              mayApprove
+                ? 'דוחות ביקור, חיובים ותשלומים יופיעו כאן.'
+                : 'דוחות ביקור יופיעו כאן אחרי הביקור הראשון.'
+            }
+          />
+        )}
       </Section>
 
       <Section
@@ -145,5 +267,148 @@ export default async function PortalHomePage() {
         </Section>
       )}
     </>
+  );
+}
+
+/**
+ * "הביקור הבא": the first scheduled visit, where it is, the way there, the
+ * customer's answer so far, and the two answers they may give.
+ *
+ * What is offered follows the API's own rules (`visitAnswerOptions`): no
+ * "אישור" once confirmed, and no "שינוי מועד" inside the last week — the
+ * owner's sentence stands in its place. A refusal that comes back anyway is
+ * shown above the card.
+ */
+function NextVisit({
+  visit,
+  step,
+  answered,
+  error,
+}: {
+  visit: VisitSummary | null;
+  step: Respond | null;
+  answered: string | undefined;
+  error: string | undefined;
+}) {
+  if (visit === null) {
+    return (
+      <Section title="הביקור הבא">
+        <Note>אין ביקור מתוכנן בחודש הקרוב. נעדכן ברגע שייקבע מועד.</Note>
+      </Section>
+    );
+  }
+
+  const options = visitAnswerOptions(visit, new Date());
+  const response = visit.customer_response ?? null;
+  const showConfirm = step === 'confirm' && options.mayConfirm;
+  const showChange = step === 'change' && options.mayRequestChange;
+
+  return (
+    <Section title="הביקור הבא">
+      <FormError code={error} />
+      <FormSuccess
+        message={
+          answered === 'confirm'
+            ? 'תודה, האישור נשלח.'
+            : answered === 'request_change'
+              ? 'הבקשה נשלחה למשרד. המועד הנוכחי נשאר בתוקף עד שהמשרד יחזור אליכם.'
+              : undefined
+        }
+      />
+
+      <Card variant="accent">
+        <FieldGrid>
+          <Field label="סניף" value={visit.site_name} />
+          <Field label="מועד" value={formatDateLong(visit.scheduled_date)} />
+          <Field label="שעה" value={formatTime(visit.scheduled_start_time)} />
+          <Field
+            label="כתובת"
+            value={
+              <>
+                {visit.site_address}{' '}
+                {/* "ניווט" (round 2a item 6): Waze's own link, which opens the app when it is there. */}
+                <a
+                  href={wazeWebUrl(visit.site_address)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={buttonClass('secondary', 'sm')}
+                >
+                  ניווט
+                </a>
+              </>
+            }
+          />
+        </FieldGrid>
+
+        {response !== null && (
+          <p className="mt-3 text-sm text-body">
+            {visitAnswerSummary(response, 'customer', formatDate)}
+            {response.note === null ? '' : ` הערה: ${response.note}`}
+          </p>
+        )}
+
+        {(options.mayConfirm || options.mayRequestChange) && !showConfirm && !showChange && (
+          <div className="mt-3">
+            <ActionRow>
+              {options.mayConfirm && (
+                <LinkButton href={`${PORTAL}?respond=confirm`} label="אישור" size="sm" />
+              )}
+              {options.mayRequestChange && (
+                <LinkButton
+                  href={`${PORTAL}?respond=change`}
+                  label="שינוי מועד"
+                  tone="secondary"
+                  size="sm"
+                />
+              )}
+            </ActionRow>
+          </div>
+        )}
+
+        {options.changeClosedMessage !== null && (
+          <div className="mt-3">
+            <Note>{options.changeClosedMessage}</Note>
+          </div>
+        )}
+      </Card>
+
+      {showConfirm && (
+        <div className="mt-3">
+          <FormCard
+            title="אישור הביקור"
+            description={`לאשר שהביקור ב${formatDateLong(visit.scheduled_date)} בשעה ${formatTime(visit.scheduled_start_time)} מתאים לכם?`}
+            action={respond}
+          >
+            <HiddenField name="visit_id" value={visit.id} />
+            <HiddenField name="action" value="confirm" />
+            <HiddenField name="client_change_id" value={newChangeId()} />
+            <SubmitButton label="אישור הביקור" />
+            <CancelLink href={PORTAL} />
+          </FormCard>
+        </div>
+      )}
+
+      {showChange && (
+        <div className="mt-3">
+          <FormCard
+            title="בקשה לשינוי מועד"
+            description="הבקשה תגיע למשרד, שיחזור אליכם לתיאום. עד אז המועד הנוכחי נשאר בתוקף."
+            action={respond}
+          >
+            <HiddenField name="visit_id" value={visit.id} />
+            <HiddenField name="action" value="request_change" />
+            <HiddenField name="client_change_id" value={newChangeId()} />
+            <DateField
+              name="requested_date"
+              label="תאריך מבוקש (לא חובה)"
+              min={addDaysToIsoDate(businessDate(new Date()), 1)}
+            />
+            <TextAreaField name="note" label="הערה (לא חובה)" rows={2} />
+            <SubmitButton label="שליחת הבקשה" />
+            <CancelLink href={PORTAL} />
+          </FormCard>
+        </div>
+      )}
+    </Section>
   );
 }

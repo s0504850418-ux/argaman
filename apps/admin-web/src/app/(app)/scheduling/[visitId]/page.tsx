@@ -43,6 +43,7 @@ import {
 } from '@/components/ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
 import { SurchargesSection } from '@/components/surcharges-section';
+import { VisitCustomerResponseCard } from '@/components/visit-change-requests';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
@@ -269,6 +270,13 @@ export default async function VisitPage({
             />
           </FieldGrid>
         </Card>
+
+        {/* The customer's answer, read-only (owner instruction, round 2a item 8). */}
+        {visit.customer_response != null && (
+          <Section title="תשובת הלקוח">
+            <VisitCustomerResponseCard response={visit.customer_response} />
+          </Section>
+        )}
 
         <Section title="העבודה בביקור">
           <DataTable

@@ -56,6 +56,23 @@ export interface OwnerAttention {
     site_name: string;
     scheduled_start_time: string;
   }> & { date: string };
+  /**
+   * Future scheduled visits whose customer asked to move them, the nearest
+   * first → the visit (round 2a item 8, 2026-09-29). Optional for an older
+   * server.
+   */
+  visit_change_requests?: AttentionList<{
+    id: string;
+    site_id: string;
+    site_name: string;
+    scheduled_date: string;
+    scheduled_start_time: string;
+    /** The date the customer asked for, when they named one. */
+    requested_date: string | null;
+    note: string | null;
+    responded_at: string;
+    responded_by_name: string;
+  }>;
   /** Finished and not billed → the call, or the billing run for the site. */
   unbilled_work: AttentionList<{
     kind: 'sos' | 'overage' | 'quote' | 'surcharge';

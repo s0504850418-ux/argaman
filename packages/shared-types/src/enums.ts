@@ -224,6 +224,8 @@ export const BUSINESS_EVENT_TYPES = [
   'visit_scheduled',
   'visit_cancelled',
   'visit_completed',
+  /** A customer asked to move an upcoming visit (owner instruction, round 2a item 8a). */
+  'visit_change_requested',
   'technician_en_route',
   'ticket_created',
   'ticket_assigned_to_visit',

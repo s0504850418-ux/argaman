@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { useRouter } from 'expo-router';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { listVisits } from '@argaman/api-client';
@@ -30,14 +31,16 @@ const T = portalProfile.text;
  * of visits, and a list that loads all of them to show the next one is slow
  * exactly where connectivity is worst.
  *
- * Read-only, and that is the permission matrix rather than an omission. The
- * customer half grants visits for reading and nothing else: moving or
- * cancelling one is the office's, because a cancelled slot has to be offered
- * to somebody on the waitlist rather than simply disappearing. The screen says
- * so instead of leaving a person looking for a button that was never there.
+ * Moving or cancelling a visit is the office's, because a cancelled slot has
+ * to be offered to somebody on the waitlist rather than simply disappearing.
+ * Since round 2a item 8 (owner instruction, 2026-09-29) the customer may
+ * confirm their next visit or ask to move it, from the home screen's next-visit
+ * card — a request, never a move. The screen says where. A visit opens its own
+ * read-only screen.
  */
 export default function VisitsScreen() {
   const { api } = useSession();
+  const router = useRouter();
 
   const today = businessDate(new Date());
   const from = addDaysToIsoDate(today, -30);
@@ -64,11 +67,13 @@ export default function VisitsScreen() {
       ListEmptyComponent={<Empty label="אין ביקורים בטווח התאריכים." />}
       ListFooterComponent={
         <Note>
-          מוצגים ביקורים מחודש אחורה ועד שלושה חודשים קדימה. לשינוי מועד או לביטול ביקור פנו למשרד.
+          מוצגים ביקורים מחודש אחורה ועד שלושה חודשים קדימה. לאישור הביקור הבא או לבקשת שינוי מועד —
+          בכרטיס הביקור הבא במסך הראשי, עד שבוע לפני הביקור. לביטול ביקור, או לשינוי בפחות משבוע,
+          פנו למשרד.
         </Note>
       }
       renderItem={({ item }) => (
-        <Card>
+        <Card onPress={() => router.push(`/portal/visits/${item.id}`)}>
           <Text style={styles.title}>{item.site_name}</Text>
           <Text style={styles.meta}>{item.site_address}</Text>
           <Row label="מועד" value={formatIsoDateLong(item.scheduled_date)} />

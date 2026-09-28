@@ -27,6 +27,7 @@ import { overageRoutes } from './overages.ts';
 import { maintenanceCatalogRoutes } from './maintenance-catalog.ts';
 import { planTemplateRoutes } from './plan-templates.ts';
 import { planRoutes } from './plans.ts';
+import { portalRoutes } from './portal.ts';
 import { quoteRoutes } from './quotes.ts';
 import { schedulingRoutes } from './scheduling.ts';
 import { searchRoutes } from './search.ts';
@@ -64,6 +65,7 @@ export * from './overages.ts';
 export * from './maintenance-catalog.ts';
 export * from './plan-templates.ts';
 export * from './plans.ts';
+export * from './portal.ts';
 export * from './quotes.ts';
 export * from './scheduling.ts';
 export * from './search.ts';
@@ -113,6 +115,8 @@ export const allRoutes = [
   ...businessSummaryRoutes,
   ...ticketRoutes,
   ...visitRoutes,
+  // The customer portal's own answers and documents (round 2a item 8).
+  ...portalRoutes,
   ...attachmentRoutes,
   ...employeeRoutes,
   ...teamDirectoryRoutes,

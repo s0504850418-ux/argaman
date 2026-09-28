@@ -1411,6 +1411,29 @@ const CASES: readonly RouteCase[] = [
     build: ({ t }) => ({ path: `/visits/${t.visitId}/cancel`, body: { reason: 'בוטל בבדיקה' } }),
   },
 
+  // --- the customer portal (owner instruction, round 2a item 8, 2026-09-29) ----------------------
+  {
+    route: 'POST /portal/visits/:id/respond',
+    guards: [C('visits', 'respond')],
+    allow: ['primary_account_owner', 'site_employee'],
+    build: ({ t }) => ({
+      path: `/portal/visits/${t.visitId}/respond`,
+      body: { action: 'confirm' },
+    }),
+    cross: 'refused',
+    // The fixture's visits are in March; an answer needs a visit still to come.
+    prepare: visitsStillToCome,
+  },
+  {
+    route: 'GET /portal/documents',
+    // Composed of rows the customer already holds: visit reports under
+    // visits (R), and — for the account owner — charges and payments (R).
+    guards: [C('visits', 'read'), C('charges', 'read'), C('payments', 'read')],
+    allow: ['primary_account_owner', 'site_employee'],
+    build: ({ t }) => ({ path: `/portal/documents?site_id=${t.siteId}` }),
+    cross: 'refused',
+  },
+
   // --- attachments ------------------------------------------------------------------------------------
   {
     route: 'POST /tickets/:id/attachments',
@@ -1543,6 +1566,16 @@ const JPEG_MAGIC_BYTES = new Uint8Array([
 ]);
 
 /** A verified TOTP factor, as Supabase Auth would hold it, on the given connection. */
+/** Moves the fixture's visits a month ahead, inside the request's own rolled-back transaction. */
+async function visitsStillToCome(client: PoolClient, w: World): Promise<void> {
+  await client.query(
+    `update public.visits
+        set scheduled_date = (now() at time zone 'Asia/Jerusalem')::date + 30
+      where id = any($1::uuid[])`,
+    [[w.A.visitId, w.B.visitId, w.A2.visitId]],
+  );
+}
+
 async function addFactorOn(
   client: PoolClient,
   authUserId: string,
