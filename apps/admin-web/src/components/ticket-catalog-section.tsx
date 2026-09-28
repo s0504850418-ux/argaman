@@ -1,5 +1,6 @@
 import { getMaintenanceCatalog } from '@argaman/api-client';
 import type { TicketSummary } from '@argaman/api-client';
+import { TIER_QUOTA_FALLBACK_MINUTES } from '@argaman/shared-types';
 
 import {
   Badge,
@@ -121,7 +122,7 @@ export async function TicketCatalogSection({
                   .filter((row) => row.is_active)
                   .map((row) => ({
                     value: row.id,
-                    label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? 60)}`,
+                    label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? TIER_QUOTA_FALLBACK_MINUTES)}`,
                   })),
               ]}
             />

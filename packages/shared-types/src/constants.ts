@@ -55,6 +55,16 @@ export const SOS_LONG_OPEN_HOURS = 6;
 export const TIER_GAP_FLAG_RATIO = 0.5;
 
 /**
+ * The tier picker's estimate when a catalog tier has no `quota_hours` of its
+ * own to show (every seeded tier has one — 1.00 hour — so this fallback is
+ * not expected to be reached; it exists so the picker still shows a number
+ * rather than nothing). Not a business rule with its own decision behind it
+ * (unlike the constants around it), just a UI default that used to be
+ * hardcoded separately on web and on the phone.
+ */
+export const TIER_QUOTA_FALLBACK_MINUTES = 60;
+
+/**
  * Reminders stop for good this many hours after the arrival target. The call
  * is marked as needing manual handling and management is told once
  * (DECISIONS.md section 30).

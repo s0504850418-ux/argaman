@@ -25,6 +25,7 @@ import type {
 } from '@argaman/api-client';
 import { businessLocalToInstant } from '@argaman/business-rules';
 import { commitmentText, describeServiceWindow } from '@argaman/client-core';
+import { TIER_QUOTA_FALLBACK_MINUTES } from '@argaman/shared-types';
 import {
   Badge,
   Card,
@@ -539,7 +540,7 @@ export function TicketCatalogBlock({
               .filter((row) => row.is_active)
               .map((row) => ({
                 value: row.id,
-                label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? 60)}`,
+                label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? TIER_QUOTA_FALLBACK_MINUTES)}`,
               }))}
             value={tierId}
             onChange={setTierId}
