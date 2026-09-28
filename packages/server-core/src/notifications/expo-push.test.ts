@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { BUSINESS_EVENT_TYPES } from '@argaman/shared-types';
+import type { BusinessEventType } from '@argaman/shared-types';
+
 import { NoRegisteredDeviceError } from '../notification-service.ts';
 import type { OutboundNotification } from '../notification-service.ts';
-import { EXPO_PUSH_ENDPOINT, expoPushAdapter } from './expo-push.ts';
+import { EXPO_PUSH_ENDPOINT, expoPushAdapter, pushRoutingFor } from './expo-push.ts';
 
 /**
  * The Expo push adapter, against a recorded provider.
@@ -15,11 +18,14 @@ import { EXPO_PUSH_ENDPOINT, expoPushAdapter } from './expo-push.ts';
 
 const SECRET_TOKEN = 'ExponentPushToken[secret-device-token]';
 
-function notification(tokens: readonly string[]): OutboundNotification {
+function notification(
+  tokens: readonly string[],
+  eventType: BusinessEventType = 'sos_created',
+): OutboundNotification {
   return {
     deliveryId: 'delivery-1',
     channel: 'push',
-    eventType: 'sos_created',
+    eventType,
     recipient: { type: 'employee', id: 'emp-1', fullName: 'דנה', phone: null, email: null },
     title: 'קריאת חירום חדשה',
     body: 'מקרר לא מקרר',
@@ -95,6 +101,26 @@ describe('expoPushAdapter', () => {
     expect(message).not.toContain('expo-access');
   });
 
+  it('sends an emergency on the sos channel at high priority, with sound', async () => {
+    const provider = providerAnswering({ data: [{ status: 'ok', id: 'ticket-a' }] });
+    const adapter = expoPushAdapter({ fetch: provider.fetch });
+
+    await adapter.send(notification([SECRET_TOKEN], 'sos_reminder_due'));
+
+    const sent = JSON.parse(provider.calls[0]!.init.body as string) as Record<string, unknown>[];
+    expect(sent[0]).toMatchObject({ channelId: 'sos', priority: 'high', sound: 'default' });
+  });
+
+  it('sends anything else on the updates channel at the default priority, with sound', async () => {
+    const provider = providerAnswering({ data: [{ status: 'ok', id: 'ticket-a' }] });
+    const adapter = expoPushAdapter({ fetch: provider.fetch });
+
+    await adapter.send(notification([SECRET_TOKEN], 'ticket_created'));
+
+    const sent = JSON.parse(provider.calls[0]!.init.body as string) as Record<string, unknown>[];
+    expect(sent[0]).toMatchObject({ channelId: 'updates', priority: 'default', sound: 'default' });
+  });
+
   it('treats a non-2xx answer as a failed attempt, without the response body', async () => {
     const provider = providerAnswering({ errors: [{ message: 'nope ' + SECRET_TOKEN }] }, 503);
     const adapter = expoPushAdapter({ fetch: provider.fetch });
@@ -104,5 +130,35 @@ describe('expoPushAdapter', () => {
       .catch((error: unknown) => error);
 
     expect((failure as Error).message).toBe('the push provider answered 503');
+  });
+});
+
+/**
+ * Owner instruction, round 2a item 1 (2026-09-29): an emergency and its
+ * reminders ring through the `sos` channel at high priority; everything else
+ * is an update. Checked against every event type, so a new one lands on a
+ * channel by decision rather than by accident.
+ */
+describe('pushRoutingFor', () => {
+  const EMERGENCIES: readonly BusinessEventType[] = [
+    'sos_created',
+    'sos_escalated',
+    'sos_reminder_due',
+    'sos_manual_handling_required',
+  ];
+
+  it('routes the calls for help to sos, at high priority', () => {
+    for (const eventType of EMERGENCIES) {
+      expect(pushRoutingFor(eventType), eventType).toEqual({ channelId: 'sos', priority: 'high' });
+    }
+  });
+
+  it('routes every other event to updates, at the default priority', () => {
+    for (const eventType of BUSINESS_EVENT_TYPES.filter((type) => !EMERGENCIES.includes(type))) {
+      expect(pushRoutingFor(eventType), eventType).toEqual({
+        channelId: 'updates',
+        priority: 'default',
+      });
+    }
   });
 });
