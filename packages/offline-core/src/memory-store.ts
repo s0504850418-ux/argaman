@@ -1,5 +1,11 @@
 import type { LocalStore } from './store.ts';
-import type { CachedDay, ConflictRecord, QueuedChange, QueuedPhoto } from './types.ts';
+import type {
+  CachedDay,
+  CachedRecord,
+  ConflictRecord,
+  QueuedChange,
+  QueuedPhoto,
+} from './types.ts';
 
 /**
  * A `LocalStore` held in memory.
@@ -17,6 +23,7 @@ export function createMemoryStore(): LocalStore {
   const changes = new Map<string, QueuedChange>();
   const photos = new Map<string, QueuedPhoto>();
   const days = new Map<string, CachedDay>();
+  const records = new Map<string, CachedRecord>();
   const conflicts = new Map<string, ConflictRecord>();
   let sequence = 0;
 
@@ -96,6 +103,18 @@ export function createMemoryStore(): LocalStore {
       return Promise.resolve();
     },
 
+    putRecord: (record) => {
+      records.set(record.key, copy(record));
+      return Promise.resolve();
+    },
+
+    getRecord: (key) => Promise.resolve(records.has(key) ? copy(records.get(key)!) : null),
+
+    removeRecord: (key) => {
+      records.delete(key);
+      return Promise.resolve();
+    },
+
     recordConflict: (conflict) => {
       conflicts.set(conflict.id, copy(conflict));
       return Promise.resolve();
@@ -111,6 +130,7 @@ export function createMemoryStore(): LocalStore {
 
     clearCachedData: () => {
       days.clear();
+      records.clear();
       for (const [id, conflict] of conflicts) {
         if (conflict.acknowledged) conflicts.delete(id);
       }
@@ -121,6 +141,7 @@ export function createMemoryStore(): LocalStore {
       changes.clear();
       photos.clear();
       days.clear();
+      records.clear();
       conflicts.clear();
       sequence = 0;
       return Promise.resolve();

@@ -1,10 +1,11 @@
-import { useCallback } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getMaintenanceCatalog } from '@argaman/api-client';
-import { ErrorPanel, Loading, isOffline, useAsync, useSession } from '@argaman/mobile-core';
+import { recordKey } from '@argaman/offline-core';
+import { ErrorPanel, Loading, useSession } from '@argaman/mobile-core';
 
 import { MaintenanceCatalogView } from '@/components/maintenance-catalog';
+import { useFieldRead } from '@/lib/field-read';
 
 import { fieldProfile, palette } from '@argaman/design-tokens';
 
@@ -14,24 +15,20 @@ const T = fieldProfile.text;
  * (DECISIONS.md §36) — what each tier includes and how much of it one hour
  * covers.
  *
- * Read live. The catalog is not part of the day's offline copy, so without a
- * connection the screen says so rather than showing nothing.
+ * Kept on the phone (owner instruction, round 2a item 0, 2026-09-29): every
+ * read and the sync's prefetch keep it, so with no signal it opens as it was
+ * last read. Only a phone that never read it says so.
  */
 export default function FieldCatalogScreen() {
   const { api } = useSession();
-  const load = useCallback(() => getMaintenanceCatalog(api), [api]);
-  const state = useAsync(load, [api]);
+  const state = useFieldRead(recordKey.maintenanceCatalog(), () => getMaintenanceCatalog(api));
 
   if (state.loading) return <Loading />;
   if (state.error !== null || state.data === null) {
     return (
       <View style={styles.padded}>
         <ErrorPanel
-          message={
-            isOffline(state.cause)
-              ? 'מחירון האחזקה נפתח רק עם חיבור לרשת.'
-              : (state.error ?? 'מחירון האחזקה לא נטען.')
-          }
+          message={state.error ?? 'מחירון האחזקה לא נטען.'}
           reference={state.errorReference}
           onRetry={state.reload}
         />
@@ -44,7 +41,7 @@ export default function FieldCatalogScreen() {
       <Text style={styles.hint}>
         כל תעריף שווה שעת עבודה אחת מהמכסה החודשית. ההבדל הוא כמה עושים באותה שעה.
       </Text>
-      <MaintenanceCatalogView catalog={state.data} />
+      <MaintenanceCatalogView catalog={state.data.data} />
     </ScrollView>
   );
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { ApiClient } from '@argaman/api-client';
+import { ApiClient, accessTokenSubject } from '@argaman/api-client';
 import { SyncEngine, createMemoryStore } from '@argaman/offline-core';
 import type { LocalStore } from '@argaman/offline-core';
 
@@ -84,6 +84,14 @@ export function createOfflineHarness(
     store?: LocalStore;
     /** A deadline on every request, as the app gives its sync engine. */
     timeoutMs?: number;
+    /**
+     * The access token the client sends: the auth user id itself (the
+     * default), or an unsigned JWT carrying it as `sub` — the shape of a
+     * phone's Supabase session, which the app's own sync client reads through
+     * its token guard (`accessTokenSubject`). The router is handed the id
+     * either way.
+     */
+    token?: 'user-id' | 'jwt';
   },
 ): OfflineHarness {
   let online = true;
@@ -130,8 +138,9 @@ export function createOfflineHarness(
     requests.push({ method, path: url.pathname });
 
     const authorization = headers.get('Authorization');
-    const asUser =
+    const bearer =
       authorization?.startsWith('Bearer ') === true ? authorization.slice('Bearer '.length) : null;
+    const asUser = bearer === null ? null : (accessTokenSubject(bearer) ?? bearer);
 
     const idempotencyKey = headers.get('Idempotency-Key');
 
@@ -155,7 +164,8 @@ export function createOfflineHarness(
 
   const api = new ApiClient({
     baseUrl: 'https://argaman.test/api/v1',
-    getAccessToken: () => actor,
+    getAccessToken: () =>
+      actor === null || options.token !== 'jwt' ? actor : unsignedJwt({ sub: actor }),
     fetch: fetchThroughRouter,
     newIdempotencyKey: () => randomUUID(),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
@@ -195,4 +205,10 @@ export function createOfflineHarness(
     },
     now: () => clock,
   };
+}
+
+/** A JWT with no signature: the router never verifies one, the app only reads its subject. */
+function unsignedJwt(payload: Record<string, unknown>): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${part({ alg: 'none', typ: 'JWT' })}.${part(payload)}.`;
 }

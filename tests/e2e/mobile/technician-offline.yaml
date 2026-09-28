@@ -60,7 +60,7 @@ env:
 - assertVisible:
     text: 'יום העבודה'
     timeout: 20000
-- assertVisible: 'אין חיבור לרשת. העבודה נשמרת במכשיר.'
+- assertVisible: 'אין אינטרנט. העבודה נשמרת בטלפון ותישלח לבד כשתחזור הרשת.'
 
 # The cached visit opens, with its tickets, from the encrypted store.
 - tapOn:

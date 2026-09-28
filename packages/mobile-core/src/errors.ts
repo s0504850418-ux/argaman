@@ -14,6 +14,9 @@ import { ApiClientError } from '@argaman/api-client';
  */
 export function displayMessage(error: unknown): string {
   if (error instanceof ApiClientError) return error.message;
+  // The offline cache's own refusal (`@argaman/offline-core`, field-cache.ts):
+  // already in the phone's words, and never a server error.
+  if (error instanceof Error && error.name === 'NotOnThisPhoneError') return error.message;
   return 'אירעה שגיאה בלתי צפויה. נסו שוב.';
 }
 

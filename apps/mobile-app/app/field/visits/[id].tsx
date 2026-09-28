@@ -1,16 +1,19 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getVisit } from '@argaman/api-client';
 import { evaluateVisitTransition } from '@argaman/business-rules';
+import { recordKey, visitFromDays, withQueuedVisit } from '@argaman/offline-core';
 import type { IsoDate } from '@argaman/shared-types';
 import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   ErrorPanel,
   Loading,
+  Note,
   Row,
   SectionTitle,
   displayMessage,
@@ -19,14 +22,15 @@ import {
   formatIsoDateLong,
   formatLocalTime,
   formatMinutes,
+  formatInstant,
   newClientChangeId,
-  useAsync,
   useSession,
 } from '@argaman/mobile-core';
 import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock } from '@/components/catalog-work';
 import { SyncBanner } from '@/components/sync-banner';
 import { VisitChecklists } from '@/components/visit-checklists';
+import { useFieldRead } from '@/lib/field-read';
 import { openNavigation } from '@/lib/maps';
 import { useOffline } from '@/lib/offline';
 
@@ -49,10 +53,19 @@ const T = fieldProfile.text;
  * that would be refused is not shown — and when the server refuses anyway,
  * because it holds the authoritative clock and record, the refusal is
  * displayed rather than swallowed.
+ *
+ * With no signal it opens from the phone (owner instruction, round 2a item 0,
+ * 2026-09-29; OFFLINE_SYNC_SPEC.md §1): the copy kept by the last read or the
+ * sync's prefetch, or the one inside the cached day, with what the phone did
+ * and has not sent yet laid over it — a visit started here reads "in
+ * progress", its tickets closed here read "done", and the next button is
+ * offered at once. Every move is queued and sent when the signal returns.
+ * What cannot work without a signal — an overage or a surcharge, which ask
+ * the customer now (§1, out of offline scope) — says so instead of failing.
  */
 export default function VisitScreen() {
   const { api, actor } = useSession();
-  const { engine, syncNow, refresh } = useOffline();
+  const { engine, syncNow, refresh, changes, online } = useOffline();
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const visitId = params.id;
@@ -60,9 +73,13 @@ export default function VisitScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionReference, setActionReference] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
-  const load = useCallback(() => getVisit(api, visitId), [api, visitId]);
-  const state = useAsync(load, [api, visitId]);
+  const state = useFieldRead(
+    recordKey.visit(visitId),
+    () => getVisit(api, visitId),
+    (store) => visitFromDays(store, visitId),
+  );
 
   if (state.loading) return <Loading />;
 
@@ -78,7 +95,8 @@ export default function VisitScreen() {
     );
   }
 
-  const visit = state.data;
+  const visit = withQueuedVisit(state.data.data, changes);
+  const fromPhone = state.data.source !== 'server';
 
   /** Queued like every other change, so one path covers both connectivities. */
   const move = (status: 'in_progress' | 'completed') => {
@@ -137,15 +155,19 @@ export default function VisitScreen() {
   };
 
   const confirmComplete = () => {
-    Alert.alert('סיום הביקור', 'לסמן את הביקור כהושלם?', [
-      { text: 'חזרה', style: 'cancel' },
-      { text: 'סיום', onPress: () => move('completed') },
-    ]);
+    setConfirming(true);
   };
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <SyncBanner />
+      {fromPhone ? (
+        <Note>
+          {state.data.fetchedAt === null
+            ? 'מוצג מהזיכרון של הטלפון.'
+            : `מוצג מהזיכרון של הטלפון (נשמר ${formatInstant(state.data.fetchedAt)}).`}
+        </Note>
+      ) : null}
       <Text style={styles.siteName}>{visit.site_name}</Text>
       <Text style={styles.address}>{visit.site_address}</Text>
       <Badge label={labelFor(VISIT_STATUS_LABELS, visit.status)} />
@@ -212,8 +234,31 @@ export default function VisitScreen() {
       />
 
       {/* A technician reads only visits they are assigned to, so this one is theirs. */}
-      <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />
-      <SurchargesBlock kind="visit" sourceId={visit.id} isOwnWork />
+      {online ? (
+        <>
+          <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />
+          <SurchargesBlock kind="visit" sourceId={visit.id} isOwnWork />
+        </>
+      ) : (
+        <Note>
+          דיווח חריגת זמן ותוספת לעבודה דורשים רשת — הלקוח מתבקש לאשר מיד. כשתחזור הרשת הם יופיעו
+          כאן.
+        </Note>
+      )}
+
+      <ConfirmDialog
+        visible={confirming}
+        title="סיום הביקור"
+        message="לסמן את הביקור כהושלם?"
+        confirmLabel="סיום"
+        onConfirm={() => {
+          setConfirming(false);
+          move('completed');
+        }}
+        onCancel={() => {
+          setConfirming(false);
+        }}
+      />
     </ScrollView>
   );
 }

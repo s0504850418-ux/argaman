@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import type { ReactNode } from 'react';
+import { AppState } from 'react-native';
 import { File } from 'expo-file-system';
 import NetInfo from '@react-native-community/netinfo';
 
@@ -20,6 +21,7 @@ import {
   disposeOnSessionEnd,
   guardPhotoUpload,
   handOffOtherOwnersWork,
+  prefetchWindowDetails,
   readUnsentWork,
   runSyncPass,
 } from '@argaman/offline-core';
@@ -131,6 +133,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   // Open, wipe and close, one at a time and in the order they were asked for.
   const lifecycle = useRef<Promise<void>>(Promise.resolve());
   const [online, setOnline] = useState(true);
+  // What the connectivity listener said last, for the callbacks that must not
+  // wait for a render to learn it.
+  const onlineRef = useRef(true);
   const [summary, setSummary] = useState<PendingSummary>(EMPTY_SUMMARY);
   const [changes, setChanges] = useState<QueuedChange[]>([]);
   const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
@@ -139,6 +144,10 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const discardOnEnd = useRef(false);
   // The person whose sign-in has already handed other people's work over.
   const handedOffFor = useRef<string | null>(null);
+  // The next sync reads every detail of the window again, not only what has
+  // gone stale: the first of a sign-in, the one after the signal comes back,
+  // the one after the app comes back to the front (round 2a item 0.ב).
+  const forcePrefetch = useRef(true);
 
   const runInOrder = useCallback((step: () => Promise<void>) => {
     const next = lifecycle.current.then(step, step);
@@ -276,6 +285,13 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
    */
   const syncNow = useCallback(async (): Promise<SyncReport | null> => {
     if (engine === null || syncing.current) return null;
+    // With no signal the queue waits for the radio (round 2a item 0): a
+    // request sent from a basement cannot succeed, and each failure pushed the
+    // next automatic try further off. The change is already safe on the phone.
+    if (!onlineRef.current) {
+      await refresh();
+      return null;
+    }
     syncing.current = true;
 
     try {
@@ -305,6 +321,29 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
           // A failed pull is not a failed sync. The queue drained, which is the
           // part that was at risk; the cache refreshes on the next attempt.
         }
+        /*
+         * Everything behind the days, kept before the signal goes (owner
+         * instruction, round 2a item 0.ב; OFFLINE_SYNC_SPEC.md §1–§2): each
+         * visit of the window, its checklists, its tickets and their
+         * attachments, the checklist templates and the maintenance catalog —
+         * so a technician who walks into a basement finds the visit they never
+         * opened. Only what has gone stale, unless this sync is one that reads
+         * it all again.
+         */
+        if (store !== null) {
+          const force = forcePrefetch.current;
+          try {
+            const prefetched = await prefetchWindowDetails({
+              store,
+              api: api.withTimeout(SYNC_REQUEST_TIMEOUT_MS),
+              now: () => new Date(),
+              force,
+            });
+            if (force && !prefetched.interrupted) forcePrefetch.current = false;
+          } catch {
+            // The details refresh on the next sync; the days are already kept.
+          }
+        }
       }
 
       await refresh();
@@ -312,7 +351,17 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     } finally {
       syncing.current = false;
     }
-  }, [engine, supabase, actor, refresh]);
+  }, [engine, supabase, actor, refresh, store, api]);
+
+  /**
+   * A sync the moment the backoff was waiting for: the signal coming back, or
+   * the app coming back to the front (OFFLINE_SYNC_SPEC.md §4 step 1). Every
+   * waiting item is due at once, so the work goes when the network does.
+   */
+  const resumeSync = useCallback(async (): Promise<void> => {
+    if (engine !== null) await engine.clearBackoff().catch(() => undefined);
+    await syncNow();
+  }, [engine, syncNow]);
 
   // Connectivity. A technician between two sites passes in and out of coverage
   // repeatedly, so regaining it is the natural moment to try again. Nobody
@@ -322,13 +371,30 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
 
     const unsubscribe = NetInfo.addEventListener((state) => {
       const reachable = state.isConnected === true && state.isInternetReachable !== false;
-      setOnline((wasOnline) => {
-        if (reachable && !wasOnline) void syncNow();
-        return reachable;
-      });
+      const wasOnline = onlineRef.current;
+      onlineRef.current = reachable;
+      setOnline(reachable);
+      if (reachable && !wasOnline) {
+        forcePrefetch.current = true;
+        void resumeSync();
+      }
     });
     return unsubscribe;
-  }, [enabled, syncNow]);
+  }, [enabled, resumeSync]);
+
+  // Every return of the app to the front, with a signal, is a sync that reads
+  // the window's details again (round 2a item 0.ב: "בכל פתיחה עם רשת").
+  useEffect(() => {
+    if (!enabled) return;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      forcePrefetch.current = true;
+      if (onlineRef.current) void resumeSync();
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [enabled, resumeSync]);
 
   // A first pass once there is a store, an identity and a network, so a
   // technician opening the app after a night offline does not have to ask.

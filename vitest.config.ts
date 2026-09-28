@@ -1,4 +1,18 @@
+import { fileURLToPath } from 'node:url';
+
 import { defineConfig } from 'vitest/config';
+
+/** A file under tests/helpers/rn, where React Native is stood in for under Node. */
+const rn = (name: string) => fileURLToPath(new URL(`./tests/helpers/rn/${name}`, import.meta.url));
+
+/*
+ * The native modules a field screen imports, all answered by one stub file
+ * (round 2a item 0): the offline suite renders the real screens
+ * (field-offline-screens.test.ts), and nothing below draws or touches a
+ * device — each stub only records what the screen asked of it.
+ */
+const NATIVE_MODULES =
+  /^(expo-router|@react-native-community\/netinfo|expo-file-system|lucide-react-native|expo-secure-store|expo-crypto|expo-constants|expo-notifications|expo-image-picker|expo-image-manipulator|expo-document-picker|expo-sqlite|react-native-safe-area-context)$/;
 
 /**
  * Test projects map 1:1 onto the gates in PRE_IMPLEMENTATION_CHECKLIST.md §9.
@@ -69,6 +83,24 @@ export default defineConfig({
       },
       {
         extends: true,
+        resolve: {
+          alias: [
+            // The phone's encrypted store and its camera, before the app's own
+            // `@/` prefix claims them.
+            { find: /^@\/lib\/sqlite-store$/, replacement: rn('native-stubs.ts') },
+            { find: /^@\/lib\/photos$/, replacement: rn('native-stubs.ts') },
+            {
+              find: /^@\//,
+              replacement: fileURLToPath(new URL('./apps/mobile-app/src/', import.meta.url)),
+            },
+            { find: /^react-native$/, replacement: rn('react-native.ts') },
+            {
+              find: /^@react-native-community\/datetimepicker$/,
+              replacement: rn('datetimepicker.ts'),
+            },
+            { find: NATIVE_MODULES, replacement: rn('native-stubs.ts') },
+          ],
+        },
         test: {
           name: 'offline',
           environment: 'node',

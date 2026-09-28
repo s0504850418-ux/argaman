@@ -36,6 +36,8 @@ const WRITES: readonly StoreMethod[] = [
   'removePhoto',
   'putDay',
   'removeDay',
+  'putRecord',
+  'removeRecord',
   'recordConflict',
   'acknowledgeConflict',
   'clearAll',

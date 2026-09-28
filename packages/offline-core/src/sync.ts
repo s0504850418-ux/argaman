@@ -168,6 +168,29 @@ export class SyncEngine {
   }
 
   /**
+   * Makes every waiting change and photo due now.
+   *
+   * The backoff paces retries while requests are failing (§4.6); the network
+   * coming back, or a technician asking, is the moment it was waiting for
+   * (§4 step 1). Without this a morning's work queued in a basement sat out
+   * a delay of up to fifteen minutes after the signal returned (owner
+   * instruction, round 2a item 0, 2026-09-29: "נשלח לבד כשתחזור הרשת"). A
+   * refused item stays as it is: it waits for a person, not for a network.
+   */
+  async clearBackoff(): Promise<void> {
+    for (const change of await this.store.listChanges()) {
+      if (change.status !== 'failed' && change.nextAttemptAt !== null) {
+        await this.store.updateChange(change.id, { nextAttemptAt: null });
+      }
+    }
+    for (const photo of await this.store.listPhotos()) {
+      if (photo.status !== 'failed' && photo.nextAttemptAt !== null) {
+        await this.store.updatePhoto(photo.id, { nextAttemptAt: null });
+      }
+    }
+  }
+
+  /**
    * Sends the outbound queue, oldest first.
    *
    * An entity whose earlier change did not land blocks its own later changes

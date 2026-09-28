@@ -1,4 +1,10 @@
-import type { CachedDay, ConflictRecord, QueuedChange, QueuedPhoto } from './types.ts';
+import type {
+  CachedDay,
+  CachedRecord,
+  ConflictRecord,
+  QueuedChange,
+  QueuedPhoto,
+} from './types.ts';
 
 /**
  * Where the offline layer keeps everything, as a port.
@@ -46,6 +52,12 @@ export interface LocalStore {
   getDay: (date: string) => Promise<CachedDay | null>;
   listDays: () => Promise<CachedDay[]>;
   removeDay: (date: string) => Promise<void>;
+
+  // --- the details behind the days (§1, round 2a item 0) ---
+
+  putRecord: (record: CachedRecord) => Promise<void>;
+  getRecord: (key: string) => Promise<CachedRecord | null>;
+  removeRecord: (key: string) => Promise<void>;
 
   // --- conflict log (§5) ---
 

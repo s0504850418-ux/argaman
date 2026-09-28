@@ -8,8 +8,9 @@ import { useOffline } from '@/lib/offline';
 
 /**
  * The offline strip (owner instruction, 2026-09-28, item 13; the indicator
- * OFFLINE_SYNC_SPEC.md §8 requires): "אופליין · N פעולות ממתינות" on gold
- * while there is no network, "מסנכרן" on sky while queued work drains, and
+ * OFFLINE_SYNC_SPEC.md §8 requires): with no network, on gold, the owner's
+ * sentence (round 2a item 0, 2026-09-29) — "אין אינטרנט. העבודה נשמרת בטלפון
+ * ותישלח לבד כשתחזור הרשת." — and how many actions are waiting; "מסנכרן" on sky while queued work drains, and
  * nothing at all once everything is on the server. Items that failed or
  * conflicted outrank both, in the error red — never silent.
  *
@@ -19,6 +20,9 @@ import { useOffline } from '@/lib/offline';
  * it never left the phone has been let down by the interface, not by the
  * network.
  */
+/** The owner's words (round 2a item 0), shown whenever there is no network. */
+export const OFFLINE_BANNER_TEXT = 'אין אינטרנט. העבודה נשמרת בטלפון ותישלח לבד כשתחזור הרשת.';
+
 export function SyncBanner() {
   const { summary, online, degraded } = useOffline();
   const router = useRouter();
@@ -41,9 +45,8 @@ export function SyncBanner() {
     lines.push(`${String(needsAttention)} פריטים דורשים טיפול — הקישו לפרטים`);
   }
   if (!online) {
-    lines.push(
-      waiting > 0 ? `אופליין · ${String(waiting)} פעולות ממתינות` : 'אופליין · העבודה נשמרת במכשיר',
-    );
+    lines.push(OFFLINE_BANNER_TEXT);
+    if (waiting > 0) lines.push(`${String(waiting)} פעולות ממתינות לשליחה`);
   } else if (waiting > 0) {
     lines.push(`מסנכרן · ${String(waiting)} פעולות`);
   }
