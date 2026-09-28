@@ -957,6 +957,7 @@ export function ServiceAreaField({
   label = 'אזור שירות',
   areas,
   current,
+  required = false,
 }: {
   name: string;
   label?: string;
@@ -964,6 +965,8 @@ export function ServiceAreaField({
   areas: readonly string[];
   /** The record's own area, preselected. */
   current?: string | null;
+  /** The browser refuses "ללא אזור" (the set-up wizard, round 2a item 9). */
+  required?: boolean;
 }) {
   const { options, selected } = serviceAreaChoices(areas, current);
   return (
@@ -972,6 +975,7 @@ export function ServiceAreaField({
         name={name}
         label={label}
         defaultValue={selected}
+        required={required}
         options={[
           { value: '', label: SERVICE_AREA_LABELS.none },
           ...options.map((area) => ({ value: area, label: area })),
@@ -1054,6 +1058,35 @@ export function DateField({
         defaultValue={defaultValue}
         {...(min === undefined ? {} : { min })}
         {...(max === undefined ? {} : { max })}
+        className={CONTROL_CLASS}
+      />
+      {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+    </label>
+  );
+}
+
+/** An hour of the day from the browser's clock picker; submits `HH:MM`. */
+export function TimeField({
+  name,
+  label,
+  required = false,
+  defaultValue,
+  hint,
+}: {
+  name: string;
+  label: string;
+  required?: boolean;
+  defaultValue?: string;
+  hint?: string;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className={LABEL_CLASS}>{label}</span>
+      <input
+        name={name}
+        type="time"
+        required={required}
+        defaultValue={defaultValue}
         className={CONTROL_CLASS}
       />
       {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}

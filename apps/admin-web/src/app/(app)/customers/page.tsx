@@ -1,35 +1,23 @@
-import { revalidatePath } from 'next/cache';
-import { redirect } from 'next/navigation';
-
-import { createSite, listCustomers, listServiceAreas, listSites } from '@argaman/api-client';
+import { listCustomers, listSites } from '@argaman/api-client';
 import type { CustomerSummary, SiteSummary } from '@argaman/api-client';
 import { SITE_STATUSES } from '@argaman/shared-types';
 import type { SiteStatus } from '@argaman/shared-types';
 
 import {
   ActionRow,
-  CancelLink,
   DataTable,
   ErrorPanel,
   FilterTabs,
-  FormCard,
   FormError,
-  HiddenField,
   LinkButton,
   PageHeader,
   RowLink,
-  Section,
-  SelectField,
-  ServiceAreaField,
   StatusBadge,
-  SubmitButton,
-  TextField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { orDash } from '@/lib/format';
-import { optionalTextField, runAction, serviceAreaField, textField, withError } from '@/lib/forms';
 import { STATUS_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -52,29 +40,18 @@ export const dynamic = 'force-dynamic';
  * before the customer view existed (`/customers?status=active`, from the
  * dashboard) still lands on the sites it filtered.
  *
- * Adding a customer who never was a lead happens here too, through the same
- * set-up conversion performs (`POST /sites`), for management and the office —
- * the matrix's `sites` (C) row, which is what it always was.
- *
- * Both ways in start from a button at the top (owner instruction, part F,
- * 2026-09-27): "לקוח חדש" opens the form for a new customer and its first
- * site, "הוספת סניף" the form for one more site of an existing customer —
- * one form at a time, above the list rather than at the bottom of it. The
- * customer card's own "הוספת סניף" arrives here with the customer chosen.
+ * Adding a customer, or a branch of an existing one, starts from the two
+ * buttons at the top and goes through the set-up wizard (`/customers/new`,
+ * owner instruction, round 2a item 9): customer and branch, the plan — which
+ * it may not finish without — and the regular technician. The form that made
+ * a customer with no plan is gone; `sites` (C) is the same row it always was.
  */
 
 const PAGE_SIZE = 100;
 
-type NewMode = 'customer' | 'site';
-
-function newMode(value: string | undefined): NewMode | null {
-  return value === 'customer' || value === 'site' ? value : null;
-}
-
-function newHref(mode: NewMode, customerId?: string): string {
-  const query = new URLSearchParams({ new: mode });
-  if (customerId !== undefined && customerId !== '') query.set('customer_id', customerId);
-  return `/customers?${query.toString()}`;
+/** The set-up wizard: a new customer, or (`existing`) one more branch. */
+function newHref(mode: 'customer' | 'site'): string {
+  return mode === 'customer' ? '/customers/new' : '/customers/new?existing=1';
 }
 
 function isSiteStatus(value: string | undefined): value is SiteStatus {
@@ -96,38 +73,6 @@ function sitesHref(status: SiteStatus | undefined, cursor?: string): string {
   return `/customers?${query.toString()}`;
 }
 
-/**
- * A customer and its first site, or one more site for an existing customer.
- *
- * Lands on the new site's card: that is where the plan, the notes and the
- * people get added next, and where the office would go anyway.
- */
-async function create(formData: FormData) {
-  'use server';
-
-  let siteId = '';
-  const failure = await runAction(async () => {
-    const created = await createSite(serverApiClient(), {
-      customer_id: optionalTextField(formData, 'customer_id'),
-      customer_name: optionalTextField(formData, 'customer_name'),
-      legal_name: optionalTextField(formData, 'legal_name'),
-      name: textField(formData, 'name'),
-      address: textField(formData, 'address'),
-      service_area: serviceAreaField(formData, 'service_area'),
-    });
-    siteId = created.id;
-  });
-
-  revalidatePath('/customers');
-
-  // A refusal reopens the same form, so the reason is read beside it.
-  const back = textField(formData, 'back');
-  if (failure !== null) {
-    redirect(withError(back.startsWith('/customers?new=') ? back : '/customers', failure));
-  }
-  redirect(`/customers/${siteId}?created=1`);
-}
-
 export default async function CustomersPage({
   searchParams,
 }: {
@@ -136,8 +81,6 @@ export default async function CustomersPage({
     status?: string;
     cursor?: string;
     error?: string;
-    new?: string;
-    customer_id?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -146,29 +89,22 @@ export default async function CustomersPage({
   const status = isSiteStatus(params.status) ? params.status : undefined;
   const actor = await currentActor();
   const mayCreate = hasRole(actor, ['owner_admin', 'office_staff']);
-  const adding = mayCreate ? newMode(params.new) : null;
 
   let sites: SiteSummary[];
   let customerRows: CustomerSummary[];
   let nextCursor: string | null;
-  let customers: CustomerSummary[] = [];
-  let areas: string[] = [];
 
   try {
     const client = serverApiClient();
     const cursor = params.cursor ?? null;
-    // One list per view; the form's customer choices are read as they were.
-    const [sitePage, customerListPage, customerPage, areaList] = await Promise.all([
+    // One list per view.
+    const [sitePage, customerListPage] = await Promise.all([
       showSites ? listSites(client, { status, cursor, limit: PAGE_SIZE }) : null,
       showSites ? null : listCustomers(client, { cursor, limit: PAGE_SIZE }),
-      mayCreate ? listCustomers(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
-      mayCreate ? listServiceAreas(client).catch(() => []) : Promise.resolve([]),
     ]);
     sites = sitePage?.items ?? [];
     customerRows = customerListPage?.items ?? [];
     nextCursor = (sitePage ?? customerListPage)?.meta.next_cursor ?? null;
-    customers = customerPage?.items ?? [];
-    areas = areaList;
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
@@ -232,7 +168,7 @@ export default async function CustomersPage({
             ? 'כל הסניפים בתחום האחריות, לפי שם הסניף. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
             : 'כל הלקוחות, לפי שם. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
         }
-        {...(mayCreate && adding === null
+        {...(mayCreate
           ? {
               actions: (
                 <ActionRow>
@@ -247,51 +183,6 @@ export default async function CustomersPage({
       <FilterTabs options={views} />
 
       <FormError code={params.error} />
-
-      {adding === 'customer' && (
-        <Section
-          title="לקוח חדש"
-          description="לקוח שלא הגיע דרך ליד, והסניף הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד."
-        >
-          <FormCard title="לקוח וסניף ראשון" action={create}>
-            <HiddenField name="back" value={newHref('customer')} />
-            <TextField name="customer_name" label="שם הלקוח" required />
-            <TextField
-              name="legal_name"
-              label="שם משפטי (לא חובה)"
-              hint="זה השם שיופיע על החשבונית."
-            />
-            <TextField name="name" label="שם הסניף" required />
-            <TextField name="address" label="כתובת" required />
-            <ServiceAreaField name="service_area" areas={areas} />
-            <SubmitButton label="הקמה" />
-          </FormCard>
-          <CancelLink href="/customers" />
-        </Section>
-      )}
-
-      {adding === 'site' && (
-        <Section title="הוספת סניף" description="סניף נוסף ללקוח קיים.">
-          <FormCard title="סניף חדש" action={create}>
-            <HiddenField name="back" value={newHref('site', params.customer_id)} />
-            <SelectField
-              name="customer_id"
-              label="לקוח"
-              required
-              defaultValue={params.customer_id ?? ''}
-              options={[
-                { value: '', label: 'בחרו לקוח' },
-                ...customers.map((customer) => ({ value: customer.id, label: customer.name })),
-              ]}
-            />
-            <TextField name="name" label="שם הסניף" required />
-            <TextField name="address" label="כתובת" required />
-            <ServiceAreaField name="service_area" areas={areas} />
-            <SubmitButton label="הוספת הסניף" />
-          </FormCard>
-          <CancelLink href="/customers" />
-        </Section>
-      )}
 
       {showSites ? (
         <>

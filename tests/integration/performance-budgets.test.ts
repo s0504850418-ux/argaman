@@ -208,6 +208,8 @@ describe('every list is bounded', () => {
         "the customer's home: the next visits and the newest tickets, each with a screen of its own",
       'src/lib/staff.ts':
         "useSites: a picker over every site the caller may see, at the server's page ceiling; past 200 sites a picker must search (PERFORMANCE.md §7)",
+      'app/staff/customers/new.tsx':
+        "the set-up wizard's customer picker for one more branch (round 2a item 9): the active customers at the server's page ceiling, as useSites is; past 200 a picker must search (PERFORMANCE.md §7)",
       'app/portal/sos/new.tsx':
         "a site picker over the customer's own sites, bounded by their contract",
       'app/portal/tickets/new.tsx':

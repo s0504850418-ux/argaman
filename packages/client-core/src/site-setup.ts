@@ -1,0 +1,107 @@
+import type { InitialPlanBody } from '@argaman/api-client';
+import { serviceAreaKey } from '@argaman/shared-validation';
+
+/**
+ * Setting a customer up (owner instruction, round 2a item 9, 2026-09-29): the
+ * same three steps on the web and on the owner's phone — customer and site,
+ * then the plan, then the regular technician — so the rules below are the
+ * two surfaces' one copy.
+ */
+
+export const SETUP_STEPS = [
+  { key: 'site', label: 'לקוח וסניף' },
+  { key: 'plan', label: 'מסלול' },
+  { key: 'technician', label: 'טכנאי קבוע' },
+] as const;
+
+export type SetupStep = (typeof SETUP_STEPS)[number]['key'];
+
+/**
+ * The service days a visit can be set on. Friday is never one (DECISIONS.md
+ * §37: Argaman does not work on Friday) and Saturday is closed by default, so
+ * the regular visit day is Sunday to Thursday.
+ */
+export const VISIT_DAYS = [
+  { value: 0, label: 'ראשון' },
+  { value: 1, label: 'שני' },
+  { value: 2, label: 'שלישי' },
+  { value: 3, label: 'רביעי' },
+  { value: 4, label: 'חמישי' },
+] as const;
+
+export const DEFAULT_VISIT_START = '08:00';
+
+/** The price-list package a first plan is made from (`GET /plan-templates`). */
+export interface SetupTemplate {
+  id: string;
+  visits_per_month: number;
+  hours_per_visit: string;
+  monthly_price: string;
+  sos_hourly_rate: string | null;
+}
+
+/**
+ * The first plan, all four terms taken from the chosen package — the way the
+ * plan screen's "מסלול מהמחירון" fills them, so nobody retypes a price — and
+ * the weekly pattern its visits are generated from.
+ *
+ * The package's monthly count decides how many visits a month (DECISIONS.md
+ * §34); the pattern gives the weekday and the hour. A two-visit package is
+ * written as biweekly and a four-visit one as weekly, which is what they are;
+ * the count, not the cadence, is what the generator obeys. A visit lasts the
+ * package's hours.
+ */
+export function initialPlanFromTemplate(
+  template: SetupTemplate,
+  choice: { validFrom: string; dayOfWeek: number; startTime: string },
+): InitialPlanBody {
+  return {
+    based_on_template_id: template.id,
+    visits_per_month: template.visits_per_month,
+    hours_per_visit: template.hours_per_visit,
+    monthly_price: template.monthly_price,
+    sos_hourly_rate: template.sos_hourly_rate,
+    valid_from: choice.validFrom,
+    change_reason: 'הקמת לקוח',
+    pattern: {
+      frequency: template.visits_per_month >= 4 ? 'weekly' : 'biweekly',
+      day_of_week: choice.dayOfWeek,
+      start_time_local: choice.startTime,
+      duration_minutes: Math.round(Number(template.hours_per_visit) * 60),
+      anchor_date: choice.validFrom,
+    },
+  };
+}
+
+export interface SetupTechnician {
+  id: string;
+  full_name: string;
+  role: string;
+  territory: string | null;
+}
+
+/**
+ * The technicians to choose the regular one from: those whose service area is
+ * the site's first, then everyone else ("אזורים אחרים"), each group by name.
+ * Only technicians and senior technicians — the only people a visit may be
+ * given to. Areas are compared the way the server stores them: ignoring case
+ * and spacing.
+ */
+export function techniciansForArea<T extends SetupTechnician>(
+  employees: readonly T[],
+  area: string | null,
+): { sameArea: T[]; otherAreas: T[] } {
+  const technicians = employees
+    .filter((employee) => employee.role === 'technician' || employee.role === 'senior_technician')
+    .sort((a, b) => a.full_name.localeCompare(b.full_name, 'he'));
+  if (area === null || area.trim() === '') return { sameArea: [], otherAreas: technicians };
+  const key = serviceAreaKey(area);
+  return {
+    sameArea: technicians.filter(
+      (employee) => employee.territory !== null && serviceAreaKey(employee.territory) === key,
+    ),
+    otherAreas: technicians.filter(
+      (employee) => employee.territory === null || serviceAreaKey(employee.territory) !== key,
+    ),
+  };
+}

@@ -157,10 +157,10 @@ export default async function CustomerPage({
           backLabel="חזרה ללקוחות"
           actions={
             <ActionRow>
-              {/* The site form opens at the top of the customers screen, with this customer chosen. */}
+              {/* The set-up wizard (round 2a item 9), with this customer chosen. */}
               {mayEdit && (
                 <LinkButton
-                  href={`/customers?new=site&customer_id=${customer.id}`}
+                  href={`/customers/new?existing=1&customer_id=${customer.id}`}
                   label="הוספת סניף"
                 />
               )}

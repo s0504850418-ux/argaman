@@ -2,26 +2,22 @@ import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { createSite, listCustomers, listSites } from '@argaman/api-client';
-import type { CustomerSummary } from '@argaman/api-client';
+import { listCustomers, listSites } from '@argaman/api-client';
 import {
   Badge,
   Button,
   Card,
   Chip,
-  Field,
   PagedList,
   Row,
-  useAsync,
   usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { SITE_STATUSES, SITE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 import type { SiteStatus } from '@argaman/shared-types';
 
-import { ServiceAreaPicker } from '@/components/service-area-picker';
-import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
-import { PAGE_LIMIT, optional, orDash, useAction } from '@/lib/staff';
+import { FilterRow, OwnerOnly } from '@/components/staff-ui';
+import { PAGE_LIMIT, orDash } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
@@ -39,13 +35,11 @@ const T = fieldProfile.text;
  * way. Both lists are read page by page, as every phone list is
  * (tests/integration/performance-budgets.test.ts).
  *
- * Adding a customer who never was a lead happens here, through the same
- * set-up conversion performs (`POST /sites`, DECISIONS.md section 26). Both
- * ways in are buttons at the top, above either view (owner instruction, part
- * F, 2026-09-27): "לקוח חדש" opens the form for a new customer and its first
- * site, "הוספת סניף" the form for one more site of an existing customer. The
- * customer card's own "הוספת סניף" arrives here with `new=site` and the
- * customer.
+ * Adding a customer, or one more branch of an existing one, starts from the
+ * two buttons at the top and goes through the set-up wizard
+ * (`/staff/customers/new`, owner instruction, round 2a item 9): customer and
+ * branch, the plan it may not finish without, and the regular technician.
+ * The form that made a customer with no plan is gone.
  */
 export default function StaffCustomersScreen() {
   return (
@@ -55,13 +49,7 @@ export default function StaffCustomersScreen() {
   );
 }
 
-type NewMode = 'customer' | 'site';
-
 type ListView = 'customers' | 'sites';
-
-function newMode(value: string | undefined): NewMode | null {
-  return value === 'customer' || value === 'site' ? value : null;
-}
 
 function isSiteStatus(value: string | undefined): value is SiteStatus {
   return value !== undefined && (SITE_STATUSES as readonly string[]).includes(value);
@@ -73,55 +61,18 @@ function listView(params: { view?: string; status?: string }): ListView {
 }
 
 function CustomersScreen() {
-  const { api } = useSession();
   const router = useRouter();
-  const params = useLocalSearchParams<{
-    view?: string;
-    status?: string;
-    new?: string;
-    customer_id?: string;
-  }>();
+  const params = useLocalSearchParams<{ view?: string; status?: string }>();
   const [view, setView] = useState<ListView>(listView(params));
   // Held here rather than in the site list, so the filter survives a look at
   // the customers and back.
   const [status, setStatus] = useState<SiteStatus | null>(
     isSiteStatus(params.status) ? params.status : null,
   );
-  const [adding, setAdding] = useState<NewMode | null>(newMode(params.new));
-  // Counts the sites set up here: the list on screen reads again from its
-  // first page after each, as the site list's reload did.
-  const [created, setCreated] = useState(0);
-
-  const customersLoad = useCallback(
-    () => listCustomers(api, { limit: PAGE_LIMIT }).then((page) => page.items),
-    [api],
-  );
-  const customers = useAsync(customersLoad, [api]);
-
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      {adding === null ? (
-        <>
-          <Button label="לקוח חדש" onPress={() => setAdding('customer')} />
-          <Button label="הוספת סניף" onPress={() => setAdding('site')} />
-        </>
-      ) : (
-        <>
-          <Button label="ביטול" tone="secondary" onPress={() => setAdding(null)} />
-          <CreateSiteCard
-            key={adding}
-            mode={adding}
-            initialCustomerId={params.customer_id ?? null}
-            customers={customers.data ?? []}
-            onCreated={(siteId) => {
-              setAdding(null);
-              setCreated((count) => count + 1);
-              customers.reload();
-              router.push(`/staff/customers/${siteId}`);
-            }}
-          />
-        </>
-      )}
+      <Button label="לקוח חדש" onPress={() => router.push('/staff/customers/new')} />
+      <Button label="הוספת סניף" onPress={() => router.push('/staff/customers/new?existing=1')} />
 
       <FilterRow>
         <Chip label="לקוחות" active={view === 'customers'} onPress={() => setView('customers')} />
@@ -129,16 +80,16 @@ function CustomersScreen() {
       </FilterRow>
 
       {view === 'customers' ? (
-        <CustomersList created={created} />
+        <CustomersList />
       ) : (
-        <SitesList status={status} onStatus={setStatus} created={created} />
+        <SitesList status={status} onStatus={setStatus} />
       )}
     </ScrollView>
   );
 }
 
 /** Every customer, page by page; each opens the customer card and its sites. */
-function CustomersList({ created }: { created: number }) {
+function CustomersList() {
   const { api } = useSession();
   const router = useRouter();
 
@@ -146,7 +97,7 @@ function CustomersList({ created }: { created: number }) {
     (cursor: string | null) => listCustomers(api, { cursor, limit: PAGE_LIMIT }),
     [api],
   );
-  const state = usePagedList(load, [api, created]);
+  const state = usePagedList(load, [api]);
 
   return (
     <PagedList state={state} empty="אין לקוחות עדיין." notLoaded="הלקוחות לא נטענו.">
@@ -168,11 +119,9 @@ function CustomersList({ created }: { created: number }) {
 function SitesList({
   status,
   onStatus,
-  created,
 }: {
   status: SiteStatus | null;
   onStatus: (next: SiteStatus | null) => void;
-  created: number;
 }) {
   const { api } = useSession();
   const router = useRouter();
@@ -182,7 +131,7 @@ function SitesList({
       listSites(api, { status: status ?? undefined, cursor, limit: PAGE_LIMIT }),
     [api, status],
   );
-  const state = usePagedList(load, [api, status, created]);
+  const state = usePagedList(load, [api, status]);
 
   return (
     <>
@@ -225,99 +174,7 @@ function SitesList({
   );
 }
 
-/**
- * A new customer and its first site (`customer`), or one more site for an
- * existing customer (`site`). One form at a time, the one the button named.
- */
-function CreateSiteCard({
-  mode,
-  initialCustomerId,
-  customers,
-  onCreated,
-}: {
-  mode: NewMode;
-  initialCustomerId: string | null;
-  customers: CustomerSummary[];
-  onCreated: (siteId: string) => void;
-}) {
-  const { api } = useSession();
-  const action = useAction();
-
-  const [customerId, setCustomerId] = useState<string | null>(
-    mode === 'site' ? initialCustomerId : null,
-  );
-  const [customerName, setCustomerName] = useState('');
-  const [legalName, setLegalName] = useState('');
-  const [name, setName] = useState('');
-  const [address, setAddress] = useState('');
-  const [serviceArea, setServiceArea] = useState('');
-
-  const canSubmit =
-    name.trim() !== '' &&
-    address.trim() !== '' &&
-    (mode === 'site' ? customerId !== null : customerName.trim() !== '');
-
-  const submit = () => {
-    action.run(async () => {
-      const created = await createSite(api, {
-        customer_id: mode === 'site' ? customerId : null,
-        customer_name: mode === 'customer' ? optional(customerName) : null,
-        legal_name: mode === 'customer' ? optional(legalName) : null,
-        name: name.trim(),
-        address: address.trim(),
-        service_area: optional(serviceArea),
-      });
-      onCreated(created.id);
-    }, 'הסניף הוקם.');
-  };
-
-  return (
-    <FormCard
-      title={mode === 'customer' ? 'לקוח חדש' : 'הוספת סניף'}
-      description={
-        mode === 'customer'
-          ? 'לקוח שלא הגיע דרך ליד, והסניף הראשון שלו. אותה הקמה בדיוק כמו בהמרת ליד.'
-          : 'סניף נוסף ללקוח קיים.'
-      }
-      action={action}
-      submitLabel={mode === 'customer' ? 'הקמה' : 'הוספת הסניף'}
-      onSubmit={submit}
-      disabled={!canSubmit}
-    >
-      {mode === 'site' ? (
-        <Picker
-          label="לקוח"
-          options={customers.map((customer) => ({ value: customer.id, label: customer.name }))}
-          value={customerId}
-          onChange={setCustomerId}
-          disabled={action.busy}
-        />
-      ) : (
-        <>
-          <Field
-            label="שם הלקוח"
-            value={customerName}
-            onChangeText={setCustomerName}
-            editable={!action.busy}
-          />
-          <Field
-            label="שם משפטי (לא חובה)"
-            value={legalName}
-            onChangeText={setLegalName}
-            editable={!action.busy}
-          />
-          <Text style={styles.hint}>זה השם שיופיע על החשבונית.</Text>
-        </>
-      )}
-      <Field label="שם הסניף" value={name} onChangeText={setName} editable={!action.busy} />
-      <Field label="כתובת" value={address} onChangeText={setAddress} editable={!action.busy} />
-      <ServiceAreaPicker value={serviceArea} onChange={setServiceArea} disabled={action.busy} />
-    </FormCard>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

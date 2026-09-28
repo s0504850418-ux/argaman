@@ -21,6 +21,7 @@ export * from './owner-attention.ts';
 export * from './plan.ts';
 export * from './service-areas.ts';
 export * from './site-access.ts';
+export * from './site-setup.ts';
 export * from './sos-commitment.ts';
 export * from './sos-field.ts';
 export * from './sos-timeline.ts';

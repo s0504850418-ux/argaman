@@ -53,7 +53,6 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
   // follows and closes — which is the upcoming one while one is scheduled.
   // Versions are newest first.
   const latest = terms.versions[0] ?? null;
-  const schedule = latest?.service_schedule ?? null;
   const columns: readonly Column<ContractTerms>[] = [
     // The status is the server's, from the one rule (valid_from <= today <
     // valid_to); an open-ended version is not "today" until it has started.
@@ -125,51 +124,7 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
         >
           <HiddenField name="back" value={back} />
           <HiddenField name="site_id" value={siteId} />
-          <CheckboxField
-            name="default_schedule"
-            value="1"
-            defaultChecked={schedule === null}
-            label="חלון ברירת המחדל: ראשון עד חמישי, 07:00–21:00 (הימים שלמטה לא ייקראו)"
-          />
-          <div className="grid gap-2 sm:grid-cols-2">
-            {DAYS.map((name, day) =>
-              day === FRIDAY ? (
-                <Note key={name}>שישי — סגור תמיד. ארגמן אינה עובדת ביום שישי.</Note>
-              ) : (
-                <div key={name} className="flex flex-wrap items-end gap-2">
-                  <CheckboxField
-                    name={`day_${String(day)}_open`}
-                    value="1"
-                    defaultChecked={schedule === null ? day <= 4 : (schedule[day] ?? null) !== null}
-                    label={name}
-                  />
-                  <TextField
-                    name={`day_${String(day)}_from`}
-                    label="משעה"
-                    defaultValue={schedule?.[day]?.open ?? '07:00'}
-                  />
-                  <TextField
-                    name={`day_${String(day)}_to`}
-                    label="עד שעה"
-                    defaultValue={schedule?.[day]?.close ?? '21:00'}
-                    hint="24:00 לסוף היום"
-                  />
-                </div>
-              ),
-            )}
-          </div>
-          <CheckboxField
-            name="night_coverage"
-            value="1"
-            defaultChecked={latest?.night_coverage === true}
-            label="כיסוי לילה: ימי השירות מכוסים כל שעות היממה (קריאת לילה רגילה, התחייבות מרגע הפתיחה)"
-          />
-          <TextField
-            name="agreed_sos_rate"
-            label="תעריף קריאת חירום מוסכם (₪ לפני מע״מ)"
-            defaultValue={latest?.agreed_sos_rate ?? ''}
-            hint="ריק = תעריף המסלול. התעריף הוא גם דמי הקריאה (כולל שעה ראשונה) וגם המחיר לכל שעה נוספת."
-          />
+          <ContractTermsFields latest={latest} />
           <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
           <TextField name="change_reason" label="סיבת השינוי" />
           <TextAreaField name="notes" label="הערות" rows={2} />
@@ -177,5 +132,68 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
         </FormCard>
       </div>
     </Section>
+  );
+}
+
+/**
+ * The terms themselves: the weekly window day by day, night coverage and the
+ * agreed SOS rate. Shared by the version form above and the set-up wizard's
+ * plan step (round 2a item 9), which read them with one parser
+ * (`contractTermsFromForm`, lib/catalog-work-actions.ts).
+ */
+export function ContractTermsFields({
+  latest,
+}: {
+  latest: Pick<ContractTerms, 'service_schedule' | 'night_coverage' | 'agreed_sos_rate'> | null;
+}) {
+  const schedule = latest?.service_schedule ?? null;
+  return (
+    <>
+      <CheckboxField
+        name="default_schedule"
+        value="1"
+        defaultChecked={schedule === null}
+        label="חלון ברירת המחדל: ראשון עד חמישי, 07:00–21:00 (הימים שלמטה לא ייקראו)"
+      />
+      <div className="grid gap-2 sm:grid-cols-2">
+        {DAYS.map((name, day) =>
+          day === FRIDAY ? (
+            <Note key={name}>שישי — סגור תמיד. ארגמן אינה עובדת ביום שישי.</Note>
+          ) : (
+            <div key={name} className="flex flex-wrap items-end gap-2">
+              <CheckboxField
+                name={`day_${String(day)}_open`}
+                value="1"
+                defaultChecked={schedule === null ? day <= 4 : (schedule[day] ?? null) !== null}
+                label={name}
+              />
+              <TextField
+                name={`day_${String(day)}_from`}
+                label="משעה"
+                defaultValue={schedule?.[day]?.open ?? '07:00'}
+              />
+              <TextField
+                name={`day_${String(day)}_to`}
+                label="עד שעה"
+                defaultValue={schedule?.[day]?.close ?? '21:00'}
+                hint="24:00 לסוף היום"
+              />
+            </div>
+          ),
+        )}
+      </div>
+      <CheckboxField
+        name="night_coverage"
+        value="1"
+        defaultChecked={latest?.night_coverage === true}
+        label="כיסוי לילה: ימי השירות מכוסים כל שעות היממה (קריאת לילה רגילה, התחייבות מרגע הפתיחה)"
+      />
+      <TextField
+        name="agreed_sos_rate"
+        label="תעריף קריאת חירום מוסכם (₪ לפני מע״מ)"
+        defaultValue={latest?.agreed_sos_rate ?? ''}
+        hint="ריק = תעריף המסלול. התעריף הוא גם דמי הקריאה (כולל שעה ראשונה) וגם המחיר לכל שעה נוספת."
+      />
+    </>
   );
 }

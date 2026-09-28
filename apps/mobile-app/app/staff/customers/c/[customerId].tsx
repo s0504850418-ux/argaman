@@ -97,7 +97,7 @@ function CustomerBody({ page, reload }: { page: CustomerPage; reload: () => void
       {/* The site form opens at the top of the customers screen, with this customer chosen. */}
       <Button
         label="הוספת סניף"
-        onPress={() => router.push(`/staff/customers?new=site&customer_id=${customer.id}`)}
+        onPress={() => router.push(`/staff/customers/new?existing=1&customer_id=${customer.id}`)}
       />
 
       <Card>
