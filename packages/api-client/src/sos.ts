@@ -19,6 +19,11 @@ export interface SosSummary {
   id: string;
   site_id: string;
   site_name: string;
+  /**
+   * The site's address, for "ניווט" (added 2026-09-29, round 2a item 6).
+   * Optional: an older server does not send it.
+   */
+  site_address?: string;
   /** Null at a site with no visit history: the office routes it by hand. */
   assigned_employee_id: string | null;
   claimed_by_employee_id: string | null;

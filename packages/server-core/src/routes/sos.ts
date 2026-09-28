@@ -75,6 +75,8 @@ interface SosRow {
   id: string;
   site_id: string;
   site_name: string;
+  /** For "ניווט" on the call (owner instruction, round 2a item 6, 2026-09-29). */
+  site_address: string;
   /** Null when the site had no visit history to route from. */
   assigned_employee_id: string | null;
   claimed_by_employee_id: string | null;
@@ -120,7 +122,8 @@ interface SosRow {
   version: number;
 }
 
-const SOS_COLUMNS = `s.id, s.site_id, si.name as site_name, s.assigned_employee_id,
+const SOS_COLUMNS = `s.id, s.site_id, si.name as site_name, si.address as site_address,
+        s.assigned_employee_id,
         s.claimed_by_employee_id, s.escalated_to_employee_id, s.status::text as status,
         s.description, s.requested_at, s.arrival_target_at, s.claimed_at, s.en_route_at,
         s.technician_arrived_at, s.escalated_at, s.resolved_at, s.compensation_due,
@@ -923,6 +926,7 @@ function serialiseSos(request: SosRow, audience: 'staff' | 'customer' = 'staff')
     id: request.id,
     site_id: request.site_id,
     site_name: request.site_name,
+    site_address: request.site_address,
     assigned_employee_id: request.assigned_employee_id,
     claimed_by_employee_id: request.claimed_by_employee_id,
     escalated_to_employee_id: request.escalated_to_employee_id,

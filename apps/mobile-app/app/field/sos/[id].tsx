@@ -46,6 +46,7 @@ import {
 
 import { SurchargesBlock } from '@/components/catalog-work';
 import { RaiseOverage } from '@/components/raise-overage';
+import { openNavigation } from '@/lib/maps';
 import { useOffline } from '@/lib/offline';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -175,6 +176,19 @@ export default function FieldSosScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>{sos.site_name}</Text>
       <Badge label={labelFor(SOS_STATUS_LABELS, sos.status)} />
+      {/* Waze first, then the phone's chooser (owner instruction, round 2a item 6, 2026-09-29). */}
+      {sos.site_address === undefined || sos.site_address === '' ? null : (
+        <>
+          <Text style={styles.body}>{sos.site_address}</Text>
+          <Button
+            label="ניווט"
+            tone="secondary"
+            onPress={() => {
+              void openNavigation(sos.site_address ?? '');
+            }}
+          />
+        </>
+      )}
 
       <Card>
         <Row label="נפתחה" value={formatInstant(sos.requested_at)} />
