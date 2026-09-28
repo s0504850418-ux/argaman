@@ -32,12 +32,15 @@ import type { VisitStatus } from '@argaman/shared-types';
 import { minutesToArrivalTarget, sosFieldQueues } from '@argaman/client-core';
 
 import { SyncBanner } from '@/components/sync-banner';
+import { telephoneHref } from '@/lib/crm-helpers';
+import { openNavigation } from '@/lib/maps';
 import { useOffline } from '@/lib/offline';
 
 /**
  * The technician's day (TechDay.html): a dark crown with the greeting, the
  * day's numbers and the SOS button; the offline strip under it; the current
- * or next visit as one large card with navigation and the arrival button;
+ * or next visit as one large card with navigation, a call to the branch's
+ * contact person and the arrival button;
  * an assigned emergency always first, with the red bar; and the rest of the
  * day by its hours — the completed dimmed at the foot with the mint check.
  *
@@ -179,6 +182,16 @@ export default function DayViewScreen() {
         null)
       : null;
 
+  /**
+   * The branch's contact person (owner instruction, round 2a item 7,
+   * 2026-09-29): "התקשר" rings them when the site has a number, and a plain
+   * line says there is none otherwise — never a button that does nothing.
+   * Absent on a day cached before the server sent them, which reads as none.
+   */
+  const contactName = current?.contact_name ?? null;
+  const contactPhone = current?.contact_phone ?? null;
+  const contactHref = telephoneHref(contactPhone);
+
   const rest = visits.filter(({ visit }) => visit.id !== current?.id);
   const upcoming = rest.filter(({ visit }) => visit.status !== 'completed');
   const completed = rest.filter(({ visit }) => visit.status === 'completed');
@@ -220,6 +233,12 @@ export default function DayViewScreen() {
   };
 
   const text = profile.text;
+  const contactLine = {
+    fontSize: text.help,
+    fontFamily: nativeFonts.body.regular,
+    color: palette.muted,
+    textAlign: 'right' as const,
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.base }}>
@@ -413,6 +432,13 @@ export default function DayViewScreen() {
                 >
                   {current.site_address}
                 </Text>
+                {contactName === null && contactPhone === null ? null : (
+                  <Text style={contactLine}>
+                    איש קשר:{' '}
+                    {[contactName, contactPhone].filter((part) => part !== null).join(' · ')}
+                  </Text>
+                )}
+                {contactPhone === null ? <Text style={contactLine}>אין טלפון איש קשר</Text> : null}
                 {current.tickets.slice(0, 3).map((ticket) => (
                   <Text
                     key={ticket.id}
@@ -427,20 +453,27 @@ export default function DayViewScreen() {
                   </Text>
                 ))}
                 <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
+                  {/* Waze first, then the phone's chooser (round 2a item 6, 2026-09-29). */}
                   <ActionLink
                     label="ניווט"
                     icon={<MapPin color={palette.blueDeep} size={18} />}
                     onPress={() => {
-                      void Linking.openURL(
-                        `https://maps.google.com/?q=${encodeURIComponent(current.site_address)}`,
-                      );
+                      void openNavigation(current.site_address);
                     }}
                   />
-                  <ActionLink
-                    label="פרטי הביקור"
-                    icon={<Phone color={palette.blueDeep} size={18} />}
-                    onPress={() => router.push(`/field/visits/${current.id}`)}
-                  />
+                  {/* In place of "פרטי הביקור", which moved to the link below (round 2a item 7). */}
+                  {contactHref === null ? null : (
+                    <ActionLink
+                      label="התקשר"
+                      accessibilityLabel={
+                        contactName === null ? 'התקשר לאיש הקשר' : `התקשר ל${contactName}`
+                      }
+                      icon={<Phone color={palette.blueDeep} size={18} />}
+                      onPress={() => {
+                        void Linking.openURL(contactHref);
+                      }}
+                    />
+                  )}
                 </View>
                 {current.status === 'scheduled' ? (
                   <Button
@@ -456,6 +489,26 @@ export default function DayViewScreen() {
                     onPress={() => router.push(`/field/visits/${current.id}`)}
                   />
                 )}
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() => router.push(`/field/visits/${current.id}`)}
+                  style={{
+                    minHeight: profile.control.buttonSm,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: text.body,
+                      fontFamily: nativeFonts.heading.bold,
+                      color: palette.blueDeep,
+                      textDecorationLine: 'underline',
+                    }}
+                  >
+                    פרטי הביקור
+                  </Text>
+                </Pressable>
               </Card>
             ) : null}
 
@@ -604,15 +657,18 @@ function ActionLink({
   label,
   icon,
   onPress,
+  accessibilityLabel,
 }: {
   label: string;
   icon: React.ReactNode;
   onPress: () => void;
+  accessibilityLabel?: string;
 }) {
   const profile = useUiProfile();
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
       onPress={onPress}
       style={{
         flex: 1,

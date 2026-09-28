@@ -39,6 +39,7 @@ import type { VisitStatus } from '@argaman/shared-types';
 import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock } from '@/components/catalog-work';
 import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { openNavigation } from '@/lib/maps';
 import { optional, orDash, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -150,6 +151,14 @@ function VisitBody({
       </Text>
       <Text style={styles.hint}>{visit.site_address}</Text>
       <Badge label={labelFor(VISIT_STATUS_LABELS, visit.status)} />
+      {/* Waze first, then the phone's chooser (owner instruction, round 2a item 6, 2026-09-29). */}
+      <Button
+        label="ניווט"
+        tone="secondary"
+        onPress={() => {
+          void openNavigation(visit.site_address);
+        }}
+      />
 
       <Card onPress={() => router.push(`/staff/customers/${visit.site_id}`)}>
         <Row label="שעת התחלה" value={formatLocalTime(visit.scheduled_start_time)} />
