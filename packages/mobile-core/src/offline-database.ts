@@ -96,7 +96,16 @@ export const DATABASE_KEY_VAULT_NAME = 'argaman.offline-database-key';
 export const DATABASE_KEY_BYTES = 32;
 
 /** The tables holding a person's work. Wiped together, always. */
-export const OFFLINE_DATA_TABLES = ['outbound', 'photos', 'days', 'conflicts', 'counters'] as const;
+export const OFFLINE_DATA_TABLES = [
+  'outbound',
+  'photos',
+  'days',
+  // The details behind the days (round 2a item 0, 2026-09-29): a visit, a
+  // ticket, a visit's checklists — the cache's, wiped with it.
+  'records',
+  'conflicts',
+  'counters',
+] as const;
 
 export const OFFLINE_SCHEMA = `
   pragma journal_mode = WAL;
@@ -118,6 +127,11 @@ export const OFFLINE_SCHEMA = `
 
   create table if not exists days (
     date text primary key,
+    payload text not null
+  );
+
+  create table if not exists records (
+    key text primary key,
     payload text not null
   );
 

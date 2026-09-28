@@ -20,6 +20,7 @@ import type {
 import { createMemoryStore } from '@argaman/offline-core';
 import type {
   CachedDay,
+  CachedRecord,
   ConflictRecord,
   LocalStore,
   QueuedChange,
@@ -311,6 +312,26 @@ function createSqliteStore(database: SqlConnection): LocalStore {
       await database.runAsync(`delete from days where date = ?`, [date]);
     },
 
+    putRecord: async (record) => {
+      await database.runAsync(
+        `insert into records (key, payload) values (?, ?)
+         on conflict (key) do update set payload = excluded.payload`,
+        [record.key, JSON.stringify(record)],
+      );
+    },
+
+    getRecord: async (key) => {
+      const row = await database.getFirstAsync<PayloadRow>(
+        `select payload from records where key = ?`,
+        [key],
+      );
+      return row === null ? null : parse<CachedRecord>(row);
+    },
+
+    removeRecord: async (key) => {
+      await database.runAsync(`delete from records where key = ?`, [key]);
+    },
+
     recordConflict: async (conflict) => {
       await database.runAsync(`insert or replace into conflicts (id, payload) values (?, ?)`, [
         conflict.id,
@@ -339,6 +360,7 @@ function createSqliteStore(database: SqlConnection): LocalStore {
     clearCachedData: async () => {
       // §2: the cache leaves with the person; §7: their unsent work does not.
       await database.runAsync(`delete from days`);
+      await database.runAsync(`delete from records`);
       const rows = await database.getAllAsync<PayloadRow & { id: string }>(
         `select id, payload from conflicts`,
       );

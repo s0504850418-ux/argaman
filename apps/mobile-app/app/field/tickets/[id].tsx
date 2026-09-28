@@ -1,15 +1,19 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { getTicket, listTicketAttachments } from '@argaman/api-client';
 import { evaluateTicketTransition } from '@argaman/business-rules';
+import { recordKey, ticketFromDays, withQueuedTicket } from '@argaman/offline-core';
+import type { FieldTicket } from '@argaman/offline-core';
 import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   ErrorPanel,
   Loading,
+  Note,
   Row,
   SectionTitle,
   displayMessage,
@@ -17,7 +21,6 @@ import {
   formatInstant,
   formatIsoDateLong,
   newClientChangeId,
-  useAsync,
   useSession,
 } from '@argaman/mobile-core';
 import {
@@ -32,6 +35,7 @@ import type { IsoDate } from '@argaman/shared-types';
 import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock, TicketCatalogBlock } from '@/components/catalog-work';
 import { SyncBanner } from '@/components/sync-banner';
+import { useFieldRead } from '@/lib/field-read';
 import { useOffline } from '@/lib/offline';
 import { capturePhoto, preparePhoto } from '@/lib/photos';
 
@@ -51,10 +55,17 @@ const T = fieldProfile.text;
  * a basement has photographed the work; making them wait for a bar of signal
  * before they can close the job would be enforcing the rule against the wrong
  * person. The upload state is shown instead, so nobody has to wonder.
+ *
+ * With no signal it opens from the phone (owner instruction, round 2a item 0,
+ * 2026-09-29): the ticket and its attachments as last read — kept by every
+ * read and by the sync's prefetch — or the ticket inside the cached day, with
+ * the status the phone queued laid over it and the photos it holds listed.
+ * Starting, photographing and closing all work; the overage, the catalog tier
+ * and a surcharge ask the office or the customer now, and say so.
  */
 export default function TicketScreen() {
   const { api, actor } = useSession();
-  const { engine, syncNow, refresh, photos: queuedPhotos } = useOffline();
+  const { engine, syncNow, refresh, photos: queuedPhotos, changes, online } = useOffline();
   const params = useLocalSearchParams<{ id: string }>();
   const ticketId = params.id;
 
@@ -64,16 +75,25 @@ export default function TicketScreen() {
   const [busy, setBusy] = useState(false);
   const [incompleteReason, setIncompleteReason] = useState('');
   const [showIncomplete, setShowIncomplete] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
-  const load = useCallback(async () => {
-    const [ticket, attachments] = await Promise.all([
-      getTicket(api, ticketId),
-      listTicketAttachments(api, ticketId),
-    ]);
-    return { ticket, attachments };
-  }, [api, ticketId]);
-
-  const state = useAsync(load, [api, ticketId]);
+  const state = useFieldRead<FieldTicket>(
+    recordKey.ticket(ticketId),
+    async () => {
+      const [ticket, attachments] = await Promise.all([
+        getTicket(api, ticketId),
+        listTicketAttachments(api, ticketId),
+      ]);
+      return {
+        ticket,
+        attachments,
+        afterPhotoOnServer: attachments.some(
+          (attachment) => attachment.tag === 'after' && attachment.upload_status !== 'failed',
+        ),
+      };
+    },
+    (store) => ticketFromDays(store, ticketId),
+  );
 
   if (state.loading) return <Loading />;
 
@@ -89,7 +109,9 @@ export default function TicketScreen() {
     );
   }
 
-  const { ticket, attachments } = state.data;
+  const { ticket, attachments, afterPhotoOnServer } = withQueuedTicket(state.data.data, changes);
+  const fromPhone = state.data.source !== 'server';
+  const photosOnPhone = queuedPhotos.filter((photo) => photo.ticketId === ticket.id);
 
   // The record is what the rule needs; a failed upload does not count, because
   // those bytes are not coming.
@@ -103,7 +125,9 @@ export default function TicketScreen() {
   const hasAfterPhoto =
     attachments.some(
       (attachment) => attachment.tag === 'after' && attachment.upload_status !== 'failed',
-    ) || queuedPhotos.some((photo) => photo.ticketId === ticket.id && photo.tag === 'after');
+    ) ||
+    afterPhotoOnServer ||
+    photosOnPhone.some((photo) => photo.tag === 'after');
 
   const transitionActor =
     actor?.actor_type === 'employee'
@@ -223,10 +247,7 @@ export default function TicketScreen() {
   };
 
   const confirmDone = () => {
-    Alert.alert('סגירת הקריאה', 'לסמן את הקריאה כהושלמה?', [
-      { text: 'חזרה', style: 'cancel' },
-      { text: 'סגירה', onPress: () => move('done') },
-    ]);
+    setConfirming(true);
   };
 
   const submitIncomplete = () => {
@@ -240,12 +261,15 @@ export default function TicketScreen() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <SyncBanner />
+      {fromPhone ? <Note>מוצג מהזיכרון של הטלפון.</Note> : null}
       <Text style={styles.title}>{ticket.title}</Text>
       <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
 
       <Card>
         <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
-        <Row label="נפתחה" value={formatInstant(ticket.created_at)} />
+        {ticket.created_at === '' ? null : (
+          <Row label="נפתחה" value={formatInstant(ticket.created_at)} />
+        )}
         {ticket.visit_scheduled_date === null ? null : (
           <Row label="ביקור" value={formatIsoDateLong(ticket.visit_scheduled_date)} />
         )}
@@ -266,7 +290,14 @@ export default function TicketScreen() {
       {notice === null ? null : <Text style={styles.notice}>{notice}</Text>}
 
       <SectionTitle>תיעוד</SectionTitle>
-      {attachments.length === 0 ? (
+      {photosOnPhone.length === 0 ? null : (
+        <Note>
+          {photosOnPhone.length === 1
+            ? 'צילום אחד שמור בטלפון ויישלח כשתהיה רשת.'
+            : `${String(photosOnPhone.length)} צילומים שמורים בטלפון ויישלחו כשתהיה רשת.`}
+        </Note>
+      )}
+      {attachments.length === 0 && photosOnPhone.length === 0 ? (
         <Text style={styles.hint}>עדיין לא צורף תיעוד.</Text>
       ) : (
         attachments.map((attachment) => (
@@ -340,10 +371,33 @@ export default function TicketScreen() {
        * own-scope for them), so this ticket is their work. A senior technician
        * is not offered the form: the matrix gives them no overage row.
        */}
-      <RaiseOverage source={{ kind: 'ticket', id: ticket.id }} isOwnWork />
+      {online ? (
+        <>
+          <RaiseOverage source={{ kind: 'ticket', id: ticket.id }} isOwnWork />
 
-      <TicketCatalogBlock ticket={ticket} mayPlan reload={state.reload} />
-      <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork />
+          <TicketCatalogBlock ticket={ticket} mayPlan reload={state.reload} />
+          <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork />
+        </>
+      ) : (
+        <Note>
+          דיווח חריגת זמן, שיוך לתעריף ותוספת לעבודה דורשים רשת — הם נשלחים ללקוח או למשרד מיד.
+          כשתחזור הרשת הם יופיעו כאן.
+        </Note>
+      )}
+
+      <ConfirmDialog
+        visible={confirming}
+        title="סגירת הקריאה"
+        message="לסמן את הקריאה כהושלמה?"
+        confirmLabel="סגירה"
+        onConfirm={() => {
+          setConfirming(false);
+          move('done');
+        }}
+        onCancel={() => {
+          setConfirming(false);
+        }}
+      />
     </ScrollView>
   );
 }

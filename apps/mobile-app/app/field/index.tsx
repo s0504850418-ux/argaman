@@ -30,6 +30,7 @@ import type { ChipTone } from '@argaman/design-tokens';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 import type { VisitStatus } from '@argaman/shared-types';
 import { minutesToArrivalTarget, sosFieldQueues } from '@argaman/client-core';
+import { withQueuedDay } from '@argaman/offline-core';
 
 import { SyncBanner } from '@/components/sync-banner';
 import { telephoneHref } from '@/lib/crm-helpers';
@@ -80,7 +81,7 @@ interface LoadedDays {
 
 export default function DayViewScreen() {
   const { api, actor, actorError, reloadActor } = useSession();
-  const { store, engine, syncNow, refresh } = useOffline();
+  const { store, engine, syncNow, refresh, changes, online } = useOffline();
   const router = useRouter();
   const profile = useUiProfile();
 
@@ -104,6 +105,12 @@ export default function DayViewScreen() {
   const readDay = useCallback(
     async (date: string): Promise<TechnicianDay | null> => {
       if (employeeId === null) return null;
+      // With no signal the kept day answers at once, rather than after a
+      // request has waited out its failure (round 2a item 0, 2026-09-29).
+      if (!online && store !== null) {
+        const kept = await store.getDay(date);
+        if (kept !== null) return kept.payload as TechnicianDay;
+      }
       try {
         return await getTechnicianDay(api, employeeId, date);
       } catch (thrown: unknown) {
@@ -113,7 +120,7 @@ export default function DayViewScreen() {
         return cached.payload as TechnicianDay;
       }
     },
-    [api, employeeId, store],
+    [api, employeeId, store, online],
   );
 
   const load = useCallback(async (): Promise<LoadedDays> => {
@@ -163,8 +170,10 @@ export default function DayViewScreen() {
     );
   }
 
+  // What the phone did and has not sent yet, laid over the day: a visit
+  // started in a basement reads "in progress" (round 2a item 0).
   const visits = (state.data?.days ?? []).flatMap((entry) =>
-    entry.day.visits.map((visit) => ({ date: entry.date, visit })),
+    withQueuedDay(entry.day, changes).visits.map((visit) => ({ date: entry.date, visit })),
   );
 
   const todayVisits = tab === 'today' ? visits.map((entry) => entry.visit) : [];
@@ -370,6 +379,10 @@ export default function DayViewScreen() {
 
         {state.loading ? (
           <Loading />
+        ) : state.error !== null && isOffline(state.cause) ? (
+          // A day never read with a signal: the phone's words, not the
+          // server's (round 2a item 0).
+          <Note>אין רשת, והיום הזה עוד לא נשמר בטלפון. הוא יישמר לבד כשתחזור הרשת.</Note>
         ) : state.error !== null ? (
           <ErrorPanel
             message={state.error}
@@ -378,6 +391,11 @@ export default function DayViewScreen() {
           />
         ) : (
           <>
+            {online ? null : (
+              // A live emergency and a new assignment are the server's to
+              // announce (OFFLINE_SYNC_SPEC.md §1); said, not failed.
+              <Note>קריאות חירום חיות ושיבוצים חדשים מתעדכנים רק כשיש רשת.</Note>
+            )}
             {/* An assigned emergency outranks everything (TechDay.html). */}
             {mySos.map((sos) => (
               <SosFirstCard

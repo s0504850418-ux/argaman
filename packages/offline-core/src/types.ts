@@ -96,6 +96,19 @@ export interface QueuedPhoto {
   attachmentId: string | null;
 }
 
+/**
+ * §1–§2. A server read kept beside the days, for when there is no signal
+ * (owner instruction, round 2a item 0, 2026-09-29): a visit, a ticket with its
+ * attachments, a visit's checklists, the checklist templates, the maintenance
+ * catalog. Keyed by what was read (`field-cache.ts`, `recordKey`); the
+ * payload is the server's answer as it came. Wiped with the days.
+ */
+export interface CachedRecord {
+  key: string;
+  payload: unknown;
+  fetchedAt: string;
+}
+
 /** §2. One cached day of the rolling window. */
 export interface CachedDay {
   date: string;

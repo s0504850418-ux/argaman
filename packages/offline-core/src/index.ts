@@ -1,5 +1,6 @@
 export * from './backoff.ts';
 export * from './custody.ts';
+export * from './field-cache.ts';
 export * from './memory-store.ts';
 export * from './merge.ts';
 export * from './photo-upload.ts';

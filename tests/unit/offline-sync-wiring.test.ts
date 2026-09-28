@@ -36,6 +36,15 @@ describe('the offline provider', () => {
     // Nothing sends the queue or the photos around the pass.
     expect(provider).not.toMatch(/engine\.drain\(\)|engine\.uploadPhotos\(/);
   });
+
+  it('waits for the radio, and sends everything the moment it is back (round 2a item 0)', () => {
+    // No request leaves a phone the listener says is offline, so no backoff
+    // grows in a basement.
+    expect(provider).toMatch(/if \(!onlineRef\.current\) \{\s*await refresh\(\);\s*return null;/);
+    // The signal coming back makes every waiting item due at once.
+    expect(provider).toContain('await engine.clearBackoff()');
+    expect(provider).toMatch(/if \(reachable && !wasOnline\) \{[^}]*void resumeSync\(\);/s);
+  });
 });
 
 describe('the sync screen', () => {

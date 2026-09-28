@@ -26,6 +26,7 @@ import {
 import type { ChecklistEntry, ChecklistRowView } from '@argaman/mobile-core';
 import { CHECKLIST_ITEM_RESULTS } from '@argaman/shared-types';
 import type { ChecklistItemResult } from '@argaman/shared-types';
+import { readThrough, recordKey } from '@argaman/offline-core';
 import { useOffline } from '@/lib/offline';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -60,18 +61,44 @@ function baseOf(row: ChecklistRowView): ChecklistBase {
  */
 export function VisitChecklists({ visitId }: { visitId: string }) {
   const { api } = useSession();
-  const { engine, changes, syncNow, refresh } = useOffline();
+  const { engine, changes, syncNow, refresh, store, online } = useOffline();
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionReference, setActionReference] = useState<string | null>(null);
   // Templates opened on this screen that no write has created yet.
   const [openedLocally, setOpenedLocally] = useState<string[]>([]);
 
-  const load = useCallback(
-    () => Promise.all([listChecklistTemplates(api), listVisitChecklists(api, visitId)]),
-    [api, visitId],
-  );
-  const state = useAsync(load, [api, visitId]);
+  /*
+   * The templates and this visit's rows, from the server with a signal and
+   * from the phone without one (owner instruction, round 2a item 0,
+   * 2026-09-29): both are kept by every read and by the sync's prefetch. A
+   * visit whose rows were never read with a signal starts from none — the
+   * first write creates the row, exactly as on a visit nobody has opened a
+   * list on, and a row the office created meanwhile is merged field by field
+   * when it syncs (OFFLINE_SYNC_SPEC.md §5).
+   */
+  const load = useCallback(async () => {
+    const now = () => new Date();
+    const [templates, instances] = await Promise.all([
+      readThrough({
+        store,
+        key: recordKey.checklistTemplates(),
+        online,
+        fetch: () => listChecklistTemplates(api),
+        now,
+      }),
+      readThrough({
+        store,
+        key: recordKey.checklists(visitId),
+        online,
+        fetch: () => listVisitChecklists(api, visitId),
+        fromDays: () => Promise.resolve([] as ChecklistInstance[]),
+        now,
+      }),
+    ]);
+    return [templates.data, instances.data] as const;
+  }, [api, visitId, store, online]);
+  const state = useAsync(load, [load]);
   const reload = state.reload;
 
   // This visit's unsent checklist writes, oldest first: the order they were

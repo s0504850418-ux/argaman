@@ -87,6 +87,8 @@ const TABLES: Readonly<Record<string, Ownership>> = {
   visits: { kind: 'site', site: 'x.site_id' },
   visit_assignments: { kind: 'site', site: via('visits', 'visit_id') },
   visit_checklist_instances: { kind: 'site', site: via('visits', 'visit_id') },
+  // Round 2a item 8a: a customer's confirmation or change request, on the visit's own site.
+  visit_customer_responses: { kind: 'site', site: 'x.site_id' },
   waitlist_entries: { kind: 'site', site: 'x.site_id' },
   tickets: { kind: 'site', site: 'x.site_id' },
   ticket_attachments: { kind: 'site', site: via('tickets', 'ticket_id') },
@@ -170,6 +172,7 @@ const OWNER_READS_OWN = [
   'ticket_attachments',
   'tickets',
   'time_overages',
+  'visit_customer_responses',
   'visits',
 ].sort();
 
@@ -198,6 +201,11 @@ async function fillBranch(
   );
   const visitId = await createVisit(pool, siteId, planId, { scheduledDate: '2026-04-01' });
   await assignVisit(pool, visitId, staff.technician);
+  await pool.query(
+    `insert into public.visit_customer_responses (visit_id, site_id, customer_user_id, action)
+     values ($1, $2, $3, 'confirm')`,
+    [visitId, siteId, users[0]!.customerUserId],
+  );
   await pool.query(
     `insert into public.visit_checklist_instances (visit_id, template_id) values ($1, $2)`,
     [visitId, staff.templateId],

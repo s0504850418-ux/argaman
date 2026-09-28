@@ -359,6 +359,9 @@ importers:
       '@argaman/design-tokens':
         specifier: workspace:*
         version: link:../packages/design-tokens
+      '@argaman/mobile-core':
+        specifier: workspace:^
+        version: link:../packages/mobile-core
       '@argaman/offline-core':
         specifier: workspace:*
         version: link:../packages/offline-core
@@ -375,12 +378,21 @@ importers:
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1
+      '@types/react-test-renderer':
+        specifier: ^19.1.0
+        version: 19.1.0
       embedded-postgres:
         specifier: 17.10.0-beta.17
         version: 17.10.0-beta.17
       pg:
         specifier: ^8.13.1
         version: 8.23.0
+      react:
+        specifier: 19.2.3
+        version: 19.2.3
+      react-test-renderer:
+        specifier: 19.2.3
+        version: 19.2.3(react@19.2.3)
 
 packages:
 
@@ -4319,6 +4331,11 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  react-test-renderer@19.2.3:
+    resolution: {integrity: sha512-TMR1LnSFiWZMJkCgNf5ATSvAheTT2NvKIwiVwdBPHxjBI7n/JbWd4gaZ16DVd9foAXdvDz+sB5yxZTwMjPRxpw==}
+    peerDependencies:
+      react: ^19.2.3
 
   react@19.2.3:
     resolution: {integrity: sha512-Ku/hhYbVjOQnXDZFv2+RibmLFGwFdeeKHFcOTlrt7xplBnya5OGn/hIRDsqDiSUcfORsDC7MPxwork8jBwsIWA==}
@@ -9898,6 +9915,12 @@ snapshots:
       tslib: 2.8.1
     optionalDependencies:
       '@types/react': 19.2.18
+
+  react-test-renderer@19.2.3(react@19.2.3):
+    dependencies:
+      react: 19.2.3
+      react-is: 19.2.8
+      scheduler: 0.27.0
 
   react@19.2.3: {}
 

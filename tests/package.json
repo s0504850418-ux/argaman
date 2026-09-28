@@ -12,6 +12,7 @@
     "@argaman/business-rules": "workspace:*",
     "@argaman/client-core": "workspace:*",
     "@argaman/design-tokens": "workspace:*",
+    "@argaman/mobile-core": "workspace:^",
     "@argaman/offline-core": "workspace:*",
     "@argaman/server-core": "workspace:*",
     "@argaman/shared-types": "workspace:*",
@@ -19,7 +20,10 @@
   },
   "devDependencies": {
     "@types/pg": "^8.11.10",
+    "@types/react-test-renderer": "^19.1.0",
     "embedded-postgres": "17.10.0-beta.17",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "react": "19.2.3",
+    "react-test-renderer": "19.2.3"
   }
 }

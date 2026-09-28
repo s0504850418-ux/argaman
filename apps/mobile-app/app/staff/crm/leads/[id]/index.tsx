@@ -7,6 +7,7 @@ import {
   assignLead,
   changeLeadStage,
   createQuote,
+  deleteLead,
   getLead,
   listEmployees,
   logLeadCall,
@@ -20,6 +21,7 @@ import {
   Button,
   Card,
   Chip,
+  ConfirmDialog,
   DateField,
   ErrorPanel,
   Field,
@@ -178,12 +180,7 @@ function LeadBody({ page, reload }: { page: LeadPage; reload: () => void }) {
       <Heading title="היסטוריה" />
       <History activities={lead.activities} />
 
-      {/*
-       * No "מחיקה" here any more (owner instruction, round 2a item 4,
-       * 2026-09-29: "no deletion anywhere"). A lead that goes nowhere is
-       * closed without a deal and keeps its history; DELETE /leads/:id stays
-       * in the API for older clients.
-       */}
+      {lead.converted_at === null ? <DeleteSection lead={lead} /> : null}
 
       <Button
         label="חזרה ללידים"
@@ -768,6 +765,56 @@ function describeChange(previous: unknown, next: unknown): string | null {
   }
 
   return fields.map((field) => FIELD_LABELS[field] ?? field).join(', ');
+}
+
+/**
+ * Deleting the lead. The web offers this to `owner_admin` alone; every
+ * screen here is the owner's, so the only condition left is the web's other
+ * one — a converted lead stays.
+ *
+ * A lead holds no money and no history anyone else relies on, so it is the one record that may be deleted (owner's answer, round 2a, 2026-09-29): "no deletion anywhere" covers employees, customers and branches, which are disabled or archived instead.
+ * The question is asked in the app's own dialog, not a system alert (round 2a).
+ */
+function DeleteSection({ lead }: { lead: LeadDetail }) {
+  const { api } = useSession();
+  const router = useRouter();
+  const remove = useAction();
+  const [confirming, setConfirming] = useState(false);
+
+  return (
+    <>
+      <Heading
+        title="מחיקה"
+        description="מסירה את הליד ואת ההיסטוריה שלו מהמסכים. ליד שכבר הומר ללקוח אינו ניתן למחיקה — מחיקתו הייתה משאירה סניף שאיש אינו יודע מאיפה הגיע."
+      />
+      <Button
+        label="מחיקת הליד"
+        tone="danger"
+        onPress={() => {
+          setConfirming(true);
+        }}
+        disabled={remove.busy}
+      />
+      <Outcome action={remove} />
+      <ConfirmDialog
+        visible={confirming}
+        title="מחיקת הליד"
+        message="למחוק את הליד ואת ההיסטוריה שלו?"
+        confirmLabel="מחיקת הליד"
+        tone="danger"
+        onConfirm={() => {
+          setConfirming(false);
+          remove.run(async () => {
+            await deleteLead(api, lead.id);
+            router.replace('/staff/crm/leads');
+          }, 'הליד נמחק.');
+        }}
+        onCancel={() => {
+          setConfirming(false);
+        }}
+      />
+    </>
+  );
 }
 
 /** The web page's own field names for the timeline, copied from the same file. */
