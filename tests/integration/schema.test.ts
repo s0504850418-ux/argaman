@@ -356,6 +356,9 @@ describe('schema — foreign keys are declared, not assumed', () => {
       // and the polymorphic id of the record the device changed.
       'offline_reconciliation_items.original_auth_user_id',
       'offline_reconciliation_items.entity_id',
+      // The notification sink (release gates item 25) copies the business
+      // event's polymorphic target, as business_events.related_entity_id is.
+      'notification_sink.related_entity_id',
     ]);
 
     const { rows } = await pool.query<{ table_name: string; column_name: string }>(

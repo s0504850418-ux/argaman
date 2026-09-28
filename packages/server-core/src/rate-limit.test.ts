@@ -49,6 +49,19 @@ describe('the policy table', () => {
     expect(confirm?.bucket).toBe(preview?.bucket);
   });
 
+  it('limits every step of the expense import that reads or writes the workbook', () => {
+    // Release gates, item 22: the preview and the confirmation read the whole
+    // file again and the confirmation writes every row; both were unlimited.
+    for (const step of ['', '/:id/parse', '/:id/preview', '/:id/confirm']) {
+      expect(policyFor('POST', `/expenses/import${step}`), step || 'upload').not.toBeNull();
+    }
+    const preview = policyFor('POST', '/expenses/import/:id/preview');
+    const confirm = policyFor('POST', '/expenses/import/:id/confirm');
+    expect(confirm?.bucket).toBe(preview?.bucket);
+    // A person who used the preview allowance can still confirm.
+    expect(confirm!.limit).toBeGreaterThan(preview!.limit);
+  });
+
   it('limits the one read that is expensive to serve', () => {
     expect(policyFor('GET', '/search')).not.toBeNull();
   });

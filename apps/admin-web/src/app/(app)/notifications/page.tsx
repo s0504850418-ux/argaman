@@ -20,10 +20,12 @@ import {
   FormSuccess,
   HiddenField,
   PageHeader,
+  RowLink,
   Section,
   SubmitButton,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
+import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
 import { multiField, runAction, textField, withDone, withError } from '@/lib/forms';
@@ -131,6 +133,8 @@ export default async function NotificationsPage({
   const { unread, cursor, error, done, marked } = await searchParams;
   const unreadOnly = unread === '1';
   const client = serverApiClient();
+  // The test destination is management's alone, like the audit log.
+  const mayReadSink = hasRole(await currentActor(), ['owner_admin']);
 
   try {
     const inbox = await listNotifications(client, {
@@ -302,6 +306,12 @@ export default async function NotificationsPage({
                 value={`${NOTIFICATION_CHANNEL_LABELS.whatsapp}, ${NOTIFICATION_CHANNEL_LABELS.sms}, ${NOTIFICATION_CHANNEL_LABELS.email}, ${NOTIFICATION_CHANNEL_LABELS.push}`}
               />
             </FieldGrid>
+            {mayReadSink && (
+              <p className="mt-3 text-sm">
+                התראות של קריאת בדיקה, והודעות שנעצרו בסביבת בדיקות, נרשמות ביעד הבדיקה ולא נשלחות
+                לאף אדם: <RowLink href="/notification-sink" label="יעד הבדיקה" />
+              </p>
+            )}
           </Card>
         </Section>
       </>

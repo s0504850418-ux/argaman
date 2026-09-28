@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { createSos, listEmployees } from '@argaman/api-client';
 import type { EmployeeSummary } from '@argaman/api-client';
 import { Field, newClientChangeId, useAsync, useSession } from '@argaman/mobile-core';
+import { SOS_TEST_CALL_LABEL } from '@argaman/shared-types';
 
 import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/components/catalog-work';
 import { FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
@@ -42,6 +43,8 @@ function NewSosForm() {
   const [description, setDescription] = useState('');
   const [technicianId, setTechnicianId] = useState<string | null>(null);
   const [reasonId, setReasonId] = useState<string | null>(null);
+  // A drill (release gates item 25): every notification goes to the sink.
+  const [kind, setKind] = useState<string | null>(null);
   // What the customer is promised, computed now for the chosen site — shown
   // before the call is sent (DECISIONS.md §38).
   const preview = useSosCommitment(siteId);
@@ -56,6 +59,7 @@ function NewSosForm() {
           description: description.trim(),
           assigned_employee_id: technicianId,
           sos_trigger_reason_id: reasonId,
+          ...(kind === 'test' ? { test_mode: true } : {}),
           client_change_id: changeId,
         },
         { idempotencyKey: changeId },
@@ -100,6 +104,19 @@ function NewSosForm() {
           }))}
           value={technicianId}
           onChange={setTechnicianId}
+          disabled={action.busy}
+        />
+        <Picker
+          label="סוג הקריאה"
+          emptyLabel="קריאה אמיתית"
+          options={[
+            {
+              value: 'test',
+              label: `${SOS_TEST_CALL_LABEL} — ההתראות נרשמות ביעד הבדיקה ולא נשלחות לאף אדם`,
+            },
+          ]}
+          value={kind}
+          onChange={setKind}
           disabled={action.busy}
         />
       </FormCard>

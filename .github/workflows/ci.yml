@@ -38,6 +38,22 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run typecheck
 
+  # A key committed once and deleted in the next commit is still in every
+  # clone; the remedy is rotation, so the question is asked of every commit.
+  # Prints a location and a type per finding, never a value. Needs no
+  # install: the script uses git and Node's own modules only.
+  secrets:
+    name: Secret scan (tracked tree and full history)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: node scripts/scan-secrets.mjs
+
   unit:
     name: Unit and state-machine tests
     runs-on: ubuntu-latest

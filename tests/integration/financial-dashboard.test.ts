@@ -178,6 +178,105 @@ describe('receivables', () => {
   });
 });
 
+/*
+ * A credit balance is not a debt (release-gates round, 2026-09-27). The owner's
+ * finance screen showed a site in credit under "חובות פתוחים" with a minus sign,
+ * and netted it into the total — Staging's "מאפיית הבוקר — טלביה" stands at
+ * -98,624.00 (1,475.00 unpaid with VAT, 100,099.00 of credits). The debts and
+ * the credits are now reported apart; the netted figure keeps its old meaning.
+ */
+describe('receivables: the debts and the credits apart', () => {
+  interface Split {
+    receivables: {
+      outstanding_balance: string;
+      owed_total: string;
+      owed_site_count: number;
+      credit_total: string;
+      credit_site_count: number;
+      by_site: {
+        site_id: string;
+        site_name: string;
+        outstanding_balance: string;
+        in_credit: boolean;
+      }[];
+    };
+  }
+
+  it('one site in credit and one owing: the owed total is what the owing one owes', async () => {
+    /*
+     * Alpha: charged 3,200 + 576 VAT, paid in full, credited 1,000 after the
+     * fact — a balance of -1,000. This shape is now historical rather than
+     * reachable through the live API: PAYMENT_EXCEEDS_BALANCE (night round
+     * 2026-09-28) refuses a full-settlement payment once a credit has
+     * already reduced what is owed, which is exactly how this data arose on
+     * Staging (DECISIONS.md §31, "left as it is on purpose"). Built directly
+     * here, the way that customer's history exists today, so this test keeps
+     * covering the dashboard's split display rather than the payment route
+     * (which has its own tests in finance.test.ts).
+     */
+    const alphaCharge = await addCharge(siteA, planA, {
+      amount: '3200.00',
+      vat: '576.00',
+      status: 'paid',
+    });
+    await pool.query(
+      `insert into public.credit_notes (site_id, related_charge_id, amount, reason, issued_by_employee_id)
+       values ($1, $2, 1000.00, 'פיצוי', $3)`,
+      [siteA, alphaCharge, ownerAdmin.employeeId],
+    );
+    // Beta owes 1,000 + 180 VAT.
+    await addCharge(siteB, planB, { amount: '1000.00', vat: '180.00' });
+
+    const data = (await dashboard(ownerAdmin.authUserId)) as unknown as Split;
+
+    expect(data.receivables.by_site).toEqual([
+      { site_id: siteA, site_name: 'Alpha', outstanding_balance: '-1000.00', in_credit: true },
+      { site_id: siteB, site_name: 'Beta', outstanding_balance: '1180.00', in_credit: false },
+    ]);
+    // "חובות פתוחים": Beta's 1,180, not reduced to 180 by Alpha's credit.
+    expect(data.receivables.owed_total).toBe('1180.00');
+    expect(data.receivables.owed_site_count).toBe(1);
+    // "יתרות זכות", shown apart and unsigned.
+    expect(data.receivables.credit_total).toBe('1000.00');
+    expect(data.receivables.credit_site_count).toBe(1);
+    // The old field keeps its meaning — ERD.md §8 netted — for older clients.
+    expect(data.receivables.outstanding_balance).toBe('180.00');
+  });
+
+  it('lists a site whose only ledger rows are credits', async () => {
+    // A credit with no charge behind it, as the ones issued before §31 capped
+    // them: before 2026-09-27 the site was missing from the list, and its
+    // credit from every total.
+    await pool.query(
+      `insert into public.credit_notes (site_id, amount, reason, issued_by_employee_id)
+       values ($1, 500.00, 'זיכוי ישן', $2)`,
+      [siteB, ownerAdmin.employeeId],
+    );
+    await addCharge(siteA, planA, { amount: '2400.00', vat: '432.00' });
+
+    const data = (await dashboard(ownerAdmin.authUserId)) as unknown as Split;
+
+    expect(data.receivables.by_site.map((row) => [row.site_name, row.outstanding_balance])).toEqual(
+      [
+        ['Alpha', '2832.00'],
+        ['Beta', '-500.00'],
+      ],
+    );
+    expect(data.receivables.owed_total).toBe('2832.00');
+    expect(data.receivables.credit_total).toBe('500.00');
+  });
+
+  it('is zero both ways with no activity', async () => {
+    const data = (await dashboard(ownerAdmin.authUserId)) as unknown as Split;
+    expect(data.receivables).toMatchObject({
+      owed_total: '0.00',
+      owed_site_count: 0,
+      credit_total: '0.00',
+      credit_site_count: 0,
+    });
+  });
+});
+
 describe('activity in the window', () => {
   it('groups charges by type and status without deriving anything', async () => {
     await addCharge(siteA, planA, { amount: '2400.00', vat: '432.00' });

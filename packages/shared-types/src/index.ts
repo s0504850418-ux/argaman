@@ -6,4 +6,5 @@ export * from './enums.ts';
 export * from './envelope.ts';
 export * from './errors.ts';
 export * from './labels.ts';
+export * from './mfa.ts';
 export * from './permissions.ts';

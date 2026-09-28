@@ -5,6 +5,7 @@ import { SOS_LONG_OPEN_HOURS } from '@argaman/shared-types';
 import { SOS_LIVE_CHARGE_EXISTS_SQL } from './billing-service.ts';
 import type { SqlExecutor } from './database.ts';
 import { demoFilter } from './demo.ts';
+import { businessDateSql, inEffectOnSql } from './versions-sql.ts';
 
 /**
  * "What needs me now" — the first layer of the owner's home screen (owner
@@ -37,35 +38,20 @@ import { demoFilter } from './demo.ts';
  *     management waived, a call the run would price at zero, an overage inside
  *     the tolerance and a quote still owned by a lead are not work to bill. A
  *     month's subscription is billed in advance (§2) and is not finished work.
- *   * **Late in paying**: no document sets a due date. A customer is late when
- *     a charge issued `PAYMENT_LATE_AFTER_DAYS` days ago or earlier is still
- *     unpaid after the credits tied to it, and the customer's whole open
- *     balance (ERD.md §8: unpaid charges with VAT less every credit) is above
- *     zero — a general credit that covers the debt leaves nobody late.
- *     **The thirty days is a placeholder, not a decision** (owner-confirmed
- *     2026-09-27, evening): payment terms are meant to vary by contract, and
- *     that field does not exist yet. See the constant's own comment for where
- *     to replace it once it does.
+ *   * **Late in paying**: a customer is late when an unpaid charge's own
+ *     `due_date` (frozen at issue time from `customer_payment_terms` — see
+ *     `customer-payment-terms.ts` and `payment-terms.ts` in business-rules)
+ *     has passed, and the customer's whole open balance (ERD.md §8: unpaid
+ *     charges with VAT less every credit) is above zero — a general credit
+ *     that covers the debt leaves nobody late. A customer with no payment
+ *     terms on file yet falls back to the same 30-day rule this screen used
+ *     before the field existed (owner instruction, 2026-09-27, in answer to
+ *     the navigation round's report: "תנאי תשלום לפי חוזה" — terms vary by
+ *     the customer's own contract).
  */
 
 /** How many rows of each list the home screen receives. */
 export const ATTENTION_ROWS = 20;
-
-/**
- * Days after its issue that an unpaid charge makes its customer late.
- *
- * **Temporary interpretation, owner-confirmed 2026-09-27 (evening, in answer
- * to the navigation round's report).** No frozen document sets a payment term,
- * and the owner's own instruction is explicit: terms vary by contract/customer
- * and are being built separately ("תנאי תשלום לפי חוזה"); this constant is a
- * placeholder, not a decision, and is not to be built out further here.
- *
- * **Replace this line** with a per-customer/per-contract field once that work
- * lands — most likely read from `site_contract_terms` (or wherever that round
- * puts it) instead of this one number for every customer. Until then every
- * customer is judged by the same 30 days.
- */
-export const PAYMENT_LATE_AFTER_DAYS = 30;
 
 interface Counted {
   total: string;
@@ -116,6 +102,8 @@ interface LateCustomerRow extends Counted {
   customer_name: string;
   overdue_amount: string;
   oldest_charge_at: Date;
+  /** A `date` column: the driver hands this back as plain text, not a Date. */
+  oldest_charge_due_at: string;
   charge_count: string;
 }
 
@@ -216,8 +204,7 @@ export async function loadOwnerAttention(
             and coalesce((
               select p.sos_hourly_rate from public.site_plans p
                where p.site_id = s.site_id
-                 and p.valid_from <= (s.requested_at at time zone 'Asia/Jerusalem')::date
-                 and (p.valid_to is null or p.valid_to > (s.requested_at at time zone 'Asia/Jerusalem')::date)
+                 and ${inEffectOnSql('p', businessDateSql('s.requested_at'))}
                limit 1
             ), -1) = 0
           )
@@ -263,17 +250,18 @@ export async function loadOwnerAttention(
    */
   const lateCustomers = await sql.query<LateCustomerRow>(
     `with overdue as (
-       select si.customer_id, c.created_at,
+       select si.customer_id, c.created_at, c.due_date,
               c.amount + c.vat_amount
                 - coalesce((select sum(n.amount) from public.credit_notes n where n.related_charge_id = c.id), 0)
                 as remaining
          from public.charges c
          join public.sites si on si.id = c.site_id
         where c.status = 'unpaid'${demoFilter(context, 'c')}
-          and c.created_at <= $1::timestamptz - make_interval(days => $2::int)
+          and c.due_date <= $1::date
      ),
      per_customer as (
-       select customer_id, sum(remaining) as overdue_amount, min(created_at) as oldest_charge_at,
+       select customer_id, sum(remaining) as overdue_amount,
+              min(created_at) as oldest_charge_at, min(due_date) as oldest_charge_due_at,
               count(*) as charge_count
          from overdue
         where remaining > 0
@@ -291,15 +279,16 @@ export async function loadOwnerAttention(
      )
      select cu.id as customer_id, cu.name as customer_name,
             least(p.overdue_amount, b.open_balance)::numeric(14, 2)::text as overdue_amount,
-            p.oldest_charge_at, p.charge_count::text as charge_count,
+            p.oldest_charge_at, p.oldest_charge_due_at::text as oldest_charge_due_at,
+            p.charge_count::text as charge_count,
             count(*) over ()::text as total
        from per_customer p
        join balance b on b.customer_id = p.customer_id
        join public.customers cu on cu.id = p.customer_id
       where cu.deleted_at is null and b.open_balance > 0${demoFilter(context, 'cu')}
-      order by p.oldest_charge_at asc, cu.id asc
-      limit $3`,
-    [now.toISOString(), PAYMENT_LATE_AFTER_DAYS, ATTENTION_ROWS],
+      order by p.oldest_charge_due_at asc, cu.id asc
+      limit $2`,
+    [businessDate(now), ATTENTION_ROWS],
   );
 
   // The CRM's own "overdue" (routes/leads.ts): a follow-up before the start
@@ -360,17 +349,16 @@ export async function loadOwnerAttention(
       /** Billed from the call itself, not by the run: no arrival or departure. */
       needs_the_call: row.needs_the_call,
     })),
-    late_customers: {
-      after_days: PAYMENT_LATE_AFTER_DAYS,
-      ...listOf(lateCustomers, (row) => ({
-        customer_id: row.customer_id,
-        customer_name: row.customer_name,
-        /** With VAT, less credits; never more than the customer's open balance. */
-        overdue_amount: row.overdue_amount,
-        oldest_charge_at: row.oldest_charge_at.toISOString(),
-        charge_count: Number(row.charge_count),
-      })),
-    },
+    late_customers: listOf(lateCustomers, (row) => ({
+      customer_id: row.customer_id,
+      customer_name: row.customer_name,
+      /** With VAT, less credits; never more than the customer's open balance. */
+      overdue_amount: row.overdue_amount,
+      oldest_charge_at: row.oldest_charge_at.toISOString(),
+      /** The oldest overdue charge's own due date — varies per customer (payment terms). */
+      oldest_charge_due_at: row.oldest_charge_due_at,
+      charge_count: Number(row.charge_count),
+    })),
     overdue_leads: listOf(overdueLeads, (row) => ({
       id: row.id,
       business_name: row.business_name,

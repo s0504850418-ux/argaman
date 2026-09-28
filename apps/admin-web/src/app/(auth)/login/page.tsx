@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
+import { SIGN_IN_PROBLEM_MESSAGES, parseSignInProblem, signInProblem } from '@/lib/auth-flow';
+import { destinationAfterPassword } from '@/lib/mfa-flow';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 /**
@@ -32,13 +34,16 @@ async function signIn(formData: FormData) {
 
   if (error !== null) {
     // Deliberately not distinguishing an unknown address from a wrong password:
-    // the difference tells an attacker which addresses exist.
-    redirect('/login?error=invalid');
+    // the difference tells an attacker which addresses exist. Supabase's own
+    // throttle is said as such; it is per source address, not per account.
+    redirect(`/login?error=${signInProblem(error)}`);
   }
 
-  // The root decides where a signed-in person belongs: the portal for a
+  // An account with a second factor answers it next (Doc 2 §19.2). Otherwise
+  // the root decides where a signed-in person belongs: the portal for a
   // customer, the staff screens for an employee.
-  redirect('/');
+  const { data: levels } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  redirect(destinationAfterPassword(levels));
 }
 
 export default async function LoginPage({
@@ -47,6 +52,7 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const params = await searchParams;
+  const problem = parseSignInProblem(params.error);
 
   return (
     <main className="flex min-h-screen items-center justify-center p-8">
@@ -56,9 +62,9 @@ export default async function LoginPage({
       >
         <h1 className="text-xl font-semibold tracking-tight">כניסה למערכת</h1>
 
-        {params.error !== undefined && (
+        {problem !== null && (
           <p className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-            שם משתמש או סיסמה שגויים.
+            {SIGN_IN_PROBLEM_MESSAGES[problem]}
           </p>
         )}
 

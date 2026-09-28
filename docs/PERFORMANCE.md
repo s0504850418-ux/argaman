@@ -267,3 +267,101 @@ M" line.
   disagree with the rows behind it, and that is worse than a slower query.
 - **No aggressive index coverage.** Every index in the schema exists because a
   named query needs it. An index nobody uses is a write cost paid forever.
+
+---
+
+## 9. Measured at the comfortable ceiling (2026-09-27)
+
+`tests/integration/load-scaled.test.ts`, run on a laptop against the embedded
+PostgreSQL 17 with every migration applied, through the real router — no
+network, no token check, so the numbers compare runs with each other rather
+than predict Staging. It is kept out of the normal suite:
+
+```
+ARGAMAN_LOAD_TEST=1 npx vitest run --project integration tests/integration/load-scaled.test.ts
+```
+
+**The data** (`tests/helpers/scaled-dataset.ts`, `generate_series`, 45 s):
+2,000 customers, 5,000 sites, 100,000 visits, 20,000 tickets, 3,000 SOS
+calls, 20,236 charges, 50,000 audit rows, 5,000 in-app notifications,
+10,000 expenses, 5,000 leads, 3,000 quotes. Names are Hebrew and repeat, and
+every time-ordered row shares its timestamp (with microseconds) with two
+others, the way a bulk insert does.
+
+**p50 / p95 over 30 calls, owner_admin**, before and after migration
+`20260927460200_list_order_indexes.sql`:
+
+| Endpoint | Before p50 / p95 ms | After p50 / p95 ms | Budget p95 (§2) | Queries per request (page 10 / 200) |
+|---|---|---|---|---|
+| `GET /sites`, first page | 4.3 / 5.3 | 5.6 / 8.4 | 300 | 2 / 2 |
+| `GET /customers`, first page | 4.1 / 5.4 | 6.8 / 8.5 | 300 | 2 / 2 |
+| `GET /visits`, one week | 4.7 / 6.0 | 6.1 / 7.5 | 300 | 2 / 2 |
+| `GET /tickets`, first page | **372.4 / 463.7** | 7.4 / 10.5 | 300 | 3 / 3 |
+| `GET /sos?open_only=true` | 34.3 / 42.5 | 31.6 / 46.0 | 300 | 3 / 3 |
+| `GET /sites/:id/charges` | 11.3 / 16.8 | 8.4 / 10.3 | 300 | 6 / 6 |
+| `GET /financial-dashboard` | 263.2 / 329.1 | 303.3 / 332.9 | 800 | 8 |
+| `GET /business-summary` | **1,352.4 / 1,576.2** | 267.0 / 359.6 | 800 | 13 |
+| `GET /search` | 54.0 / 61.3 | 23.1 / 25.8 | 500 | 7 |
+| `GET /audit-log`, first page | 85.1 / 105.2 | 4.2 / 5.5 | 300 | 3 / 3 |
+| `GET /notifications`, first page | 10.1 / 12.8 | 8.1 / 10.2 | 300 | 4 / 4 |
+| `GET /expenses`, first page | 81.8 / 101.1 | 8.7 / 12.2 | 300 | 3 / 3 |
+| `GET /expenses/totals` | 18.4 / 25.2 | 18.0 / 20.3 | 800 | 2 |
+| `GET /leads`, first page | 6.8 / 9.1 | 5.6 / 6.5 | 300 | 3 / 3 |
+| `GET /crm/dashboard` | 10.1 / 12.0 | 11.5 / 13.5 | 800 | 3 |
+| `GET /quotes`, first page | 11.8 / 14.2 | 14.5 / 17.5 | 300 | 3 / 3 |
+| `GET /health/deep` (the report alone) | — | 6.8 / 8.0 | — | 5 |
+
+**No N+1.** Every list makes the same number of queries at a page of 10 as
+at 200; the test fails if one does not.
+
+**What the plans showed, and what changed.** The file EXPLAINs the slowest
+query of each request as the handler ran it (the full plans are written to
+`test-reports/load-scaled.md`).
+
+- `/tickets` read all 20,000 tickets, hashed all 100,000 visits for its left
+  join and ran the three tier sub-selects 60,000 times, all before the sort
+  and the limit. With an index in the list's own order it walks the index
+  backwards and stops at the page: an *Index Scan Backward* on `tickets`.
+- `/audit-log` and `/expenses` sorted their whole table per page; the same
+  kind of index turned both into a backward index scan.
+- `/business-summary` summed each overdue customer's unpaid charges through
+  `sites.customer_id`, whose only index is partial on live sites — the sum
+  deliberately includes deleted sites, so every customer scanned all 5,000
+  sites (2,000 × 5,000). A full index on `sites (customer_id)` fixed it.
+- The inbox gained `(recipient, created_at, id)` indexes for in-app rows. At
+  5,000 rows for one recipient the planner still prefers the table; they are
+  for the table as it grows (a row per recipient per channel per event).
+
+**Every list walked to its end** at the page ceiling of 200, after the fixes:
+sites 5,000 rows in 26 pages (149 ms), customers 2,000 in 11 (70 ms), tickets
+20,000 in 101 (1.3 s; 19.5 s before the index), SOS 3,000 in 16 (444 ms),
+audit log 50,000 in 251 (2.0 s; 13.0 s before), notifications 5,000 in 26,
+expenses 10,000 in 51, leads 5,000 in 26, quotes 3,000 in 16, a month of
+visits 5,766 in 29 — every row once, none missing.
+
+**The pagination defect this found** (fixed the same day, `pagination.ts`).
+Nine newest-first lists — tickets, SOS, a site's charges, the audit log,
+notifications, expenses, leads, quotes, overages — paged on the last row's
+instant alone, read through a JavaScript Date. Every row sharing that instant,
+and every row in the same millisecond, was skipped: walked seven at a time,
+tickets returned 94 of 120, SOS 48 of 60, the audit log 94 of 120. Staging
+already held such ties on 2026-09-27 (the audit log seven instants shared by
+19 rows, expenses one shared by five). The cursor is now the instant at full
+precision and the id. `/visits` had no cursor at all: a window of more than
+200 was cut off with `next_cursor: null`; it now pages. The small-scale walk
+of every list runs in the normal suite (`pagination-walk.test.ts`).
+
+**Still open, and why.**
+
+- `/financial-dashboard` (≈300 ms) and `/sos` (≈30 ms) read their tables
+  whole; both are inside budget at the ceiling, and both aggregate or filter
+  on status sets an index would not narrow much. The sign to revisit is the
+  dashboard passing 800 ms.
+- The web visits board and the phone's visit lists read one page of 200 and
+  do not yet follow the new `next_cursor` (`apps/admin-web/src/app/(app)/scheduling/page.tsx`,
+  `apps/mobile-app/app/staff/visits/index.tsx`); past 200 visits in the
+  chosen window they show the first 200.
+- `/surcharge-applications`, `/expenses/imports`, `/lead-imports` and
+  `/offline-reconciliation` still page on the instant alone; their rows are
+  rarely written in bulk, and they move to `nextInstantCursor` the next time
+  each is touched.

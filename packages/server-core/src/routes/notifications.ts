@@ -11,8 +11,11 @@ import type {
 
 import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
+import { listNotificationSinkRoute } from './notification-sink.ts';
+
+export { listNotificationSinkRoute };
 
 /**
  * The in-app inbox.
@@ -35,6 +38,10 @@ import type { RouteDefinition } from '../router.ts';
  * what makes the absence of a matrix row safe rather than an omission. The RLS
  * policy says the same thing at the data layer — `notification_deliveries` is
  * selectable only where the row's recipient is the caller.
+ *
+ * A delivery about a test SOS call (`test_mode`, release gates item 25) is
+ * never listed, counted or marked here, and the RLS policy hides it too: it
+ * went to the sink, and no real person is shown a fake emergency.
  */
 
 interface NotificationRow {
@@ -88,32 +95,34 @@ export const listNotificationsRoute: RouteDefinition<never, ListNotificationsQue
   handle: async ({ context, database, query, meta }) => {
     const recipient = recipientOf(context);
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<NotificationRow>(
       `select d.id, e.event_type::text as event_type, e.related_entity_type,
               e.related_entity_id, e.site_id, d.title, d.body,
               d.status::text as status, d.read_at, d.created_at
          from public.notification_deliveries d
          join public.business_events e on e.id = d.business_event_id
-        where d.channel = 'in_app'
+        where d.channel = 'in_app' and not d.test_mode
           and ($1::uuid is not null and d.recipient_employee_id = $1::uuid
                or $2::uuid is not null and d.recipient_customer_user_id = $2::uuid)
           and ($3::boolean is not true or d.read_at is null)
-          and ($4::timestamptz is null or d.created_at < $4::timestamptz)
+          and ($4::timestamptz is null or (d.created_at, d.id) < ($4::timestamptz, $6::uuid))
         order by d.created_at desc, d.id desc
         limit $5`,
       [
         recipient.employeeId,
         recipient.customerUserId,
         query.unread_only ?? null,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
     const unread = await database.query<{ count: string }>(
       `select count(*)::text as count
          from public.notification_deliveries d
-        where d.channel = 'in_app' and d.read_at is null
+        where d.channel = 'in_app' and d.read_at is null and not d.test_mode
           and ($1::uuid is not null and d.recipient_employee_id = $1::uuid
                or $2::uuid is not null and d.recipient_customer_user_id = $2::uuid)`,
       [recipient.employeeId, recipient.customerUserId],
@@ -122,7 +131,11 @@ export const listNotificationsRoute: RouteDefinition<never, ListNotificationsQue
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.notification_deliveries', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     return {
@@ -156,7 +169,7 @@ export const markNotificationReadRoute: RouteDefinition<never, never> = {
     const rows = await database.query<{ id: string; read_at: Date }>(
       `update public.notification_deliveries
           set read_at = coalesce(read_at, now())
-        where id = $1 and channel = 'in_app'
+        where id = $1 and channel = 'in_app' and not test_mode
           and ($2::uuid is not null and recipient_employee_id = $2::uuid
                or $3::uuid is not null and recipient_customer_user_id = $3::uuid)
         returning id, read_at`,
@@ -198,7 +211,7 @@ export const markNotificationsReadRoute: RouteDefinition<MarkNotificationsReadIn
     const rows = await database.query<{ id: string }>(
       `update public.notification_deliveries
           set read_at = now()
-        where channel = 'in_app' and read_at is null
+        where channel = 'in_app' and read_at is null and not test_mode
           and ($1::uuid is not null and recipient_employee_id = $1::uuid
                or $2::uuid is not null and recipient_customer_user_id = $2::uuid)
           and ($3::boolean or id = any($4::uuid[]))
@@ -214,4 +227,6 @@ export const notificationRoutes = [
   listNotificationsRoute,
   markNotificationReadRoute,
   markNotificationsReadRoute,
+  // The owner's view of the sink (release gates item 25).
+  listNotificationSinkRoute,
 ];

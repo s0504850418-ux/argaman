@@ -4,11 +4,12 @@ import {
   TICKET_ATTACHMENTS_BUCKET,
   asBranded,
 } from '@argaman/shared-types';
-import type { SiteId } from '@argaman/shared-types';
+import type { RequestContext, SiteId } from '@argaman/shared-types';
 import { createTicketAttachmentSchema } from '@argaman/shared-validation';
 import type { CreateTicketAttachmentInput } from '@argaman/shared-validation';
 
 import { assertAuthorized } from '../authorization.ts';
+import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { matchesDeclaredMimeType } from '../file-signatures.ts';
 import { success } from '../http.ts';
@@ -51,6 +52,58 @@ const EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
   'application/pdf': 'pdf',
 };
 
+/**
+ * The attachment a photo's client_change_id already made, or null.
+ *
+ * Only this caller's photo on this ticket counts as "the same photo". The same
+ * id on another ticket, or from another person, is a client reusing an id it
+ * should not, and is refused rather than answered with somebody else's
+ * record; a record deleted since is gone, and is not handed back.
+ */
+async function existingForChange(
+  sql: SqlExecutor,
+  context: RequestContext,
+  ticketId: string,
+  clientChangeId: string | null | undefined,
+): Promise<{ id: string; file_path: string; upload_status: string; tag: string } | null> {
+  if (clientChangeId === null || clientChangeId === undefined) return null;
+
+  const rows = await sql.query<{
+    id: string;
+    ticket_id: string;
+    file_path: string;
+    upload_status: string;
+    tag: string;
+    uploaded_by_employee_id: string | null;
+    uploaded_by_customer_user_id: string | null;
+    deleted_at: Date | null;
+  }>(
+    `select id, ticket_id, file_path, upload_status::text as upload_status, tag::text as tag,
+            uploaded_by_employee_id, uploaded_by_customer_user_id, deleted_at
+       from public.ticket_attachments
+      where client_change_id = $1`,
+    [clientChangeId],
+  );
+  const found = rows[0];
+  if (found === undefined) return null;
+
+  const sameUploader =
+    context.actor.kind === 'employee'
+      ? found.uploaded_by_employee_id === context.actor.employeeId
+      : found.uploaded_by_customer_user_id === context.actor.customerUserId;
+  if (found.ticket_id !== ticketId || !sameUploader) {
+    throw new ApiError(
+      API_ERROR_CODES.IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD,
+      'המזהה שנשלח כבר שימש לקובץ אחר.',
+      { field: 'client_change_id' },
+    );
+  }
+  if (found.deleted_at !== null) {
+    throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקובץ המצורף נמחק.');
+  }
+  return found;
+}
+
 export const createTicketAttachmentRoute: RouteDefinition<CreateTicketAttachmentInput, never> = {
   method: 'POST',
   pattern: '/tickets/:id/attachments',
@@ -76,6 +129,42 @@ export const createTicketAttachmentRoute: RouteDefinition<CreateTicketAttachment
       throw new ApiError(API_ERROR_CODES.FILE_TOO_LARGE, 'הקובץ גדול מדי.', {
         field: 'file_size_bytes',
       });
+    }
+
+    const again = await existingForChange(database, context, ticket.id, body.client_change_id);
+    if (again !== null) {
+      /*
+       * The same photo, registered before, and no longer a replay: its
+       * idempotency record is pruned after 24 hours, and a photo whose bytes
+       * kept failing is still in the phone's queue then. Inserting again hit
+       * the unique client_change_id and answered 500 on every attempt, for
+       * ever. The record already exists, so it is answered with that record
+       * and a freshly signed upload URL — the old one lives two hours — and
+       * the photo can still arrive.
+       */
+      const upload =
+        storage === null
+          ? null
+          : await storage.createSignedUploadUrl(
+              TICKET_ATTACHMENTS_BUCKET,
+              again.file_path,
+              body.declared_mime_type,
+            );
+      return {
+        status: 201,
+        body: success(
+          {
+            id: again.id,
+            ticket_id: ticket.id,
+            upload_path: again.file_path,
+            upload_url: upload?.url ?? null,
+            upload_token: upload?.token ?? null,
+            upload_status: again.upload_status,
+            tag: again.tag,
+          },
+          meta,
+        ),
+      };
     }
 
     const created = await database.transaction(async (tx) => {

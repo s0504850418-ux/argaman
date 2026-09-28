@@ -6,13 +6,20 @@ import {
   JOB_NAMES,
   Router,
   allRoutes,
+  assertLiveDeliveryInProduction,
+  assuranceFromAccessToken,
+  bearerTokenOf,
   corsHeadersFor,
+  deepHealth,
   dispatchNotifications,
   expoPushAdapter,
   inAppAdapter,
+  mfaRequiredRolesFor,
   parseAllowedOrigins,
+  parseNotificationDeliveryMode,
   rollVisitWindow,
   runMaintenance,
+  sessionIdOfVerifiedToken,
   sweepSosReminders,
   withJobRun,
 } from '@argaman/server-core';
@@ -22,8 +29,10 @@ import type {
   SignedUpload,
   SqlExecutor,
   StoragePort,
+  VerifiedCaller,
 } from '@argaman/server-core';
-import { routePathFromFunctionPath } from '@argaman/shared-types';
+import { NOTIFICATION_CHANNELS, routePathFromFunctionPath } from '@argaman/shared-types';
+import type { NotificationChannel } from '@argaman/shared-types';
 
 import { supabaseIdentity } from './identity.ts';
 import { sentryReporter } from './observability.ts';
@@ -224,12 +233,21 @@ const storage: StoragePort = {
  * that has been revoked — and revoking access the moment an employee leaves is
  * a stated requirement, not a nicety. Asking the auth server is what makes
  * "rejected on their next request" true.
+ *
+ * It also returns the session the token was issued for, and the router checks
+ * that session against `auth.sessions` on every request
+ * (`@argaman/server-core` `session.ts`). Today the auth server's own answer
+ * already refuses a token whose session is gone; the router's check is what
+ * keeps that true if verification here ever becomes local (Staging signs with
+ * ES256, so `getClaims` could verify without the round trip). A token with no
+ * `session_id` names no session that could be checked or revoked, so it is
+ * refused: every token Supabase Auth issues to a person carries one.
  */
 const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-async function authenticate(headers: Headers): Promise<string | null> {
+async function authenticate(headers: Headers): Promise<VerifiedCaller | null> {
   const header = headers.get('Authorization');
   if (header === null || !header.startsWith('Bearer ')) return null;
 
@@ -238,8 +256,49 @@ async function authenticate(headers: Headers): Promise<string | null> {
 
   const { data, error } = await authClient.auth.getUser(token);
   if (error !== null || data.user === null) return null;
-  return data.user.id;
+
+  // Read only after the auth server has accepted this exact token.
+  const sessionId = sessionIdOfVerifiedToken(token);
+  if (sessionId === null) return null;
+  return { authUserId: data.user.id, sessionId };
 }
+
+/**
+ * The second factor's level, from the token `authenticate` has just had
+ * verified (Doc 2 §19.2; packages/server-core/src/mfa.ts).
+ *
+ * The router calls this only after `authenticate` succeeded on the same
+ * headers, so the token it decodes is one Supabase Auth has accepted this
+ * request; the `aal` claim is as trustworthy as the user id beside it.
+ * Anything unreadable is `aal1`, which asks for the factor rather than
+ * skipping it.
+ */
+function assurance(headers: Headers): Promise<'aal1' | 'aal2'> {
+  const token = bearerTokenOf(headers);
+  return Promise.resolve(token === null ? 'aal1' : assuranceFromAccessToken(token));
+}
+
+/**
+ * Which roles must enrol a second factor here: `ARGAMAN_MFA_REQUIRED_ROLES`,
+ * or by default management in production and nobody elsewhere. An owner who
+ * has enrolled is held to the factor in every environment; this only decides
+ * whether having none is allowed. Said once at start-up, with any entry that
+ * is not an MFA role named rather than silently ignored.
+ */
+const MFA_REQUIRED = mfaRequiredRolesFor({
+  environment: Deno.env.get('ARGAMAN_ENV'),
+  configured: Deno.env.get('ARGAMAN_MFA_REQUIRED_ROLES'),
+});
+console.log(
+  JSON.stringify({
+    level: MFA_REQUIRED.ignored.length > 0 ? 'error' : 'info',
+    at: 'startup',
+    message: 'second-factor enrolment policy',
+    mfa_required_roles: MFA_REQUIRED.roles,
+    source: MFA_REQUIRED.source,
+    ...(MFA_REQUIRED.ignored.length > 0 ? { ignored_entries: MFA_REQUIRED.ignored } : {}),
+  }),
+);
 
 /**
  * Error reporting, when this environment has somewhere to report to.
@@ -300,6 +359,8 @@ const router = new Router({
   storage,
   identity,
   authenticate,
+  assurance,
+  mfaRequiredRoles: MFA_REQUIRED.roles,
   newRequestId: () => crypto.randomUUID(),
   log: (entry) => {
     // Structured, single-line, and already redacted by the router. Supabase
@@ -327,11 +388,37 @@ for (const route of allRoutes) router.register(route);
  *
  * Adding a channel is adding one entry here. Nothing in the worker, the
  * schema or the business operations changes.
+ *
+ * NOTIFICATION_DELIVERY_MODE=sink (release gates item 25) sends every external
+ * channel to the sink instead: what would have been sent is recorded in
+ * `notification_sink` and nobody's phone or mailbox is touched. For Staging and
+ * QA. Unset or `live` is the behaviour above; any other value fails closed to
+ * `sink`. In sink mode the push adapter is not even constructed, so the
+ * dispatcher's routing is not the only thing standing between a test and a
+ * real handset.
  */
-const notificationAdapters: NotificationAdapters = {
-  in_app: inAppAdapter,
-  push: expoPushAdapter({ accessToken: Deno.env.get('EXPO_PUSH_ACCESS_TOKEN') ?? null }),
-};
+const DELIVERY_MODE = parseNotificationDeliveryMode(Deno.env.get('NOTIFICATION_DELIVERY_MODE'));
+if (!DELIVERY_MODE.recognised) {
+  console.warn(
+    JSON.stringify({
+      level: 'warn',
+      at: 'startup',
+      message: 'NOTIFICATION_DELIVERY_MODE is neither "live" nor "sink"; delivering to the sink.',
+    }),
+  );
+}
+// Refuses to boot rather than boot silent (night round 2026-09-28): sink is
+// for Staging and QA, and the switch is a hand-set secret with no other
+// guard against reaching Production by mistake.
+assertLiveDeliveryInProduction({ environment: ENVIRONMENT, mode: DELIVERY_MODE.mode });
+
+const notificationAdapters: NotificationAdapters =
+  DELIVERY_MODE.mode === 'sink'
+    ? { in_app: inAppAdapter }
+    : {
+        in_app: inAppAdapter,
+        push: expoPushAdapter({ accessToken: Deno.env.get('EXPO_PUSH_ACCESS_TOKEN') ?? null }),
+      };
 
 /**
  * The delivery job (Doc 2 section 11: sending notifications and retries).
@@ -433,6 +520,42 @@ async function isScheduler(request: Request): Promise<boolean> {
 }
 
 /*
+ * The key an uptime monitor presents to `/health/deep`: generated by
+ * migration 20260927460100, kept in Vault, unlocking the health report and
+ * nothing else — so the one credential handed to a third party can neither
+ * run a job nor read a record. Cached like the jobs key.
+ */
+let monitorKeyCache: { value: string | null; readAt: number } = { value: null, readAt: 0 };
+
+async function monitorKeyFromVault(): Promise<string | null> {
+  if (Date.now() - monitorKeyCache.readAt < JOBS_KEY_TTL_MS) return monitorKeyCache.value;
+  try {
+    const rows = await database.query<{ decrypted_secret: string }>(
+      `select decrypted_secret from vault.decrypted_secrets where name = 'argaman_monitor_key'`,
+    );
+    monitorKeyCache = { value: rows[0]?.decrypted_secret ?? null, readAt: Date.now() };
+  } catch {
+    monitorKeyCache = { value: null, readAt: Date.now() };
+  }
+  return monitorKeyCache.value;
+}
+
+async function isMonitor(request: Request): Promise<boolean> {
+  const header = request.headers.get('Authorization') ?? '';
+  const bearer = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+  if (bearer !== '') {
+    const key = await monitorKeyFromVault();
+    if (key !== null && sameSecret(bearer, key)) return true;
+  }
+  return isScheduler(request);
+}
+
+const HEALTH_DEEP_PATH = '/health/deep';
+/** A monitor polling every minute costs one report per half minute per isolate, at most. */
+const DEEP_HEALTH_CACHE_MS = 30_000;
+let deepHealthCache: { status: number; body: unknown; at: number } | null = null;
+
+/*
  * Browser origins allowed to read responses: none unless ALLOWED_ORIGIN names
  * them, and never a wildcard (packages/server-core/src/cors.ts). No browser
  * calls this API today; the web app calls it from its server.
@@ -499,6 +622,7 @@ async function handle(request: Request): Promise<Response> {
           storage: 'configured',
           error_reporting: reportError === null ? 'not_configured' : 'configured',
           notification_channels: Object.keys(notificationAdapters),
+          notification_delivery_mode: DELIVERY_MODE.mode,
           environment: ENVIRONMENT,
           release: RELEASE,
         },
@@ -506,6 +630,53 @@ async function handle(request: Request): Promise<Response> {
       });
     } catch (error) {
       console.error(JSON.stringify({ level: 'error', at: 'ready', error: String(error) }));
+      return json(503, {
+        success: false,
+        error: { code: 'NOT_CONFIGURED', message: 'המערכת אינה זמינה כרגע.' },
+        meta: { request_id: crypto.randomUUID() },
+      });
+    }
+  }
+
+  /*
+   * The deep check: is the system doing its work, not only answering
+   * (packages/server-core/src/health.ts) — database, newest migration, each
+   * scheduled job's last success against its schedule, failed and stuck
+   * notification deliveries. Counts, times and job names only.
+   *
+   * 200 when every check passes, 503 with the reasons in `problems` when not:
+   * the HTTP status is what an uptime monitor alerts on. Behind the monitor
+   * key (or the jobs or platform keys), and cached briefly so polling is cheap.
+   */
+  if (path === HEALTH_DEEP_PATH) {
+    if (!(await isMonitor(request))) return notPermitted();
+    if (deepHealthCache !== null && Date.now() - deepHealthCache.at < DEEP_HEALTH_CACHE_MS) {
+      return json(deepHealthCache.status, deepHealthCache.body);
+    }
+    try {
+      // In sink mode every external channel has somewhere to go — the sink —
+      // whether or not it has an adapter, so a backlog on any of them is one.
+      const report = await deepHealth(database, {
+        channels:
+          DELIVERY_MODE.mode === 'sink'
+            ? [...NOTIFICATION_CHANNELS]
+            : (Object.keys(notificationAdapters) as NotificationChannel[]),
+      });
+      const status = report.status === 'ok' ? 200 : 503;
+      const body = {
+        success: true,
+        data: {
+          ...report,
+          notification_delivery_mode: DELIVERY_MODE.mode,
+          environment: ENVIRONMENT,
+          release: RELEASE,
+        },
+        meta: {},
+      };
+      deepHealthCache = { status, body, at: Date.now() };
+      return json(status, body);
+    } catch (error) {
+      console.error(JSON.stringify({ level: 'error', at: 'health.deep', error: String(error) }));
       return json(503, {
         success: false,
         error: { code: 'NOT_CONFIGURED', message: 'המערכת אינה זמינה כרגע.' },
@@ -552,7 +723,10 @@ async function handle(request: Request): Promise<Response> {
           database,
           { jobName: JOB_NAMES.NOTIFICATION_DISPATCH, now },
           async () => ({
-            ...(await dispatchNotifications(database, { adapters: notificationAdapters })),
+            ...(await dispatchNotifications(database, {
+              adapters: notificationAdapters,
+              mode: DELIVERY_MODE.mode,
+            })),
           }),
         ),
       });

@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 
 /**
  * QA finding M6: the Production workflow still deployed the web application the
@@ -137,6 +139,43 @@ describe('deploy-staging.yml alone', () => {
     expect(stamp).toContain('ARGAMAN_DB_POOLER_HOST="${POOLER_HOST}"');
     expect(stamp).toContain('POOLER_HOST: ${{ vars.SUPABASE_STAGING_POOLER_HOST ||');
   });
+});
+
+describe('every workflow file is well-formed', () => {
+  const files = ['ci.yml', 'deploy-staging.yml', 'deploy-production.yml', 'restore-drill.yml'];
+
+  it.each(files)('%s parses as YAML, with the shape a workflow needs', (file) => {
+    const parsed = parseYaml(workflow(file)) as { on?: unknown; jobs?: Record<string, unknown> };
+    expect(parsed).toBeTypeOf('object');
+    expect(parsed.on).toBeDefined();
+    expect(parsed.jobs).toBeTypeOf('object');
+    expect(Object.keys(parsed.jobs ?? {}).length).toBeGreaterThan(0);
+  });
+
+  function scriptsUnder(dir: string): string[] {
+    const root = fileURLToPath(new URL(`../../${dir}/`, import.meta.url));
+    const found: string[] = [];
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        found.push(...scriptsUnder(`${dir}/${entry.name}`));
+      } else if (entry.name.endsWith('.mjs') || entry.name.endsWith('.js')) {
+        found.push(`${dir}/${entry.name}`);
+      }
+    }
+    return found;
+  }
+
+  it.each(scriptsUnder('scripts'))(
+    'node --check accepts %s (the workflows shell out to it, never typechecked otherwise)',
+    (path) => {
+      // These scripts run under CI's plain `node`, outside pnpm's workspace
+      // TypeScript project — `pnpm run verify` never parses them, so a syntax
+      // error here is only ever caught by actually running the workflow.
+      expect(() =>
+        execFileSync('node', ['--check', fileURLToPath(new URL(`../../${path}`, import.meta.url))]),
+      ).not.toThrow();
+    },
+  );
 });
 
 describe('deploy-production.yml alone', () => {

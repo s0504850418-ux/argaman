@@ -33,6 +33,15 @@ export type EmployeeStatus = (typeof EMPLOYEE_STATUSES)[number];
 export const PLAN_TYPES = ['standard', 'frozen'] as const;
 export type PlanType = (typeof PLAN_TYPES)[number];
 
+/**
+ * Where a dated version — a site's plan, a site's contract terms — stands on a
+ * business date D. One rule decides it (`versionStatusOn` in business-rules):
+ * in effect when `valid_from <= D < valid_to`, a null `valid_to` being open;
+ * upcoming before `valid_from`; ended from `valid_to` on.
+ */
+export const VERSION_STATUSES = ['in_effect', 'upcoming', 'ended'] as const;
+export type VersionStatus = (typeof VERSION_STATUSES)[number];
+
 export const VISIT_FREQUENCIES = ['weekly', 'biweekly', 'custom'] as const;
 export type VisitFrequency = (typeof VISIT_FREQUENCIES)[number];
 

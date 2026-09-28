@@ -246,22 +246,24 @@ export function ownerAttentionRows(
     paths.billingRun(null),
   );
 
-  const lateAfter = attention.late_customers.after_days;
   add(
     'late_customer',
     attention.late_customers,
-    (customer) => ({
-      key: `late-${customer.customer_id}`,
-      label: customer.customer_name,
-      href: paths.customer(customer.customer_id),
-      detail: joined([
-        `${format.money(customer.overdue_amount)} כולל מע״מ`,
-        customer.charge_count === 1
-          ? `חיוב אחד לא שולם ${String(lateAfter)} יום ומעלה`
-          : `${String(customer.charge_count)} חיובים לא שולמו ${String(lateAfter)} יום ומעלה`,
-        `הוותיק מ-${format.date(businessDate(new Date(customer.oldest_charge_at)))}`,
-      ]),
-    }),
+    (customer) => {
+      const dueDate = format.date(businessDate(new Date(customer.oldest_charge_due_at)));
+      return {
+        key: `late-${customer.customer_id}`,
+        label: customer.customer_name,
+        href: paths.customer(customer.customer_id),
+        detail: joined([
+          `${format.money(customer.overdue_amount)} כולל מע״מ`,
+          customer.charge_count === 1
+            ? `חיוב אחד עבר את מועד התשלום (${dueDate})`
+            : `${String(customer.charge_count)} חיובים עברו את מועד התשלום, הוותיק ${dueDate}`,
+          `הוותיק מ-${format.date(businessDate(new Date(customer.oldest_charge_at)))}`,
+        ]),
+      };
+    },
     paths.balances,
   );
 

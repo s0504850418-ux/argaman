@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { getFinancialDashboard, listSites, runBilling } from '@argaman/api-client';
 import type { FinancialDashboard, SiteSummary } from '@argaman/api-client';
+import { balanceDisplay } from '@argaman/client-core';
 
 import {
   CancelLink,
@@ -26,7 +27,7 @@ import {
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDate, formatInstant, formatMoney } from '@/lib/format';
+import { formatDate, formatInstant, formatMoney, formatMonth } from '@/lib/format';
 import { optionalTextField, runAction, withDone, withError } from '@/lib/forms';
 import {
   CHARGE_STATUS_LABELS,
@@ -54,7 +55,7 @@ type SiteBalance = FinancialDashboard['receivables']['by_site'][number];
 type ChargeRow = FinancialDashboard['charges']['by_type'][number];
 type ExpenseRow = FinancialDashboard['expenses']['by_category'][number];
 type ReceiptRow = FinancialDashboard['receipts']['items'][number];
-type ExpectedRow = FinancialDashboard['expected_billing']['by_site'][number];
+type ExpectedRow = FinancialDashboard['expected_billing']['next_period']['by_site'][number];
 
 function financeHref(from: string | undefined, to: string | undefined): string {
   const query = new URLSearchParams();
@@ -158,8 +159,15 @@ export default async function FinancePage({
       cell: (row) => <RowLink href={`/finance/sites/${row.site_id}`} label={row.site_name} />,
     },
     {
-      header: 'יתרה פתוחה',
-      cell: (row) => formatMoney(row.outstanding_balance),
+      // A balance below zero is a credit the customer holds, and says so —
+      // the same helper and the same words as the customer portal.
+      header: 'יתרה',
+      cell: (row) => {
+        const balance = balanceDisplay(row.outstanding_balance, { owed: 'חוב' });
+        return balance.inCredit
+          ? `${balance.label} ${formatMoney(balance.amount)}`
+          : formatMoney(balance.amount);
+      },
       numeric: true,
     },
   ];
@@ -289,10 +297,18 @@ export default async function FinancePage({
       <CardGrid>
         <Stat
           label="חובות פתוחים"
-          value={formatMoney(dashboard.receivables.outstanding_balance)}
-          hint="חיובים שטרם שולמו, כולל מע״מ, בניכוי זיכויים — נכון לעכשיו"
+          value={formatMoney(dashboard.receivables.owed_total)}
+          hint={`${String(dashboard.receivables.owed_site_count)} סניפים חייבים · חיובים שטרם שולמו, כולל מע״מ, בניכוי הזיכויים של אותו סניף — נכון לעכשיו`}
           href={`${here}#balances`}
         />
+        {dashboard.receivables.credit_site_count > 0 && (
+          <Stat
+            label="יתרות זכות"
+            value={formatMoney(dashboard.receivables.credit_total)}
+            hint={`${String(dashboard.receivables.credit_site_count)} סניפים שזיכוייהם עולים על מה שלא שולם · לא מקוזז מהחובות`}
+            href={`${here}#balances`}
+          />
+        )}
         <Stat
           label="תקבולים בתקופה"
           value={formatMoney(dashboard.receipts.total)}
@@ -301,8 +317,8 @@ export default async function FinancePage({
         />
         <Stat
           label="צפי חיובים חודשי"
-          value={formatMoney(dashboard.expected_billing.monthly_total)}
-          hint={`${String(dashboard.expected_billing.plan_count)} מסלולים בתוקף · בלי לידים והצעות`}
+          value={formatMoney(dashboard.expected_billing.next_period.monthly_total)}
+          hint={`ל${formatMonth(dashboard.expected_billing.next_period.period_start)} · ${String(dashboard.expected_billing.next_period.plan_count)} מסלולים שיהיו בתוקף בראשון לחודש · בלי לידים והצעות`}
           href={`${here}#expected`}
         />
         <Stat
@@ -320,7 +336,10 @@ export default async function FinancePage({
       </CardGrid>
 
       <div id="balances">
-        <Section title="חובות פתוחים לפי סניף" description="רק סניפים שהונפק להם חיוב מופיעים כאן.">
+        <Section
+          title="יתרות לפי סניף"
+          description="חוב לתשלום, כולל מע״מ — או יתרת זכות, כשזיכויי הסניף עולים על מה שלא שולם. רק סניפים שיש להם חיוב או זיכוי מופיעים כאן."
+        >
           <DataTable
             columns={balanceColumns}
             rows={dashboard.receivables.by_site}
@@ -359,11 +378,11 @@ export default async function FinancePage({
       <div id="expected">
         <Section
           title="צפי חיובים חודשי"
-          description={`המחיר החודשי של כל מסלול בתוקף נכון ל־${formatDate(dashboard.expected_billing.as_of)}, על סניף פעיל — מה שהרצת החיובים תנפיק בראשון לחודש. לידים והצעות מחיר אינם נספרים.`}
+          description={`המחיר החודשי של כל מסלול שיהיה בתוקף ב־${formatDate(dashboard.expected_billing.next_period.period_start)}, על סניף פעיל — מה שהרצת החיובים תנפיק באותו יום (חיוב מראש). מסלול שמתחלף בראשון לחודש נספר במחיר החדש. לידים והצעות מחיר אינם נספרים. היום בתוקף ${String(dashboard.expected_billing.plan_count)} מסלולים, ${formatMoney(dashboard.expected_billing.monthly_total)} לחודש.`}
         >
           <DataTable
             columns={expectedColumns}
-            rows={dashboard.expected_billing.by_site}
+            rows={dashboard.expected_billing.next_period.by_site}
             rowKey={(row) => row.plan_id}
             empty="אין מסלולים בתוקף."
           />

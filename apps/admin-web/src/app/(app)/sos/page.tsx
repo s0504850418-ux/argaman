@@ -14,12 +14,13 @@ import type {
   SosArrivalCommitment,
   SosSummary,
 } from '@argaman/api-client';
-import { SOS_STATUSES, isSosClosed } from '@argaman/shared-types';
+import { SOS_STATUSES, SOS_TEST_CALL_LABEL, isSosClosed } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import {
   Badge,
   CancelLink,
+  CheckboxField,
   DataTable,
   ErrorPanel,
   FilterTabs,
@@ -41,7 +42,14 @@ import { SosCommitmentNotice } from '@/components/sos-commitment-notice';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
-import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import {
+  booleanField,
+  optionalTextField,
+  runAction,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
 import { SOS_STATUS_LABELS } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -94,6 +102,9 @@ async function open(formData: FormData) {
       // Left empty, the server routes the call to the site's regular
       // technician, derived from who has been there before.
       assigned_employee_id: optionalTextField(formData, 'assigned_employee_id'),
+      // A drill (release gates item 25): the whole path runs, and every
+      // notification of the call goes to the sink instead of to a person.
+      ...(booleanField(formData, 'test_mode') ? { test_mode: true } : {}),
     });
   });
 
@@ -174,7 +185,17 @@ export default async function SosPage({
   const columns: readonly Column<SosSummary>[] = [
     {
       header: 'סניף',
-      cell: (call) => <RowLink href={`/sos/${call.id}`} label={call.site_name} />,
+      cell: (call) => (
+        <>
+          <RowLink href={`/sos/${call.id}`} label={call.site_name} />
+          {call.test_mode === true && (
+            <>
+              {' '}
+              <Badge label={SOS_TEST_CALL_LABEL} tone="warning" />
+            </>
+          )}
+        </>
+      ),
     },
     {
       header: 'סטטוס',
@@ -317,6 +338,11 @@ export default async function SosPage({
                     label: technician.full_name,
                   })),
                 ]}
+              />
+              <CheckboxField
+                name="test_mode"
+                value="1"
+                label="קריאת בדיקה — כל ההתראות נרשמות ביעד הבדיקה ואינן נשלחות לאף אדם"
               />
               <SubmitButton label="פתיחת קריאת חירום" tone="danger" />
             </FormCard>

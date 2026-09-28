@@ -99,6 +99,17 @@ export const runBillingRoute: RouteDefinition<RunBillingInput, never> = {
           sources,
           charges_issued: outcome.issued.length,
           already_billed: outcome.skipped,
+          // What `already_billed` counts, one by one: the source, and the
+          // charge already standing for it at the amount it was issued at.
+          // A rerun after a plan change shows the month billed at the terms
+          // it started on (DECISIONS.md section 2), not a silent nothing.
+          skipped: outcome.skippedSources.map((source) => ({
+            charge_type: source.chargeType,
+            site_id: source.siteId,
+            source_id: source.sourceId,
+            existing_charge_id: source.existingChargeId,
+            existing_amount: source.existingAmount,
+          })),
           issued: outcome.issued.map((charge) => ({
             charge_id: charge.chargeId,
             site_id: charge.siteId,

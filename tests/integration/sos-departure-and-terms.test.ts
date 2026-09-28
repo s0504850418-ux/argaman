@@ -93,6 +93,17 @@ async function openCall(now = MORNING): Promise<Sos> {
   );
 }
 
+// A test call is opened by staff, never by the customer (notification-sink.test.ts).
+async function openTestCall(now = MORNING): Promise<Sos & { test_mode: boolean }> {
+  return expectData<Sos & { test_mode: boolean }>(
+    await api.post(
+      '/sos',
+      { site_id: siteId, description: 'תרגיל', test_mode: true },
+      { as: office.authUserId, now },
+    ),
+  );
+}
+
 async function claimAndArrive(sosId: string, at: Date): Promise<void> {
   expectData(await api.post(`/sos/${sosId}/claim`, {}, { as: technician.authUserId, now: at }));
   expectData(await api.post(`/sos/${sosId}/arrived`, {}, { as: technician.authUserId, now: at }));
@@ -215,6 +226,23 @@ describe('the departure signature', () => {
     );
     expect(refused.status).toBe(403);
   });
+
+  it('never bills a test call, even to a signed departure (owner decision, 2026-09-28)', async () => {
+    const call = await openTestCall();
+    await claimAndArrive(call.id, hours(MORNING, 1));
+    expectData(
+      await api.post(
+        `/sos/${call.id}/departed`,
+        {},
+        { as: technician.authUserId, now: hours(MORNING, 2.5) },
+      ),
+    );
+    await close(call.id, hours(MORNING, 19.5));
+
+    const run = await runBilling();
+    expect(await chargesOf(call.id)).toEqual([]);
+    expect(run.problems.find((problem) => problem.source_id === call.id)).toBeUndefined();
+  });
 });
 
 describe('a call closed without a departure', () => {
@@ -293,6 +321,26 @@ describe('a call closed without a departure', () => {
       { as: owner.authUserId, now: hours(MORNING, 21) },
     );
     expect(errorCode(twice)).toBe('INVALID_STATUS_TRANSITION');
+  });
+
+  it("cannot be billed by management's decision either, when it is a test call", async () => {
+    const testCall = await openTestCall();
+    await claimAndArrive(testCall.id, hours(MORNING, 1));
+    const closed = await close(testCall.id, hours(MORNING, 18.7));
+
+    const decided = expectData<Sos & { issued_charge: { amount: string } | null }>(
+      await api.post(
+        `/sos/${closed.id}/billing-decision`,
+        {
+          decision: 'bill',
+          departed_at: hours(MORNING, 3).toISOString(),
+          reason: 'לפי דיווח הטכנאי',
+        },
+        { as: owner.authUserId, now: hours(MORNING, 20) },
+      ),
+    );
+    expect(decided.issued_charge).toBeNull();
+    expect(await chargesOf(closed.id)).toEqual([]);
   });
 
   it('may be waived, with a reason, and is then never billed', async () => {

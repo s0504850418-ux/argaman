@@ -7,6 +7,7 @@ import { catalogWorkRoutes } from './catalog-work.ts';
 import { checklistRoutes } from './checklists.ts';
 import { contractTermsRoutes } from './contract-terms.ts';
 import { crmDashboardRoutes } from './crm-dashboard.ts';
+import { customerPaymentTermsRoutes } from './customer-payment-terms.ts';
 import { customerUserRoutes } from './customer-users.ts';
 import { customerRoutes } from './customers.ts';
 import { deviceTokenRoutes } from './device-tokens.ts';
@@ -19,6 +20,7 @@ import { identityRoutes } from './identity.ts';
 import { leadImportRoutes } from './lead-imports.ts';
 import { leadRoutes } from './leads.ts';
 import { meRoutes } from './me.ts';
+import { mfaRoutes } from './mfa.ts';
 import { notificationRoutes } from './notifications.ts';
 import { offlineReconciliationRoutes } from './offline-reconciliation.ts';
 import { overageRoutes } from './overages.ts';
@@ -41,6 +43,7 @@ export * from './catalog-work.ts';
 export * from './checklists.ts';
 export * from './contract-terms.ts';
 export * from './crm-dashboard.ts';
+export * from './customer-payment-terms.ts';
 export * from './customer-users.ts';
 export * from './customers.ts';
 export * from './device-tokens.ts';
@@ -53,6 +56,7 @@ export * from './identity.ts';
 export * from './lead-imports.ts';
 export * from './leads.ts';
 export * from './me.ts';
+export * from './mfa.ts';
 export * from './notifications.ts';
 export * from './offline-reconciliation.ts';
 export * from './overages.ts';
@@ -72,6 +76,7 @@ export * from './visits.ts';
 /** Every route the /api/v1 surface exposes. */
 export const allRoutes = [
   ...meRoutes,
+  ...mfaRoutes,
   ...siteRoutes,
   ...customerRoutes,
   ...planRoutes,
@@ -80,6 +85,7 @@ export const allRoutes = [
   ...schedulingRoutes,
   // Before sosRoutes: /sos/arrival-commitment must not be read as /sos/:id.
   ...contractTermsRoutes,
+  ...customerPaymentTermsRoutes,
   ...catalogWorkRoutes,
   ...sosRoutes,
   ...overageRoutes,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ApiClient, ApiClientError } from './client.ts';
+import { ApiClient, ApiClientError, accessTokenSubject } from './client.ts';
 import { assignVisit, listEmployees, listTickets } from './resources.ts';
 
 /**
@@ -275,5 +275,194 @@ describe('resource wrappers', () => {
     expect(JSON.parse(init.body as string)).toEqual({
       assignments: [{ employee_id: 'e1' }, { employee_id: 'e2', role_on_visit: 'assisting' }],
     });
+  });
+});
+
+/**
+ * A request that never answers.
+ *
+ * A technician in a basement is often not offline but half-online: the socket
+ * opens, the request leaves, and nothing comes back. React Native's Android
+ * networking sets no timeout of its own, so without a deadline here the sync
+ * engine would wait on that request for as long as the app stays open, and no
+ * later sync would start behind it (OFFLINE_SYNC_SPEC.md §4.6 asks for a retry
+ * with backoff, which needs the attempt to end first).
+ */
+describe('a deadline', () => {
+  /** A fetch that answers only by rejecting when the caller aborts it. */
+  function hangingFetch(): ReturnType<typeof vi.fn> {
+    return vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          if (signal === undefined || signal === null) return;
+          const abort = () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          };
+          // As the platform's fetch does: a signal already aborted rejects at once.
+          if (signal.aborted) abort();
+          else signal.addEventListener('abort', abort);
+        }),
+    );
+  }
+
+  it('abandons a request that has not answered in time, as a network failure', async () => {
+    const doFetch = hangingFetch();
+    const client = new ApiClient({
+      baseUrl: 'https://api.test/api/v1',
+      getAccessToken: () => 'test-token',
+      fetch: doFetch as typeof globalThis.fetch,
+      timeoutMs: 20,
+    });
+
+    const thrown = await listTickets(client).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBeInstanceOf(ApiClientError);
+    // NETWORK_ERROR, not a code of its own: the engine already knows that a
+    // transport failure stops the drain and is retried later with the same
+    // idempotency key, which is exactly what a timeout needs.
+    expect((thrown as ApiClientError).code).toBe('NETWORK_ERROR');
+  });
+
+  it('abandons a response whose body stalls after the headers arrived', async () => {
+    const doFetch = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"success":true,'));
+              init?.signal?.addEventListener('abort', () => {
+                controller.error(new DOMException('The operation was aborted.', 'AbortError'));
+              });
+            },
+          });
+          resolve(new Response(body, { status: 200 }));
+        }),
+    );
+    const client = new ApiClient({
+      baseUrl: 'https://api.test/api/v1',
+      getAccessToken: () => 'test-token',
+      fetch: doFetch as typeof globalThis.fetch,
+      timeoutMs: 20,
+    });
+
+    const thrown = await listTickets(client).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    // A body cut off by the deadline is the network's failure, not a server
+    // that answered with nonsense.
+    expect((thrown as ApiClientError).code).toBe('NETWORK_ERROR');
+  });
+
+  it('is derived per purpose, leaving the original client without one', async () => {
+    const doFetch = hangingFetch();
+    const base = new ApiClient({
+      baseUrl: 'https://api.test/api/v1',
+      getAccessToken: () => 'test-token',
+      fetch: doFetch as typeof globalThis.fetch,
+    });
+    const bounded = base.withTimeout(20);
+
+    await expect(listTickets(bounded)).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+
+    // The original has no deadline of its own: its request is still waiting
+    // when the bounded one has long given up.
+    let settled = false;
+    void listTickets(base).then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(settled).toBe(false);
+  });
+
+  it('still honours a caller that aborts before the deadline', async () => {
+    const doFetch = hangingFetch();
+    const client = new ApiClient({
+      baseUrl: 'https://api.test/api/v1',
+      getAccessToken: () => 'test-token',
+      fetch: doFetch as typeof globalThis.fetch,
+      timeoutMs: 60_000,
+    });
+    const controller = new AbortController();
+
+    const pending = client.get('/tickets', { signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+  });
+
+  it('clears its timer once an answer arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      const doFetch = vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse(200, { success: true, data: { items: [] }, meta: { request_id: 'r1' } }),
+        );
+      const client = new ApiClient({
+        baseUrl: 'https://api.test/api/v1',
+        getAccessToken: () => 'test-token',
+        fetch: doFetch as typeof globalThis.fetch,
+        timeoutMs: 30_000,
+      });
+
+      await listTickets(client);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('whose token it is', () => {
+  function jwt(payload: unknown): string {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.signature`;
+  }
+
+  it('reads the subject a Supabase access token was issued to', () => {
+    expect(
+      accessTokenSubject(jwt({ sub: '0b3f0e1c-1111-4222-8333-444455556666', role: 'x' })),
+    ).toBe('0b3f0e1c-1111-4222-8333-444455556666');
+    // Hebrew in another claim, so the payload is not plain ASCII.
+    expect(accessTokenSubject(jwt({ sub: 'abc', name: 'טכנאי' }))).toBe('abc');
+  });
+
+  it('answers null for anything that is not a readable token', () => {
+    for (const token of ['', 'not-a-jwt', 'a.b', 'a.!!!.c', jwt({}), jwt({ sub: 42 }), jwt('x')]) {
+      expect(accessTokenSubject(token), token).toBeNull();
+    }
+  });
+
+  it('sends the token only while the guard accepts it', async () => {
+    let token: string | null = 'token-a';
+    const doFetch = vi
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse(200, { success: true, data: { items: [] }, meta: { request_id: 'r1' } }),
+        ),
+      );
+    const guarded = new ApiClient({
+      baseUrl: 'https://api.test/api/v1',
+      getAccessToken: () => token,
+      fetch: doFetch as typeof globalThis.fetch,
+    }).withTokenGuard((candidate) => candidate === 'token-a');
+
+    await listTickets(guarded);
+    token = 'token-b';
+    await listTickets(guarded);
+
+    const sent = doFetch.mock.calls.map(
+      ([, init]) =>
+        (init as RequestInit & { headers: Record<string, string> }).headers['Authorization'],
+    );
+    expect(sent).toEqual(['Bearer token-a', undefined]);
   });
 });

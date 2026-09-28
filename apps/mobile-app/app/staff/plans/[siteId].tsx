@@ -17,6 +17,7 @@ import type {
   SiteSummary,
 } from '@argaman/api-client';
 import { isValidIsoDate } from '@argaman/business-rules';
+import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
 import {
   Button,
   Card,
@@ -134,6 +135,11 @@ function PlanBody({
   const router = useRouter();
   const { site, plan } = page;
   const current = plan.current;
+  const upcoming = plan.upcoming;
+  // The change form starts from the latest version agreed — the one a new
+  // change follows and is checked against — which is the upcoming one while a
+  // change is on notice. History is newest first.
+  const latest = plan.history[0] ?? null;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -155,10 +161,13 @@ function PlanBody({
       <Heading title="המסלול בתוקף" />
       {current === null ? (
         <Card>
-          <Text style={styles.hint}>לסניף זה אין מסלול בתוקף.</Text>
+          <Text style={styles.hint}>
+            {upcoming === null ? 'לסניף זה אין מסלול בתוקף.' : 'לסניף זה אין מסלול בתוקף היום.'}
+          </Text>
         </Card>
       ) : (
         <Card>
+          <Row label="מצב" value={versionStatusLabel(current)} />
           <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, current.plan_type)} />
           <Row label="ביקורים בחודש" value={String(current.visits_per_month)} />
           <Row label="שעות לביקור" value={current.hours_per_visit} />
@@ -176,13 +185,20 @@ function PlanBody({
           <Row label="הערות הנחה" value={orDash(current.discount_notes)} />
         </Card>
       )}
+      {upcoming === null ? null : (
+        <Card>
+          <Text style={styles.hint}>
+            {`${upcomingVersionLine(upcoming, 'plan')}: ${String(upcoming.visits_per_month)} ביקורים בחודש, ${upcoming.hours_per_visit} שעות לביקור, ${formatMoney(upcoming.monthly_price)} לחודש.`}
+          </Text>
+        </Card>
+      )}
 
       <QuotaBlock siteId={site.id} />
 
       <Heading title="שינוי המסלול" />
       <ChangeForm
         siteId={site.id}
-        current={current}
+        current={latest}
         templates={page.templates}
         action={change}
         onDone={reload}
@@ -206,10 +222,14 @@ function PlanBody({
 function VersionCard({ version }: { version: SitePlan }) {
   return (
     <Card>
+      {/* The server's status, from the one rule — never read off a null valid_to. */}
+      <Row label="מצב" value={versionStatusLabel(version)} />
       <Row label="בתוקף מ־" value={formatIsoDate(version.valid_from)} />
       <Row
         label="בתוקף עד"
-        value={version.valid_to === null ? 'בתוקף כעת' : formatIsoDate(version.valid_to)}
+        value={
+          version.valid_to === null ? versionEndLabel(version) : formatIsoDate(version.valid_to)
+        }
       />
       <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, version.plan_type)} />
       <Row label="ביקורים בחודש" value={String(version.visits_per_month)} />
@@ -222,8 +242,8 @@ function VersionCard({ version }: { version: SitePlan }) {
 }
 
 /**
- * A new version of the plan. The fields start from the version in force, as
- * the web's do, so an upgrade is an edit of one or two figures rather than a
+ * A new version of the plan. The fields start from the latest version agreed
+ * (`current` here is that one: the version a change follows), as the web's do, so an upgrade is an edit of one or two figures rather than a
  * retyping of all of them — and a package from the price list fills all four
  * terms in one tap (DECISIONS.md §29), recording which package it came from.
  */
@@ -430,7 +450,7 @@ function FreezeForm({
   return (
     <FormCard
       title="הקפאת המסלול"
-      description="השאירו את המחיר ריק — יחושב חצי מהמחיר הנוכחי. אם סוכם מחיר אחר, כתבו אותו."
+      description="השאירו את המחיר ריק — יחושב חצי ממחיר המסלול האחרון שנקבע (העתידי, אם נקבע כזה). אם סוכם מחיר אחר, כתבו אותו."
       action={action}
       submitLabel="הקפאה"
       onSubmit={submit}
@@ -443,7 +463,7 @@ function FreezeForm({
         editable={!action.busy}
       />
       <Field
-        label="מחיר חודשי בהקפאה (ריק = חצי מהמחיר הנוכחי)"
+        label="מחיר חודשי בהקפאה (ריק = חצי ממחיר המסלול האחרון שנקבע)"
         value={price}
         onChangeText={setPrice}
         keyboardType="decimal-pad"

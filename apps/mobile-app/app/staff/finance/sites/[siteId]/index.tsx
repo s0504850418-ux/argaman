@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { getSite, listSiteCharges } from '@argaman/api-client';
+import { balanceDisplay } from '@argaman/client-core';
 import {
   Badge,
   Button,
@@ -64,14 +65,7 @@ function SiteCharges() {
       {site.data == null ? null : <Text style={styles.heading}>{siteLabel(site.data)}</Text>}
       {/* The balance is the first page's, not the rows': the whole site's
           position, whatever is on screen. */}
-      {charges.first === null ? null : (
-        <Card>
-          <Row label="יתרה פתוחה של הסניף" value={formatMoney(charges.first.outstanding_balance)} />
-          <Text style={styles.hint}>
-            כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג במסך הזה
-          </Text>
-        </Card>
-      )}
+      {charges.first === null ? null : <SiteBalance balance={charges.first.outstanding_balance} />}
 
       <Button
         label="כרטיס הסניף"
@@ -122,6 +116,27 @@ function SiteCharges() {
         }
       </PagedList>
     </ScrollView>
+  );
+}
+
+/**
+ * The site's balance: a debt as its amount, a credit named "יתרת זכות של
+ * הסניף" and shown without its sign — the helper the customer portal uses too.
+ */
+function SiteBalance({ balance }: { balance: string }) {
+  const shown = balanceDisplay(balance, {
+    owed: 'יתרה פתוחה של הסניף',
+    credit: 'יתרת זכות של הסניף',
+  });
+  return (
+    <Card>
+      <Row label={shown.label} value={formatMoney(shown.amount)} />
+      <Text style={styles.hint}>
+        {shown.inCredit
+          ? 'הזיכויים של הסניף עולים על החיובים שלא שולמו, כולל מע״מ — זו יתרה לזכות הלקוח, לא חוב'
+          : 'כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג במסך הזה'}
+      </Text>
+    </Card>
   );
 }
 

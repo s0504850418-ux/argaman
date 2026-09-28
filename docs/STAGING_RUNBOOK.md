@@ -143,6 +143,7 @@ throughout.
 | Auth → Email → Confirm email | on |
 | Auth → Sessions → Access token expiry | 1800 seconds — the same as `supabase/config.toml`. Supabase's default is 3600, which is not the shortened lifetime `PRE_IMPLEMENTATION_CHECKLIST.md` §8 asks for. **If it was already set to 3600, change it to 1800** |
 | Auth → Sessions → Refresh token rotation | on |
+| Auth → Multi-Factor → TOTP (authenticator app) | **enabled** — Supabase's default; leave it on. The API holds management to a TOTP factor (Doc 2 §19.2, `packages/server-core/src/mfa.ts`), and `supabase/config.toml` pins the same for the local stack (`tests/unit/mfa-config.test.ts`). Leave the phone and WebAuthn factors off: the API counts TOTP factors only |
 | Auth → URL Configuration → Site URL | **deferred to step 4** — it is the Vercel URL, which does not exist yet |
 
 **3e. Account links — invitations and password recovery.** **[OWNER]**, dashboard
@@ -257,12 +258,13 @@ secret still in GitHub are unused and can be deleted (2026-09-24).
 environment called **`staging`**, and GitHub creates an environment the first
 time a job references one. Create it by hand only to add protection rules to it.
 
-**5c. Supabase → Project → Settings → Edge Functions → Secrets.** Two:
+**5c. Supabase → Project → Settings → Edge Functions → Secrets.** Two, and a third recommended:
 
 | Secret | Value |
 |---|---|
 | `ARGAMAN_AUTH_REDIRECT_URL` | `https://argaman-admin-web.vercel.app/auth/confirm`. Where invitations and resets land; must be in the Redirect URLs of 3e |
 | `SENTRY_DSN` | Step 10. **Leave unset for now** — failures are logged and not reported |
+| `NOTIFICATION_DELIVERY_MODE` | `sink` (recommended on Staging, 2026-09-27). Every WhatsApp, SMS, e-mail and push message is recorded in `notification_sink` instead of being sent; in-app is unchanged. The owner reads it at `/notification-sink`. Unset or `live` sends as before; any other value is treated as `sink`. Never set on Production |
 
 `ARGAMAN_ENV` and `ARGAMAN_RELEASE` are set by the pipeline itself; do not set
 them by hand. `ARGAMAN_AUTH_REDIRECT_URL` is optional to the deploy — the

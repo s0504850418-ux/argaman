@@ -29,9 +29,9 @@ import {
 
 import {
   ACCOUNT_OWNER_ONLY,
+  balanceDisplay,
   chargePeriod,
   isAccountOwner,
-  isInCredit,
   unpaidCount,
 } from '@argaman/client-core';
 
@@ -100,8 +100,8 @@ export default function SiteChargesScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <Card>
         <Row
-          label={isInCredit(balance) ? 'יתרת זכות' : 'יתרה לתשלום'}
-          value={formatMoney(balance)}
+          label={balanceDisplay(balance).label}
+          value={formatMoney(balanceDisplay(balance).amount)}
         />
         <Row label="חיובים פתוחים בעמוד" value={String(owed)} />
       </Card>

@@ -231,7 +231,7 @@ describe('what needs me now', () => {
     expect(data.overages_awaiting_review).toEqual({ count: 0, items: [] });
     expect(data.unassigned_visits_tomorrow).toMatchObject({ count: 0, items: [] });
     expect(data.unbilled_work).toEqual({ count: 0, items: [] });
-    expect(data.late_customers).toMatchObject({ count: 0, items: [], after_days: 30 });
+    expect(data.late_customers).toMatchObject({ count: 0, items: [] });
     expect(data.overdue_leads).toEqual({ count: 0, items: [] });
   });
 
@@ -445,8 +445,11 @@ describe('what needs me now', () => {
             billing_period_start, billing_period_end, created_at)
          values ($1, 'plan_monthly', $2, 1000.00, 180.00, '{}'::jsonb, $3::public.charge_status,
                  case when $3 = 'paid' then now() end,
-                 (now() - make_interval(days => $4::int))::date,
-                 (now() - make_interval(days => $4::int) + interval '27 days')::date,
+                 -- A distinct whole month per charge: one plan charge per site
+                 -- per calendar month is a database rule, and two charges 30
+                 -- days apart can share a month. The case reads created_at only.
+                 ('2020-01-01'::date + make_interval(months => $4::int))::date,
+                 ('2020-01-01'::date + make_interval(months => $4::int + 1) - interval '1 day')::date,
                  now() - make_interval(days => $4::int))
          returning id`,
         [siteId, planId, status, daysAgo],

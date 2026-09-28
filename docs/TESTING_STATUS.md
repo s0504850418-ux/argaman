@@ -127,6 +127,20 @@ The `OFFLINE_SYNC_SPEC.md` §9 scenario harness. Queued changes colliding with
 online edits, replay ordering, and conflict handling — questions that only exist
 where the engine and the database meet, so a stub cannot answer them.
 
+Added 2026-09-27 (release gates, item 23), with the network simulated on the
+wire (`tests/helpers/offline.ts`: a request dropped, an answer dropped after the
+server committed, a stalled connection with and without a commit) and the app
+killed before or after any store write (`tests/helpers/killable-store.ts`):
+`network-faults` (re-sync without duplicates), `photo-retry` (one attachment,
+bytes present), `close-offline` (a job photographed and closed with no signal
+reaches `done`), `conflicts` (§5 as written: status surfaced, checklist items
+merged where safe, retry and discard that settle), `session-change` (a drain
+never continues under the next person's token; a revoked session seals) and
+`log-content` (the device log never carries what the technician wrote).
+What only a device build can prove — SQLCipher encrypting the file on disk, the
+key in the Keychain/Keystore — is not covered here: see `offline-database.test.ts`
+for the model and its stated limits.
+
 ---
 
 ## How the database-backed suites get a database
@@ -306,6 +320,39 @@ All of it is green today.
 - [x] working tree clean, commit pushed
 - [x] the client-shell alignment (`DECISIONS.md` §18–19): one mobile app, the
       customer web portal, and `pnpm run verify` green after both — 2026-09-14
+
+## MFA (Doc 2 §19.2)
+
+What the suite proves, against the real router and a real `auth.mfa_factors`
+(modelled in `tests/fixtures/supabase-bootstrap.sql` with Supabase's own enum
+values): the enforcement matrix (an enrolled owner at `aal1` is 403
+`MFA_REQUIRED` everywhere but the way to answer it; `aal2` passes; other roles
+are untouched; with enrolment required an owner with no factor reaches only
+`/me` and `/me/mfa`), recovery codes (issued at `aal2`, stored only as salted
+PBKDF2 hashes, single use under a race, rate-limited and audited, the factor
+removed through the identity port), removing one's own factor and another
+owner's reset — `tests/integration/mfa.test.ts`. The whole flow also runs
+through supabase-js against the suite's model of Supabase Auth
+(`tests/helpers/fake-gotrue.ts`), whose TOTP is held to RFC 6238's vectors
+(`tests/unit/totp.test.ts`); the web and phone steps are
+`tests/unit/admin-mfa-flow.test.ts` and `tests/unit/mobile-mfa.test.ts`.
+
+Not proven here: that hosted Supabase Auth answers the MFA endpoints the way
+the model does, and that the Edge Function's `deleteMfaFactor` works with the
+real service key. Both are Staging checks.
+
+**The deploy's smoke and an owner with a factor.** `scripts/staging-smoke.mjs`
+signs the owner in with the password alone, so it would be refused the moment
+that account had a factor. To let Staging run with enforcement on, the
+proposed change is: store the factor's base-32 secret in the Staging Vault as
+`e2e_owner_totp_secret` (returned by `staging_e2e.accounts()` like the other
+two fields, and masked the same way in "Load the Staging test accounts"); in
+the smoke's `signIn`, when `E2E_OWNER_TOTP_SECRET` is set, follow the
+password grant with `POST /auth/v1/factors/<id>/challenge` and
+`POST /auth/v1/factors/<id>/verify` with the RFC 6238 code
+(`tests/helpers/totp.ts` is the whole computation, in thirty lines), and use
+the `aal2` access token that returns. Until then Staging keeps
+`ARGAMAN_MFA_REQUIRED_ROLES` unset and the Vault owner account unenrolled.
 
 ## What must be green before Production
 

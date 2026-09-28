@@ -118,6 +118,19 @@ jobs:
             exit 1
           fi
           echo "STAGING_API_BASE_URL has the API function's shape"
+          # The anon key reaches every browser, so it must be a public key: a
+          # publishable key, or a legacy JWT whose role claim is anon. A secret key
+          # or the service_role JWT here would hand RLS-bypassing access to every
+          # visitor. Read from the variable and judged by its claims; never printed.
+          if ! node -e '
+            const key = process.env.EXPECTED_SUPABASE_ANON_KEY ?? "";
+            if (key.startsWith("sb_publishable_")) process.exit(0);
+            const claims = JSON.parse(Buffer.from(key.split(".")[1] ?? "", "base64url").toString() || "{}");
+            process.exit(claims.role === "anon" ? 0 : 1);
+          ' 2>/dev/null; then
+            echo "::error::The anon key for the web app is not a public key (neither sb_publishable_ nor a JWT whose role is anon)."
+            exit 1
+          fi
           check NEXT_PUBLIC_ARGAMAN_ENV staging
           check NEXT_PUBLIC_SUPABASE_URL "${EXPECTED_SUPABASE_URL}"
           check NEXT_PUBLIC_SUPABASE_ANON_KEY "${EXPECTED_SUPABASE_ANON_KEY}"

@@ -4,10 +4,12 @@ import type {
   ResponseMeta,
   TicketPriority,
   TicketStatus,
+  VersionStatus,
   VisitStatus,
 } from '@argaman/shared-types';
 
 import type { ApiClient, RequestOptions } from './client.ts';
+import type { MeMfa } from './mfa.ts';
 
 /**
  * The resource shapes the API returns, and thin wrappers per endpoint.
@@ -121,6 +123,8 @@ export interface CurrentEmployee extends ActorCommon {
   customer_name: null;
   /** The "הצג נתוני הדגמה" switch (DECISIONS.md §42). Optional for an older server. */
   show_demo_data?: boolean;
+  /** The second factor (Doc 2 §19.2). Optional for an older server. */
+  mfa?: MeMfa;
 }
 
 export interface CurrentCustomerUser extends ActorCommon {
@@ -128,6 +132,8 @@ export interface CurrentCustomerUser extends ActorCommon {
   role: CustomerUserRole;
   customer_id: string;
   customer_name: string | null;
+  /** Never applies to a customer. Optional for an older server. */
+  mfa?: MeMfa;
 }
 
 /**
@@ -359,6 +365,82 @@ export async function updateCustomer(
   options: RequestOptions = {},
 ): Promise<CustomerSummary> {
   const response = await client.patch<CustomerSummary>(`/customers/${customerId}`, body, options);
+  return response.data;
+}
+
+export interface CustomerPaymentTerms {
+  id: string;
+  customer_id: string;
+  billing_method: 'monthly' | 'per_charge';
+  invoice_day_of_month: number | null;
+  due_day_of_month: number | null;
+  due_days_after_charge: number | null;
+  /** Display only — never auto-charged. */
+  late_fee_percent: string | null;
+  /** Flag only — never auto-enforced. */
+  credit_limit: string | null;
+  notes: string | null;
+  valid_from: string;
+  valid_to: string | null;
+  change_reason: string | null;
+  created_by_employee_id: string;
+  created_by_name: string | null;
+  created_at: string;
+  /**
+   * Where this version stands on the business date of the answer, decided by
+   * the server with the one rule `valid_from <= D < valid_to`.
+   */
+  status: VersionStatus;
+}
+
+export interface CustomerPaymentTermsHistory {
+  customer_id: string;
+  /** Today in Asia/Jerusalem: the date every `status` here was decided on. */
+  business_date: string;
+  /** The version in effect today, or null. */
+  current: CustomerPaymentTerms | null;
+  /** The next version to take effect after today, or null. */
+  upcoming: CustomerPaymentTerms | null;
+  versions: CustomerPaymentTerms[];
+}
+
+/** A customer's payment terms, the version in force and every version. Owner only. */
+export async function getCustomerPaymentTerms(
+  client: ApiClient,
+  customerId: string,
+  options: RequestOptions = {},
+): Promise<CustomerPaymentTermsHistory> {
+  const response = await client.get<CustomerPaymentTermsHistory>(
+    `/customers/${customerId}/payment-terms`,
+    options,
+  );
+  return response.data;
+}
+
+export interface CreateCustomerPaymentTermsBody {
+  billing_method: 'monthly' | 'per_charge';
+  invoice_day_of_month: number | null;
+  due_day_of_month: number | null;
+  due_days_after_charge: number | null;
+  late_fee_percent?: string | null;
+  credit_limit?: string | null;
+  notes?: string | null;
+  valid_from: string;
+  change_reason?: string | null;
+}
+
+/** A new version of a customer's payment terms; it closes the one in force. Owner only. */
+export async function createCustomerPaymentTerms(
+  client: ApiClient,
+  customerId: string,
+  body: CreateCustomerPaymentTermsBody,
+  options: RequestOptions = {},
+): Promise<CustomerPaymentTerms> {
+  const response = await client.post<CustomerPaymentTerms>(
+    `/customers/${customerId}/payment-terms`,
+    body,
+    options,
+  );
   return response.data;
 }
 

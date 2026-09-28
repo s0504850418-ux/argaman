@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 
 import {
   cancelSurcharge,
+  createCustomerPaymentTerms,
   createSiteContractTerms,
   decideSosBilling,
   decideSurchargeAsCustomer,
@@ -172,6 +173,32 @@ export async function createContractTermsAction(formData: FormData) {
       service_schedule: schedule,
       night_coverage: formData.get('night_coverage') === '1',
       agreed_sos_rate: rate === null ? null : rate.replace(/,/g, ''),
+      notes: optionalTextField(formData, 'notes'),
+      valid_from: textField(formData, 'valid_from'),
+      change_reason: optionalTextField(formData, 'change_reason'),
+    });
+  });
+  finish(back, failure);
+}
+
+export async function createCustomerPaymentTermsAction(formData: FormData) {
+  const back = backOf(formData);
+  const customerId = textField(formData, 'customer_id');
+  const billingMethod = textField(formData, 'billing_method');
+  const isMonthly = billingMethod === 'monthly';
+  const lateFee = optionalTextField(formData, 'late_fee_percent');
+  const creditLimit = optionalTextField(formData, 'credit_limit');
+
+  const failure = await runAction(async () => {
+    await createCustomerPaymentTerms(serverApiClient(), customerId, {
+      billing_method: isMonthly ? 'monthly' : 'per_charge',
+      invoice_day_of_month: isMonthly ? Number(textField(formData, 'invoice_day_of_month')) : null,
+      due_day_of_month: isMonthly ? Number(textField(formData, 'due_day_of_month')) : null,
+      due_days_after_charge: isMonthly
+        ? null
+        : Number(textField(formData, 'due_days_after_charge')),
+      late_fee_percent: lateFee === null ? null : lateFee.replace(/,/g, ''),
+      credit_limit: creditLimit === null ? null : creditLimit.replace(/,/g, ''),
       notes: optionalTextField(formData, 'notes'),
       valid_from: textField(formData, 'valid_from'),
       change_reason: optionalTextField(formData, 'change_reason'),

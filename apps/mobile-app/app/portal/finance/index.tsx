@@ -15,7 +15,7 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 
-import { ACCOUNT_OWNER_ONLY, isAccountOwner, isInCredit } from '@argaman/client-core';
+import { ACCOUNT_OWNER_ONLY, balanceDisplay, isAccountOwner } from '@argaman/client-core';
 
 /**
  * What each branch owes, and the way in to why.
@@ -92,8 +92,8 @@ export default function FinanceScreen() {
             <Text style={styles.title}>{site.name}</Text>
             <Text style={styles.meta}>{site.address}</Text>
             <Row
-              label={isInCredit(balance) ? 'יתרת זכות' : 'יתרה לתשלום'}
-              value={formatMoney(balance)}
+              label={balanceDisplay(balance).label}
+              value={formatMoney(balanceDisplay(balance).amount)}
             />
           </Card>
         ))

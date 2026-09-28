@@ -6,6 +6,7 @@ import * as Notifications from 'expo-notifications';
 import { registerDeviceToken, revokeDeviceToken } from '@argaman/api-client';
 import type { ApiClient } from '@argaman/api-client';
 import {
+  mfaStepOf,
   planPushRegistration,
   projectIdFrom,
   registrationBody,
@@ -115,7 +116,9 @@ export async function revokePush(api: ApiClient): Promise<void> {
  * person if the account had changed hands.
  */
 export function usePushRegistration(): void {
-  const { api, status, authUserId, identitySource } = useSession();
+  const { api, status, authUserId, identitySource, actor } = useSession();
+  // A session still held at the second factor would be refused (Doc 2 §19.2).
+  const mfaStep = mfaStepOf(actor);
   const registeredFor = useRef<string | null>(null);
 
   useEffect(() => {
@@ -125,8 +128,9 @@ export function usePushRegistration(): void {
       return;
     }
     if (status !== 'signed_in' || identitySource !== 'server' || authUserId === null) return;
+    if (mfaStep !== 'none') return;
     if (registeredFor.current === authUserId) return;
     registeredFor.current = authUserId;
     void registerForPush(api);
-  }, [api, status, authUserId, identitySource]);
+  }, [api, status, authUserId, identitySource, mfaStep]);
 }

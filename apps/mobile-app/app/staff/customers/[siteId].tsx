@@ -16,7 +16,12 @@ import type {
   SitePlanHistory,
   SiteSummary,
 } from '@argaman/api-client';
-import { weekdayName } from '@argaman/client-core';
+import {
+  upcomingVersionLine,
+  versionPeriodLabel,
+  versionStatusLabel,
+  weekdayName,
+} from '@argaman/client-core';
 import {
   Badge,
   Button,
@@ -269,9 +274,14 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
     <>
       <SectionTitle>המסלול</SectionTitle>
       {current === null ? (
-        <Note>לסניף אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה — במסך המסלול, בכפתור שמתחת.</Note>
+        <Note>
+          {plan.upcoming === null
+            ? 'לסניף אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה — במסך המסלול, בכפתור שמתחת.'
+            : 'לסניף אין מסלול בתוקף היום.'}
+        </Note>
       ) : (
         <Card>
+          <Row label="מצב" value={versionStatusLabel(current)} />
           <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, current.plan_type)} />
           <Row label="ביקורים בחודש" value={String(current.visits_per_month)} />
           <Row label="שעות לביקור" value={current.hours_per_visit} />
@@ -289,6 +299,12 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
             שינוי מסלול והקפאה — במסך המסלול, בכפתור שמתחת; הביקורים שהם משנים בלוח הביקורים.
           </Text>
         </Card>
+      )}
+      {/* The next version, announced beside the one in force — by the server's status. */}
+      {plan.upcoming === null ? null : (
+        <Note>
+          {`${upcomingVersionLine(plan.upcoming, 'plan')}: ${String(plan.upcoming.visits_per_month)} ביקורים בחודש, ${plan.upcoming.hours_per_visit} שעות לביקור, ${formatMoney(plan.upcoming.monthly_price)} לחודש.`}
+        </Note>
       )}
 
       {plan.patterns.length === 0 ? null : (
@@ -312,10 +328,8 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
             <Card key={version.id}>
               <Row label="סוג" value={labelFor(PLAN_TYPE_LABELS, version.plan_type)} />
               <Row label="מחיר חודשי" value={formatMoney(version.monthly_price)} />
-              <Row
-                label="תקופה"
-                value={`${formatIsoDate(version.valid_from)} – ${version.valid_to === null ? 'היום' : formatIsoDate(version.valid_to)}`}
-              />
+              <Row label="מצב" value={versionStatusLabel(version)} />
+              <Row label="תקופה" value={versionPeriodLabel(version)} />
               <Row label="סיבת השינוי" value={orDash(version.change_reason)} />
             </Card>
           ))}

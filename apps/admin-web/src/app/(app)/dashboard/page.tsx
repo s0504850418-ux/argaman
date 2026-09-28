@@ -366,16 +366,29 @@ function MoneyThisMonth({
 
       <Section title="מצטבר וצפי">
         <CardGrid>
+          {/*
+           * What customers owe, without the credits some of them hold: a credit
+           * at one site never reduces the debt of another, and is shown apart
+           * (release-gates round, 2026-09-27).
+           */}
           <Stat
-            label="יתרות פתוחות · מצטבר"
-            value={formatMoney(finance.receivables.outstanding_balance)}
-            hint="מצטבר, כל הזמנים — לא חודשי · כולל מע״מ, בניכוי זיכויים"
+            label="חובות פתוחים · מצטבר"
+            value={formatMoney(finance.receivables.owed_total)}
+            hint={`מצטבר, כל הזמנים — לא חודשי · ${String(finance.receivables.owed_site_count)} סניפים · כולל מע״מ, בניכוי הזיכויים של אותו סניף`}
             href="/finance#balances"
           />
+          {finance.receivables.credit_site_count > 0 && (
+            <Stat
+              label="יתרות זכות של לקוחות"
+              value={formatMoney(finance.receivables.credit_total)}
+              hint={`${String(finance.receivables.credit_site_count)} סניפים שזיכוייהם עולים על מה שלא שולם · לא מקוזז מהחובות`}
+              href="/finance#balances"
+            />
+          )}
           <Stat
             label="צפי חיובים לפי מסלולים"
-            value={formatMoney(finance.expected_billing.monthly_total)}
-            hint={`לחודש הבא, לפי ${String(finance.expected_billing.plan_count)} מסלולים בתוקף היום · לפני מע״מ · בלי לידים והצעות`}
+            value={formatMoney(finance.expected_billing.next_period.monthly_total)}
+            hint={`ל${formatMonth(finance.expected_billing.next_period.period_start)}, לפי ${String(finance.expected_billing.next_period.plan_count)} מסלולים שיהיו בתוקף בראשון לחודש · לפני מע״מ · בלי לידים והצעות`}
             href="/finance#expected"
           />
         </CardGrid>

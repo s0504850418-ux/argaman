@@ -73,6 +73,14 @@ export interface IdentityPort {
    * being allowed to fail the operation that triggered it.
    */
   setUserDisabled: (input: { authUserId: string; disabled: boolean }) => Promise<void>;
+  /**
+   * Removes one second factor (Doc 2 §19.2) at the provider — Supabase Auth
+   * Admin `mfa.deleteFactor`. How a recovery code, a person removing their
+   * own factor, and one owner resetting another's all end: the factor is gone
+   * at the source, and the account can enrol a new one. Never reads or moves
+   * the factor's secret.
+   */
+  deleteMfaFactor: (input: { authUserId: string; factorId: string }) => Promise<void>;
 }
 
 /**

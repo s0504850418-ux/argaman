@@ -171,6 +171,18 @@ export interface BillingRunResult {
   charges_issued: number;
   /** Sources skipped because they were billed already. A rerun says so. */
   already_billed: number;
+  /**
+   * The skipped sources one by one, each with the charge already standing for
+   * it and the amount it was issued at. Optional: a server before 2026-09-27
+   * does not send it.
+   */
+  skipped?: {
+    charge_type: ChargeType;
+    site_id: string;
+    source_id: string;
+    existing_charge_id: string | null;
+    existing_amount: string | null;
+  }[];
   issued: {
     charge_id: string;
     site_id: string;
@@ -198,11 +210,40 @@ export async function runBilling(
   return response.data;
 }
 
+/** One active site's plan version in the expected billing. */
+export interface ExpectedBillingRow {
+  site_id: string;
+  site_name: string;
+  plan_id: string;
+  plan_type: string;
+  monthly_price: string;
+  valid_from: string;
+  billable: boolean;
+}
+
 export interface FinancialDashboard {
   period: { from: string | null; to: string | null };
   receivables: {
+    /**
+     * ERD.md §8's formula summed over the sites, debts and credits netted.
+     * Kept for older clients; a screen showing "חובות פתוחים" reads
+     * `owed_total`, which a credit never reduces.
+     */
     outstanding_balance: string;
-    by_site: { site_id: string; site_name: string; outstanding_balance: string }[];
+    /** What the sites in debt owe, with VAT: the positive balances only (added 2026-09-27). */
+    owed_total: string;
+    owed_site_count: number;
+    /** What the sites in credit hold, as a positive amount — "יתרות זכות" (added 2026-09-27). */
+    credit_total: string;
+    credit_site_count: number;
+    by_site: {
+      site_id: string;
+      site_name: string;
+      /** Signed: below zero is a credit. Show it through `balanceDisplay` (client-core). */
+      outstanding_balance: string;
+      /** True when the balance is below zero (added 2026-09-27). */
+      in_credit: boolean;
+    }[];
   };
   charges: {
     /** Every charge created in the window as one figure, before VAT. Not what was received. */
@@ -261,15 +302,18 @@ export interface FinancialDashboard {
     as_of: string;
     monthly_total: string;
     plan_count: number;
-    by_site: {
-      site_id: string;
-      site_name: string;
-      plan_id: string;
-      plan_type: string;
-      monthly_price: string;
-      valid_from: string;
-      billable: boolean;
-    }[];
+    by_site: ExpectedBillingRow[];
+    /**
+     * The plans in force on the first of next month — what the billing run on
+     * that day issues (billing is in advance, DECISIONS.md §2). Differs from
+     * the figures above when a version changes on the 1st (added 2026-09-27).
+     */
+    next_period: {
+      period_start: string;
+      monthly_total: string;
+      plan_count: number;
+      by_site: ExpectedBillingRow[];
+    };
   };
 }
 

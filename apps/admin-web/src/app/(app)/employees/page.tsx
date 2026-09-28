@@ -4,11 +4,12 @@ import { redirect } from 'next/navigation';
 import {
   inviteEmployee,
   listEmployees,
+  resetEmployeeMfa,
   sendEmployeePasswordReset,
   updateEmployee,
 } from '@argaman/api-client';
 import type { EmployeeSummary } from '@argaman/api-client';
-import { EMPLOYEE_ROLES } from '@argaman/shared-types';
+import { EMPLOYEE_ROLES, isMfaRole } from '@argaman/shared-types';
 import type { EmployeeRole } from '@argaman/shared-types';
 
 import {
@@ -94,6 +95,24 @@ async function resetPassword(formData: FormData) {
 
   const failure = await runAction(async () => {
     await sendEmployeePasswordReset(serverApiClient(), textField(formData, 'employee_id'));
+  });
+
+  if (failure !== null) redirect(withError('/employees', failure));
+  redirect(withDone('/employees'));
+}
+
+/**
+ * Removing somebody's second factor, for a member of management who has lost
+ * the phone with the authenticator app and the recovery codes too (Doc 2
+ * §19.2). They sign in with their password afterwards and enrol again. The API
+ * requires the person doing this to have answered their own second factor,
+ * and records it in the audit log.
+ */
+async function resetMfa(formData: FormData) {
+  'use server';
+
+  const failure = await runAction(async () => {
+    await resetEmployeeMfa(serverApiClient(), textField(formData, 'employee_id'));
   });
 
   if (failure !== null) redirect(withError('/employees', failure));
@@ -194,11 +213,21 @@ export default async function EmployeesPage({
           {
             header: 'גישה',
             cell: (employee: EmployeeSummary) => (
-              <QuickAction
-                action={resetPassword}
-                label="שליחת קישור לאיפוס"
-                values={{ employee_id: employee.id }}
-              />
+              <div className="flex flex-wrap gap-2">
+                <QuickAction
+                  action={resetPassword}
+                  label="שליחת קישור לאיפוס"
+                  values={{ employee_id: employee.id }}
+                />
+                {employee.id !== self?.id && isMfaRole(employee.role) && (
+                  <QuickAction
+                    action={resetMfa}
+                    label="איפוס אימות דו-שלבי"
+                    tone="danger"
+                    values={{ employee_id: employee.id }}
+                  />
+                )}
+              </div>
             ),
           },
         ]

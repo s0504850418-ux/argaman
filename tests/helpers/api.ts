@@ -3,9 +3,16 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { ApiClient } from '@argaman/api-client';
-import { Router, allRoutes } from '@argaman/server-core';
-import type { Database, IdentityPort, SqlExecutor, StoragePort } from '@argaman/server-core';
+import { Router, allRoutes, assuranceFromAccessToken, bearerTokenOf } from '@argaman/server-core';
+import type {
+  Database,
+  IdentityPort,
+  SqlExecutor,
+  StoragePort,
+  VerifiedCaller,
+} from '@argaman/server-core';
 import { routePathFromFunctionPath } from '@argaman/shared-types';
+import type { MfaRole } from '@argaman/shared-types';
 
 /**
  * The real API, wired to the real database.
@@ -148,18 +155,25 @@ export interface RecordedIdentity extends IdentityPort {
    * it. Cleared after one use, so a test cannot leave the next one broken.
    */
   disableFailure: Error | null;
+  /** Second factors removed at the provider (Doc 2 §19.2), in order. */
+  factorDeletions: { authUserId: string; factorId: string }[];
+  /** Makes the next factor removal fail with this error. Cleared after one use. */
+  factorDeletionFailure: Error | null;
 }
 
 export function recordingIdentity(pool: Pool): RecordedIdentity {
   const invitations: { email: string; fullName: string }[] = [];
   const resets: { email: string }[] = [];
   const disables: { authUserId: string; disabled: boolean }[] = [];
+  const factorDeletions: { authUserId: string; factorId: string }[] = [];
 
   const recorded: RecordedIdentity = {
     invitations,
     resets,
     disables,
     disableFailure: null,
+    factorDeletions,
+    factorDeletionFailure: null,
     inviteUser: async (input) => {
       invitations.push({ email: input.email, fullName: input.fullName });
 
@@ -189,6 +203,21 @@ export function recordingIdentity(pool: Pool): RecordedIdentity {
       if (failure !== null) return Promise.reject(failure);
       disables.push(input);
       return Promise.resolve();
+    },
+    /*
+     * Removes the row from `auth.mfa_factors`, because in a real deployment
+     * Supabase Auth does exactly that, in this same database — so the gate's
+     * next read sees the factor gone the way it genuinely would.
+     */
+    deleteMfaFactor: async (input) => {
+      const failure = recorded.factorDeletionFailure;
+      recorded.factorDeletionFailure = null;
+      if (failure !== null) throw failure;
+      factorDeletions.push(input);
+      await pool.query(`delete from auth.mfa_factors where id = $1 and user_id = $2`, [
+        input.factorId,
+        input.authUserId,
+      ]);
     },
   };
 
@@ -229,6 +258,8 @@ export interface TestApi {
    * through a hand-written request that could disagree with it.
    */
   client: (as: string | null) => ApiClient;
+  /** `fetch`, answered by this router: for building a client the way an app does. */
+  fetch: typeof globalThis.fetch;
   logs: Record<string, unknown>[];
   /**
    * What would have gone to Sentry.
@@ -253,6 +284,18 @@ export interface TestApiOptions {
    * invitation was sent.
    */
   withoutIdentity?: boolean;
+  /**
+   * Roles this deployment requires to enrol a second factor — the
+   * `ARGAMAN_MFA_REQUIRED_ROLES` switch (Doc 2 §19.2). Absent, none: the
+   * suite's default is Staging's.
+   */
+  mfaRequiredRoles?: readonly MfaRole[];
+  /**
+   * A different identity adapter for the router — the Edge Function's real
+   * Supabase adapter over the fake auth server, say. `identity` on the
+   * returned harness is still the recorder, which then records nothing.
+   */
+  identityAdapter?: IdentityPort;
 }
 
 export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi {
@@ -284,15 +327,25 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
   const router = new Router({
     database,
     storage,
-    ...(options.withoutIdentity === true ? {} : { identity }),
-    // Resolves the header to an auth user id. Production verifies the token
+    ...(options.withoutIdentity === true ? {} : { identity: options.identityAdapter ?? identity }),
+    // Resolves the header to an identity. Production verifies the token
     // against Supabase Auth; everything downstream of identity is identical.
+    // A bare id is the id; a JWT (one minted by tests/helpers/mfa.ts or by the
+    // fake auth server) is read for its `sub`, so a test can hold a session
+    // at a stated assurance level the way a real client does.
     authenticate: (headers) => {
-      const header = headers.get('Authorization');
-      if (!header?.startsWith('Bearer ')) return Promise.resolve(null);
-      const token = header.slice('Bearer '.length);
-      return Promise.resolve(token === '' ? null : token);
+      const token = bearerTokenOf(headers);
+      if (token === null) return Promise.resolve(null);
+      return Promise.resolve(callerFromBearer(token));
     },
+    // The same decoding production uses on its verified token (mfa.ts).
+    assurance: (headers) => {
+      const token = bearerTokenOf(headers);
+      return Promise.resolve(token === null ? 'aal1' : assuranceFromAccessToken(token));
+    },
+    ...(options.mfaRequiredRoles === undefined
+      ? {}
+      : { mfaRequiredRoles: options.mfaRequiredRoles }),
     newRequestId: () => randomUUID(),
     log: (entry) => logs.push(entry),
     reportError: (entry) => reports.push(entry),
@@ -351,6 +404,7 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
   return {
     logs,
     reports,
+    fetch: routerFetch,
     failNextQuery: (pattern) => {
       failOn = pattern;
     },
@@ -382,6 +436,35 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
         ...options,
       }),
   };
+}
+
+/**
+ * Who a test bearer names.
+ *
+ * Two shapes. A bare auth user id — what almost every test sends — names a
+ * caller whose session the harness does not model, so the router's session
+ * check has nothing to look up. A JWT-shaped token, as `FakeGoTrue` issues,
+ * carries `sub` and `session_id`, and the router checks that session against
+ * the real `auth.sessions` table exactly as it does in production. The
+ * signature is not verified here — that would test Supabase, not this system —
+ * which is the one thing this function leaves out.
+ */
+export function callerFromBearer(token: string): VerifiedCaller | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return { authUserId: token, sessionId: null };
+  try {
+    const claims = JSON.parse(Buffer.from(parts[1]!, 'base64url').toString('utf8')) as {
+      sub?: unknown;
+      session_id?: unknown;
+    };
+    if (typeof claims.sub !== 'string') return null;
+    return {
+      authUserId: claims.sub,
+      sessionId: typeof claims.session_id === 'string' ? claims.session_id : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Narrows a response body to its data, failing loudly on an error envelope. */

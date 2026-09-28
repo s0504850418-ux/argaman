@@ -45,7 +45,7 @@ import { ApiError } from '../errors.ts';
 import { queueNotifications, recordBusinessEvent } from '../events.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import { loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -115,6 +115,8 @@ interface SosRow {
   charge_id: string | null;
   /** True when every charge the call has is fully offset by credits. */
   charge_fully_credited: boolean | null;
+  /** A test call: every notification of it goes to the sink (release gates item 25). */
+  test_mode: boolean;
   version: number;
 }
 
@@ -140,6 +142,7 @@ const SOS_COLUMNS = `s.id, s.site_id, si.name as site_name, s.assigned_employee_
                              where cn.related_charge_id = c.id), 0) >= c.amount + c.vat_amount)
            from public.charges c
           where c.charge_type = 'sos' and c.source_id = s.id) as charge_fully_credited,
+        s.test_mode,
         s.version`;
 
 async function loadSos(sql: SqlExecutor, id: string): Promise<SosRow> {
@@ -281,10 +284,49 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
       siteId,
     });
 
+    /*
+     * A test call (release gates item 25): staff only. The matrix's
+     * `create_on_behalf` row — owner_admin and office_staff — already bounds
+     * which employees reach this line; a customer does not open a test call on
+     * their own site. Refused rather than ignored: a real emergency sent with
+     * the flag by mistake must not be quietly routed to the sink.
+     */
+    const testMode = body.test_mode === true;
+    if (testMode && context.actor.kind !== 'employee') {
+      throw new ApiError(
+        API_ERROR_CODES.ROLE_NOT_PERMITTED,
+        'קריאת בדיקה נפתחת רק על ידי המשרד או ההנהלה.',
+        { field: 'test_mode' },
+      );
+    }
+
     // A customer names no technician. Accepting one from them would let a
     // caller choose who gets sent, which is the office's decision.
     const requested =
       context.actor.kind === 'employee' ? (body.assigned_employee_id ?? null) : null;
+
+    /*
+     * And the member of staff who names one names somebody who can go.
+     *
+     * POST /sos/:id/assign has always refused anybody but an active technician
+     * or senior technician; opening the call with the same field did not ask
+     * (found 2026-09-27, release gates item 5), so an emergency could be routed
+     * to a disabled account — reminded, and never answered — or to the office.
+     * The same question, in the same words.
+     */
+    if (requested !== null) {
+      const technicians = await database.query<{ id: string }>(
+        `select id from public.employees
+          where id = $1 and status = 'active' and deleted_at is null
+            and role in ('technician', 'senior_technician')`,
+        [requested],
+      );
+      if (technicians[0] === undefined) {
+        throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'יש לבחור טכנאי פעיל.', {
+          field: 'assigned_employee_id',
+        });
+      }
+    }
 
     /*
      * A site with no visit history has no regular technician.
@@ -327,9 +369,9 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
         `insert into public.sos_requests
            (site_id, assigned_employee_id, description, requested_at, arrival_target_at,
             created_by_customer_user_id, created_by_employee_id, client_change_id,
-            commitment_starts_at, contract_terms_id, sos_trigger_reason_id)
+            commitment_starts_at, contract_terms_id, sos_trigger_reason_id, test_mode)
          values ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7, $8,
-                 $9::timestamptz, $10, $11)
+                 $9::timestamptz, $10, $11, $12)
          returning id`,
         [
           siteId,
@@ -343,19 +385,23 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
           commitment.commitmentStart.toISOString(),
           terms?.id ?? null,
           body.sos_trigger_reason_id ?? null,
+          testMode,
         ],
       );
 
       const sosId = rows[0]!.id;
 
+      const commitmentLine = commitment.openedInsideWindow
+        ? `יעד הגעה: ${String(SOS_ARRIVAL_SLA_HOURS)} שעות`
+        : `נפתחה מחוץ לחלון השירות של הסניף. יעד הגעה: ${String(SOS_ARRIVAL_SLA_HOURS)} שעות מפתיחת החלון הבא.`;
       await writeSosEscalationEvent(tx, context, {
         sosRequestId: sosId,
         eventType: 'created',
         previousState: null,
         newState: 'open',
-        detail: commitment.openedInsideWindow
-          ? `יעד הגעה: ${String(SOS_ARRIVAL_SLA_HOURS)} שעות`
-          : `נפתחה מחוץ לחלון השירות של הסניף. יעד הגעה: ${String(SOS_ARRIVAL_SLA_HOURS)} שעות מפתיחת החלון הבא.`,
+        detail: testMode
+          ? `קריאת בדיקה: כל ההתראות שלה נרשמות ביעד הבדיקה ואינן נשלחות לאיש. ${commitmentLine}`
+          : commitmentLine,
       });
 
       await writeAuditEntry(tx, context, {
@@ -368,15 +414,22 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
           commitment_starts_at: commitment.commitmentStart.toISOString(),
           arrival_target_at: arrivalTarget.toISOString(),
           contract_terms_id: terms?.id ?? null,
+          // Only when set, so the entry of an ordinary call reads as it did.
+          ...(testMode ? { test_mode: true } : {}),
         },
       });
 
+      // The deliveries queued below are marked test_mode by the database
+      // itself (migration 20260927490000), from this event's related call.
       const eventId = await recordBusinessEvent(tx, {
         type: 'sos_created',
         relatedEntityType: 'sos_requests',
         relatedEntityId: sosId,
         siteId,
-        payload: { arrival_target_at: arrivalTarget.toISOString() },
+        payload: {
+          arrival_target_at: arrivalTarget.toISOString(),
+          ...(testMode ? { test_mode: true } : {}),
+        },
       });
 
       const audience = await findSosAudience(tx, assignedEmployeeId);
@@ -524,7 +577,9 @@ async function transitionSos(
       entityId: request.id,
       siteId: asBranded<SiteId>(request.site_id),
       previousValue: { status: request.status },
-      newValue: { status: input.to },
+      // The reason travels with the change (release gates, item 9): a closure
+      // without service is a management act, and its audit entry should say why.
+      newValue: { status: input.to, ...(input.note === null ? {} : { note: input.note }) },
     });
 
     const eventId = await recordBusinessEvent(tx, {
@@ -691,6 +746,7 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
         ? context.actor.employeeId
         : null;
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<SosRow>(
       `select ${SOS_COLUMNS}
          from public.sos_requests s
@@ -711,7 +767,7 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
             or s.claimed_by_employee_id = $6::uuid
             or s.escalated_to_employee_id = $6::uuid
           )
-          and ($7::timestamptz is null or s.requested_at < $7::timestamptz)
+          and ($7::timestamptz is null or (s.requested_at, s.id) < ($7::timestamptz, $11::uuid))
           -- Closed with an arrival and no departure, not yet decided by
           -- management (DECISIONS.md section 39), and with no live charge.
           and (
@@ -733,17 +789,22 @@ export const listSosRoute: RouteDefinition<never, ListSosQuery> = {
         context.tenant.allSites,
         context.tenant.allSites ? [] : context.tenant.siteIds,
         technicianId,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
         query.unassigned ?? null,
         query.awaiting_billing_decision ?? null,
+        cursor?.id ?? null,
       ],
     );
 
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.requested_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.sos_requests', column: 'requested_at' },
+            last.id,
+          )
         : null;
 
     return {
@@ -898,6 +959,8 @@ function serialiseSos(request: SosRow, audience: 'staff' | 'customer' = 'staff')
     // Management's own words on why a call was not billed stay with the staff.
     billing_waive_reason: audience === 'staff' ? request.billing_waive_reason : null,
     charge_id: audience === 'staff' ? request.charge_id : null,
+    // Shown to everyone who can read the call, as "קריאת בדיקה".
+    test_mode: request.test_mode,
     version: request.version,
   };
 }

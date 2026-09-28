@@ -11,14 +11,17 @@ import type { ReactNode } from 'react';
 import { File } from 'expo-file-system';
 import NetInfo from '@react-native-community/netinfo';
 
-import { submitOfflineReconciliation } from '@argaman/api-client';
+import { accessTokenSubject, submitOfflineReconciliation } from '@argaman/api-client';
 import {
+  PHOTO_UPLOAD_TIMEOUT_MS,
   SyncEngine,
   countUnsent,
   createMemoryStore,
   disposeOnSessionEnd,
+  guardPhotoUpload,
   handOffOtherOwnersWork,
   readUnsentWork,
+  runSyncPass,
 } from '@argaman/offline-core';
 import type {
   LocalStore,
@@ -90,6 +93,13 @@ export interface OfflineValue {
    */
   endSession: (options: { everywhere: boolean; discardUnsent: boolean }) => Promise<void>;
 }
+
+/**
+ * How long one sync request may take before it is abandoned (a status change,
+ * a checklist entry, a photo record, a day of the schedule). Every one of them
+ * is small; half a minute is a request that is not coming back, not a slow one.
+ */
+const SYNC_REQUEST_TIMEOUT_MS = 30_000;
 
 const EMPTY_SUMMARY: PendingSummary = {
   pendingChanges: 0,
@@ -207,13 +217,31 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     };
   }, [enabled, authUserId, opened, runInOrder, adopt]);
 
+  // Whose queue the engine below drains: the person the store was opened for.
+  const storeOwner = store === null ? null : (opened?.ownerAuthUserId ?? null);
+
   const engine = useMemo(
     () =>
-      store === null
+      store === null || storeOwner === null
         ? null
         : new SyncEngine({
             store,
-            api,
+            // With a deadline: a request that never answers is abandoned as a
+            // network failure and retried later under the same idempotency
+            // key, instead of holding every later sync behind it for as long
+            // as the app stays open.
+            //
+            // And bound to the queue's owner: the session's client reads
+            // whoever is signed in now, so a sign-out and someone else's
+            // sign-in during a drain sent the rest of this person's queue
+            // under the other person's name. A token that is not this
+            // person's is withheld, the server answers UNAUTHENTICATED, and
+            // the drain stops with the rest sealed (DECISIONS.md §23).
+            //
+            // The screens keep the session's client as it is.
+            api: api
+              .withTimeout(SYNC_REQUEST_TIMEOUT_MS)
+              .withTokenGuard((token) => accessTokenSubject(token) === storeOwner),
             now: () => new Date(),
             newId: () => newClientChangeId(),
             // Sync problems are the ones a technician reports as "it did not
@@ -222,7 +250,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
               console.warn('[sync]', JSON.stringify(entry));
             },
           }),
-    [store, api],
+    [store, storeOwner, api],
   );
 
   const refresh = useCallback(async () => {
@@ -238,27 +266,36 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   }, [engine, store]);
 
   /**
-   * Sends the queue, then the photos, then refreshes the cache.
+   * Registers the photos' records, sends the queue, then the photos' bytes,
+   * then refreshes the cache (`runSyncPass`, `@argaman/offline-core`).
    *
-   * In that order for a reason: pulling before the queue drains would overwrite
-   * the local copy of a change that has not been sent, and the technician would
-   * watch their own work disappear.
+   * In that order for a reason: a `done` needs its photo's record on the
+   * server first; pulling before the queue drains would overwrite the local
+   * copy of a change that has not been sent, and the technician would watch
+   * their own work disappear.
    */
   const syncNow = useCallback(async (): Promise<SyncReport | null> => {
     if (engine === null || syncing.current) return null;
     syncing.current = true;
 
     try {
-      const report = await engine.drain();
-
-      await engine.uploadPhotos(async (photo) => {
-        const { error } = await supabase.storage
-          .from(TICKET_ATTACHMENTS_BUCKET)
-          .uploadToSignedUrl(photo.uploadPath, photo.uploadToken, new File(photo.localUri), {
-            contentType: photo.mimeType,
-          });
-        if (error !== null) throw new Error(error.message);
-      });
+      // The uploader is guarded (`@argaman/offline-core`, photo-upload.ts):
+      // abandoned at a deadline so a stalled upload cannot hold this pass and
+      // every later one, and an object already at the key — this photo's own
+      // bytes from an attempt whose confirmation was lost — counts as
+      // delivered.
+      const { changes: report } = await runSyncPass(
+        engine,
+        guardPhotoUpload(
+          (photo) =>
+            supabase.storage
+              .from(TICKET_ATTACHMENTS_BUCKET)
+              .uploadToSignedUrl(photo.uploadPath, photo.uploadToken, new File(photo.localUri), {
+                contentType: photo.mimeType,
+              }),
+          { timeoutMs: PHOTO_UPLOAD_TIMEOUT_MS },
+        ),
+      );
 
       if (!report.sessionRevoked && actor !== null) {
         try {

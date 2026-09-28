@@ -3,6 +3,7 @@ import type { IsoDate } from '@argaman/shared-types';
 
 import type { SqlExecutor } from './database.ts';
 import { toIsoString } from './pagination.ts';
+import { inEffectOnSql } from './versions-sql.ts';
 
 /**
  * The quota ledger (DECISIONS.md section 40, owner's part C, 2026-09-27).
@@ -37,7 +38,7 @@ export interface QuotaPeriod {
     visits_per_month: number;
     hours_per_visit: string;
   } | null;
-  /** Null when no plan was in force in the period: no quota, not a quota of zero. */
+  /** Null when no plan was in force on the first of the month: no quota, not a quota of zero. */
   granted_minutes: number | null;
   used_minutes: number;
   /** Null with no plan. Negative when the month ran over. */
@@ -70,7 +71,19 @@ export async function quotaLedgerFor(
 ): Promise<QuotaPeriod> {
   const end = periodEnd(periodStart);
 
-  // The plan in force on the first of the month, or the first to start in it.
+  /*
+   * The plan in force on the first of the month — DECISIONS.md §40, "a
+   * month's quota is the plan in force on the first of the month", which is
+   * the same version the month is billed at (§2, `billPlans`). Through the one
+   * rule's SQL shape (`versions-sql.ts`).
+   *
+   * Until 2026-09-27 this also took "the first to start in it" when no version
+   * covered the 1st, so a site whose first plan began on the 30th was granted
+   * a whole month's hours for a month it is never billed for (Staging's
+   * "משרדי אא": 16 hours for September, from a plan starting 30.09). A month
+   * that started with no plan now has no quota, as it has no charge; the plan
+   * governs from the next month.
+   */
   const plans = await sql.query<{
     id: string;
     plan_type: string;
@@ -78,15 +91,11 @@ export async function quotaLedgerFor(
     hours_per_visit: string;
     min_visits_guaranteed: number | null;
   }>(
-    `select id, plan_type::text as plan_type, visits_per_month,
-            hours_per_visit::text as hours_per_visit, min_visits_guaranteed
-       from public.site_plans
-      where site_id = $1
-        and valid_from <= $3::date
-        and (valid_to is null or valid_to > $2::date)
-      order by (valid_from <= $2::date) desc, valid_from desc
-      limit 1`,
-    [siteId, periodStart, end],
+    `select p.id, p.plan_type::text as plan_type, p.visits_per_month,
+            p.hours_per_visit::text as hours_per_visit, p.min_visits_guaranteed
+       from public.site_plans p
+      where p.site_id = $1 and ${inEffectOnSql('p', '$2::date')}`,
+    [siteId, periodStart],
   );
   const plan = plans[0] ?? null;
 

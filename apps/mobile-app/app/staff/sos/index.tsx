@@ -15,7 +15,13 @@ import {
   usePagedList,
   useSession,
 } from '@argaman/mobile-core';
-import { SOS_STATUSES, SOS_STATUS_LABELS, isSosClosed, labelFor } from '@argaman/shared-types';
+import {
+  SOS_STATUSES,
+  SOS_STATUS_LABELS,
+  SOS_TEST_CALL_LABEL,
+  isSosClosed,
+  labelFor,
+} from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import { FilterRow, OwnerOnly } from '@/components/staff-ui';
@@ -121,6 +127,7 @@ function SosBoard() {
           calls.map((call) => (
             <Card key={call.id} onPress={() => router.push(`/staff/sos/${call.id}`)}>
               <Text style={styles.title}>{call.site_name}</Text>
+              {call.test_mode === true ? <Badge label={SOS_TEST_CALL_LABEL} /> : null}
               <Row label="נפתחה" value={formatInstant(call.requested_at)} />
               <Row label="יעד הגעה" value={formatInstant(call.arrival_target_at)} />
               <Row label="הגעה בפועל" value={formatInstant(call.technician_arrived_at)} />

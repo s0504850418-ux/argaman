@@ -21,7 +21,7 @@ import { ApiError } from '../errors.ts';
 import { recordBusinessEvent } from '../events.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
-import { decodeSingleCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import { loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -441,6 +441,7 @@ export const listQuotesRoute: RouteDefinition<never, ListQuotesQuery> = {
       ...(query.site_id ? { siteId: asBranded<SiteId>(query.site_id) } : {}),
     });
 
+    const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<QuoteRow>(
       `select ${QUOTE_COLUMNS}
          from public.quotes q
@@ -456,7 +457,7 @@ export const listQuotesRoute: RouteDefinition<never, ListQuotesQuery> = {
           -- at all, and CRM is management and the office alone.
           and ($4::boolean or (q.site_id is not null and q.site_id = any($5::uuid[])))
           and ($6::uuid is null or q.lead_id = $6::uuid)
-          and ($7::timestamptz is null or q.created_at < $7::timestamptz)
+          and ($7::timestamptz is null or (q.created_at, q.id) < ($7::timestamptz, $9::uuid))
         order by q.created_at desc, q.id desc
         limit $8`,
       [
@@ -466,15 +467,20 @@ export const listQuotesRoute: RouteDefinition<never, ListQuotesQuery> = {
         context.tenant.allSites,
         context.tenant.allSites ? [] : context.tenant.siteIds,
         query.lead_id ?? null,
-        decodeSingleCursor(query.cursor),
+        cursor?.instant ?? null,
         query.limit,
+        cursor?.id ?? null,
       ],
     );
 
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at))
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.quotes', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     return {

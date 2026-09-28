@@ -12,6 +12,15 @@ export const API_ERROR_CODES = {
   SESSION_EXPIRED: 'SESSION_EXPIRED',
   ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
 
+  // --- second factor (Doc 2 §19.2) -----------------------------------------
+  /**
+   * The session is at the first assurance level and the account has a second
+   * factor whose code has not been answered yet.
+   */
+  MFA_REQUIRED: 'MFA_REQUIRED',
+  /** The role must enrol a second factor before it may do anything else. */
+  MFA_ENROLLMENT_REQUIRED: 'MFA_ENROLLMENT_REQUIRED',
+
   // --- authorization -------------------------------------------------------
   FORBIDDEN: 'FORBIDDEN',
   CROSS_TENANT_ACCESS_DENIED: 'CROSS_TENANT_ACCESS_DENIED',
@@ -65,6 +74,15 @@ export const API_ERROR_CODES = {
   CREDIT_EXCEEDS_CHARGE: 'CREDIT_EXCEEDS_CHARGE',
   /** A credit larger than the customer's open balance (DECISIONS.md §31, amended). */
   CREDIT_EXCEEDS_BALANCE: 'CREDIT_EXCEEDS_BALANCE',
+  /**
+   * A payment larger than the customer's open balance. Conservative default,
+   * night round 2026-09-28: DECISIONS.md §31 means Argaman never owes a
+   * customer money, so a payment that would push a customer's balance below
+   * zero — a full-settlement payment on a charge already reduced by a credit
+   * — is refused rather than recorded. Existing payments and credits are
+   * append-only and are never rewritten by this rule.
+   */
+  PAYMENT_EXCEEDS_BALANCE: 'PAYMENT_EXCEEDS_BALANCE',
   IMPORT_VALIDATION_FAILED: 'IMPORT_VALIDATION_FAILED',
   IMPORT_BATCH_NOT_CONFIRMABLE: 'IMPORT_BATCH_NOT_CONFIRMABLE',
   /** The file matches an earlier import; continuing needs an explicit confirmation (DECISIONS.md §40). */
@@ -91,6 +109,9 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   INVALID_CREDENTIALS: 401,
   SESSION_EXPIRED: 401,
   ACCOUNT_DISABLED: 403,
+
+  MFA_REQUIRED: 403,
+  MFA_ENROLLMENT_REQUIRED: 403,
 
   FORBIDDEN: 403,
   CROSS_TENANT_ACCESS_DENIED: 403,
@@ -134,6 +155,7 @@ export const API_ERROR_HTTP_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   CHARGE_SOURCE_UNRESOLVED: 409,
   CREDIT_EXCEEDS_CHARGE: 422,
   CREDIT_EXCEEDS_BALANCE: 422,
+  PAYMENT_EXCEEDS_BALANCE: 422,
   IMPORT_VALIDATION_FAILED: 422,
   IMPORT_BATCH_NOT_CONFIRMABLE: 409,
   IMPORT_DUPLICATE_UNCONFIRMED: 409,

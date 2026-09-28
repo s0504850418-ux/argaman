@@ -1,5 +1,6 @@
 import type { AuthUserId, CustomerId, CustomerUserId, EmployeeId, SiteId } from './branded.ts';
 import type { CustomerUserRole, EmployeeRole } from './enums.ts';
+import type { AuthAssuranceLevel, MfaState } from './mfa.ts';
 
 /**
  * The resolved caller.
@@ -61,6 +62,15 @@ export interface RequestContext {
    * shown, which is the default and every test's context.
    */
   showDemoData?: boolean;
+  /**
+   * The authenticator assurance level of the verified access token (Doc 2
+   * §19.2): `aal2` once the session has answered a second factor. Absent
+   * means `aal1`, which is every test's context and every token without the
+   * claim.
+   */
+  assurance?: AuthAssuranceLevel;
+  /** Where the caller stands toward the second factor. Absent outside the request pipeline. */
+  mfa?: MfaState;
 }
 
 export function isEmployeeActor(actor: Actor): actor is EmployeeActor {

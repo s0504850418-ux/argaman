@@ -275,3 +275,12 @@ export const SURCHARGE_CHANNEL_LABELS: Readonly<Record<string, string>> = {
   email: 'בדוא"ל',
   in_person: 'פנים אל פנים',
 };
+
+/**
+ * A test SOS call (release gates item 25): opened by the office or management
+ * with `test_mode`, every notification of it went to the sink and none to a
+ * person. Shown on the call wherever it is listed or read, web and phone.
+ */
+export const SOS_TEST_CALL_LABEL = 'קריאת בדיקה';
+export const SOS_TEST_CALL_EXPLANATION =
+  'קריאת בדיקה: כל ההתראות שלה נרשמות ביעד הבדיקה ואינן נשלחות לאף אדם.';

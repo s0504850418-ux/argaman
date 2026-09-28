@@ -1,5 +1,5 @@
 import { sum, toMoneyString } from '@argaman/business-rules';
-import { API_ERROR_CODES, EXPENSE_IMPORTS_BUCKET } from '@argaman/shared-types';
+import { API_ERROR_CODES, EXPENSE_IMPORTS_BUCKET, MAX_UPLOAD_BYTES } from '@argaman/shared-types';
 import {
   confirmExpenseImportSchema,
   listImportBatchesQuerySchema,
@@ -340,6 +340,29 @@ async function readAndValidate(
   }
 
   const fingerprint = await sha256Hex(bytes);
+
+  /*
+   * The size limit, held where the bytes are read (release gates, item 22).
+   * The declared size is the client's claim and the bucket's own limit is a
+   * setting of the storage project; neither is this server's check. A file
+   * over the limit is refused on the batch, with the reason, before it is
+   * opened.
+   */
+  if (bytes.length > MAX_UPLOAD_BYTES) {
+    return {
+      batch,
+      rows: [],
+      errors: [
+        {
+          row: 0,
+          column: 'file',
+          code: 'FILE_TOO_LARGE',
+          message: `הקובץ גדול מדי. הגודל המרבי הוא ${String(MAX_UPLOAD_BYTES / (1024 * 1024))}MB.`,
+        },
+      ],
+      fingerprint,
+    };
+  }
 
   let sheet: string[][];
   try {

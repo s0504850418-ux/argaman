@@ -1,4 +1,4 @@
-import { isNegative } from '@argaman/business-rules';
+import { balanceDirection, isNegative } from '@argaman/business-rules';
 import type { ChargeSummary } from '@argaman/api-client';
 
 /**
@@ -37,12 +37,43 @@ export function unpaidCount(items: readonly ChargeSummary[]): number {
 /**
  * True when the site is owed money rather than owing it.
  *
- * A balance goes negative when credit notes exceed what is unpaid — after a
- * late emergency arrival, for instance. Showing it as an amount due would tell
- * a customer to pay money they do not owe.
+ * A balance goes negative when credit notes exceed what is unpaid — a credit
+ * on a charge that was then paid in full, for instance. Showing it as an
+ * amount due would tell a customer to pay money they do not owe.
  */
 export function isInCredit(balance: string): boolean {
   return isNegative(balance);
+}
+
+export interface BalanceDisplay {
+  /** True when the balance is below zero: money the customer holds, not a debt. */
+  inCredit: boolean;
+  /** "יתרת זכות" for a credit, the owed wording otherwise. */
+  label: string;
+  /** The amount without its sign, as a decimal string: format it, never negate it. */
+  amount: string;
+}
+
+/**
+ * A site's balance as every screen shows it — the customer portal and the
+ * staff finance screens alike (release-gates round, 2026-09-27).
+ *
+ * The portal already said "יתרת זכות" for a negative balance; the owner's and
+ * the site's finance screens put the same figure, minus sign and all, under
+ * "חובות פתוחים". One helper now gives the label and the unsigned amount, so a
+ * credit reads as a credit wherever it appears. `owed` and `credit` name the
+ * two cases in the screen's own words ("יתרה לתשלום", "יתרה פתוחה של הסניף").
+ */
+export function balanceDisplay(
+  balance: string,
+  labels: { owed?: string; credit?: string } = {},
+): BalanceDisplay {
+  const direction = balanceDirection(balance);
+  return {
+    inCredit: direction.inCredit,
+    label: direction.inCredit ? (labels.credit ?? 'יתרת זכות') : (labels.owed ?? 'יתרה לתשלום'),
+    amount: direction.amount,
+  };
 }
 
 /**

@@ -46,7 +46,7 @@ import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
-import { decodeCursor, encodeCursor, toIsoString } from '../pagination.ts';
+import { decodeInstantCursor, nextInstantCursor, toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
 import { canonicalServiceArea } from '../service-areas.ts';
 
@@ -364,7 +364,7 @@ export const listLeadsRoute: RouteDefinition<never, ListLeadsQuery> = {
     const dayStart = businessLocalToInstant(today);
     const nextDayStart = businessLocalToInstant(addDaysToIsoDate(today, 1));
 
-    const cursor = decodeCursor(query.cursor, 2);
+    const cursor = decodeInstantCursor(query.cursor);
 
     const rows = await database.query<LeadRow>(
       `select ${LEAD_COLUMNS} ${LEAD_FROM}
@@ -393,7 +393,7 @@ export const listLeadsRoute: RouteDefinition<never, ListLeadsQuery> = {
             or position(lower($9) in lower(coalesce(l.email, ''))) > 0
             or position(lower($9) in lower(coalesce(l.address, ''))) > 0
           )
-          and ($10::text is null or (l.created_at, l.id::text) < ($10::timestamptz, $11::text))
+          and ($10::timestamptz is null or (l.created_at, l.id) < ($10::timestamptz, $11::uuid))
         order by l.created_at desc, l.id desc
         limit $12`,
       [
@@ -406,8 +406,8 @@ export const listLeadsRoute: RouteDefinition<never, ListLeadsQuery> = {
         dayStart.toISOString(),
         nextDayStart.toISOString(),
         query.q ?? null,
-        cursor?.[0] ?? null,
-        cursor?.[1] ?? null,
+        cursor?.instant ?? null,
+        cursor?.id ?? null,
         query.limit,
       ],
     );
@@ -415,7 +415,11 @@ export const listLeadsRoute: RouteDefinition<never, ListLeadsQuery> = {
     const last = rows[rows.length - 1];
     const nextCursor =
       rows.length === query.limit && last !== undefined
-        ? encodeCursor(toIsoString(last.created_at), last.id)
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.leads', column: 'created_at' },
+            last.id,
+          )
         : null;
 
     return {

@@ -4,6 +4,7 @@ import {
   EXPENSE_COST_CLASSES,
   EXPENSE_FIXED_KINDS,
   EXPENSE_IMPORT_MIME_TYPES,
+  MAX_UPLOAD_BYTES,
 } from '@argaman/shared-types';
 
 import {
@@ -66,6 +67,12 @@ function classificationIsWhole(
 }
 
 /**
+ * The longest description an expense may carry, however it is recorded: by
+ * hand, as a correction, or from a workbook (`workbook/expense-rows.ts`).
+ */
+export const EXPENSE_DESCRIPTION_MAX_CHARS = 1000;
+
+/**
  * Recording an expense.
  *
  * The classification is required on the row (DECISIONS.md §41). A client
@@ -79,7 +86,7 @@ export const createExpenseSchema = z
     category_id: uuidSchema,
     date: isoDateSchema,
     amount: moneySchema,
-    description: optionalText(1000),
+    description: optionalText(EXPENSE_DESCRIPTION_MAX_CHARS),
     cost_class: z.enum(EXPENSE_COST_CLASSES).nullish(),
     fixed_kind: z.enum(EXPENSE_FIXED_KINDS).nullish(),
     customer_id: uuidSchema.nullish(),
@@ -105,7 +112,7 @@ export const correctExpenseSchema = z
     category_id: uuidSchema.nullish(),
     date: isoDateSchema.nullish(),
     amount: moneySchema.nullish(),
-    description: optionalText(1000),
+    description: optionalText(EXPENSE_DESCRIPTION_MAX_CHARS),
     cost_class: z.enum(EXPENSE_COST_CLASSES).nullish(),
     fixed_kind: z.enum(EXPENSE_FIXED_KINDS).nullish(),
     customer_id: uuidSchema.nullish(),
@@ -222,7 +229,9 @@ export type UpdateExpenseCategoryInput = z.infer<typeof updateExpenseCategorySch
 export const startExpenseImportSchema = z.object({
   file_name: nonEmptyText(255, 'שם קובץ'),
   declared_mime_type: z.enum(EXPENSE_IMPORT_MIME_TYPES),
-  file_size_bytes: positiveInteger('גודל הקובץ'),
+  // The bucket's own limit (supabase/config.toml), refused here before a
+  // batch is registered, exactly as an attachment is (uploadMetadataSchema).
+  file_size_bytes: positiveInteger('גודל הקובץ').max(MAX_UPLOAD_BYTES, 'הקובץ גדול מדי.'),
   client_change_id: clientChangeIdSchema.nullish(),
 });
 

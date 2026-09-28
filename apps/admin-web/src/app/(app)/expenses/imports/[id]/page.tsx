@@ -214,6 +214,12 @@ export default async function ImportBatchPage({
             <Field label="שגיאות" value={String(errors.length)} />
             <Field label="אושר" value={formatInstant(batch.confirmed_at)} />
             <Field label="יובא" value={formatInstant(batch.imported_at)} />
+            {(batch.duplicate_confirmed_at ?? null) !== null && (
+              <Field
+                label="ייבוא חוזר אושר"
+                value={`${formatInstant(batch.duplicate_confirmed_at ?? null)} · ${orDash(batch.duplicate_confirmed_by_name ?? null)}`}
+              />
+            )}
           </FieldGrid>
         </Card>
 
@@ -240,35 +246,53 @@ export default async function ImportBatchPage({
               <SubmitButton label="תצוגה מקדימה" />
             </FormCard>
 
-            <FormCard
-              title="3 · אישור וייבוא"
-              description="האישור תקף למספר השורות שראיתם. אם הקובץ השתנה מאז, הבקשה תידחה."
-              action={confirm}
-            >
-              <HiddenField name="batch_id" value={batch.id} />
-              <HiddenField
-                name="expected_row_count"
-                value={batch.row_count === null ? '0' : String(batch.row_count)}
-              />
-              <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                {batch.row_count === null
-                  ? 'יש לבדוק את הקובץ תחילה.'
-                  : `אישור ייבוא של ${String(batch.row_count)} שורות.`}
-              </p>
-              {(batch.duplicate_warning ?? null) !== null && (
-                <>
-                  <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-                    {batch.duplicate_warning} אם תמשיכו, ההוצאות ייכתבו פעם נוספת, וההחלטה נרשמת.
-                  </p>
-                  <CheckboxField
-                    name="confirm_duplicate"
-                    value="1"
-                    label="קראתי, ואני מייבא את הקובץ הזה שוב"
-                  />
-                </>
-              )}
-              <SubmitButton label="אישור וייבוא" />
-            </FormCard>
+            {/*
+             * Offered only on a previewed batch (release gates, item 22). The
+             * API refuses every other state anyway; showing the button there
+             * invited a click that could only fail.
+             */}
+            {batch.status === 'previewed' ? (
+              <FormCard
+                title="3 · אישור וייבוא"
+                description="האישור תקף למספר השורות שראיתם. אם הקובץ השתנה מאז, הבקשה תידחה."
+                action={confirm}
+              >
+                <HiddenField name="batch_id" value={batch.id} />
+                <HiddenField
+                  name="expected_row_count"
+                  value={batch.row_count === null ? '0' : String(batch.row_count)}
+                />
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                  {batch.row_count === null
+                    ? 'יש לבדוק את הקובץ תחילה.'
+                    : `אישור ייבוא של ${String(batch.row_count)} שורות.`}
+                </p>
+                {(batch.duplicate_warning ?? null) !== null && (
+                  <>
+                    <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                      {batch.duplicate_warning} אם תמשיכו, ההוצאות ייכתבו פעם נוספת, וההחלטה נרשמת.
+                    </p>
+                    <CheckboxField
+                      name="confirm_duplicate"
+                      value="1"
+                      label="קראתי, ואני מייבא את הקובץ הזה שוב"
+                    />
+                  </>
+                )}
+                <SubmitButton label="אישור וייבוא" />
+              </FormCard>
+            ) : (
+              <Card>
+                <p className="text-sm font-medium">3 · אישור וייבוא</p>
+                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  {batch.status === 'imported'
+                    ? `הקובץ יובא: ${batch.row_count === null ? '' : `${String(batch.row_count)} הוצאות נרשמו. `}לייבוא נוסף יש להעלות קובץ חדש.`
+                    : batch.status === 'failed'
+                      ? 'קובץ עם שורה שגויה אחת אינו מיובא כלל. תקנו את השורות שלמטה והעלו קובץ מתוקן.'
+                      : 'האישור נפתח אחרי בדיקה ותצוגה מקדימה.'}
+                </p>
+              </Card>
+            )}
           </div>
         </Section>
 

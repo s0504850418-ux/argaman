@@ -253,6 +253,54 @@ describe('recording a payment', () => {
     expect(errorCode(response)).toBe('PARTIAL_PAYMENT_NOT_SUPPORTED');
   });
 
+  it('refuses a full-settlement payment that would exceed the open balance, once a credit has reduced it', async () => {
+    // The Talbia bug on Staging: a credit reduces what the customer owes, but
+    // the exact-match rule above still requires a payment of the charge's
+    // full face value. Paying it created a negative balance (Argaman owing
+    // the customer), which DECISIONS.md §31 never intends. This is the
+    // backstop, and it does not touch the credit or rewrite anything.
+    expectData(
+      await api.post(
+        '/credit-notes',
+        { site_id: siteId, related_charge_id: chargeId, amount: '332.00', reason: 'איחור בהגעה' },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+
+    const response = await api.post(
+      `/charges/${chargeId}/payment`,
+      { amount: '2832.00', method: 'העברה בנקאית' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    expect(errorCode(response)).toBe('PAYMENT_EXCEEDS_BALANCE');
+    expect((response.body as { error: { message: string } }).error.message).toContain('2,500.00');
+
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.payments where charge_id = $1`,
+      [chargeId],
+    );
+    expect(Number(rows[0]!.count)).toBe(0);
+    const { rows: chargeRows } = await pool.query<{ status: string }>(
+      `select status::text as status from public.charges where id = $1`,
+      [chargeId],
+    );
+    expect(chargeRows[0]!.status).toBe('unpaid');
+  });
+
+  it('still allows the full-settlement payment when no credit has touched the charge', async () => {
+    // The ordinary case, unaffected by the new guard: the open balance equals
+    // the charge total, so the exact-match payment is exactly the ceiling.
+    const paid = expectData<ChargeRecord>(
+      await api.post(
+        `/charges/${chargeId}/payment`,
+        { amount: '2832.00', method: 'מזומן' },
+        { as: ownerAdmin.authUserId },
+      ),
+    );
+    expect(paid.status).toBe('paid');
+  });
+
   it('refuses a second payment on a settled charge', async () => {
     await api.post(
       `/charges/${chargeId}/payment`,
@@ -437,7 +485,7 @@ describe('the credit ceiling', () => {
     try {
       await holder.query('begin');
       await holder.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
-        `credit-notes:${siteRows[0]!.customer_id}`,
+        `customer-balance:${siteRows[0]!.customer_id}`,
       ]);
       await holder.query(
         `insert into public.credit_notes (site_id, related_charge_id, amount, reason, issued_by_employee_id)

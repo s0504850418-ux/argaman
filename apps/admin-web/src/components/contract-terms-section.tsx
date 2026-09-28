@@ -1,6 +1,11 @@
 import { getSiteContractTerms } from '@argaman/api-client';
 import type { ContractTerms } from '@argaman/api-client';
-import { describeServiceWindow } from '@argaman/client-core';
+import {
+  describeServiceWindow,
+  upcomingVersionLine,
+  versionPeriodLabel,
+  versionStatusLabel,
+} from '@argaman/client-core';
 
 import {
   CheckboxField,
@@ -44,13 +49,16 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
   if (terms === null) return null;
 
   const current = terms.current;
-  const schedule = current?.service_schedule ?? null;
+  // The form starts from the latest version agreed — the one a new version
+  // follows and closes — which is the upcoming one while one is scheduled.
+  // Versions are newest first.
+  const latest = terms.versions[0] ?? null;
+  const schedule = latest?.service_schedule ?? null;
   const columns: readonly Column<ContractTerms>[] = [
-    {
-      header: 'בתוקף',
-      cell: (version) =>
-        `${formatDate(version.valid_from)} – ${version.valid_to === null ? 'היום' : formatDate(version.valid_to)}`,
-    },
+    // The status is the server's, from the one rule (valid_from <= today <
+    // valid_to); an open-ended version is not "today" until it has started.
+    { header: 'מצב', cell: (version) => versionStatusLabel(version) },
+    { header: 'תקופה', cell: (version) => versionPeriodLabel(version) },
     { header: 'חלון שירות', cell: (version) => windowText(version) },
     {
       header: 'תעריף SOS מוסכם',
@@ -89,9 +97,14 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
         />
         <Field
           label="בתוקף מאז"
-          value={current === null ? 'אין תנאי חוזה' : formatDate(current.valid_from)}
+          value={current === null ? 'אין תנאי חוזה בתוקף' : formatDate(current.valid_from)}
         />
       </FieldGrid>
+      {terms.upcoming !== null && (
+        <div className="mt-3">
+          <Note>{`${upcomingVersionLine(terms.upcoming, 'terms')}.`}</Note>
+        </div>
+      )}
 
       {terms.versions.length > 0 && (
         <div className="mt-3">
@@ -107,7 +120,7 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
       <div className="mt-3">
         <FormCard
           title="גרסה חדשה של תנאי החוזה"
-          description="הגרסה הנוכחית נסגרת ביום שהחדשה מתחילה. קריאות שכבר נפתחו נשארות בתנאים שבהם נפתחו."
+          description="הגרסה האחרונה נסגרת ביום שהחדשה מתחילה. קריאות שכבר נפתחו נשארות בתנאים שבהם נפתחו."
           action={createContractTermsAction}
         >
           <HiddenField name="back" value={back} />
@@ -148,13 +161,13 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
           <CheckboxField
             name="night_coverage"
             value="1"
-            defaultChecked={current?.night_coverage === true}
+            defaultChecked={latest?.night_coverage === true}
             label="כיסוי לילה: ימי השירות מכוסים כל שעות היממה (קריאת לילה רגילה, התחייבות מרגע הפתיחה)"
           />
           <TextField
             name="agreed_sos_rate"
             label="תעריף קריאת חירום מוסכם (₪ לפני מע״מ)"
-            defaultValue={current?.agreed_sos_rate ?? ''}
+            defaultValue={latest?.agreed_sos_rate ?? ''}
             hint="ריק = תעריף המסלול. התעריף הוא גם דמי הקריאה (כולל שעה ראשונה) וגם המחיר לכל שעה נוספת."
           />
           <TextField name="valid_from" label="בתוקף מתאריך" type="date" required />
