@@ -3,10 +3,19 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { ApiClient } from '@argaman/api-client';
-import { Router, allRoutes, assuranceFromAccessToken, bearerTokenOf } from '@argaman/server-core';
+import {
+  Router,
+  allRoutes,
+  assuranceFromAccessToken,
+  bearerTokenOf,
+  createDispatchKicker,
+  dispatchNotifications,
+} from '@argaman/server-core';
 import type {
   Database,
   IdentityPort,
+  NotificationAdapters,
+  NotificationDeliveryMode,
   SqlExecutor,
   StoragePort,
   VerifiedCaller,
@@ -275,6 +284,18 @@ export interface TestApi {
    * of the router now that a malformed path id is refused before any query.
    */
   failNextQuery: (pattern: RegExp) => void;
+  /**
+   * The immediate dispatch, when `immediateDispatch` was asked for: how many
+   * requests kicked it, what its runs threw, and a promise that it has
+   * finished. A test awaits `idle()` before it ends, so no background send
+   * outlives it into the next test's truncate. Without the option, nothing
+   * is ever kicked and `idle()` is already settled.
+   */
+  dispatch: {
+    readonly kicks: number;
+    readonly failures: readonly unknown[];
+    idle: () => Promise<void>;
+  };
 }
 
 export interface TestApiOptions {
@@ -296,6 +317,14 @@ export interface TestApiOptions {
    * returned harness is still the recorder, which then records nothing.
    */
   identityAdapter?: IdentityPort;
+  /**
+   * Send what a request queued as soon as it has committed, the way the Edge
+   * Function does (owner instruction, round 2a item 1, 2026-09-29): the
+   * router's `notificationsQueued` hook kicks a coalesced dispatch with these
+   * adapters and this mode. Off by default, so every other test sees a queue
+   * that only moves when it dispatches by hand, exactly as before.
+   */
+  immediateDispatch?: { adapters: NotificationAdapters; mode?: NotificationDeliveryMode };
 }
 
 export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi {
@@ -324,6 +353,24 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
   const reports: Record<string, unknown>[] = [];
   let clock: Date | undefined;
 
+  // The same wiring as supabase/functions/api/index.ts, over the real
+  // database rather than the fault-injecting one: a background send is not
+  // part of the request a test is failing on purpose.
+  const dispatchFailures: unknown[] = [];
+  let dispatchKicks = 0;
+  const immediate = options.immediateDispatch;
+  const kicker =
+    immediate === undefined
+      ? null
+      : createDispatchKicker(
+          () =>
+            dispatchNotifications(real, {
+              adapters: immediate.adapters,
+              ...(immediate.mode === undefined ? {} : { mode: immediate.mode }),
+            }),
+          { onError: (error) => dispatchFailures.push(error) },
+        );
+
   const router = new Router({
     database,
     storage,
@@ -350,6 +397,14 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
     log: (entry) => logs.push(entry),
     reportError: (entry) => reports.push(entry),
     now: () => clock ?? new Date(),
+    ...(kicker === null
+      ? {}
+      : {
+          notificationsQueued: () => {
+            dispatchKicks += 1;
+            void kicker.kick();
+          },
+        }),
   });
 
   for (const route of allRoutes) router.register(route);
@@ -404,6 +459,13 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
   return {
     logs,
     reports,
+    dispatch: {
+      get kicks() {
+        return dispatchKicks;
+      },
+      failures: dispatchFailures,
+      idle: () => kicker?.idle() ?? Promise.resolve(),
+    },
     fetch: routerFetch,
     failNextQuery: (pattern) => {
       failOn = pattern;

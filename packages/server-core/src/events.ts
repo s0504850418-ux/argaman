@@ -1,6 +1,6 @@
 import type { BusinessEventType, SiteId } from '@argaman/shared-types';
 
-import type { SqlExecutor } from './database.ts';
+import type { Database, SqlExecutor } from './database.ts';
 
 /**
  * Business events, separate from their delivery.
@@ -91,5 +91,49 @@ export async function queueNotifications(
     }
   }
 
+  if (queued > 0) queueWatchers.get(sql)?.();
   return queued;
+}
+
+/**
+ * Who wants to know that a request queued deliveries.
+ *
+ * Keyed by the executor object itself, so the signal needs nothing from the
+ * callers of `queueNotifications`: every one of them already passes the
+ * executor it was handed, and a handler's executor is one the request
+ * pipeline made. Weak, so a finished request's executors are forgotten with
+ * it.
+ */
+const queueWatchers = new WeakMap<SqlExecutor, () => void>();
+
+/**
+ * The same database, reporting when deliveries are queued through it.
+ *
+ * Owner instruction, round 2a item 1 (2026-09-29): a notification goes out
+ * within seconds, so the request pipeline wants to start a dispatch after a
+ * request that queued one (router.ts, `notificationsQueued`). The signal comes
+ * from here, the one place a delivery row is written, rather than from a flag
+ * each handler would have to remember to set.
+ *
+ * `onQueued` is called while the handler's transaction is still open — it
+ * only marks the request. Acting on it is the router's business, after the
+ * handler has returned and every transaction has committed or rolled back.
+ */
+export function watchNotificationQueue(database: Database, onQueued: () => void): Database {
+  const watch = (executor: SqlExecutor): SqlExecutor => {
+    const watched: SqlExecutor = {
+      query: <TRow>(text: string, params?: readonly unknown[]) =>
+        executor.query<TRow>(text, params),
+    };
+    queueWatchers.set(watched, onQueued);
+    return watched;
+  };
+
+  const watched: Database = {
+    ...watch(database),
+    transaction: <T>(work: (tx: SqlExecutor) => Promise<T>) =>
+      database.transaction((tx) => work(watch(tx))),
+  };
+  queueWatchers.set(watched, onQueued);
+  return watched;
 }

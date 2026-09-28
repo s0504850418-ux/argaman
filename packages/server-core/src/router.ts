@@ -10,6 +10,7 @@ import { type z } from 'zod';
 import type { Database } from './database.ts';
 import { buildRequestContext } from './context.ts';
 import { ApiError } from './errors.ts';
+import { watchNotificationQueue } from './events.ts';
 import { redact, success, toErrorResponse } from './http.ts';
 import type { IdentityPort } from './identity.ts';
 import { withIdempotency } from './idempotency.ts';
@@ -143,6 +144,25 @@ export interface RouterOptions {
    * third-party service that was not already fit for the project logs.
    */
   reportError?: (entry: Record<string, unknown>) => void;
+  /**
+   * Called once a request whose handler queued notification deliveries has
+   * finished — after its transactions have committed (or rolled back), never
+   * inside one — so the deployment can send them now instead of on the next
+   * scheduled run (owner instruction, round 2a item 1, 2026-09-29).
+   *
+   * Only such a request, not every write: the signal is exact
+   * (`watchNotificationQueue`, events.ts), so a request that told nobody
+   * anything costs no dispatch, and a replayed idempotent request — whose
+   * handler does not run — none either. It fires whatever the status: the
+   * dispatcher only ever finds committed rows, so a request that failed after
+   * its deliveries rolled back starts a run that finds nothing, and one that
+   * failed after they committed has them sent.
+   *
+   * Must not throw and must not be awaited by the request: the response never
+   * waits for a provider. Absent, delivery waits for the scheduled job, as it
+   * always did.
+   */
+  notificationsQueued?: () => void;
   now?: () => Date;
 }
 
@@ -165,8 +185,38 @@ export class Router {
   }
 
   async handle(request: RouteRequest): Promise<RouteResponse> {
+    let queuedNotifications = false;
+    try {
+      return await this.respond(request, () => {
+        queuedNotifications = true;
+      });
+    } finally {
+      // Every transaction the handler opened has settled by now: `respond` has
+      // returned or thrown. The hook only starts work in the background.
+      if (queuedNotifications) {
+        try {
+          this.options.notificationsQueued?.();
+        } catch (thrown) {
+          this.options.log?.({
+            level: 'error',
+            at: 'notifications-queued',
+            message: 'the immediate dispatch could not be started',
+            cause: redact(serialiseCause(thrown)),
+          });
+        }
+      }
+    }
+  }
+
+  private async respond(request: RouteRequest, onQueued: () => void): Promise<RouteResponse> {
     const requestId = this.options.newRequestId();
     const meta: ResponseMeta = { request_id: requestId };
+    // The handler's view of the database reports queued deliveries, when
+    // somebody is listening; otherwise it is the database itself.
+    const handlerDatabase =
+      this.options.notificationsQueued === undefined
+        ? this.options.database
+        : watchNotificationQueue(this.options.database, onQueued);
 
     try {
       const match = this.match(request);
@@ -249,7 +299,7 @@ export class Router {
       const run = async (): Promise<RouteResponse> =>
         definition.handle({
           context,
-          database: this.options.database,
+          database: handlerDatabase,
           storage: this.options.storage ?? null,
           identity: this.options.identity ?? null,
           log: (entry) => this.options.log?.(entry),
