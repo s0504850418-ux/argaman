@@ -253,12 +253,7 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
   const params = await searchParams;
   const actor = await currentActor();
   if (!hasRole(actor, ['owner_admin', 'office_staff'])) {
-    return (
-      <BlockedNotice
-        title="הקמת לקוח"
-        detail="הקמת לקוח וסניף היא להנהלה ולמשרד בלבד."
-      />
-    );
+    return <BlockedNotice title="הקמת לקוח" detail="הקמת לקוח וסניף היא להנהלה ולמשרד בלבד." />;
   }
   const isOwner = hasRole(actor, ['owner_admin']);
   const stepOne = stepOneFrom(params);
@@ -402,8 +397,9 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
           <Field
             label="איש קשר"
             value={
-              [stepOne.contactName, stepOne.contactPhone].filter((part) => part !== null).join(' · ') ||
-              '—'
+              [stepOne.contactName, stepOne.contactPhone]
+                .filter((part) => part !== null)
+                .join(' · ') || '—'
             }
           />
         </FieldGrid>
@@ -443,7 +439,13 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
               hint="כל תנאי המסלול נלקחים מהמחירון. שינוי מאוחר יותר — במסך המסלול של הסניף."
             />
           )}
-          <DateField name="valid_from" label="בתוקף מתאריך" required defaultValue={today} min={today} />
+          <DateField
+            name="valid_from"
+            label="בתוקף מתאריך"
+            required
+            defaultValue={today}
+            min={today}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <SelectField
               name="visit_day"
