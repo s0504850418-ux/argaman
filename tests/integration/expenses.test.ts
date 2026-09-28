@@ -1394,6 +1394,42 @@ describe('correcting an expense: a correction row, never an edit (DECISIONS.md s
     );
   });
 
+  it('never reveals through a superseded row that the owner moved it into payroll', async () => {
+    const payrollId = await createPayrollCategory();
+    const own = await record(officeStaff.authUserId, '30.00');
+    const movedToPayroll = expectData<Corrected>(
+      await correct(ownerAdmin.authUserId, own.id, {
+        reason: 'שיוך שגוי לקטגוריה',
+        category_id: payrollId,
+        date: '2026-09-10',
+        amount: '30.00',
+      }),
+    );
+    expect(movedToPayroll.category_id).toBe(payrollId);
+
+    // The office recorded this row and can still read it -- but not what it
+    // became: no id that would 404 if they tried fetching it directly, and
+    // no "superseded" status that would tell them something happened to it.
+    const seenByOffice = expectData<Corrected>(
+      await api.get(`/expenses/${own.id}`, { as: officeStaff.authUserId }),
+    );
+    expect(seenByOffice.superseded_by_expense_id).toBeNull();
+    expect(seenByOffice.status).toBe('effective');
+
+    const listedByOffice = await listAs(officeStaff.authUserId);
+    expect(listedByOffice.find((row) => row.id === own.id)).toMatchObject({
+      superseded_by_expense_id: null,
+      status: 'effective',
+    });
+
+    // The owner sees the truth: superseded, and by which row.
+    const seenByOwner = expectData<Corrected>(
+      await api.get(`/expenses/${own.id}`, { as: ownerAdmin.authUserId }),
+    );
+    expect(seenByOwner.superseded_by_expense_id).toBe(movedToPayroll.id);
+    expect(seenByOwner.status).toBe('superseded');
+  });
+
   it('is held by the database on every connection: no edit, no correction of another’s row', async () => {
     const original = await record(officeStaff.authUserId, '40.00');
     await expect(

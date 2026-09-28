@@ -92,7 +92,20 @@ interface ExpenseRow {
  * row itself, not only in the audit log — owner instruction D.2), and the
  * customer, site and visit a direct cost was attributed to.
  */
-const EXPENSE_SELECT = `
+/**
+ * `includePayrollPlaceholder` is the bound-parameter reference (e.g. `'$2'`)
+ * the caller already uses for the main row's own payroll filter — reused
+ * here, not re-bound, so the value stays a real parameter rather than
+ * interpolated user data.
+ *
+ * Without it, a non-owner could read `superseded_by_expense_id` on a
+ * *non-payroll* row that was later corrected into the payroll category: the
+ * id it names would 404 if fetched directly, but its mere presence tells a
+ * viewer who should never see payroll that a payroll row exists and which
+ * one it is. Found by the 2026-09-27 frozen-docs audit.
+ */
+function expenseSelect(includePayrollPlaceholder: string): string {
+  return `
   select e.id, e.category_id, c.name as category_name, e.date,
          e.amount::text as amount, e.description, e.source::text as source, e.import_batch_id,
          e.recorded_by_employee_id, r.full_name as recorded_by_name, e.created_at,
@@ -101,13 +114,17 @@ const EXPENSE_SELECT = `
          e.visit_id, v.scheduled_date as visit_date,
          e.corrects_expense_id, e.correction_reason, e.is_void,
          (select x.id from public.expenses x
-           where x.corrects_expense_id = e.id and x.deleted_at is null) as superseded_by_expense_id
+            join public.expense_categories xc on xc.id = x.category_id
+           where x.corrects_expense_id = e.id and x.deleted_at is null
+             and (${includePayrollPlaceholder}::boolean or not xc.is_payroll)
+         ) as superseded_by_expense_id
     from public.expenses e
     join public.expense_categories c on c.id = e.category_id
     join public.employees r on r.id = e.recorded_by_employee_id
     left join public.customers cu on cu.id = e.customer_id
     left join public.sites s on s.id = e.site_id
     left join public.visits v on v.id = e.visit_id`;
+}
 
 function serialiseExpense(expense: ExpenseRow) {
   return {
@@ -169,7 +186,7 @@ async function readExpense(
   includePayroll: boolean,
 ): Promise<ExpenseRow | undefined> {
   const rows = await sql.query<ExpenseRow>(
-    `${EXPENSE_SELECT}
+    `${expenseSelect('$2')}
       where e.id = $1 and e.deleted_at is null
         and ($2::boolean or not c.is_payroll)`,
     [expenseId, includePayroll],
@@ -190,7 +207,7 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
     });
 
     const rows = await database.query<ExpenseRow>(
-      `${EXPENSE_SELECT}
+      `${expenseSelect('$1')}
         where e.deleted_at is null${demoFilter(context, 'e')}
           and ($1::boolean or not c.is_payroll)
           and ($2::uuid is null or e.category_id = $2::uuid)
@@ -281,7 +298,7 @@ export const getExpenseRoute: RouteDefinition<never, never> = {
       [expense.id],
     );
     const chain = await database.query<ExpenseRow>(
-      `${EXPENSE_SELECT}
+      `${expenseSelect('$2')}
         where e.id = any($1::uuid[]) and ($2::boolean or not c.is_payroll)
         order by e.created_at, e.id`,
       [chainIds.map((row) => row.id), includePayroll],
