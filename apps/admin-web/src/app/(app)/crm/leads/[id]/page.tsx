@@ -16,6 +16,7 @@ import {
 } from '@argaman/api-client';
 import type { EmployeeSummary, LeadDetail } from '@argaman/api-client';
 import { nextStagesFrom } from '@argaman/business-rules';
+import { leadWizardParams } from '@argaman/client-core';
 import {
   LEAD_ACTIVITY_LABELS,
   LEAD_CALL_OUTCOMES,
@@ -94,7 +95,9 @@ export const dynamic = 'force-dynamic';
  * The order down the page is the order of the work: who they are and how to
  * reach them, what to do next, what was said, what was quoted, what happened.
  * A lead that has been won ends with the one act that is not reversible, kept
- * on its own page so nobody performs it by reflex.
+ * off this page so nobody performs it by reflex: since round 2b (DECISIONS.md
+ * §5 amended) conversion is the customer set-up wizard, opened prefilled from
+ * the lead, and the site is created with its plan at the wizard's finish.
  */
 
 function leadHref(id: string): string {
@@ -651,10 +654,13 @@ export default async function LeadPage({
       {lead.stage === 'won' && lead.converted_at === null && (
         <Section
           title="המרה ללקוח"
-          description="זכייה בליד אינה יוצרת לקוח. ההמרה היא פעולה נפרדת ומכוונת, אחרי שמישהו בדק את הפרטים."
+          description="זכייה בליד אינה יוצרת לקוח. ההמרה נעשית באשף הקמת הלקוח, שנפתח עם פרטי הליד; בסיום ההקמה נוצר הסניף עם מסלול, והליד מסומן כהומר."
         >
           <Card>
-            <RowLink href={`${leadHref(lead.id)}/convert`} label="פתיחת מסך ההמרה" />
+            <RowLink
+              href={`/customers/new?${new URLSearchParams(leadWizardParams(lead)).toString()}`}
+              label="פתיחת מסך ההמרה"
+            />
           </Card>
         </Section>
       )}

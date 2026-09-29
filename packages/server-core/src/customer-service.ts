@@ -1,9 +1,11 @@
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { RequestContext, SiteId } from '@argaman/shared-types';
+import type { InitialPlanInput } from '@argaman/shared-validation';
 
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
 import type { SqlExecutor } from './database.ts';
 import { ApiError } from './errors.ts';
+import { createFirstPlan } from './routes/plans.ts';
 import { canonicalServiceArea } from './service-areas.ts';
 
 /**
@@ -17,6 +19,12 @@ import { canonicalServiceArea } from './service-areas.ts';
  * is changed: `customers` remains the organisational umbrella and `sites` the
  * tenant unit (`docs/ERD.md`), and the permission row is still `sites` (C),
  * which PERMISSION_MATRIX.md gives to management and the office.
+ *
+ * Round 2b (DECISIONS.md §5 and §26, amended 2026-09-29): the whole of the
+ * set-up wizard's finish lives here too — the branch contact, the regular
+ * technician and the first plan with its visits (`setUpSiteWithCustomer`) —
+ * so conversion and the direct door make a customer *with a plan* the same
+ * way, in one transaction, with the same audit entries.
  */
 
 export interface CreateSiteWithCustomerInput {
@@ -116,4 +124,85 @@ export async function createSiteWithCustomer(
   });
 
   return { customerId, siteId, createdCustomer };
+}
+
+/**
+ * The regular technician a request names: an active technician or senior
+ * technician, the only people a visit may be given to (`POST
+ * /visits/:id/assign` accepts no one else).
+ */
+export async function assertAssignableTechnician(
+  sql: SqlExecutor,
+  employeeId: string,
+): Promise<void> {
+  const rows = await sql.query<{ id: string }>(
+    `select id from public.employees
+      where id = $1 and status = 'active' and deleted_at is null
+        and role in ('technician', 'senior_technician')`,
+    [employeeId],
+  );
+  if (rows[0] === undefined) {
+    throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הטכנאי הקבוע חייב להיות טכנאי פעיל.', {
+      field: 'default_technician_id',
+    });
+  }
+}
+
+export interface SetUpSiteInput extends CreateSiteWithCustomerInput {
+  /** The contact person at the branch and their telephone (round 2a). */
+  contactName: string | null;
+  contactPhone: string | null;
+  /** "טכנאי קבוע": an active technician or senior technician, or nobody. */
+  defaultTechnicianId: string | null;
+  /**
+   * The site's first plan, whose pattern generates the visits at once.
+   * Required at every screen since round 2b; still optional here because an
+   * older client of `POST /sites` may send none.
+   */
+  plan: InitialPlanInput | null;
+}
+
+export interface SetUpSiteOutcome extends CreateSiteWithCustomerOutcome {
+  plan: Awaited<ReturnType<typeof createFirstPlan>> | null;
+}
+
+/**
+ * The set-up wizard's finish, whole: the customer (or a branch of an
+ * existing one), the site with its contact, the regular technician, and the
+ * first plan with its visits — all inside the caller's transaction, so a
+ * customer never exists half set up. Conversion (`POST /leads/:id/convert`)
+ * and the direct door (`POST /sites`) both come through here (DECISIONS.md
+ * §26 as amended 2026-09-29).
+ */
+export async function setUpSiteWithCustomer(
+  tx: SqlExecutor,
+  context: RequestContext,
+  input: SetUpSiteInput,
+): Promise<SetUpSiteOutcome> {
+  const created = await createSiteWithCustomer(tx, context, input);
+
+  if (input.defaultTechnicianId !== null) {
+    await assertAssignableTechnician(tx, input.defaultTechnicianId);
+  }
+  if (
+    input.contactName !== null ||
+    input.contactPhone !== null ||
+    input.defaultTechnicianId !== null
+  ) {
+    await tx.query(
+      `update public.sites
+          set contact_name = $2, contact_phone = $3, default_technician_id = $4
+        where id = $1`,
+      [created.siteId, input.contactName, input.contactPhone, input.defaultTechnicianId],
+    );
+  }
+
+  // After the regular technician is on the site, so the visits the plan
+  // generates are theirs from the start.
+  const plan =
+    input.plan === null
+      ? null
+      : await createFirstPlan(tx, context, { siteId: created.siteId, plan: input.plan });
+
+  return { ...created, plan };
 }

@@ -6,8 +6,9 @@ import type {
   LeadStage,
 } from '@argaman/shared-types';
 
+import type { SitePlan } from './admin.ts';
 import type { ApiClient, RequestOptions } from './client.ts';
-import type { ListResult } from './resources.ts';
+import type { InitialPlanBody, ListResult } from './resources.ts';
 
 /**
  * CRM leads, the push registry, and the identity operations.
@@ -228,6 +229,12 @@ export async function logLeadCall(
   return response.data;
 }
 
+/**
+ * The set-up wizard's finish for a won lead (round 2b, DECISIONS.md §5 and
+ * §26 amended 2026-09-29): the same set-up `POST /sites` takes — the site
+ * with its branch contact, the regular technician, and a **required** first
+ * plan — plus the lead's contact e-mail, echoed for the invitation screen.
+ */
 export interface ConvertLeadBody {
   customer_id?: string | null;
   customer_name?: string | null;
@@ -235,9 +242,12 @@ export interface ConvertLeadBody {
   site_name?: string | null;
   site_address: string;
   service_area?: string | null;
-  contact_full_name?: string | null;
+  contact_name?: string | null;
   contact_phone?: string | null;
   contact_email?: string | null;
+  default_technician_id?: string | null;
+  /** The site's first plan, created in the conversion's one transaction. */
+  plan: InitialPlanBody;
   client_change_id?: string | null;
 }
 
@@ -249,6 +259,9 @@ export interface ConvertLeadResult {
   created_site: boolean;
   linked_quotes: number;
   already_converted: boolean;
+  /** Absent when the lead was already converted. */
+  plan?: SitePlan | null;
+  visits_created?: number;
   contact?: { full_name: string | null; phone: string | null; email: string | null };
 }
 

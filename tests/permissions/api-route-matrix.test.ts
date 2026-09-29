@@ -898,11 +898,30 @@ const CASES: readonly RouteCase[] = [
   },
   {
     route: 'POST /leads/:id/convert',
-    guards: [E('leads', 'convert')],
+    // Round 2b (DECISIONS.md §5 amended): conversion is the set-up wizard's
+    // finish, so the body carries the required first plan and the handler
+    // also asks about site_plans (C), exactly as POST /sites does.
+    guards: [E('leads', 'convert'), E('site_plans', 'create')],
     allow: OWNER_OFFICE,
     build: ({ w }) => ({
       path: `/leads/${w.wonLeadId}/convert`,
-      body: { customer_name: 'לקוח מליד', site_address: 'רחוב ההמרה 3' },
+      body: {
+        customer_name: 'לקוח מליד',
+        site_address: 'רחוב ההמרה 3',
+        plan: {
+          visits_per_month: 4,
+          hours_per_visit: '2',
+          monthly_price: '2400.00',
+          valid_from: '2026-10-04',
+          pattern: {
+            frequency: 'weekly',
+            day_of_week: 0,
+            start_time_local: '08:00',
+            duration_minutes: 120,
+            anchor_date: '2026-10-04',
+          },
+        },
+      },
     }),
   },
   {

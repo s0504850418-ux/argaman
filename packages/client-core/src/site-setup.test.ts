@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { VISIT_DAYS, initialPlanFromTemplate, techniciansForArea } from './site-setup.ts';
+import {
+  VISIT_DAYS,
+  initialPlanFromTemplate,
+  leadWizardParams,
+  techniciansForArea,
+} from './site-setup.ts';
 
 const WEEKLY = {
   id: 't-weekly',
@@ -48,6 +53,44 @@ describe('the first plan of a new customer (round 2a item 9)', () => {
 
   it('never offers Friday or Saturday as the visit day', () => {
     expect(VISIT_DAYS.map((day) => day.value)).toEqual([0, 1, 2, 3, 4]);
+  });
+});
+
+describe('opening the wizard from a lead (round 2b, DECISIONS.md §5 and §26 amended)', () => {
+  const lead = {
+    id: 'lead-1',
+    business_name: 'מאפיית הבוקר',
+    contact_name: 'רונית כהן',
+    phone: '052-5551234',
+    address: 'רחוב עזה 12, ירושלים',
+    service_area: 'ירושלים',
+  };
+
+  it('maps every lead field to the wizard param the wizard reads', () => {
+    expect(leadWizardParams(lead)).toEqual({
+      lead_id: 'lead-1',
+      customer_name: 'מאפיית הבוקר',
+      name: 'מאפיית הבוקר',
+      address: 'רחוב עזה 12, ירושלים',
+      service_area: 'ירושלים',
+      contact_name: 'רונית כהן',
+      contact_phone: '052-5551234',
+    });
+  });
+
+  it('sends no param for a field the lead does not know, so the wizard asks', () => {
+    const bare = leadWizardParams({
+      ...lead,
+      contact_name: null,
+      phone: null,
+      address: null,
+      service_area: '  ',
+    });
+    expect(bare).toEqual({
+      lead_id: 'lead-1',
+      customer_name: 'מאפיית הבוקר',
+      name: 'מאפיית הבוקר',
+    });
   });
 });
 

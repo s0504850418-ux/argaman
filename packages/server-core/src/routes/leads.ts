@@ -41,7 +41,7 @@ import type {
 
 import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
-import { createSiteWithCustomer } from '../customer-service.ts';
+import { setUpSiteWithCustomer } from '../customer-service.ts';
 import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { demoFilter } from '../demo.ts';
@@ -886,30 +886,39 @@ interface ConversionResult {
   createdCustomer: boolean;
   createdSite: boolean;
   linkedQuotes: number;
+  plan: unknown;
+  visitsCreated: number;
 }
 
 /**
- * Turning a won lead into an operational customer and site.
+ * Turning a won lead into an operational customer and site — the set-up
+ * wizard's finish (DECISIONS.md §5 and §26, both amended 2026-09-29).
  *
  * Four properties, and each one is a decision rather than an accident:
  *
  *   * **Explicit.** Winning a lead creates nothing. Somebody opens the
- *     conversion screen, checks the details the lead carries, corrects them,
- *     and confirms. `STATE_MACHINES.md` section 8 says so, and this endpoint
- *     is the only path.
+ *     set-up wizard prefilled from the lead, checks the details, chooses the
+ *     plan and its weekly visit day, and finishes. `STATE_MACHINES.md`
+ *     section 8 says so, and this endpoint is the only path.
  *   * **Idempotent.** A lead that has already been converted returns the
  *     customer and site it produced the first time. Retrying a request whose
  *     response was lost cannot create a second site — the endpoint checks, the
  *     idempotency key catches a genuine retry, and a unique index on
  *     `converted_site_id` is the backstop under both.
- *   * **Transaction-safe.** Customer, site, the lead's pointer and the lead's
- *     quotes all move together or not at all. Nothing external is called from
- *     inside it, which is why inviting the contact is deliberately a separate
- *     step: a Supabase Auth call inside this transaction would make it neither
- *     atomic nor retryable.
+ *   * **Transaction-safe.** Customer, site, the site's plan with its pattern
+ *     and visits, the lead's pointer and the lead's quotes all move together
+ *     or not at all — through the same set-up function `POST /sites` uses
+ *     (`setUpSiteWithCustomer`, customer-service.ts), so a customer who came
+ *     through the CRM and one who did not are made the same way. Nothing
+ *     external is called from inside it, which is why inviting the contact is
+ *     deliberately a separate step: a Supabase Auth call inside this
+ *     transaction would make it neither atomic nor retryable.
  *   * **One customer store.** No CRM shadow of a customer exists afterwards.
  *     The lead keeps its whole history and a pointer to what it became, and
  *     everything operational reads the real tables.
+ *
+ * The plan is required (`convertLeadSchema`): the old plan-less conversion
+ * is gone, and no screen creates a site without a plan any more.
  */
 export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
   method: 'POST',
@@ -918,6 +927,14 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
   idempotent: true,
   handle: async ({ context, database, body, params, meta }) => {
     assertLeadAccess(context, 'convert');
+    // The conversion now always carries the site's first plan, so the same
+    // second row `POST /sites` asks about is asked about here.
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'site_plans',
+      action: 'create',
+    });
     const lead = await loadLead(database, params['id']!);
 
     const verdict = evaluateLeadConversion({ stage: lead.stage, actor: transitionActor(context) });
@@ -961,14 +978,20 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
 
     const outcome = await database.transaction<ConversionResult>(async (tx) => {
       // The same set-up `POST /sites` performs, so a customer who came through
-      // the CRM and one who did not are made the same way (customer-service.ts).
-      const created = await createSiteWithCustomer(tx, context, {
+      // the CRM and one who did not are made the same way (customer-service.ts):
+      // customer, site, branch contact, regular technician, and the first plan
+      // whose pattern generates the visits at once, assigned to that technician.
+      const created = await setUpSiteWithCustomer(tx, context, {
         customerId: body.customer_id ?? null,
         customerName: body.customer_name ?? lead.business_name,
         legalName: body.legal_name,
         siteName: body.site_name ?? body.customer_name ?? lead.business_name,
         address: body.site_address,
         serviceArea: body.service_area ?? lead.service_area,
+        contactName: body.contact_name,
+        contactPhone: body.contact_phone,
+        defaultTechnicianId: body.default_technician_id ?? null,
+        plan: body.plan,
         origin: { fromLeadId: lead.id },
       });
       const { customerId, siteId, createdCustomer } = created;
@@ -1027,6 +1050,8 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
         createdCustomer,
         createdSite: true,
         linkedQuotes: linked.length,
+        plan: created.plan?.plan ?? null,
+        visitsCreated: created.plan?.visitsCreated ?? 0,
       };
     });
 
@@ -1043,6 +1068,8 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
           created_site: outcome.createdSite,
           linked_quotes: outcome.linkedQuotes,
           already_converted: false,
+          plan: outcome.plan,
+          visits_created: outcome.visitsCreated,
           /*
            * Echoed, not acted on.
            *
@@ -1053,7 +1080,7 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
            * would make this endpoint neither atomic nor retryable.
            */
           contact: {
-            full_name: body.contact_full_name ?? lead.contact_name,
+            full_name: body.contact_name ?? lead.contact_name,
             phone: body.contact_phone ?? lead.phone,
             email: body.contact_email ?? lead.email,
           },

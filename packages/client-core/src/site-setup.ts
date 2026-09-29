@@ -94,6 +94,44 @@ export function visitPatternFor(input: {
   };
 }
 
+/** What the wizard needs to know about the lead it is converting. */
+export interface LeadToConvert {
+  id: string;
+  business_name: string;
+  contact_name: string | null;
+  phone: string | null;
+  address: string | null;
+  service_area: string | null;
+}
+
+/**
+ * "המרה ללקוח" opens the set-up wizard prefilled from the lead (round 2b,
+ * DECISIONS.md §5 and §26 as amended 2026-09-29). These are the wizard's own
+ * entry params — the names `stepOneFrom` reads on the web and the mobile
+ * wizard seeds its state from — plus `lead_id`, which the wizard carries
+ * through to its finish so finishing converts the lead instead of creating
+ * an unrelated site. The business name prefills both the customer and the
+ * branch, exactly as the old conversion form defaulted them; an empty lead
+ * field sends no param, so the wizard's own defaults stand.
+ */
+export function leadWizardParams(lead: LeadToConvert): Record<string, string> {
+  const params: Record<string, string> = {
+    lead_id: lead.id,
+    customer_name: lead.business_name,
+    name: lead.business_name,
+  };
+  const optional: [string, string | null][] = [
+    ['address', lead.address],
+    ['service_area', lead.service_area],
+    ['contact_name', lead.contact_name],
+    ['contact_phone', lead.phone],
+  ];
+  for (const [key, value] of optional) {
+    if (value !== null && value.trim() !== '') params[key] = value;
+  }
+  return params;
+}
+
 export interface SetupTechnician {
   id: string;
   full_name: string;

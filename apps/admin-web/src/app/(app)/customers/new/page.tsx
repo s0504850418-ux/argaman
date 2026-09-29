@@ -3,14 +3,21 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import {
+  convertLead,
   createSite,
   createSiteContractTerms,
+  getLead,
   listCustomers,
   listEmployees,
   listPlanTemplates,
   listServiceAreas,
 } from '@argaman/api-client';
-import type { CustomerSummary, EmployeeSummary, PlanTemplate } from '@argaman/api-client';
+import type {
+  CustomerSummary,
+  EmployeeSummary,
+  LeadDetail,
+  PlanTemplate,
+} from '@argaman/api-client';
 import {
   DEFAULT_VISIT_START,
   SETUP_STEPS,
@@ -26,6 +33,7 @@ import { ContractTermsFields } from '@/components/contract-terms-section';
 import {
   BlockedNotice,
   CancelLink,
+  Card,
   CheckboxField,
   DateField,
   ErrorPanel,
@@ -36,6 +44,8 @@ import {
   Note,
   PageHeader,
   RadioGroupField,
+  RowLink,
+  Section,
   SelectField,
   ServiceAreaField,
   SubmitButton,
@@ -46,7 +56,7 @@ import {
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { contractTermsFromForm } from '@/lib/contract-terms-form';
-import { formatMoney } from '@/lib/format';
+import { formatInstant, formatMoney } from '@/lib/format';
 import { optionalTextField, runAction, textField, withError } from '@/lib/forms';
 import { newChangeId } from '@/lib/portal';
 
@@ -69,6 +79,13 @@ export const dynamic = 'force-dynamic';
  * Nothing on this interface runs in the browser, so step 1 is a GET form: it
  * carries what was typed back to this page, which then lists the technicians
  * of the chosen area first. Steps 2 and 3 are the one form that finishes.
+ *
+ * Round 2b (DECISIONS.md §5 and §26, amended 2026-09-29): converting a lead
+ * ("המרה ללקוח") comes through this same wizard, prefilled from the lead by
+ * the entry link's GET params plus `lead_id`, which rides every step. With a
+ * `lead_id`, "סיום" calls `POST /leads/:id/convert` — the same set-up, in
+ * one transaction, that also stamps the lead converted — instead of `POST
+ * /sites`. The old plan-less conversion form is gone.
  */
 
 interface StepOne {
@@ -132,6 +149,8 @@ function stepOneQuery(params: Params): string {
     'service_area_new',
     'contact_name',
     'contact_phone',
+    // The lead this wizard is converting, when it is (round 2b).
+    'lead_id',
   ]) {
     const value = params[key];
     if (value !== undefined && value !== '') query.set(key, value);
@@ -162,6 +181,10 @@ function technicianLabel(employee: EmployeeSummary): string {
  * "סיום": the customer, the site, the first plan with its visits and the
  * regular technician, in one request; then, for management, the contract
  * terms, which are a separate version under their own permission.
+ *
+ * With a `lead_id`, the one request is `POST /leads/:id/convert` — the same
+ * set-up through the same function, which also marks the lead converted with
+ * a link to the site, exactly once (DECISIONS.md §5 amended).
  */
 async function finish(formData: FormData) {
   'use server';
@@ -170,6 +193,7 @@ async function finish(formData: FormData) {
   const templateId = textField(formData, 'template_id');
   const validFrom = textField(formData, 'valid_from');
   const technician = textField(formData, 'default_technician_id');
+  const leadId = textField(formData, 'lead_id');
   const back = `/customers/new?${textField(formData, 'step_one')}&step=2`;
   let siteId = '';
 
@@ -178,30 +202,55 @@ async function finish(formData: FormData) {
       (candidate) => candidate.id === templateId && candidate.is_active,
     );
     if (template === undefined) throw new Error('template');
-    const created = await createSite(
-      client,
-      {
-        customer_id: optionalTextField(formData, 'customer_id'),
-        customer_name: optionalTextField(formData, 'customer_name'),
-        legal_name: optionalTextField(formData, 'legal_name'),
-        name: textField(formData, 'name'),
-        address: textField(formData, 'address'),
-        service_area: optionalTextField(formData, 'service_area'),
-        contact_name: optionalTextField(formData, 'contact_name'),
-        contact_phone: optionalTextField(formData, 'contact_phone'),
-        default_technician_id: technician === '' || technician === 'none' ? null : technician,
-        plan: initialPlanFromTemplate(template, {
-          validFrom,
-          dayOfWeek: Number(textField(formData, 'visit_day')),
-          startTime: textField(formData, 'visit_time') || DEFAULT_VISIT_START,
-        }),
-      },
-      { idempotencyKey: textField(formData, 'client_change_id') },
-    );
-    siteId = created.id;
+    const plan = initialPlanFromTemplate(template, {
+      validFrom,
+      dayOfWeek: Number(textField(formData, 'visit_day')),
+      startTime: textField(formData, 'visit_time') || DEFAULT_VISIT_START,
+    });
+    const idempotencyKey = textField(formData, 'client_change_id');
+
+    if (leadId === '') {
+      const created = await createSite(
+        client,
+        {
+          customer_id: optionalTextField(formData, 'customer_id'),
+          customer_name: optionalTextField(formData, 'customer_name'),
+          legal_name: optionalTextField(formData, 'legal_name'),
+          name: textField(formData, 'name'),
+          address: textField(formData, 'address'),
+          service_area: optionalTextField(formData, 'service_area'),
+          contact_name: optionalTextField(formData, 'contact_name'),
+          contact_phone: optionalTextField(formData, 'contact_phone'),
+          default_technician_id: technician === '' || technician === 'none' ? null : technician,
+          plan,
+        },
+        { idempotencyKey },
+      );
+      siteId = created.id;
+    } else {
+      const converted = await convertLead(
+        client,
+        leadId,
+        {
+          customer_id: optionalTextField(formData, 'customer_id'),
+          customer_name: optionalTextField(formData, 'customer_name'),
+          legal_name: optionalTextField(formData, 'legal_name'),
+          site_name: textField(formData, 'name'),
+          site_address: textField(formData, 'address'),
+          service_area: optionalTextField(formData, 'service_area'),
+          contact_name: optionalTextField(formData, 'contact_name'),
+          contact_phone: optionalTextField(formData, 'contact_phone'),
+          default_technician_id: technician === '' || technician === 'none' ? null : technician,
+          plan,
+        },
+        { idempotencyKey },
+      );
+      siteId = converted.site_id ?? '';
+    }
   });
 
   revalidatePath('/customers');
+  if (leadId !== '') revalidatePath(`/crm/leads/${leadId}`);
   if (failure !== null) redirect(withError(back, failure));
 
   // The contract terms, when management asked for them: a version of their
@@ -256,6 +305,7 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
     return <BlockedNotice title="הקמת לקוח" detail="הקמת לקוח וסניף היא להנהלה ולמשרד בלבד." />;
   }
   const isOwner = hasRole(actor, ['owner_admin']);
+  const leadId = (params['lead_id'] ?? '').trim();
   const stepOne = stepOneFrom(params);
   const problems = params['step'] === '2' ? stepOneProblems(stepOne) : [];
   const onStepTwo = params['step'] === '2' && problems.length === 0;
@@ -264,15 +314,17 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
   let areas: string[] = [];
   let templates: PlanTemplate[] = [];
   let employees: EmployeeSummary[] = [];
+  let lead: LeadDetail | null = null;
   try {
     const client = serverApiClient();
-    [customers, areas, templates, employees] = await Promise.all([
+    [customers, areas, templates, employees, lead] = await Promise.all([
       stepOne.existing
         ? listCustomers(client, { status: 'active', limit: 200 }).then((page) => page.items)
         : Promise.resolve([]),
       listServiceAreas(client).catch(() => []),
       onStepTwo ? listPlanTemplates(client) : Promise.resolve([]),
       onStepTwo ? listEmployees(client) : Promise.resolve([]),
+      leadId === '' ? Promise.resolve(null) : getLead(client, leadId),
     ]);
   } catch (error) {
     return <ErrorPanel error={error} />;
@@ -280,6 +332,70 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
 
   const title = stepOne.existing ? 'הוספת סניף' : 'לקוח חדש';
   const chosenCustomer = customers.find((customer) => customer.id === stepOne.customerId) ?? null;
+
+  // The wizard entry's guards (round 2b): the lead card offers conversion
+  // only while it is won and unconverted, and this is where an old link or a
+  // second tab lands instead of a second conversion.
+  if (lead !== null && lead.converted_at !== null) {
+    return (
+      <>
+        <PageHeader
+          title={`המרה של הליד ${lead.business_name}`}
+          backHref={`/crm/leads/${lead.id}`}
+          backLabel="חזרה לליד"
+        />
+        <BlockedNotice
+          title="הליד הזה כבר הומר ללקוח"
+          detail={`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. לחיצה חוזרת לא תיצור לקוח או סניף נוספים.`}
+        />
+        <Section title="הרשומות שנוצרו">
+          <Card>
+            <RowLink href={`/customers/${lead.converted_site_id ?? ''}`} label="כרטיס הסניף" />
+          </Card>
+        </Section>
+      </>
+    );
+  }
+  if (lead !== null && lead.stage !== 'won') {
+    return (
+      <>
+        <PageHeader
+          title={`המרה של הליד ${lead.business_name}`}
+          backHref={`/crm/leads/${lead.id}`}
+          backLabel="חזרה לליד"
+        />
+        <BlockedNotice
+          title="הליד עדיין לא נסגר בהצלחה"
+          detail="המרה ללקוח אפשרית רק אחרי שהליד סומן כנסגר בהצלחה. סימון הזכייה עצמו אינו יוצר דבר — הוא רק רושם שהעסקה סוכמה."
+        />
+      </>
+    );
+  }
+
+  const convertingLine =
+    lead === null ? null : (
+      <p className="mb-4 font-heading text-sm font-bold text-blue-deep">
+        המרה של הליד {lead.business_name} — הסניף ייווצר עם מסלול, והליד יסומן כהומר.
+      </p>
+    );
+
+  // A lead usually becomes a new customer, but the old conversion form also
+  // opened a branch under an existing one; this keeps that door.
+  const toggleExistingHref = (() => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== '' && key !== 'step' && key !== 'error') {
+        query.set(key, value);
+      }
+    }
+    if (stepOne.existing) {
+      query.delete('existing');
+      query.delete('customer_id');
+    } else {
+      query.set('existing', '1');
+    }
+    return `/customers/new?${query.toString()}`;
+  })();
 
   if (!onStepTwo) {
     return (
@@ -289,6 +405,7 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
           backHref="/customers"
           description="שלושה שלבים: לקוח וסניף, מסלול, טכנאי קבוע. אי אפשר לסיים בלי מסלול."
         />
+        {convertingLine}
         <Progress current="site" done={[]} />
         <FormError code={params['error']} />
         {problems.length > 0 && <ErrorBox lines={problems} />}
@@ -299,6 +416,7 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
         >
           <h2 className="font-heading text-sm font-bold text-ink">1. לקוח וסניף</h2>
           <HiddenField name="step" value="2" />
+          {leadId !== '' && <HiddenField name="lead_id" value={leadId} />}
           {stepOne.existing ? (
             <>
               <HiddenField name="existing" value="1" />
@@ -348,6 +466,14 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
             label="טלפון איש הקשר"
             defaultValue={stepOne.contactPhone ?? ''}
           />
+          {leadId !== '' && (
+            <Link
+              href={toggleExistingHref}
+              className="block font-heading text-sm font-bold text-blue-deep hover:text-blue"
+            >
+              {stepOne.existing ? 'במקום זה: יצירת לקוח חדש מהליד' : 'סניף נוסף אצל לקוח קיים?'}
+            </Link>
+          )}
           <button type="submit" className={buttonClass('primary', 'md')}>
             המשך — מסלול
           </button>
@@ -369,6 +495,7 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
         backHref="/customers"
         description="שלושה שלבים: לקוח וסניף, מסלול, טכנאי קבוע. אי אפשר לסיים בלי מסלול."
       />
+      {convertingLine}
       <Progress current="plan" done={['site']} />
       <FormError code={params['error']} />
 
@@ -408,6 +535,7 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
       <form action={finish} className="space-y-4 rounded-lg border border-line bg-white p-4">
         <HiddenField name="client_change_id" value={newChangeId()} />
         <HiddenField name="step_one" value={query} />
+        {leadId !== '' && <HiddenField name="lead_id" value={leadId} />}
         {stepOne.existing ? (
           <HiddenField name="customer_id" value={stepOne.customerId ?? ''} />
         ) : (
@@ -514,7 +642,7 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
           />
         </div>
 
-        <SubmitButton label="סיום — הקמת הלקוח" />
+        <SubmitButton label={leadId === '' ? 'סיום — הקמת הלקוח' : 'סיום ההקמה והמרת הליד'} />
       </form>
       <CancelLink href="/customers" />
     </>
