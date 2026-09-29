@@ -129,6 +129,12 @@ export interface BusinessSummary {
   customers: { active: number };
   sites: { active: number };
   visits_today: { scheduled: number; in_progress: number; completed: number; cancelled: number };
+  /**
+   * "Technicians in the field now" (DECISIONS.md §28, amended 2026-09-29):
+   * distinct technicians on live assignments of today's visits in progress.
+   * Optional for an older server.
+   */
+  technicians_in_field?: number;
   /** The statuses in which a ticket is still somebody's work. */
   tickets_open: { open: number; assigned_to_visit: number; in_progress: number };
   sos_open: {

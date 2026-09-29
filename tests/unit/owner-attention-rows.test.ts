@@ -6,12 +6,19 @@ import { describe, expect, it } from 'vitest';
 
 import type { OwnerAttention } from '@argaman/api-client';
 import {
+  ATTENTION_AUDIENCE_LABELS,
   ATTENTION_KIND_LABELS,
   PHONE_ATTENTION_PATHS,
   WEB_ATTENTION_PATHS,
+  attentionAudience,
   ownerAttentionRows,
 } from '@argaman/client-core';
-import type { AttentionFormat, AttentionPaths, AttentionRow } from '@argaman/client-core';
+import type {
+  AttentionFormat,
+  AttentionKind,
+  AttentionPaths,
+  AttentionRow,
+} from '@argaman/client-core';
 
 /**
  * "What needs me now", the first layer of the owner's home (owner
@@ -247,6 +254,63 @@ describe('the rows of "what needs me now"', () => {
     expect(late.detail).toContain('חיוב אחד עבר את מועד התשלום (d:2026-08-31)');
   });
 
+  it('carry whose move each waits on, for the "ממתין לך" / "ממתין ללקוח" split', () => {
+    const byKind = new Map(rowsOf(full(), WEB_ATTENTION_PATHS).map((row) => [row.kind, row]));
+    // Everything the feed carries today is the owner's move but a late payment.
+    for (const kind of [
+      'open_sos',
+      'overage_awaiting_review',
+      'unassigned_visit_tomorrow',
+      'visit_change_request',
+      'unbilled_work',
+      'overdue_lead',
+    ] as const) {
+      expect(byKind.get(kind)?.audience, kind).toBe('owner');
+    }
+    expect(byKind.get('late_customer')?.audience).toBe('customer');
+  });
+});
+
+/**
+ * The classification behind the split (DECISIONS.md §28, amended 2026-09-29):
+ * whose move a row waits on. The feed's overages are all past the customer's
+ * yes — the server reads `status = 'approved'` alone — so the default for an
+ * overage is the owner's review; a screen listing one still waiting for the
+ * customer says so and gets the customer's group.
+ */
+describe('whose move a row waits on', () => {
+  it('sends the owner every kind but a late payment', () => {
+    const expected: Record<AttentionKind, 'owner' | 'customer'> = {
+      open_sos: 'owner',
+      overage_awaiting_review: 'owner',
+      unassigned_visit_tomorrow: 'owner',
+      visit_change_request: 'owner',
+      unbilled_work: 'owner',
+      late_customer: 'customer',
+      overdue_lead: 'owner',
+    };
+    for (const [kind, audience] of Object.entries(expected)) {
+      expect(attentionAudience(kind as AttentionKind), kind).toBe(audience);
+    }
+  });
+
+  it('sends an overage to the group of whoever it waits on', () => {
+    expect(attentionAudience('overage_awaiting_review', 'owner_review')).toBe('owner');
+    expect(attentionAudience('overage_awaiting_review', 'customer')).toBe('customer');
+    // The state matters only for an overage.
+    expect(attentionAudience('late_customer', 'owner_review')).toBe('customer');
+    expect(attentionAudience('open_sos', 'customer')).toBe('owner');
+  });
+
+  it("names the two groups in the owner's words", () => {
+    expect(ATTENTION_AUDIENCE_LABELS).toEqual({
+      owner: 'ממתין לך',
+      customer: 'ממתין ללקוח',
+    });
+  });
+});
+
+describe('the rows, continued', () => {
   it('end a long kind with one row that opens its full list', () => {
     const attention = empty();
     attention.open_sos = {

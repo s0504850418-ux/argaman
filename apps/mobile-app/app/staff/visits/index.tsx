@@ -49,12 +49,18 @@ export default function StaffVisitsScreen() {
 function VisitsBoard() {
   const { api } = useSession();
   const router = useRouter();
-  const params = useLocalSearchParams<{ site_id?: string }>();
+  const params = useLocalSearchParams<{ site_id?: string; status?: string }>();
   const today = businessDate(new Date());
 
   const [from, setFrom] = useState<string>(today);
   const [to, setTo] = useState<string>(addDaysToIsoDate(today, DEFAULT_WINDOW_DAYS));
-  const [status, setStatus] = useState<VisitStatus | null>(null);
+  // The home's "טכנאים בשטח עכשיו" opens the board already narrowed to the
+  // visits in progress (§28, amended 2026-09-29); the chips clear it as ever.
+  const [status, setStatus] = useState<VisitStatus | null>(
+    (VISIT_STATUSES as readonly string[]).includes(params.status ?? '')
+      ? (params.status as VisitStatus)
+      : null,
+  );
   const [siteId, setSiteId] = useState<string | null>(
     params.site_id === undefined || params.site_id === '' ? null : params.site_id,
   );

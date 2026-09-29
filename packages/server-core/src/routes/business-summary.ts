@@ -40,6 +40,7 @@ interface CountRow {
   active_sites: string;
   open_sos: string;
   awaiting_billing_decision: string;
+  technicians_in_field: string;
 }
 
 interface LongOpenSosRow {
@@ -108,7 +109,19 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
              and s.technician_arrived_at is not null
              and s.technician_departed_at is null
              and s.billing_waived_at is null
-             and not ${SOS_LIVE_CHARGE_EXISTS_SQL})::text as awaiting_billing_decision`,
+             and not ${SOS_LIVE_CHARGE_EXISTS_SQL})::text as awaiting_billing_decision,
+         -- "Technicians in the field now" (DECISIONS.md section 28, amended
+         -- 2026-09-29): the distinct technicians on live assignments of
+         -- today's visits that are in progress. Counted once however many
+         -- such visits one person holds; a withdrawn assignment counts nobody.
+         (select count(distinct va.employee_id)
+            from public.visit_assignments va
+            join public.visits v on v.id = va.visit_id
+           where va.deleted_at is null
+             and v.status = 'in_progress'
+             and v.scheduled_date = $1::date
+             and v.deleted_at is null${demoFilter(context, 'v')})::text as technicians_in_field`,
+      [today],
     );
 
     // Still open six hours after the commitment started (DECISIONS.md
@@ -209,6 +222,8 @@ export const businessSummaryRoute: RouteDefinition<never, never> = {
           customers: { active: Number(counts?.active_customers ?? '0') },
           sites: { active: Number(counts?.active_sites ?? '0') },
           visits_today: countsByStatus(visitRows, VISIT_STATUSES),
+          /** Distinct technicians on today's visits in progress (§28, amended 2026-09-29). */
+          technicians_in_field: Number(counts?.technicians_in_field ?? '0'),
           tickets_open: countsByStatus(ticketRows, OPEN_TICKET_STATUSES),
           sos_open: {
             count: Number(counts?.open_sos ?? '0'),

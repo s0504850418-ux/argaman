@@ -49,6 +49,39 @@ export const ATTENTION_KIND_LABELS: Readonly<Record<AttentionKind, string>> = {
   overdue_lead: 'ליד שמועד המעקב שלו עבר',
 };
 
+/** Whose move a row waits on (DECISIONS.md §28, amended 2026-09-29). */
+export type AttentionAudience = 'owner' | 'customer';
+
+/** The two group headings of "דורש טיפול" on the owner's home. */
+export const ATTENTION_AUDIENCE_LABELS: Readonly<Record<AttentionAudience, string>> = {
+  owner: 'ממתין לך',
+  customer: 'ממתין ללקוח',
+};
+
+/**
+ * Which of the two groups a row belongs to — "ממתין לך", the owner's own next
+ * move, or "ממתין ללקוח", a move only the customer can make (§28, amended
+ * 2026-09-29).
+ *
+ * A late payment is the customer's move. An overage depends on where it
+ * stands: one still waiting for the customer's approval is the customer's,
+ * one the customer approved and management has not reviewed is the owner's.
+ * The attention feed carries only the latter (`server-core/owner-attention.ts`
+ * reads `status = 'approved'` alone), so `overageWaitsOn` defaults to the
+ * owner's review; a caller listing a pending customer approval says so.
+ * Everything else — an open emergency, a visit with nobody assigned, a change
+ * request the office must answer, unbilled work, an overdue lead — is the
+ * owner's.
+ */
+export function attentionAudience(
+  kind: AttentionKind,
+  overageWaitsOn: 'customer' | 'owner_review' = 'owner_review',
+): AttentionAudience {
+  if (kind === 'late_customer') return 'customer';
+  if (kind === 'overage_awaiting_review' && overageWaitsOn === 'customer') return 'customer';
+  return 'owner';
+}
+
 /** Where a row leads, on one surface. */
 export interface AttentionPaths {
   sos: (id: string) => string;
@@ -114,6 +147,8 @@ export interface AttentionFormat {
 export interface AttentionRow {
   key: string;
   kind: AttentionKind;
+  /** "ממתין לך" or "ממתין ללקוח" (§28, amended 2026-09-29). */
+  audience: AttentionAudience;
   /** The kind, in words. */
   what: string;
   /** The record: a site, a customer, a lead — or "ועוד N" for the full list. */
@@ -166,10 +201,13 @@ export function ownerAttentionRows(
     fullList: string,
   ): void {
     const what = ATTENTION_KIND_LABELS[kind];
+    // Every overage the feed carries already has the customer's yes and waits
+    // for the owner's review, so the default classification is right for it.
+    const audience = attentionAudience(kind);
     const shown = list.items.slice(0, shownPerKind);
     for (const item of shown) {
       const built = row(item);
-      rows.push({ kind, what, flags: [], more: false, ...built });
+      rows.push({ kind, what, audience, flags: [], more: false, ...built });
     }
     const rest = list.count - shown.length;
     if (rest > 0) {
@@ -177,6 +215,7 @@ export function ownerAttentionRows(
         key: `${kind}-more`,
         kind,
         what,
+        audience,
         label: `ועוד ${String(rest)}`,
         href: fullList,
         detail: 'הרשימה המלאה',
