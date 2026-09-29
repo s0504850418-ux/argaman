@@ -36,6 +36,8 @@ interface Summary {
   customers: { active: number };
   sites: { active: number };
   visits_today: { scheduled: number; in_progress: number; completed: number; cancelled: number };
+  /** Distinct technicians on today's visits in progress (§28, amended 2026-09-29). */
+  technicians_in_field: number;
   tickets_open: { open: number; assigned_to_visit: number; in_progress: number };
   sos_open: {
     count: number;
@@ -198,6 +200,7 @@ describe('today', () => {
     const data = await summary();
 
     expect(data.visits_today).toEqual({ scheduled: 0, in_progress: 0, completed: 0, cancelled: 0 });
+    expect(data.technicians_in_field).toBe(0);
     expect(data.tickets_open).toEqual({ open: 0, assigned_to_visit: 0, in_progress: 0 });
     expect(data.sos_open).toEqual({
       count: 0,
@@ -206,6 +209,74 @@ describe('today', () => {
       long_open: [],
       awaiting_billing_decision: 0,
     });
+  });
+});
+
+/**
+ * "Technicians in the field now" — the fourth of the phone's four large
+ * numbers (DECISIONS.md §28, amended 2026-09-29): the distinct technicians
+ * on live assignments of today's visits in progress. One person on two such
+ * visits is one person in the field; a scheduled visit, another day's visit
+ * and a withdrawn assignment put nobody there.
+ */
+describe('technicians in the field now', () => {
+  it('counts distinct technicians on live assignments of today, in progress, and nobody else', async () => {
+    const planId = await createSitePlan(pool, siteA, ownerAdmin.employeeId);
+    const now = today();
+    const secondTechnician = await createEmployee(pool, 'technician');
+    const thirdTechnician = await createEmployee(pool, 'technician');
+
+    // Two visits in progress today; the first technician works both, so the
+    // three live assignments are two people in the field.
+    const first = await createVisit(pool, siteA, planId, {
+      scheduledDate: now,
+      status: 'in_progress',
+    });
+    await assignVisit(pool, first, technician.employeeId);
+    await assignVisit(pool, first, secondTechnician.employeeId, 'assisting');
+    const second = await createVisit(pool, siteB, planId, {
+      scheduledDate: now,
+      status: 'in_progress',
+    });
+    await assignVisit(pool, second, technician.employeeId);
+
+    // Not in the field: a visit still only scheduled, yesterday's visit left
+    // in progress, and an assignment that was withdrawn.
+    const scheduled = await createVisit(pool, siteA, planId, { scheduledDate: now });
+    await assignVisit(pool, scheduled, thirdTechnician.employeeId);
+    const otherDay = await createVisit(pool, siteB, planId, {
+      scheduledDate: addDaysToIsoDate(businessDate(new Date()), -1),
+      status: 'in_progress',
+    });
+    await assignVisit(pool, otherDay, thirdTechnician.employeeId);
+    const withdrawn = await assignVisit(pool, second, thirdTechnician.employeeId, 'assisting');
+    await pool.query(`update public.visit_assignments set deleted_at = now() where id = $1`, [
+      withdrawn,
+    ]);
+
+    expect((await summary()).technicians_in_field).toBe(2);
+  });
+
+  it('leaves a demonstration visit out for the owner who turned the switch off (§42)', async () => {
+    const planId = await createSitePlan(pool, siteA, ownerAdmin.employeeId);
+    const real = await createVisit(pool, siteA, planId, {
+      scheduledDate: today(),
+      status: 'in_progress',
+    });
+    await assignVisit(pool, real, technician.employeeId);
+    const demoTechnician = await createEmployee(pool, 'technician');
+    const demo = await createVisit(pool, siteB, planId, {
+      scheduledDate: today(),
+      status: 'in_progress',
+    });
+    await assignVisit(pool, demo, demoTechnician.employeeId);
+    await pool.query(`update public.visits set is_demo = true where id = $1`, [demo]);
+
+    // The switch is on by default: the demonstration technician is counted.
+    expect((await summary()).technicians_in_field).toBe(2);
+
+    await api.patch('/me/preferences', { show_demo_data: false }, { as: ownerAdmin.authUserId });
+    expect((await summary()).technicians_in_field).toBe(1);
   });
 });
 

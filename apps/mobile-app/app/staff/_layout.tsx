@@ -50,6 +50,8 @@ export default function StaffLayout() {
             <Stack.Screen name="employees/index" options={{ title: 'צוות' }} />
 
             <Stack.Screen name="finance/index" options={{ title: 'כספים' }} />
+            {/* The fuller month behind the home's "פירוט" (§28, amended 2026-09-29). */}
+            <Stack.Screen name="finance/month" options={{ title: 'פירוט כסף החודש' }} />
             <Stack.Screen name="finance/sites/[siteId]/index" options={{ title: 'חיובי הסניף' }} />
             <Stack.Screen name="finance/sites/[siteId]/[chargeId]" options={{ title: 'חיוב' }} />
 

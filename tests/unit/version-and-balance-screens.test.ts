@@ -91,7 +91,10 @@ describe('a balance on a staff screen', () => {
     'apps/admin-web/src/app/(app)/finance/page.tsx',
     'apps/admin-web/src/app/(app)/dashboard/page.tsx',
     'apps/mobile-app/app/staff/finance/index.tsx',
-    'apps/mobile-app/app/staff/index.tsx',
+    // The phone's position tiles moved behind the home's "פירוט"
+    // (DECISIONS.md §28, amended 2026-09-29) and render from this component;
+    // the home face keeps the owed total as one of its four large numbers.
+    'apps/mobile-app/src/components/owner-money.tsx',
   ];
   for (const screen of TOTAL_SCREENS) {
     it(`${screen}: shows what is owed and the credits apart`, () => {

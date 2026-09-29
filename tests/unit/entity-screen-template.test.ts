@@ -100,6 +100,47 @@ describe('the primitives themselves', () => {
   });
 });
 
+/**
+ * The owner's home (round 2b items 2 and 10ג, DECISIONS.md §28 as amended
+ * 2026-09-29): one open scroll, nothing collapsed. The LayerCard pattern —
+ * a `useState(false)` lid with a chevron over hidden children — was the
+ * screen's whole layout for a day and may not creep back; the four large
+ * numbers each carry their full name, never a bare figure; and the empty
+ * state of "דורש טיפול" is the owner's sentence, verbatim.
+ */
+describe("the owner's home is one open scroll", () => {
+  const home = () => source('apps/mobile-app/app/staff/index.tsx');
+
+  it('holds no collapsed-by-default card', () => {
+    const text = home();
+    expect(text).not.toContain('LayerCard');
+    expect(text).not.toContain('useState(false)');
+    expect(text).not.toContain('ChevronDown');
+    expect(text).not.toContain('ChevronUp');
+    expect(text).not.toMatch(/accessibilityState=\{\{\s*expanded/);
+  });
+
+  it('gives each of the four numbers its full name', () => {
+    const text = home();
+    for (const name of [
+      'ביקורים בוצעו היום',
+      'חובות פתוחים · מצטבר',
+      'קריאות חירום פתוחות',
+      'טכנאים בשטח עכשיו',
+    ]) {
+      expect(text).toContain(name);
+    }
+  });
+
+  it('splits "דורש טיפול" by whose move a row waits on, through the shared labels', () => {
+    expect(home()).toContain('ATTENTION_AUDIENCE_LABELS');
+  });
+
+  it("keeps the empty state's sentence verbatim", () => {
+    expect(home()).toContain('אין כרגע קריאות חירום ללא מענה או ביקורים ללא טכנאי');
+  });
+});
+
 describe("the system's Alert.alert", () => {
   it('appears in none of the five: confirmations are ConfirmDialog or a BottomSheet', () => {
     for (const screen of SCREENS) {
