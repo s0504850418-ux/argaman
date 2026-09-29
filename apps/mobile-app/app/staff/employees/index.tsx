@@ -11,6 +11,8 @@ import {
 } from '@argaman/api-client';
 import type { EmployeeSummary } from '@argaman/api-client';
 import {
+  ActionRow,
+  BottomSheet,
   Button,
   Card,
   Chip,
@@ -247,9 +249,11 @@ function IssuedPasswordDialog({
 }
 
 /**
- * One member of staff: who they are, "עריכה", "השבתת עובד" and the two ways
- * back in — the reset link, and the owner-only initial password
- * (DECISIONS.md §8).
+ * One member of staff, in the entity-screen template (round 2b item 10א):
+ * the card is the facts, and every change is a row beneath it opening one
+ * sheet — the details, the reset link, the owner-only initial password
+ * (DECISIONS.md §8), and, last and red, "השבתת עובד". The one-time password
+ * display stays a dialog: a secret shown once is not an action form.
  */
 function EmployeeCard({
   employee,
@@ -267,16 +271,22 @@ function EmployeeCard({
   const disable = useAction();
   const reset = useAction();
   const initialReset = useAction();
-  const [editing, setEditing] = useState(false);
+  const [sheet, setSheet] = useState<'edit' | 'reset' | 'disable' | null>(null);
   const [fullName, setFullName] = useState(employee.full_name);
   const [phone, setPhone] = useState(employee.phone ?? '');
   const [territory, setTerritory] = useState(employee.territory ?? '');
   const [role, setRole] = useState(employee.role);
-  const [confirming, setConfirming] = useState(false);
   const [resetConfirming, setResetConfirming] = useState(false);
   const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const chosenRole = isRole(role) ? role : null;
+
+  const openSheet = (which: 'edit' | 'reset' | 'disable') => {
+    update.clear();
+    reset.clear();
+    disable.clear();
+    setSheet(which);
+  };
 
   const save = () => {
     update.run(async () => {
@@ -288,7 +298,7 @@ function EmployeeCard({
         // Not offered on one's own record: the API refuses it there.
         ...(isSelf || chosenRole === null ? {} : { role: chosenRole }),
       });
-      setEditing(false);
+      setSheet(null);
       onSaved();
     }, 'העדכון נשמר.');
   };
@@ -299,7 +309,7 @@ function EmployeeCard({
         status: 'disabled',
         status_reason: reason.trim(),
       });
-      setConfirming(false);
+      setSheet(null);
       const count = updated.visits_unassigned ?? 0;
       onDisabled(
         count > 0
@@ -312,7 +322,8 @@ function EmployeeCard({
   const sendReset = () => {
     reset.run(async () => {
       await sendEmployeePasswordReset(api, employee.id);
-    }, 'העדכון נשמר.');
+      setSheet(null);
+    }, 'קישור האיפוס נשלח.');
   };
 
   const confirmInitialReset = () => {
@@ -332,80 +343,114 @@ function EmployeeCard({
         <Text style={styles.title}>{employee.full_name}</Text>
         <EmployeeDetails employee={employee} />
         {update.done === null ? null : <Text style={styles.done}>{update.done}</Text>}
-        <Button
-          label={editing ? 'סגירת העריכה' : 'עריכה'}
-          tone="secondary"
-          onPress={() => setEditing((value) => !value)}
-        />
-        {isSelf ? (
-          <Note>את התפקיד והמצב של עצמך אי אפשר לשנות; את הפרטים — כן.</Note>
-        ) : (
-          <Button
-            label="השבתת עובד"
-            tone="danger"
-            onPress={() => {
-              disable.clear();
-              setReason('');
-              setConfirming(true);
-            }}
-          />
-        )}
+        {reset.done === null ? null : <Text style={styles.done}>{reset.done}</Text>}
+        {initialReset.done === null ? null : <Text style={styles.done}>{initialReset.done}</Text>}
       </Card>
 
-      {editing ? (
-        <FormCard
-          title={`עריכת ${employee.full_name}`}
-          description="שם ריק נשאר כפי שהוא. טלפון ריק ו״ללא אזור״ מרוקנים את השדה."
-          action={update}
-          submitLabel="שמירה"
-          onSubmit={save}
-        >
-          <Field
-            label="שם מלא"
-            value={fullName}
-            onChangeText={setFullName}
-            editable={!update.busy}
-          />
-          <Field label="טלפון" value={phone} onChangeText={setPhone} editable={!update.busy} />
-          {isSelf ? null : (
-            <>
-              <Text style={styles.fieldLabel}>תפקיד</Text>
-              <FilterRow>
-                {EMPLOYEE_ROLES.map((value) => (
-                  <Chip
-                    key={value}
-                    label={EMPLOYEE_ROLE_LABELS[value]}
-                    active={role === value}
-                    disabled={update.busy}
-                    onPress={() => setRole(value)}
-                  />
-                ))}
-              </FilterRow>
-            </>
-          )}
-          <ServiceAreaPicker value={territory} onChange={setTerritory} disabled={update.busy} />
-        </FormCard>
-      ) : null}
-
-      <FormCard
-        title="גישה"
-        action={reset}
-        submitLabel="שליחת קישור לאיפוס"
-        onSubmit={sendReset}
-        tone="secondary"
-      >
-        {/* Owner only, like the whole screen (OwnerOnly): the initial-password
-            reset beside the reset link (DECISIONS.md §8). */}
-        <Button
-          label="איפוס עם סיסמה ראשונית"
-          tone="secondary"
+      <ActionRow
+        title="עריכת הפרטים"
+        explanation="שם, טלפון, תפקיד ואזור · שם ריק נשאר כפי שהוא"
+        onPress={() => openSheet('edit')}
+      />
+      <ActionRow
+        title="שליחת קישור לאיפוס"
+        explanation="העובד מקבל קישור לבחירת סיסמה חדשה"
+        onPress={() => openSheet('reset')}
+      />
+      <ActionRow
+        title="איפוס עם סיסמה ראשונית"
+        explanation="המערכת מייצרת סיסמה ומציגה אותה פעם אחת בלבד"
+        onPress={() => {
+          initialReset.clear();
+          setResetConfirming(true);
+        }}
+      />
+      {isSelf ? (
+        <Note>את התפקיד והמצב של עצמך אי אפשר לשנות; את הפרטים — כן.</Note>
+      ) : (
+        <ActionRow
+          title="השבתת עובד"
+          explanation="סיבה חובה · דבר אינו נמחק, ואפשר להפעיל מחדש"
+          danger
           onPress={() => {
-            initialReset.clear();
-            setResetConfirming(true);
+            setReason('');
+            openSheet('disable');
           }}
         />
-        {initialReset.done === null ? null : <Text style={styles.done}>{initialReset.done}</Text>}
-      </FormCard>
+      )}
+
+      <BottomSheet
+        visible={sheet === 'edit'}
+        title={`עריכת ${employee.full_name}`}
+        explanation="שם ריק נשאר כפי שהוא. טלפון ריק ו״ללא אזור״ מרוקנים את השדה."
+        submitLabel="שמירת הפרטים"
+        cancelLabel="חזרה לצוות"
+        busy={update.busy}
+        onSubmit={save}
+        onClose={() => setSheet(null)}
+      >
+        <Field label="שם מלא" value={fullName} onChangeText={setFullName} editable={!update.busy} />
+        <Field label="טלפון" value={phone} onChangeText={setPhone} editable={!update.busy} />
+        {isSelf ? null : (
+          <>
+            <Text style={styles.fieldLabel}>תפקיד</Text>
+            <FilterRow>
+              {EMPLOYEE_ROLES.map((value) => (
+                <Chip
+                  key={value}
+                  label={EMPLOYEE_ROLE_LABELS[value]}
+                  active={role === value}
+                  disabled={update.busy}
+                  onPress={() => setRole(value)}
+                />
+              ))}
+            </FilterRow>
+          </>
+        )}
+        <ServiceAreaPicker value={territory} onChange={setTerritory} disabled={update.busy} />
+        {update.error === null ? null : (
+          <ErrorPanel message={update.error} reference={update.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={sheet === 'reset'}
+        title={`שליחת קישור לאיפוס — ${employee.full_name}`}
+        explanation="העובד יקבל קישור לבחירת סיסמה חדשה; הסיסמה הנוכחית ממשיכה לעבוד עד שיחליף."
+        submitLabel="שליחת הקישור"
+        cancelLabel="חזרה לצוות"
+        busy={reset.busy}
+        onSubmit={sendReset}
+        onClose={() => setSheet(null)}
+      >
+        {reset.error === null ? null : (
+          <ErrorPanel message={reset.error} reference={reset.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={sheet === 'disable'}
+        title={`השבתת ${employee.full_name}`}
+        explanation="העובד ינותק מכל המכשירים, וביקורים עתידיים שלו יחזרו לממתין לשיבוץ; דבר אינו נמחק, ואפשר להפעיל מחדש."
+        tone="danger"
+        submitLabel="השבתת העובד"
+        cancelLabel="חזרה לצוות"
+        busy={disable.busy}
+        submitDisabled={reason.trim() === ''}
+        onSubmit={confirmDisable}
+        onClose={() => setSheet(null)}
+      >
+        <Field
+          label="סיבת ההשבתה"
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          editable={!disable.busy}
+        />
+        {disable.error === null ? null : (
+          <ErrorPanel message={disable.error} reference={disable.reference} />
+        )}
+      </BottomSheet>
 
       <ConfirmDialog
         visible={resetConfirming}
@@ -434,29 +479,6 @@ function EmployeeCard({
         }
         onClose={() => setIssuedPassword(null)}
       />
-
-      <ConfirmDialog
-        visible={confirming}
-        title={`השבתת ${employee.full_name}`}
-        message="העובד ינותק מכל המכשירים ומכל החיבורים, והביקורים העתידיים ששובץ אליהם יחזרו ל״ממתין לשיבוץ״. דבר אינו נמחק, ואפשר להפעיל אותו מחדש."
-        confirmLabel="השבתה"
-        tone="danger"
-        busy={disable.busy}
-        confirmDisabled={reason.trim() === ''}
-        onConfirm={confirmDisable}
-        onCancel={() => setConfirming(false)}
-      >
-        <Field
-          label="סיבת ההשבתה"
-          value={reason}
-          onChangeText={setReason}
-          multiline
-          editable={!disable.busy}
-        />
-        {disable.error === null ? null : (
-          <ErrorPanel message={disable.error} reference={disable.reference} />
-        )}
-      </ConfirmDialog>
     </>
   );
 }

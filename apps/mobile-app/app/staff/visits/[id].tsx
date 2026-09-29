@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   assignVisit,
@@ -13,12 +13,16 @@ import {
 } from '@argaman/api-client';
 import type { ChecklistInstance, EmployeeSummary, VisitDetail } from '@argaman/api-client';
 import {
+  ActionRow,
   Badge,
+  BottomSheet,
   Button,
   Card,
   Chip,
   ErrorPanel,
+  FactsCard,
   Field,
+  ListRow,
   Note,
   Row,
   SectionTitle,
@@ -40,7 +44,8 @@ import type { VisitStatus } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock } from '@/components/catalog-work';
-import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { FilterRow, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { telephoneHref } from '@/lib/crm-helpers';
 import { openNavigation } from '@/lib/maps';
 import { VisitCustomerResponseBlock } from '@/components/visit-customer-response';
 import { optional, orDash, useAction } from '@/lib/staff';
@@ -49,10 +54,14 @@ import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * One visit: the work on it, who is going, and the checklists filled in
- * there. The checklists are shown and not editable: the API authorises
- * filling one in for the technician assigned to the visit, so the office
- * reads them here and fills them in nowhere.
+ * One visit, in the entity-screen template (round 2b item 10א): what it is,
+ * one card of facts, the work in it always visible, one primary act for its
+ * state, and every other action a row under "עוד פעולות" opening one sheet.
+ * Assignment lives here — the ticket screen points at this one (item 10ב).
+ *
+ * The checklists are shown and not editable: the API authorises filling one
+ * in for the technician assigned to the visit, so the office reads them here
+ * and fills them in nowhere.
  */
 interface VisitPage {
   visit: VisitDetail;
@@ -90,6 +99,19 @@ function VisitDetailScreen() {
   );
 }
 
+const TERMINAL_TICKET = new Set(['done', 'incomplete', 'cancelled']);
+
+/** What blocks completion, said in words — or nothing when nothing does. */
+function blockingLine(visit: VisitDetail): string | null {
+  if (visit.status !== 'in_progress' || visit.all_tickets_terminal) return null;
+  const open = visit.tickets.filter((ticket) => !TERMINAL_TICKET.has(ticket.status)).length;
+  if (open === 1) return 'נותרה קריאה אחת ללא תוצאה.';
+  if (open > 1) return `נותרו ${String(open)} קריאות ללא תוצאה.`;
+  return 'נותרו קריאות ללא תוצאה.';
+}
+
+type Sheet = 'assign' | 'status' | 'cancel' | null;
+
 function VisitBody({
   page,
   reload,
@@ -108,9 +130,17 @@ function VisitBody({
   const cancel = useAction();
   const resolveChange = useAction();
 
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [nextStatus, setNextStatus] = useState<VisitStatus>(visit.status);
   const [cancelReason, setCancelReason] = useState('');
+
+  const openSheet = (which: Exclude<Sheet, null>) => {
+    assign.clear();
+    status.clear();
+    cancel.clear();
+    setSheet(which);
+  };
 
   const submitAssign = () => {
     if (chosen.length === 0) return;
@@ -118,6 +148,7 @@ function VisitBody({
       await assignVisit(api, visit.id, {
         assignments: chosen.map((employee_id) => ({ employee_id, role_on_visit: 'primary' })),
       });
+      setSheet(null);
       reload();
     }, 'השיבוץ נשמר.');
   };
@@ -128,45 +159,49 @@ function VisitBody({
         status: nextStatus,
         expected_version: visit.version,
       });
+      setSheet(null);
       reload();
-    });
+    }, 'המצב נשמר.');
   };
 
-  const confirmCancel = () => {
-    Alert.alert('ביטול הביקור', 'לבטל את הביקור? הביטול נשמר יחד עם הסיבה.', [
-      { text: 'חזרה', style: 'cancel' },
-      {
-        text: 'ביטול הביקור',
-        style: 'destructive',
-        onPress: () => {
-          cancel.run(async () => {
-            await cancelVisit(api, visit.id, { reason: optional(cancelReason) });
-            onCancelled();
-          }, 'הביקור בוטל.');
-        },
-      },
-    ]);
+  const submitCancel = () => {
+    cancel.run(async () => {
+      await cancelVisit(api, visit.id, { reason: optional(cancelReason) });
+      setSheet(null);
+      onCancelled();
+    }, 'הביקור בוטל.');
   };
+
+  const blocked = blockingLine(visit);
+
+  // Who is on the visit (round 2b item 10, staff-only additive field): the
+  // contact row while the work is theirs, and "שיבוץ טכנאי" only when the
+  // visit is nobody's.
+  const assigned = visit.assignments ?? [];
+  const contactable = visit.status === 'scheduled' || visit.status === 'in_progress';
+  const first = contactable ? assigned[0] : undefined;
+  const firstHref = first === undefined ? null : telephoneHref(first.phone);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>
-        {visit.site_name} · {formatIsoDateLong(visit.scheduled_date)}
-      </Text>
-      <Text style={styles.hint}>{visit.site_address}</Text>
+      {/* 1. What it is: the site, the state always in words, one context line. */}
+      <Text style={styles.heading}>{visit.site_name}</Text>
       <Badge label={labelFor(VISIT_STATUS_LABELS, visit.status)} />
-      {/* Waze first, then the phone's chooser (owner instruction, round 2a item 6, 2026-09-29). */}
-      <Button
-        label="ניווט"
-        tone="secondary"
-        onPress={() => {
-          void openNavigation(visit.site_address);
-        }}
-      />
+      <Text style={styles.hint}>
+        {formatIsoDateLong(visit.scheduled_date)} · {formatLocalTime(visit.scheduled_start_time)} ·{' '}
+        {formatMinutes(visit.planned_duration_minutes)} · {visit.site_address}
+      </Text>
 
-      <Card onPress={() => router.push(`/staff/customers/${visit.site_id}`)}>
-        <Row label="שעת התחלה" value={formatLocalTime(visit.scheduled_start_time)} />
-        <Row label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
+      {/* 2. One card of facts; pressing it opens the site card. */}
+      <FactsCard onPress={() => router.push(`/staff/customers/${visit.site_id}`)}>
+        <Row
+          label="טכנאי"
+          value={
+            assigned.length === 0
+              ? 'לא שובץ'
+              : assigned.map((assignment) => assignment.full_name).join(' · ')
+          }
+        />
         <Row label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
         <Row label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
         <Row label="כל הקריאות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
@@ -177,10 +212,65 @@ function VisitBody({
           </>
         ) : null}
         <Text style={styles.hint}>לחיצה פותחת את כרטיס הסניף.</Text>
-      </Card>
+      </FactsCard>
 
-      {/* The customer's answer (round 2a item 8), and the office's "טופל" on
-          an open change request (round 2b item 8). */}
+      {/* The contact row beside the navigation while a technician holds the
+          visit; Waze first, then the phone's chooser (round 2a item 6). A
+          technician without a number gets a sentence, never a dead button. */}
+      {first !== undefined ? (
+        <View style={styles.callRow}>
+          <View style={styles.callItem}>
+            {firstHref === null ? (
+              <Note>ל{first.full_name} אין טלפון במערכת.</Note>
+            ) : (
+              <Button
+                label={`התקשר ל${first.full_name}`}
+                onPress={() => {
+                  void Linking.openURL(firstHref);
+                }}
+              />
+            )}
+          </View>
+          <View style={styles.callItem}>
+            <Button
+              label="ניווט"
+              tone="secondary"
+              onPress={() => {
+                void openNavigation(visit.site_address);
+              }}
+            />
+          </View>
+        </View>
+      ) : (
+        <Button
+          label="ניווט"
+          tone="secondary"
+          onPress={() => {
+            void openNavigation(visit.site_address);
+          }}
+        />
+      )}
+      {contactable
+        ? assigned.slice(1).map((assignment) => {
+            const href = telephoneHref(assignment.phone);
+            return href === null ? (
+              <Note key={assignment.employee_id}>ל{assignment.full_name} אין טלפון במערכת.</Note>
+            ) : (
+              <Button
+                key={assignment.employee_id}
+                label={`התקשר ל${assignment.full_name}`}
+                tone="secondary"
+                onPress={() => {
+                  void Linking.openURL(href);
+                }}
+              />
+            );
+          })
+        : null}
+
+      {/* 3. Visible state, never behind a tap: the customer's answer and the
+          office's "טופל" on it (round 2b item 8), the work in the visit with
+          what blocks completion, and the checklists. */}
       {visit.customer_response == null ? null : (
         <VisitCustomerResponseBlock
           response={visit.customer_response}
@@ -199,16 +289,18 @@ function VisitBody({
       {resolveChange.done === null ? null : <Note>{resolveChange.done}</Note>}
 
       <SectionTitle>העבודה בביקור</SectionTitle>
+      {blocked === null ? null : <Note>{blocked}</Note>}
       {visit.tickets.length === 0 ? (
         <Text style={styles.hint}>אין קריאות משויכות לביקור הזה.</Text>
       ) : (
         visit.tickets.map((ticket) => (
-          <Card key={ticket.id} onPress={() => router.push(`/staff/tickets/${ticket.id}`)}>
-            <Text style={styles.title}>{ticket.title}</Text>
-            <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
-            <Row label="תמונת סיום" value={ticket.has_after_photo ? 'יש' : 'אין'} />
-            <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
-          </Card>
+          <ListRow
+            key={ticket.id}
+            title={ticket.title}
+            badge={labelFor(TICKET_STATUS_LABELS, ticket.status)}
+            line2={`דחיפות ${labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} · תמונת סיום: ${ticket.has_after_photo ? 'יש' : 'אין'}`}
+            onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
+          />
         ))
       )}
 
@@ -234,46 +326,85 @@ function VisitBody({
         ))
       )}
 
-      <Heading title="פעולות" />
+      <SurchargesBlock kind="visit" sourceId={visit.id} isOwnWork entry="row" />
 
+      {/* 4. One primary act, by state: a visit not yet under way gets the
+          assignment; under way or done, the technician's work speaks. */}
+      {assign.done === null ? null : <Text style={styles.done}>{assign.done}</Text>}
+      {status.done === null ? null : <Text style={styles.done}>{status.done}</Text>}
+      {visit.status === 'scheduled' && assigned.length === 0 && technicians.length > 0 ? (
+        <Button label="שיבוץ טכנאי" onPress={() => openSheet('assign')} />
+      ) : null}
+
+      {/* 5. Everything else: rows, each opening one sheet. Danger last. */}
+      <SectionTitle>עוד פעולות</SectionTitle>
       {technicians.length === 0 ? (
         <Note>אין טכנאים לשיבוץ.</Note>
       ) : (
-        <FormCard
-          title="שיבוץ טכנאים"
-          description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
-          action={assign}
-          submitLabel="שיבוץ"
-          onSubmit={submitAssign}
-          disabled={chosen.length === 0}
-        >
-          <FilterRow>
-            {technicians.map((technician) => (
-              <Chip
-                key={technician.id}
-                label={technician.full_name}
-                active={chosen.includes(technician.id)}
-                disabled={assign.busy}
-                onPress={() =>
-                  setChosen((current) =>
-                    current.includes(technician.id)
-                      ? current.filter((value) => value !== technician.id)
-                      : [...current, technician.id],
-                  )
-                }
-              />
-            ))}
-          </FilterRow>
-        </FormCard>
+        <ActionRow
+          title="בחירת טכנאים לביקור"
+          explanation="השינוי חל על הביקור ועל הקריאות שבו"
+          onPress={() => openSheet('assign')}
+        />
       )}
+      <ActionRow
+        title="עדכון מצב הביקור"
+        explanation="כל מצב מוצע; אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
+        onPress={() => openSheet('status')}
+      />
+      <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork entry="row" />
+      <ActionRow
+        title="ביטול הביקור"
+        explanation="סיבה חובה · נרשם ביומן"
+        danger
+        onPress={() => openSheet('cancel')}
+      />
 
-      <FormCard
-        title="שינוי סטטוס הביקור"
-        description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
-        action={status}
-        submitLabel="עדכון"
+      <Button label="חזרה ללוח" tone="secondary" onPress={() => router.push('/staff/visits')} />
+
+      <BottomSheet
+        visible={sheet === 'assign'}
+        title="בחירת טכנאים לביקור"
+        explanation="השינוי חל על הביקור ועל הקריאות שבו. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
+        submitLabel="שמירת השיבוץ"
+        cancelLabel="חזרה לביקור"
+        busy={assign.busy}
+        submitDisabled={chosen.length === 0}
+        onSubmit={submitAssign}
+        onClose={() => setSheet(null)}
+      >
+        <FilterRow>
+          {technicians.map((technician) => (
+            <Chip
+              key={technician.id}
+              label={technician.full_name}
+              active={chosen.includes(technician.id)}
+              disabled={assign.busy}
+              onPress={() =>
+                setChosen((current) =>
+                  current.includes(technician.id)
+                    ? current.filter((value) => value !== technician.id)
+                    : [...current, technician.id],
+                )
+              }
+            />
+          ))}
+        </FilterRow>
+        {assign.error === null ? null : (
+          <ErrorPanel message={assign.error} reference={assign.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={sheet === 'status'}
+        title="עדכון מצב הביקור"
+        explanation="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
+        submitLabel="שמירת המצב"
+        cancelLabel="חזרה לביקור"
+        busy={status.busy}
+        submitDisabled={nextStatus === visit.status}
         onSubmit={submitStatus}
-        disabled={nextStatus === visit.status}
+        onClose={() => setSheet(null)}
       >
         <FilterRow>
           {VISIT_STATUSES.map((value) => (
@@ -286,15 +417,22 @@ function VisitBody({
             />
           ))}
         </FilterRow>
-      </FormCard>
+        {status.error === null ? null : (
+          <ErrorPanel message={status.error} reference={status.reference} />
+        )}
+      </BottomSheet>
 
-      <FormCard
+      <BottomSheet
+        visible={sheet === 'cancel'}
         title="ביטול הביקור"
-        description="המשרד יכול לבטל ביקור בכל עת. הסיבה נשמרת בביקור ומופיעה בו וביומן הפעולות; הלקוח רואה שהביקור בוטל, לא את הסיבה."
-        action={cancel}
-        submitLabel="ביטול הביקור"
-        onSubmit={confirmCancel}
+        explanation="יש לציין סיבה. היא נשמרת בביקור וביומן הפעולות; הלקוח רואה שהביקור בוטל, לא את הסיבה."
         tone="danger"
+        submitLabel="ביטול הביקור"
+        cancelLabel="חזרה לביקור"
+        busy={cancel.busy}
+        submitDisabled={cancelReason.trim() === ''}
+        onSubmit={submitCancel}
+        onClose={() => setSheet(null)}
       >
         <Field
           label="סיבת הביטול"
@@ -303,12 +441,10 @@ function VisitBody({
           multiline
           editable={!cancel.busy}
         />
-      </FormCard>
-
-      <RaiseOverage source={{ kind: 'visit', id: visit.id }} isOwnWork />
-      <SurchargesBlock kind="visit" sourceId={visit.id} isOwnWork />
-
-      <Button label="חזרה ללוח" tone="secondary" onPress={() => router.push('/staff/visits')} />
+        {cancel.error === null ? null : (
+          <ErrorPanel message={cancel.error} reference={cancel.reference} />
+        )}
+      </BottomSheet>
     </ScrollView>
   );
 }
@@ -318,4 +454,12 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  callRow: { flexDirection: 'row-reverse', gap: 10 },
+  callItem: { flexGrow: 1, flexBasis: 0, justifyContent: 'center' },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

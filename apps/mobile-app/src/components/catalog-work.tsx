@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -33,6 +34,7 @@ import {
 } from '@argaman/client-core';
 import { TIER_QUOTA_FALLBACK_MINUTES } from '@argaman/shared-types';
 import {
+  ActionRow,
   Badge,
   Card,
   Chip,
@@ -62,9 +64,35 @@ import type { IsoDate } from '@argaman/shared-types';
 import { FilterRow, FormCard, Heading, Picker } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
-import { fieldProfile } from '@argaman/design-tokens';
+import { fieldProfile, nativeFonts, palette, radii } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
+
+/**
+ * How a block's form presents its entry (round 2b item 10): 'open', the
+ * always-open FormCard the field screens keep, or 'row' — the entity
+ * template's ActionRow, whose press opens the same form beneath it. One
+ * form per entry either way; nothing about the submit changes.
+ */
+export type BlockEntry = 'open' | 'row';
+
+/** An ActionRow whose press opens the given form right below it. */
+function RowEntry({
+  title,
+  explanation,
+  children,
+}: {
+  title: string;
+  explanation: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <>{children}</>
+  ) : (
+    <ActionRow title={title} explanation={explanation} onPress={() => setOpen(true)} />
+  );
+}
 /**
  * The phone's half of DECISIONS.md sections 37–40, from the same endpoints
  * and rules as the web (the §18 mirror rule): the quota ledger, a site's
@@ -140,7 +168,13 @@ const DEFAULT_SCHEDULE: (ServiceDay | null)[] = [
   null,
 ];
 
-export function ContractTermsBlock({ siteId }: { siteId: string }) {
+export function ContractTermsBlock({
+  siteId,
+  entry = 'open',
+}: {
+  siteId: string;
+  entry?: BlockEntry;
+}) {
   const { api } = useSession();
   const load = useCallback(
     () => getSiteContractTerms(api, siteId).catch(() => null),
@@ -197,12 +231,18 @@ export function ContractTermsBlock({ siteId }: { siteId: string }) {
           <Row label="נקבע על ידי" value={orDash(version.created_by_name)} />
         </Card>
       ))}
-      <ContractTermsForm
-        key={latest?.id ?? 'none'}
-        siteId={siteId}
-        current={latest}
-        onSaved={state.reload}
-      />
+      <MaybeRow
+        entry={entry}
+        title="גרסה חדשה של תנאי החוזה"
+        explanation="הגרסה הנוכחית נסגרת ביום שהחדשה מתחילה · להנהלה בלבד"
+      >
+        <ContractTermsForm
+          key={latest?.id ?? 'none'}
+          siteId={siteId}
+          current={latest}
+          onSaved={state.reload}
+        />
+      </MaybeRow>
     </>
   );
 }
@@ -478,7 +518,7 @@ export function SosBillingBlock({ call, reload }: { call: SosSummary; reload: ()
 // A ticket against the catalog (§40).
 // ---------------------------------------------------------------------------
 
-function hoursToMinutes(hours: string | null | undefined): number | null {
+export function hoursToMinutes(hours: string | null | undefined): number | null {
   if (hours == null) return null;
   const [whole, fraction = '0'] = hours.split('.');
   return Math.round(
@@ -490,10 +530,12 @@ export function TicketCatalogBlock({
   ticket,
   mayPlan,
   reload,
+  entry = 'open',
 }: {
   ticket: TicketSummary;
   mayPlan: boolean;
   reload: () => void;
+  entry?: BlockEntry;
 }) {
   const { api } = useSession();
   const closed = ['done', 'incomplete', 'cancelled'].includes(ticket.status);
@@ -548,33 +590,59 @@ export function TicketCatalogBlock({
         )}
       </Card>
       {catalog === null ? null : (
-        <FormCard
+        <MaybeRow
+          entry={entry}
           title="שיוך לדרג במחירון"
-          action={save}
-          submitLabel="שמירה"
-          disabled={tierId === (tier?.id ?? null)}
-          onSubmit={() => {
-            save.run(async () => {
-              await setTicketTier(api, ticket.id, { maintenance_tier_id: tierId });
-              reload();
-            }, 'הדרג נשמר.');
-          }}
+          explanation="הדרג קובע את הזמן המשוער לפי המחירון · הערכה לתכנון בלבד"
         >
-          <Picker
-            label="דרג"
-            options={catalog.tiers
-              .filter((row) => row.is_active)
-              .map((row) => ({
-                value: row.id,
-                label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? TIER_QUOTA_FALLBACK_MINUTES)}`,
-              }))}
-            value={tierId}
-            onChange={setTierId}
-            emptyLabel="ללא דרג"
-          />
-        </FormCard>
+          <FormCard
+            title="שיוך לדרג במחירון"
+            action={save}
+            submitLabel="שמירת הדרג"
+            disabled={tierId === (tier?.id ?? null)}
+            onSubmit={() => {
+              save.run(async () => {
+                await setTicketTier(api, ticket.id, { maintenance_tier_id: tierId });
+                reload();
+              }, 'הדרג נשמר.');
+            }}
+          >
+            <Picker
+              label="דרג"
+              options={catalog.tiers
+                .filter((row) => row.is_active)
+                .map((row) => ({
+                  value: row.id,
+                  label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? TIER_QUOTA_FALLBACK_MINUTES)}`,
+                }))}
+              value={tierId}
+              onChange={setTierId}
+              emptyLabel="ללא דרג"
+            />
+          </FormCard>
+        </MaybeRow>
       )}
     </>
+  );
+}
+
+/** The form as it always was ('open'), or behind its ActionRow ('row'). */
+function MaybeRow({
+  entry,
+  title,
+  explanation,
+  children,
+}: {
+  entry: BlockEntry;
+  title: string;
+  explanation: string;
+  children: ReactNode;
+}) {
+  if (entry === 'open') return <>{children}</>;
+  return (
+    <RowEntry title={title} explanation={explanation}>
+      {children}
+    </RowEntry>
   );
 }
 
@@ -586,10 +654,12 @@ export function SurchargesBlock({
   kind,
   sourceId,
   isOwnWork,
+  entry = 'open',
 }: {
   kind: 'ticket' | 'visit' | 'sos';
   sourceId: string;
   isOwnWork: boolean;
+  entry?: BlockEntry;
 }) {
   const { api, actor } = useSession();
   const role = actor?.actor_type === 'employee' ? actor.role : null;
@@ -637,51 +707,67 @@ export function SurchargesBlock({
         title="תוספות לפי המחירון"
         description="תוספת מחויבת בנפרד, מע״מ מעליה, ורק אחרי שאישור הלקוח נרשם: מי, מתי ובאיזה אמצעי."
       />
-      {data.items.map((item) => (
-        <Card key={item.id}>
-          <Row label="תוספת" value={item.name} />
-          <Row label="סכום לפני מע״מ" value={formatMoney(item.amount)} />
-          <Row label="מצב" value={labelFor(SURCHARGE_STATUS_LABELS, item.status)} />
-          {item.decided_at === null ? null : (
-            <Row
-              label="ההחלטה"
-              value={`${orDash(item.decided_by_name)} · ${labelFor(SURCHARGE_CHANNEL_LABELS, item.approval_channel ?? '')} · ${formatInstant(item.decided_at)}`}
-            />
-          )}
-        </Card>
-      ))}
+      {data.items.map((item) =>
+        entry === 'row' && item.status === 'pending_approval' ? (
+          /* A pending request is state the screen must show without a tap
+             (round 2b item 10): one highlighted line, not a form. */
+          <View key={item.id} style={styles.pendingRow}>
+            <Text style={styles.pendingText}>
+              {`עבודה בתשלום נוסף: ${item.name} · ${formatMoney(item.amount)} · ממתין לאישור הלקוח`}
+            </Text>
+          </View>
+        ) : (
+          <Card key={item.id}>
+            <Row label="תוספת" value={item.name} />
+            <Row label="סכום לפני מע״מ" value={formatMoney(item.amount)} />
+            <Row label="מצב" value={labelFor(SURCHARGE_STATUS_LABELS, item.status)} />
+            {item.decided_at === null ? null : (
+              <Row
+                label="ההחלטה"
+                value={`${orDash(item.decided_by_name)} · ${labelFor(SURCHARGE_CHANNEL_LABELS, item.approval_channel ?? '')} · ${formatInstant(item.decided_at)}`}
+              />
+            )}
+          </Card>
+        ),
+      )}
       {mayRequest && data.surcharges.length > 0 ? (
-        <FormCard
-          title="הצעת תוספת"
-          description="הלקוח יתבקש לאשר לפני העבודה."
-          action={request}
-          submitLabel="שליחה לאישור הלקוח"
-          disabled={surchargeId === null}
-          onSubmit={() => {
-            if (surchargeId === null) return;
-            request.run(async () => {
-              await requestSurcharge(api, {
-                surcharge_id: surchargeId,
-                ticket_id: kind === 'ticket' ? sourceId : null,
-                visit_id: kind === 'visit' ? sourceId : null,
-                sos_request_id: kind === 'sos' ? sourceId : null,
-                note: optional(note),
-              });
-              state.reload();
-            }, 'התוספת נשלחה לאישור.');
-          }}
+        <MaybeRow
+          entry={entry}
+          title="הצעת עבודה נוספת"
+          explanation="מהמחירון · הלקוח מאשר לפני · מע״מ בנפרד"
         >
-          <Picker
-            label="התוספת"
-            options={data.surcharges.map((line) => ({
-              value: line.id,
-              label: `${line.name} · ${formatMoney(line.amount)}`,
-            }))}
-            value={surchargeId}
-            onChange={setSurchargeId}
-          />
-          <Field label="הערה" value={note} onChangeText={setNote} multiline />
-        </FormCard>
+          <FormCard
+            title="הצעת עבודה נוספת"
+            description="מהמחירון · הלקוח מאשר לפני · מע״מ בנפרד."
+            action={request}
+            submitLabel="שליחה לאישור הלקוח"
+            disabled={surchargeId === null}
+            onSubmit={() => {
+              if (surchargeId === null) return;
+              request.run(async () => {
+                await requestSurcharge(api, {
+                  surcharge_id: surchargeId,
+                  ticket_id: kind === 'ticket' ? sourceId : null,
+                  visit_id: kind === 'visit' ? sourceId : null,
+                  sos_request_id: kind === 'sos' ? sourceId : null,
+                  note: optional(note),
+                });
+                state.reload();
+              }, 'התוספת נשלחה לאישור.');
+            }}
+          >
+            <Picker
+              label="התוספת"
+              options={data.surcharges.map((line) => ({
+                value: line.id,
+                label: `${line.name} · ${formatMoney(line.amount)}`,
+              }))}
+              value={surchargeId}
+              onChange={setSurchargeId}
+            />
+            <Field label="הערה" value={note} onChangeText={setNote} multiline />
+          </FormCard>
+        </MaybeRow>
       ) : null}
       {pending.map((item) =>
         mayRecord ? (
@@ -803,4 +889,21 @@ function CancelSurcharge({ item, onDone }: { item: SurchargeApplication; onDone:
 const styles = StyleSheet.create({
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
   dayRow: { gap: 6 },
+  // The one highlighted line a pending approval request is (round 2b item 10).
+  pendingRow: {
+    minHeight: 52,
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: palette.gold,
+    backgroundColor: palette.tint,
+  },
+  pendingText: {
+    fontSize: T.label,
+    fontFamily: nativeFonts.heading.bold,
+    color: palette.warnText,
+    textAlign: 'right',
+  },
 });

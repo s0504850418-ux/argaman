@@ -266,12 +266,27 @@ export async function getTechnicianDay(
 }
 
 /** One visit with the work on it, as the technician's visit screen shows it. */
+/** One technician on the visit, as staff read it (round 2b item 10). */
+export interface VisitAssignmentInfo {
+  employee_id: string;
+  full_name: string;
+  phone: string | null;
+  role_on_visit: string;
+}
+
 export interface VisitDetail extends DayVisit {
   /** Every ticket on the visit has reached done, incomplete or cancelled. */
   all_tickets_terminal: boolean;
   /** Staff only: when and why the visit was cancelled (saved since 2026-09-24). */
   cancelled_at?: string | null;
   cancelled_reason?: string | null;
+  /**
+   * Staff only (round 2b item 10, additive): the technicians on the visit,
+   * primary first — empty when nobody is assigned. Optional because a
+   * customer's read and a copy cached on the phone before the field existed
+   * carry none.
+   */
+  assignments?: VisitAssignmentInfo[];
 }
 
 export async function getVisit(

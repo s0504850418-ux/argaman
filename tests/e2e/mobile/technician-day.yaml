@@ -55,8 +55,8 @@ env:
     text: 'דחיפות'
 
 # Working a ticket: start, then close. The state machine refuses a close
-# without a photograph — the close button stays disabled and the screen says
-# why — which is the next step rather than an error here.
+# without a photograph — the screen says so — which is the next step rather
+# than an error here.
 - tapOn: 'התחלת טיפול'
 - assertVisible: 'בטיפול'
 - assertVisible: 'לא ניתן לסגור קריאה ללא צילום תיעוד.'
@@ -66,8 +66,10 @@ env:
     point: 50%, 85%
 - assertVisible: 'התמונה נשמרה.*'
 
-- tapOn: 'סיום הקריאה'
-- tapOn: 'סגירה'
+# "סיום הטיפול" opens the outcome sheet (round 2b item 10): "הושלמה" comes
+# chosen, and the submit names the act.
+- tapOn: 'סיום הטיפול'
+- tapOn: 'סימון כהושלמה'
 - assertVisible:
     text: 'הושלמה'
     timeout: 20000

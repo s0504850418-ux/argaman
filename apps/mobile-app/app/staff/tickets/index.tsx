@@ -1,35 +1,26 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 
 import { listTickets } from '@argaman/api-client';
 import {
-  Badge,
   Button,
-  Card,
   Chip,
+  ListRow,
   PagedList,
-  Row,
-  formatInstant,
   formatIsoDate,
   formatLocalTime,
   usePagedList,
   useSession,
 } from '@argaman/mobile-core';
-import {
-  TICKET_PRIORITY_LABELS,
-  TICKET_STATUSES,
-  TICKET_STATUS_LABELS,
-  labelFor,
-} from '@argaman/shared-types';
+import { TICKET_STATUSES, TICKET_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 
 import { FilterRow, OwnerOnly, Picker } from '@/components/staff-ui';
 import { PAGE_LIMIT, siteLabel, siteNameFrom, useSites } from '@/lib/staff';
 
-import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = fieldProfile.text;
 /**
  * Every ticket in the tenant, filtered the way the office thinks about them.
  *
@@ -103,23 +94,23 @@ function TicketsList() {
         empty="אין קריאות שעונות על הסינון הזה."
         notLoaded="הקריאות לא נטענו."
       >
+        {/* The fixed three-line row (round 2b item 10ה): what broke and where
+            it stands, whose branch, and when its visit is. The details wait
+            on the ticket screen. */}
         {(tickets) =>
           tickets.map((ticket) => (
-            <Card key={ticket.id} onPress={() => router.push(`/staff/tickets/${ticket.id}`)}>
-              <Text style={styles.title}>{ticket.title}</Text>
-              <Row label="סניף" value={siteNameFrom(sites.data, ticket.site_id)} />
-              <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
-              <Row
-                label="הביקור"
-                value={
-                  ticket.visit_scheduled_date === null
-                    ? 'לא שויכה'
-                    : `${formatIsoDate(ticket.visit_scheduled_date)} ${formatLocalTime(ticket.visit_scheduled_start_time ?? '')}`
-                }
-              />
-              <Row label="נפתחה" value={formatInstant(ticket.created_at)} />
-              <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
-            </Card>
+            <ListRow
+              key={ticket.id}
+              title={ticket.title}
+              badge={labelFor(TICKET_STATUS_LABELS, ticket.status)}
+              line2={siteNameFrom(sites.data, ticket.site_id)}
+              line3={
+                ticket.visit_scheduled_date === null
+                  ? 'לא שויכה לביקור'
+                  : `ביקור ${formatIsoDate(ticket.visit_scheduled_date)} · ${formatLocalTime(ticket.visit_scheduled_start_time ?? '')}`
+              }
+              onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
+            />
           ))
         }
       </PagedList>
@@ -129,5 +120,4 @@ function TicketsList() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
 });

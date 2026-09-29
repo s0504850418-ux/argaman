@@ -1,20 +1,18 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 
 import { generateVisits, listVisits } from '@argaman/api-client';
 import type { VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate, isValidIsoDate } from '@argaman/business-rules';
 import {
-  Badge,
   Button,
-  Card,
   Chip,
   DateField,
   Empty,
   ErrorPanel,
+  ListRow,
   Loading,
-  Row,
   formatIsoDateLong,
   formatLocalTime,
   formatMinutes,
@@ -27,9 +25,8 @@ import type { VisitStatus } from '@argaman/shared-types';
 import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
 import { PAGE_LIMIT, siteLabel, useAction, useSites } from '@/lib/staff';
 
-import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = fieldProfile.text;
 /**
  * The visit board: a window of days, the work in each, and the job that
  * keeps the window full.
@@ -151,17 +148,18 @@ function VisitsBoard() {
       ) : ordered.length === 0 ? (
         <Empty label="אין ביקורים בטווח התאריכים הזה." />
       ) : (
+        /* The fixed three-line row (round 2b item 10ה): the site and its
+           state, when and how long, and where. The details wait on the
+           visit screen. */
         ordered.map((visit) => (
-          <Card key={visit.id} onPress={() => router.push(`/staff/visits/${visit.id}`)}>
-            <Text style={styles.title}>{visit.site_name}</Text>
-            <Text style={styles.hint}>{visit.site_address}</Text>
-            <Row
-              label="מועד"
-              value={`${formatIsoDateLong(visit.scheduled_date)} · ${formatLocalTime(visit.scheduled_start_time)}`}
-            />
-            <Row label="משך" value={formatMinutes(visit.planned_duration_minutes)} />
-            <Badge label={labelFor(VISIT_STATUS_LABELS, visit.status)} />
-          </Card>
+          <ListRow
+            key={visit.id}
+            title={visit.site_name}
+            badge={labelFor(VISIT_STATUS_LABELS, visit.status)}
+            line2={`${formatIsoDateLong(visit.scheduled_date)} · ${formatLocalTime(visit.scheduled_start_time)} · ${formatMinutes(visit.planned_duration_minutes)}`}
+            line3={visit.site_address}
+            onPress={() => router.push(`/staff/visits/${visit.id}`)}
+          />
         ))
       )}
     </ScrollView>
@@ -203,6 +201,4 @@ function GenerationCard({
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
 });

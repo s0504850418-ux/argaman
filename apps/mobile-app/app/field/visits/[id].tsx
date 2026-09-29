@@ -207,9 +207,14 @@ export default function VisitScreen() {
       {canMoveTo('completed') ? (
         <Button label={busy ? 'מעדכן…' : 'סיום הביקור'} onPress={confirmComplete} disabled={busy} />
       ) : visit.status === 'in_progress' && !visit.all_tickets_terminal ? (
-        <Text style={styles.hint}>
-          ניתן לסיים את הביקור לאחר שכל הקריאות יסומנו כהושלמו או כלא הושלמו.
-        </Text>
+        <>
+          {/* The button stays visible and disabled (round 2b item 10), with the
+              one sentence that says what unlocks it. The checklist never blocks. */}
+          <Button label="סיום הביקור" onPress={confirmComplete} disabled />
+          <Text style={styles.hint}>
+            ניתן לסיים את הביקור לאחר שכל הקריאות יסומנו כהושלמו או כלא הושלמו.
+          </Text>
+        </>
       ) : null}
 
       <SectionTitle>קריאות בביקור</SectionTitle>
