@@ -100,12 +100,15 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
 
       const status: TicketStatus = visitId === null ? 'open' : 'assigned_to_visit';
 
-      // is_demo comes straight from the caller (default false): the Staging
-      // E2E suites tag the tickets they open so the "הצג נתוני הדגמה" switch
-      // hides them (round 2b item 10ז). Any authenticated creator may set it —
-      // it only hides the new row behind the demo filter, never reveals
-      // anything — and an explicit true survives the inherit trigger, which
-      // only ever adds the flag.
+      // is_demo is honoured for STAFF callers only (default false): the
+      // Staging E2E role smoke tags the tickets it opens so the "הצג נתוני
+      // הדגמה" switch hides them (round 2b item 10ז). A customer's body may
+      // not set it — a field the portal form never shows is ignored (the
+      // mass-assignment contract in direct-access-and-escalation.test.ts):
+      // a customer marking their own ticket "demo" would hide a real request
+      // from a staff list whose switch is off. The portal-created E2E ticket
+      // is swept by CI's own database session instead. An explicit true
+      // survives the inherit trigger, which only ever adds the flag.
       const rows = await tx.query<TicketRecord>(
         `insert into public.tickets
            (site_id, visit_id, title, description, priority, estimated_minutes, status,
@@ -133,7 +136,7 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
           context.actor.kind === 'employee' ? context.actor.employeeId : null,
           body.client_change_id ?? null,
           tierId,
-          body.is_demo,
+          context.actor.kind === 'employee' ? body.is_demo : false,
         ],
       );
 

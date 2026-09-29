@@ -185,7 +185,7 @@ describe('tickets the E2E suites create are marked as demonstration data', () =>
     return rows[0]!;
   };
 
-  it('stores an explicit is_demo: true from the staff route and from the portal route; the default stays false', async () => {
+  it('stores an explicit is_demo: true from a staff caller; a customer body may not set it; the default stays false', async () => {
     const byStaff = expectData<{ id: string }>(
       await api.post(
         '/tickets',
@@ -193,8 +193,11 @@ describe('tickets the E2E suites create are marked as demonstration data', () =>
         { as: office.authUserId },
       ),
     );
-    // The portal create is the same endpoint reached as a customer actor —
-    // the portal form posts to POST /tickets like every other client.
+    // The portal create is the same endpoint reached as a customer actor.
+    // A field the portal form never shows is IGNORED for customers (the
+    // mass-assignment contract): a customer must not be able to hide their
+    // own request from a staff list whose switch is off. The portal-created
+    // E2E ticket is swept by CI's database session instead.
     const byCustomer = expectData<{ id: string }>(
       await api.post(
         '/tickets',
@@ -217,8 +220,8 @@ describe('tickets the E2E suites create are marked as demonstration data', () =>
     expect(staffMade.history_demo.every(Boolean)).toBe(true);
 
     const customerMade = await isDemoOf(byCustomer.id);
-    expect(customerMade.is_demo).toBe(true);
-    expect(customerMade.history_demo.every(Boolean)).toBe(true);
+    expect(customerMade.is_demo).toBe(false);
+    expect(customerMade.history_demo.every((flag: boolean) => flag === false)).toBe(true);
 
     expect((await isDemoOf(plain.id)).is_demo).toBe(false);
   });
@@ -228,7 +231,7 @@ describe('tickets the E2E suites create are marked as demonstration data', () =>
       await api.post(
         '/tickets',
         { site_id: realSite, title: 'בדיקה אוטומטית 3', is_demo: true },
-        { as: accountOwner.authUserId },
+        { as: office.authUserId },
       ),
     );
     const real = expectData<{ id: string }>(
