@@ -1,6 +1,9 @@
 import { redirect } from 'next/navigation';
 
+import { confirmPasswordChanged } from '@argaman/api-client';
+
 import { PasswordField } from '@/components/ui';
+import { serverApiClient } from '@/lib/api';
 import {
   PASSWORD_MIN_LENGTH,
   PASSWORD_PROBLEM_MESSAGES,
@@ -13,16 +16,22 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
 export const dynamic = 'force-dynamic';
 
 /**
- * Choosing a password: the first one, after an invitation, or a new one after
- * a recovery link. The session comes from `/auth/confirm`; without it there is
- * nobody to set a password for, and the page says so rather than showing a form
- * that cannot work. See `lib/auth-flow.ts`.
+ * Choosing a password: the first one, after an invitation; a new one after a
+ * recovery link; or — `flow=initial` — the forced replacement of a
+ * management-issued initial password (DECISIONS.md §8). The first two arrive
+ * with a session from `/auth/confirm`; the third arrives signed in, sent here
+ * by the staff shell's detour (`app/(app)/layout.tsx`), and on success tells
+ * the API the change happened so `must_change_password` comes down. Without a
+ * session there is nobody to set a password for, and the page says so rather
+ * than showing a form that cannot work. See `lib/auth-flow.ts`.
  */
 
-type Flow = 'invite' | 'recovery';
+type Flow = 'invite' | 'recovery' | 'initial';
 
 function flowFrom(value: unknown): Flow {
-  return value === 'invite' ? 'invite' : 'recovery';
+  if (value === 'invite') return 'invite';
+  if (value === 'initial') return 'initial';
+  return 'recovery';
 }
 
 /** A password is taken exactly as typed: trimming it would change it. */
@@ -48,6 +57,22 @@ async function savePassword(formData: FormData) {
   if (!outcome.ok) {
     if (outcome.problem === 'session_missing') redirect(errorPath('session_missing'));
     redirect(`/auth/set-password?flow=${flow}&problem=${outcome.problem}`);
+  }
+
+  if (flow === 'initial') {
+    /*
+     * The password is changed at the provider; now the flag comes down
+     * (PATCH /me/preferences, DECISIONS.md §8), or the staff shell's detour
+     * would send the person straight back here. If the call fails the flag
+     * simply stays up: the detour returns them to this page and they submit
+     * again — Supabase then answers `same_password`, which reads oddly but
+     * loses nothing. No password travels on this call.
+     */
+    const cleared = await confirmPasswordChanged(serverApiClient()).then(
+      () => true,
+      () => false,
+    );
+    if (!cleared) redirect(`/auth/set-password?flow=initial&problem=unexpected`);
   }
 
   // The root chooses the portal for a customer and the staff screens for an employee.
@@ -79,7 +104,9 @@ export default async function SetPasswordPage({
         <p className="text-sm text-muted">
           {flow === 'invite'
             ? 'הוזמנתם למערכת ארגמן. בחרו סיסמה, ובה תתחברו מעכשיו — בדפדפן ובאפליקציה.'
-            : 'בחרו סיסמה חדשה לחשבון. הסיסמה הקודמת תפסיק לעבוד.'}
+            : flow === 'initial'
+              ? 'נכנסתם עם סיסמה ראשונית שקיבלתם מההנהלה. כדי להמשיך יש לבחור עכשיו סיסמה חדשה משלכם — הסיסמה הראשונית תפסיק לעבוד, ואף מסך לא ייפתח לפני כן.'
+              : 'בחרו סיסמה חדשה לחשבון. הסיסמה הקודמת תפסיק לעבוד.'}
         </p>
         {data.user.email !== undefined && (
           <p className="text-sm">

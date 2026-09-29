@@ -1,10 +1,12 @@
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import {
   inviteEmployee,
   listEmployees,
   listServiceAreas,
+  resetEmployeeInitialPassword,
   resetEmployeeMfa,
   sendEmployeePasswordReset,
   updateEmployee,
@@ -28,6 +30,7 @@ import {
   PageHeader,
   PhoneLink,
   QuickAction,
+  RadioGroupField,
   Section,
   SelectField,
   ServiceAreaField,
@@ -48,6 +51,16 @@ import {
   withError,
 } from '@/lib/forms';
 import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
+import {
+  EMPLOYEES_PATH,
+  INITIAL_PASSWORD_COOKIE,
+  INITIAL_PASSWORD_DOMAIN,
+  initialPasswordCookieOptions,
+  parseIssuedPassword,
+  serializeIssuedPassword,
+  usernameFor,
+  usernameLocalPart,
+} from '@/lib/initial-password';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,8 +68,11 @@ export const dynamic = 'force-dynamic';
  * The staff list, and the changes management alone may make.
  *
  * Adding somebody starts from the button at the top (owner instruction 7ה,
- * 2026-09-24), which opens the invitation above the list rather than leaving
- * it at the bottom of a long page.
+ * 2026-09-24), which opens the form above the list rather than leaving it at
+ * the bottom of a long page. Since round 2b (DECISIONS.md §8) it offers two
+ * ways in: the e-mailed invitation, and a server-generated initial password
+ * shown once — see `invite` below for how the password travels without ever
+ * touching a URL.
  *
  * Each employee has "עריכה" — name, telephone, role and service area — and
  * "השבתת עובד", a deliberate second step with a required reason (owner
@@ -86,30 +102,101 @@ function employeesHref(role: EmployeeRole | undefined, extra: Record<string, str
 }
 
 /**
- * Bringing somebody onto the staff.
+ * Bringing somebody onto the staff, one of two ways (DECISIONS.md §8).
  *
- * No password is chosen here and none is shown: the identity service sends an
- * invitation to the address given, and the person sets their own secret at the
- * other end. This screen never holds a credential, which is the only
- * arrangement in which it cannot leak one.
+ * "הזמנה במייל": no password is chosen here and none is shown — the identity
+ * service sends an invitation to the address given, and the person sets their
+ * own secret at the other end.
+ *
+ * "סיסמה ראשונית": the server generates the password and answers it exactly
+ * once. It must never ride a URL — request logs, history and the proxy's
+ * access log all keep URLs — so it travels to the one render that shows it in
+ * a short-lived httpOnly cookie (`lib/initial-password.ts` says why in full),
+ * and the redirect itself carries only `done=initial_password`.
  */
 async function invite(formData: FormData) {
   'use server';
 
+  const withInitialPassword = textField(formData, 'mode') === 'password';
+  const fullName = textField(formData, 'full_name');
+
+  let email: string;
+  if (withInitialPassword) {
+    // The username `<first-name-in-english>@argaman-business.co.il` — an
+    // identifier, not a mailbox; nothing is ever sent to it.
+    const localPart = usernameLocalPart(textField(formData, 'username'));
+    if (localPart === null) redirect(withError('/employees?new=1', 'VALIDATION_FAILED'));
+    email = usernameFor(localPart);
+  } else {
+    email = textField(formData, 'email');
+    if (email === '') redirect(withError('/employees?new=1', 'VALIDATION_FAILED'));
+  }
+
+  let issuedPassword: string | null = null;
   const failure = await runAction(async () => {
-    await inviteEmployee(serverApiClient(), {
-      email: textField(formData, 'email'),
-      full_name: textField(formData, 'full_name'),
+    const result = await inviteEmployee(serverApiClient(), {
+      email,
+      full_name: fullName,
       role: textField(formData, 'role') as EmployeeRole,
       phone: optionalTextField(formData, 'phone'),
       territory: optionalTextField(formData, 'territory'),
+      ...(withInitialPassword ? { initial_password: true as const } : {}),
     });
+    issuedPassword = result.initial_password ?? null;
   });
 
   revalidatePath('/employees');
 
-  if (failure !== null) redirect(withError('/employees', failure));
+  if (failure !== null) redirect(withError('/employees?new=1', failure));
+
+  if (issuedPassword !== null) {
+    (await cookies()).set(
+      INITIAL_PASSWORD_COOKIE,
+      serializeIssuedPassword({ fullName, username: email, password: issuedPassword }),
+      initialPasswordCookieOptions(process.env.NODE_ENV === 'production'),
+    );
+    redirect('/employees?done=initial_password');
+  }
   redirect(withDone('/employees'));
+}
+
+/**
+ * "איפוס סיסמה ראשונית" (owner only, DECISIONS.md §8): the same one-time
+ * display as the invitation — the password reaches the next render in the
+ * short-lived httpOnly cookie and never a URL.
+ */
+async function resetInitialPassword(formData: FormData) {
+  'use server';
+
+  const fullName = textField(formData, 'full_name');
+  let issuedPassword: string | null = null;
+  const failure = await runAction(async () => {
+    const result = await resetEmployeeInitialPassword(
+      serverApiClient(),
+      textField(formData, 'employee_id'),
+    );
+    issuedPassword = result.initial_password ?? null;
+  });
+
+  if (failure !== null) redirect(withError('/employees', failure));
+  if (issuedPassword !== null) {
+    // The employee signs in with the address they always had; the list holds
+    // no address column, so the card shows the name and the password alone.
+    (await cookies()).set(
+      INITIAL_PASSWORD_COOKIE,
+      serializeIssuedPassword({ fullName, username: '', password: issuedPassword }),
+      initialPasswordCookieOptions(process.env.NODE_ENV === 'production'),
+    );
+  }
+  redirect('/employees?done=initial_password');
+}
+
+/** "העברתי את הסיסמה לעובד": the cookie goes, and with it the last copy. */
+async function passwordDelivered() {
+  'use server';
+
+  (await cookies()).delete({ name: INITIAL_PASSWORD_COOKIE, path: EMPLOYEES_PATH });
+  redirect('/employees');
 }
 
 /** A reset link, to the address on the record and to no other. */
@@ -264,6 +351,12 @@ export default async function EmployeesPage({
   const self = asEmployee(actor);
   const mayManage = hasRole(actor, ['owner_admin']);
 
+  // The initial password issued a moment ago, if its five-minute cookie is
+  // still alive (lib/initial-password.ts). Shown to management alone.
+  const issued = mayManage
+    ? parseIssuedPassword((await cookies()).get(INITIAL_PASSWORD_COOKIE)?.value)
+    : null;
+
   let employees: EmployeeSummary[];
   let disabledEmployees: EmployeeSummary[];
   let areas: string[] = [];
@@ -331,6 +424,11 @@ export default async function EmployeesPage({
                   action={resetPassword}
                   label="שליחת קישור לאיפוס"
                   values={{ employee_id: employee.id }}
+                />
+                <QuickAction
+                  action={resetInitialPassword}
+                  label="איפוס סיסמה ראשונית"
+                  values={{ employee_id: employee.id, full_name: employee.full_name }}
                 />
                 {employee.id !== self?.id && isMfaRole(employee.role) && (
                   <QuickAction
@@ -402,26 +500,94 @@ export default async function EmployeesPage({
       <FormError code={params.error} />
       <FormSuccess message={doneMessage(params.done, params.visits)} />
 
+      {params.done === 'initial_password' && issued === null && (
+        <Note>
+          הסיסמה הראשונית כבר הוצגה, ומטעמי אבטחה אי אפשר להציג אותה שוב. אם היא לא נשמרה — אפשר
+          לאפס שוב עם ״איפוס סיסמה ראשונית״.
+        </Note>
+      )}
+
+      {issued !== null && (
+        <Section
+          title={`סיסמה ראשונית — ${issued.fullName}`}
+          description="הסיסמה מוצגת פעם אחת בלבד ולא תישמר בשום מקום. העבירו אותה לעובד עכשיו; בכניסה הראשונה המערכת תחייב אותו לבחור סיסמה חדשה."
+        >
+          <div className="space-y-3 rounded-lg border border-line bg-white p-4">
+            {issued.username !== '' && (
+              <p className="text-sm">
+                <span className="text-muted">שם משתמש: </span>
+                <span dir="ltr" className="select-all font-mono">
+                  {issued.username}
+                </span>
+              </p>
+            )}
+            <p className="text-sm">
+              <span className="text-muted">סיסמה ראשונית: </span>
+              <span dir="ltr" className="select-all rounded-md bg-base p-2 font-mono text-lg">
+                {issued.password}
+              </span>
+            </p>
+            <form action={passwordDelivered}>
+              <SubmitButton label="העברתי את הסיסמה לעובד" />
+            </form>
+          </div>
+        </Section>
+      )}
+
       {mayManage && adding && (
         <Section
           title="הוספת עובד"
-          description="ההזמנה נשלחת בדוא״ל, והעובד בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
+          description="בהזמנה במייל העובד בוחר סיסמה בעצמו. בסיסמה ראשונית המערכת מייצרת סיסמה, מציגה אותה פעם אחת בלבד ואינה שומרת אותה — והעובד מחליף אותה בכניסה הראשונה."
         >
-          <FormCard title="הזמנת עובד חדש" action={invite}>
-            <TextField name="full_name" label="שם מלא" required />
-            <TextField name="email" label="דוא״ל" type="email" required />
-            <SelectField
-              name="role"
-              label="תפקיד"
-              required
-              options={EMPLOYEE_ROLES.map((value) => ({
-                value,
-                label: EMPLOYEE_ROLE_LABELS[value],
-              }))}
-            />
-            <TextField name="phone" label="טלפון" />
-            <TextField name="territory" label="אזור" />
-            <SubmitButton label="שליחת הזמנה" />
+          <FormCard title="הוספת עובד חדש" action={invite}>
+            <div className="group space-y-3">
+              <TextField name="full_name" label="שם מלא" required />
+              <RadioGroupField
+                name="mode"
+                legend="דרך ההצטרפות"
+                defaultValue="invite"
+                options={[
+                  {
+                    value: 'invite',
+                    label: 'הזמנה במייל',
+                    description: 'נשלח קישור לכתובת הדוא״ל, והעובד בוחר סיסמה בעצמו.',
+                  },
+                  {
+                    value: 'password',
+                    label: 'סיסמה ראשונית',
+                    description:
+                      'לעובד ללא תיבת דואר: המערכת מייצרת סיסמה שתוצג פעם אחת, ולא נשלח שום מייל.',
+                  },
+                ]}
+              />
+              {/* The two identifier fields swap with the choice, in CSS alone
+                  (the reveal pattern from the set-up wizard) — nothing on
+                  this interface runs in the browser. Neither carries
+                  `required`: a hidden required field would block the submit
+                  invisibly, so the server action validates the visible one. */}
+              <div className="hidden group-has-[input[value=invite]:checked]:block">
+                <TextField name="email" label="דוא״ל" type="email" />
+              </div>
+              <div className="hidden group-has-[input[value=password]:checked]:block">
+                <TextField
+                  name="username"
+                  label="שם פרטי באנגלית"
+                  hint={`שם המשתמש שייווצר: <השם>@${INITIAL_PASSWORD_DOMAIN} — מזהה לכניסה בלבד, לא נשלח אליו דואר.`}
+                />
+              </div>
+              <SelectField
+                name="role"
+                label="תפקיד"
+                required
+                options={EMPLOYEE_ROLES.map((value) => ({
+                  value,
+                  label: EMPLOYEE_ROLE_LABELS[value],
+                }))}
+              />
+              <TextField name="phone" label="טלפון" />
+              <TextField name="territory" label="אזור" />
+              <SubmitButton label="הוספת העובד" />
+            </div>
           </FormCard>
           <p className="mt-2 text-sm">
             <a href="/employees" className="text-blue-deep hover:underline">

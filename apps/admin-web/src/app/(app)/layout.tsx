@@ -26,5 +26,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const detour = mfaDetourFor(employee?.mfa?.step);
   if (detour !== null) redirect(detour);
 
+  // An account still holding a management-issued initial password
+  // (DECISIONS.md §8): nothing opens before a new password is chosen. Every
+  // staff screen renders under this layout, so no (app) URL escapes the
+  // detour; the set-password page clears the flag through
+  // PATCH /me/preferences and only then does this gate open.
+  if (employee?.must_change_password === true) redirect('/auth/set-password?flow=initial');
+
   return <>{children}</>;
 }
