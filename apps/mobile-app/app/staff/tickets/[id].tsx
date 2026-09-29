@@ -1,29 +1,30 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
 import {
-  assignVisit,
   cancelTicket,
   getSite,
   getTicket,
   getVisit,
-  listEmployees,
   listTicketAttachments,
   updateTicketStatus,
 } from '@argaman/api-client';
 import type {
-  EmployeeSummary,
   SiteSummary,
   TicketAttachmentSummary,
   TicketSummary,
   VisitDetail,
 } from '@argaman/api-client';
 import {
+  ActionRow,
   Badge,
+  BottomSheet,
   Button,
   Card,
   Chip,
+  ErrorPanel,
+  FactsCard,
   Field,
   Note,
   Row,
@@ -41,32 +42,37 @@ import {
   TICKET_STATUSES,
   TICKET_STATUS_LABELS,
   UPLOAD_STATUS_LABELS,
-  VISIT_STATUS_LABELS,
   labelFor,
 } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
-import { SurchargesBlock, TicketCatalogBlock } from '@/components/catalog-work';
-import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { SurchargesBlock, TicketCatalogBlock, hoursToMinutes } from '@/components/catalog-work';
+import { FilterRow, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { openNavigation } from '@/lib/maps';
 import { optional, siteLabel, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * One ticket, with the things the office does to it: move it along, put
- * technicians on its visit, cancel it.
+ * One ticket, in the entity-screen template (round 2b items 10א and 10ב):
+ * what it is, one card of facts, one primary act for its state, and every
+ * other action a row under "עוד פעולות" opening one sheet.
  *
- * The state machine is not repeated here. Every status is offered and the
- * server decides which move is legal, because STATE_MACHINES.md section 1 is
- * enforced in one place and a copy in the interface would be a second opinion.
+ * The state machine is not repeated here. Every status is offered in the
+ * status sheet and the server decides which move is legal, because
+ * STATE_MACHINES.md section 1 is enforced in one place and a copy in the
+ * interface would be a second opinion.
+ *
+ * Assigning technicians happens on the visit screen (item 10ב): the visit is
+ * one facts row here, and opening it is how the office reaches the
+ * assignment. The visit's own card, address and times live there too.
  */
 interface TicketPage {
   ticket: TicketSummary;
   attachments: TicketAttachmentSummary[];
   visit: VisitDetail | null;
-  technicians: EmployeeSummary[];
   site: SiteSummary | null;
 }
 
@@ -85,15 +91,14 @@ function TicketDetail() {
 
   const load = useCallback(async (): Promise<TicketPage> => {
     const ticket = await getTicket(api, id);
-    const [attachments, visit, technicians, site] = await Promise.all([
+    const [attachments, visit, site] = await Promise.all([
       listTicketAttachments(api, id).catch(() => [] as TicketAttachmentSummary[]),
       ticket.visit_id === null
         ? Promise.resolve(null)
         : getVisit(api, ticket.visit_id).catch(() => null),
-      listEmployees(api, { role: 'technician' }).catch(() => [] as EmployeeSummary[]),
       getSite(api, ticket.site_id).catch(() => null),
     ]);
-    return { ticket, attachments, visit, technicians, site };
+    return { ticket, attachments, visit, site };
   }, [api, id]);
   const state = useAsync(load, [api, id]);
 
@@ -103,6 +108,21 @@ function TicketDetail() {
     </Loaded>
   );
 }
+
+/** "זמן משוער לפי המחירון": the tier's quota hours as minutes, or the honest "לא נקבע". */
+function tierEstimateLabel(ticket: TicketSummary): string {
+  const estimate = hoursToMinutes(ticket.maintenance_tier?.quota_hours);
+  return estimate === null ? 'לא נקבע' : formatMinutes(estimate);
+}
+
+/** The attachments as one facts line — never an empty section (item 10ב). */
+function attachmentsLabel(attachments: readonly TicketAttachmentSummary[]): string {
+  if (attachments.length === 0) return 'אין קבצים מצורפים';
+  if (attachments.length === 1) return 'קובץ אחד מצורף';
+  return `${String(attachments.length)} קבצים מצורפים`;
+}
+
+type Sheet = 'status' | 'decision' | 'cancel' | null;
 
 function TicketBody({
   page,
@@ -115,17 +135,24 @@ function TicketBody({
 }) {
   const { api } = useSession();
   const router = useRouter();
-  const { ticket, attachments, visit, technicians, site } = page;
+  const { ticket, attachments, visit, site } = page;
 
   const status = useAction();
-  const assign = useAction();
   const cancel = useAction();
 
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [nextStatus, setNextStatus] = useState<TicketStatus>(ticket.status);
   const [incompleteReason, setIncompleteReason] = useState('');
   const [note, setNote] = useState('');
-  const [chosen, setChosen] = useState<string[]>([]);
   const [cancelReason, setCancelReason] = useState('');
+  // The "החלטה" sheet on a not-completed ticket: back to the next visit, or cancel.
+  const [decision, setDecision] = useState<'next_visit' | 'cancel'>('next_visit');
+
+  const openSheet = (which: Exclude<Sheet, null>) => {
+    status.clear();
+    cancel.clear();
+    setSheet(which);
+  };
 
   const submitStatus = () => {
     status.run(async () => {
@@ -137,97 +164,135 @@ function TicketBody({
         // it was open is refused rather than overwritten.
         expected_version: ticket.version,
       });
+      setSheet(null);
       reload();
-    });
+    }, 'המצב נשמר.');
   };
 
-  const submitAssign = () => {
-    if (visit === null || chosen.length === 0) return;
-    assign.run(async () => {
-      // The complete set, as the API takes it: a removal is expressed by absence.
-      await assignVisit(api, visit.id, {
-        assignments: chosen.map((employee_id) => ({ employee_id, role_on_visit: 'primary' })),
+  const submitCancel = () => {
+    cancel.run(async () => {
+      await cancelTicket(api, ticket.id, { reason: optional(cancelReason) });
+      setSheet(null);
+      onCancelled();
+    }, 'הקריאה בוטלה.');
+  };
+
+  const submitDecision = () => {
+    if (decision === 'cancel') {
+      submitCancel();
+      return;
+    }
+    status.run(async () => {
+      await updateTicketStatus(api, ticket.id, {
+        status: 'open',
+        expected_version: ticket.version,
       });
+      setSheet(null);
       reload();
-    }, 'השיבוץ נשמר.');
-  };
-
-  const confirmCancel = () => {
-    Alert.alert('ביטול הקריאה', 'לבטל את הקריאה?', [
-      { text: 'חזרה', style: 'cancel' },
-      {
-        text: 'ביטול הקריאה',
-        style: 'destructive',
-        onPress: () => {
-          cancel.run(async () => {
-            await cancelTicket(api, ticket.id, { reason: optional(cancelReason) });
-            onCancelled();
-          }, 'הקריאה בוטלה.');
-        },
-      },
-    ]);
+    }, 'הקריאה חזרה להמתין לביקור הבא.');
   };
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      {/* 1. What it is: the fault, its state always in words, one context line. */}
       <Text style={styles.heading}>{ticket.title}</Text>
       <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
+      <Text style={styles.hint}>
+        {site === null ? '' : `${siteLabel(site)} · `}נפתחה {formatInstant(ticket.created_at)}
+      </Text>
 
-      <Card
-        {...(site === null ? {} : { onPress: () => router.push(`/staff/customers/${site.id}`) })}
-      >
-        <Row label="סניף" value={site === null ? '—' : siteLabel(site)} />
+      {/* 2. One card of facts. The visit is one row of it (item 10ב) and opens
+          the visit screen — assignment and the visit's own details live there. */}
+      <FactsCard>
+        {visit === null ? (
+          <Row label="הביקור" value="לא שויכה לביקור" />
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push(`/staff/visits/${visit.id}`)}
+          >
+            <Row
+              label="הביקור"
+              value={`${formatIsoDateLong(visit.scheduled_date)} · ${formatLocalTime(visit.scheduled_start_time)} ›`}
+            />
+          </Pressable>
+        )}
         <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
-        <Row label="נפתחה" value={formatInstant(ticket.created_at)} />
+        <Row label="זמן משוער לפי המחירון" value={tierEstimateLabel(ticket)} />
+        <Row label="תיעוד" value={attachmentsLabel(attachments)} />
         {ticket.incomplete_reason === null ? null : (
           <Row label="סיבת אי-השלמה" value={ticket.incomplete_reason} />
         )}
-        {ticket.description === null ? null : <Text style={styles.body}>{ticket.description}</Text>}
-      </Card>
+      </FactsCard>
+      {ticket.description === null ? null : <Text style={styles.body}>{ticket.description}</Text>}
 
-      <SectionTitle>קבצים מצורפים</SectionTitle>
-      {attachments.length === 0 ? (
-        <Text style={styles.hint}>אין קבצים מצורפים לקריאה זו.</Text>
-      ) : (
-        attachments.map((attachment) => (
-          <Card key={attachment.id}>
-            <Row label="סוג" value={labelFor(ATTACHMENT_TAG_LABELS, attachment.tag)} />
-            <Row label="קובץ" value={attachment.file_type} />
-            <Row
-              label="מצב העלאה"
-              value={labelFor(UPLOAD_STATUS_LABELS, attachment.upload_status)}
-            />
-            <Row label="נוצר" value={formatInstant(attachment.created_at)} />
-          </Card>
-        ))
-      )}
+      {/* 3. Visible state: the files that exist (an empty list is one facts
+          line above, not an empty area), the catalog card, and the surcharges
+          with any pending approval as a highlighted line. */}
+      {attachments.map((attachment) => (
+        <Card key={attachment.id}>
+          <Row label="סוג" value={labelFor(ATTACHMENT_TAG_LABELS, attachment.tag)} />
+          <Row label="קובץ" value={attachment.file_type} />
+          <Row label="מצב העלאה" value={labelFor(UPLOAD_STATUS_LABELS, attachment.upload_status)} />
+          <Row label="נוצר" value={formatInstant(attachment.created_at)} />
+        </Card>
+      ))}
 
-      {visit === null ? null : (
+      <TicketCatalogBlock ticket={ticket} mayPlan reload={reload} entry="row" />
+      <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork entry="row" />
+
+      {/* 4. One primary act, by state — and on some states none. */}
+      {status.done === null ? null : <Text style={styles.done}>{status.done}</Text>}
+      {ticket.status === 'open' ? (
         <>
-          <SectionTitle>הביקור</SectionTitle>
-          <Card onPress={() => router.push(`/staff/visits/${visit.id}`)}>
-            <Row
-              label="מועד"
-              value={`${formatIsoDateLong(visit.scheduled_date)} · ${formatLocalTime(visit.scheduled_start_time)}`}
-            />
-            <Row label="סניף" value={`${visit.site_name} · ${visit.site_address}`} />
-            <Row label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
-            <Row label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
-            <Row label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
-            <Badge label={labelFor(VISIT_STATUS_LABELS, visit.status)} />
-          </Card>
+          <Button
+            label="שיוך לביקור"
+            onPress={() => router.push(`/staff/visits?site_id=${ticket.site_id}`)}
+          />
+          <Note>השיוך נעשה בלוח הביקורים: פותחים את הביקור המתאים ומשבצים בו.</Note>
         </>
-      )}
+      ) : null}
+      {(ticket.status === 'assigned_to_visit' || ticket.status === 'in_progress') &&
+      site !== null ? (
+        <Button
+          label="ניווט"
+          tone="secondary"
+          onPress={() => {
+            void openNavigation(site.address);
+          }}
+        />
+      ) : null}
+      {ticket.status === 'incomplete' ? (
+        <Button label="החלטה" onPress={() => openSheet('decision')} />
+      ) : null}
 
-      <Heading title="פעולות" />
+      {/* 5. Everything else: rows, each opening one sheet. Danger last. */}
+      <SectionTitle>עוד פעולות</SectionTitle>
+      <ActionRow
+        title="עדכון מצב הקריאה"
+        explanation="כל מצב מוצע; אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
+        onPress={() => openSheet('status')}
+      />
+      <RaiseOverage source={{ kind: 'ticket', id: ticket.id }} isOwnWork entry="row" />
+      <ActionRow
+        title="ביטול הקריאה"
+        explanation="סיבה חובה · נרשם ביומן"
+        danger
+        onPress={() => openSheet('cancel')}
+      />
 
-      <FormCard
-        title="שינוי סטטוס"
-        description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
-        action={status}
-        submitLabel="עדכון"
+      <Button label="חזרה לרשימה" tone="secondary" onPress={() => router.push('/staff/tickets')} />
+
+      <BottomSheet
+        visible={sheet === 'status'}
+        title="עדכון מצב הקריאה"
+        explanation="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
+        submitLabel="שמירת המצב"
+        cancelLabel="חזרה לקריאה"
+        busy={status.busy}
+        submitDisabled={nextStatus === ticket.status}
         onSubmit={submitStatus}
-        disabled={nextStatus === ticket.status}
+        onClose={() => setSheet(null)}
       >
         <FilterRow>
           {TICKET_STATUSES.map((value) => (
@@ -254,51 +319,63 @@ function TicketBody({
           multiline
           editable={!status.busy}
         />
-      </FormCard>
+        {status.error === null ? null : (
+          <ErrorPanel message={status.error} reference={status.reference} />
+        )}
+      </BottomSheet>
 
-      {visit === null ? (
-        <Note>
-          הקריאה אינה משויכת לביקור, ולכן אין למי לשבץ טכנאים. שיוך לביקור מתבצע בעת פתיחת הקריאה או
-          בלוח הביקורים.
-        </Note>
-      ) : technicians.length === 0 ? (
-        <Note>אין טכנאים לשיבוץ.</Note>
-      ) : (
-        <FormCard
-          title={`שיבוץ טכנאים לביקור ב־${formatIsoDateLong(visit.scheduled_date)}`}
-          description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
-          action={assign}
-          submitLabel="שיבוץ"
-          onSubmit={submitAssign}
-          disabled={chosen.length === 0}
-        >
-          <FilterRow>
-            {technicians.map((technician) => (
-              <Chip
-                key={technician.id}
-                label={technician.full_name}
-                active={chosen.includes(technician.id)}
-                disabled={assign.busy}
-                onPress={() =>
-                  setChosen((current) =>
-                    current.includes(technician.id)
-                      ? current.filter((value) => value !== technician.id)
-                      : [...current, technician.id],
-                  )
-                }
-              />
-            ))}
-          </FilterRow>
-        </FormCard>
-      )}
+      <BottomSheet
+        visible={sheet === 'decision'}
+        title="החלטה על קריאה שלא הושלמה"
+        explanation="לביקור הבא — הקריאה חוזרת להמתין לשיבוץ; ביטול — עם סיבה שנרשמת ביומן."
+        tone={decision === 'cancel' ? 'danger' : 'primary'}
+        submitLabel={decision === 'cancel' ? 'ביטול הקריאה' : 'החזרה לביקור הבא'}
+        cancelLabel="חזרה לקריאה"
+        busy={status.busy || cancel.busy}
+        submitDisabled={decision === 'cancel' && cancelReason.trim() === ''}
+        onSubmit={submitDecision}
+        onClose={() => setSheet(null)}
+      >
+        <FilterRow>
+          <Chip
+            label="לביקור הבא"
+            active={decision === 'next_visit'}
+            onPress={() => setDecision('next_visit')}
+          />
+          <Chip
+            label="ביטול הקריאה"
+            active={decision === 'cancel'}
+            onPress={() => setDecision('cancel')}
+          />
+        </FilterRow>
+        {decision === 'cancel' ? (
+          <Field
+            label="סיבת הביטול"
+            value={cancelReason}
+            onChangeText={setCancelReason}
+            multiline
+            editable={!cancel.busy}
+          />
+        ) : null}
+        {status.error === null ? null : (
+          <ErrorPanel message={status.error} reference={status.reference} />
+        )}
+        {cancel.error === null ? null : (
+          <ErrorPanel message={cancel.error} reference={cancel.reference} />
+        )}
+      </BottomSheet>
 
-      <FormCard
+      <BottomSheet
+        visible={sheet === 'cancel'}
         title="ביטול הקריאה"
-        description="אם אי אפשר לבטל את הקריאה, תופיע הודעה שמסבירה למה."
-        action={cancel}
-        submitLabel="ביטול הקריאה"
-        onSubmit={confirmCancel}
+        explanation="יש לציין סיבה. הביטול נרשם ביומן, והלקוח רואה את הקריאה כבוטלה."
         tone="danger"
+        submitLabel="ביטול הקריאה"
+        cancelLabel="חזרה לקריאה"
+        busy={cancel.busy}
+        submitDisabled={cancelReason.trim() === ''}
+        onSubmit={submitCancel}
+        onClose={() => setSheet(null)}
       >
         <Field
           label="סיבת הביטול"
@@ -307,14 +384,10 @@ function TicketBody({
           multiline
           editable={!cancel.busy}
         />
-      </FormCard>
-
-      <RaiseOverage source={{ kind: 'ticket', id: ticket.id }} isOwnWork />
-
-      <TicketCatalogBlock ticket={ticket} mayPlan reload={reload} />
-      <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork />
-
-      <Button label="חזרה לרשימה" tone="secondary" onPress={() => router.push('/staff/tickets')} />
+        {cancel.error === null ? null : (
+          <ErrorPanel message={cancel.error} reference={cancel.reference} />
+        )}
+      </BottomSheet>
     </ScrollView>
   );
 }
@@ -324,4 +397,10 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

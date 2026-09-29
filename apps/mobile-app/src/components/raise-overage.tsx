@@ -11,6 +11,7 @@ import {
 } from '@argaman/client-core';
 import type { OverageSourceRef } from '@argaman/client-core';
 import {
+  ActionRow,
   Button,
   Chip,
   ErrorPanel,
@@ -47,9 +48,17 @@ const T = fieldProfile.text;
 export function RaiseOverage({
   source,
   isOwnWork,
+  entry = 'button',
 }: {
   source: OverageSourceRef;
   isOwnWork: boolean;
+  /**
+   * How the closed form presents itself: the field screens' secondary button,
+   * or the entity template's row under "עוד פעולות" with the round's name for
+   * it — "בקשה לזמן נוסף" (round 2b item 10). Either way the same form, the
+   * same request.
+   */
+  entry?: 'button' | 'row';
 }) {
   const { api, actor } = useSession();
   const { online } = useOffline();
@@ -107,13 +116,21 @@ export function RaiseOverage({
 
   return (
     <View style={styles.section}>
-      <SectionTitle>חריגת זמן</SectionTitle>
+      {entry === 'row' ? null : <SectionTitle>חריגת זמן</SectionTitle>}
       {result === null ? null : <Text style={styles.result}>{result}</Text>}
 
       {!online ? (
         <Note>{OVERAGE_NEEDS_CONNECTION}</Note>
       ) : !open ? (
-        <Button label="דיווח חריגת זמן" tone="secondary" onPress={() => setOpen(true)} />
+        entry === 'row' ? (
+          <ActionRow
+            title="בקשה לזמן נוסף"
+            explanation="מעבר לשעות המסלול · הלקוח מאשר לפני"
+            onPress={() => setOpen(true)}
+          />
+        ) : (
+          <Button label="דיווח חריגת זמן" tone="secondary" onPress={() => setOpen(true)} />
+        )
       ) : (
         <>
           <Note>{OVERAGE_FORM_EXPLANATION}</Note>
@@ -151,7 +168,7 @@ export function RaiseOverage({
           />
           {problem === null ? null : <ErrorPanel message={problem} />}
           {error === null ? null : <ErrorPanel message={error} reference={reference} />}
-          <Button label={busy ? 'שולח…' : 'שליחה'} onPress={submit} disabled={busy} />
+          <Button label={busy ? 'שולח…' : 'שליחת הבקשה'} onPress={submit} disabled={busy} />
           <Button label="ביטול" tone="secondary" onPress={() => setOpen(false)} disabled={busy} />
         </>
       )}

@@ -9,12 +9,11 @@ import {
 } from '@argaman/api-client';
 import type { NotificationSummary } from '@argaman/api-client';
 import {
-  Badge,
   Button,
-  Card,
   Chip,
   Empty,
   ErrorPanel,
+  ListRow,
   LoadMore,
   Loading,
   formatInstant,
@@ -22,7 +21,7 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 
-import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+import { fieldProfile, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
@@ -175,14 +174,19 @@ export function InboxList({
         contentContainerStyle={styles.list}
         ListEmptyComponent={<Empty label="אין הודעות להצגה." />}
         renderItem={({ item }) => (
-          <Card onPress={() => open(item)}>
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.body}>{item.body}</Text>
-            <Text style={styles.meta}>{formatInstant(item.created_at)}</Text>
-            {item.read_at === null ? (
-              <Badge label={choosing && chosen.has(item.id) ? 'נבחרה' : 'חדש'} />
-            ) : null}
-          </Card>
+          /* The fixed row (round 2b item 10ה): title, the message itself as
+             the context, the time — under a thin separator line. The body is
+             the one context that keeps two lines: it is the content. */
+          <ListRow
+            title={item.title}
+            line2={item.body}
+            contextLines={2}
+            line3={formatInstant(item.created_at)}
+            {...(item.read_at === null
+              ? { badge: choosing && chosen.has(item.id) ? 'נבחרה' : 'חדש' }
+              : {})}
+            onPress={() => open(item)}
+          />
         )}
         ListFooterComponent={<LoadMore state={state} />}
       />
@@ -194,9 +198,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
   filters: { flexDirection: 'row-reverse', gap: 8 },
-  list: { gap: 10, paddingBottom: 24, paddingTop: 6 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  body: { fontSize: T.help, textAlign: 'right', lineHeight: 21 },
+  list: { gap: 2, paddingBottom: 24, paddingTop: 6 },
   meta: { fontSize: T.caption, textAlign: 'right', opacity: 0.6 },
   actions: { gap: 8 },
   problem: { fontSize: T.help, textAlign: 'right', color: palette.errText },

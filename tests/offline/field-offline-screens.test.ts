@@ -526,12 +526,14 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     await open({ name: 'ticket', id: ticketId });
     await waitFor('the ticket again', () => shown().includes(TICKET_TITLE));
     expect(shown()).toContain('צילום אחד שמור בטלפון ויישלח כשתהיה רשת.');
-    await press('סיום הקריאה');
-    await waitFor('the closing dialog', () => pressables('סגירה').length === 1);
-    await press('סגירה');
+    // Round 2b item 10: one "סיום הטיפול" button opens the outcome sheet, with
+    // "הושלמה" chosen; its submit names the act and queues the same close.
+    await press('סיום הטיפול');
+    await waitFor('the outcome sheet', () => pressables('סימון כהושלמה').length === 1);
+    await press('סימון כהושלמה');
     await waitFor(
       'the close to be queued',
-      () => queued() === 6 && pressables('סיום הקריאה').length === 0,
+      () => queued() === 6 && pressables('סיום הטיפול').length === 0,
     );
 
     // 8. Back on the day: the ticket reads done on the card, so the work may

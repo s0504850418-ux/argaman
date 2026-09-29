@@ -24,10 +24,13 @@ import {
   weekdayName,
 } from '@argaman/client-core';
 import {
+  ActionRow,
   Badge,
+  BottomSheet,
   Button,
   Card,
   ErrorPanel,
+  FactsCard,
   Field,
   Note,
   Row,
@@ -51,21 +54,21 @@ import {
 
 import { PhoneLink } from '@/components/phone-link';
 import { ServiceAreaPicker } from '@/components/service-area-picker';
-import { FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * One site: its plan, its schedule pattern, the staff notes about it, the
- * customer people who may see it, and the way into its visits, tickets and
- * charges. Changing or freezing the plan is its own screen, as on the web
- * (`/staff/plans/[siteId]`), reached from the plan section below.
+ * One site, in the entity-screen template (round 2b item 10א): the facts in
+ * one card, the plan and the people always visible, the ways deeper in as
+ * rows, and every change a row under "עוד פעולות" opening one sheet.
+ * Changing or freezing the plan is its own screen, as on the web
+ * (`/staff/plans/[siteId]`), reached from its row here.
  *
- * Round 2a (owner instruction, items 4 and 9, 2026-09-29): the branch's
- * contact person and telephone are shown and edited here, and so is its
- * regular technician ("טכנאי קבוע"), with "החלפה".
+ * The internal notes are this card's short history: the latest two or three
+ * on the screen, "הכול" for the rest, and adding one is a sheet.
  */
 interface SitePage {
   site: SiteSummary;
@@ -106,6 +109,11 @@ function SiteDetail() {
   );
 }
 
+/** The latest notes shown before "הכול" opens the rest. */
+const NOTES_SHOWN = 3;
+
+type Sheet = 'technician' | 'note' | 'edit' | null;
+
 function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
   const { api } = useSession();
   const router = useRouter();
@@ -114,18 +122,26 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
 
   const noteAction = useAction();
   const editAction = useAction();
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [noteBody, setNoteBody] = useState('');
   const [name, setName] = useState(site.name);
   const [address, setAddress] = useState(site.address);
   const [serviceArea, setServiceArea] = useState(site.service_area ?? '');
   const [contactName, setContactName] = useState(site.contact_name ?? '');
   const [contactPhone, setContactPhone] = useState(site.contact_phone ?? '');
-  const [choosingTechnician, setChoosingTechnician] = useState(false);
+  const [allNotes, setAllNotes] = useState(false);
+
+  const openSheet = (which: Exclude<Sheet, null>) => {
+    noteAction.clear();
+    editAction.clear();
+    setSheet(which);
+  };
 
   const addNote = () => {
     noteAction.run(async () => {
       await createInternalNote(api, site.id, { body: noteBody.trim() });
       setNoteBody('');
+      setSheet(null);
       reload();
     }, 'ההערה נשמרה.');
   };
@@ -140,113 +156,97 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         contact_name: optional(contactName),
         contact_phone: optional(contactPhone),
       });
+      setSheet(null);
       reload();
     }, 'פרטי הסניף נשמרו.');
   };
 
+  const shownNotes = notes === null ? null : allNotes ? notes : notes.slice(0, NOTES_SHOWN);
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      {/* 1. What it is: the site, its state in words, one context line. */}
       <Text style={styles.heading}>{site.name}</Text>
+      <Badge label={labelFor(SITE_STATUS_LABELS, site.status)} />
       <Text style={styles.hint}>
         {site.customer_name} · {site.address}
       </Text>
-      <Badge label={labelFor(SITE_STATUS_LABELS, site.status)} />
 
-      <Card>
+      {/* 2. One card of facts. */}
+      <FactsCard>
         <Row label="לקוח" value={site.customer_name} />
-        <Row label="כתובת" value={site.address} />
         <Row label="אזור שירות" value={orDash(site.service_area)} />
         <Row label="איש קשר בסניף" value={orDash(site.contact_name)} />
         <Row label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone} />} />
         <Row label="טכנאי קבוע" value={regularTechnicianLabel(site)} />
-        <Button
-          label={choosingTechnician ? 'ביטול ההחלפה' : 'החלפת הטכנאי הקבוע'}
-          tone="secondary"
-          onPress={() => setChoosingTechnician((value) => !value)}
-        />
-      </Card>
+      </FactsCard>
 
-      {choosingTechnician ? (
-        <RegularTechnicianCard
-          site={site}
-          onSaved={() => {
-            setChoosingTechnician(false);
-            reload();
-          }}
-        />
-      ) : null}
+      {noteAction.done === null ? null : <Text style={styles.done}>{noteAction.done}</Text>}
+      {editAction.done === null ? null : <Text style={styles.done}>{editAction.done}</Text>}
 
-      <Button
-        label="כרטיס הלקוח"
-        tone="secondary"
+      {/* The deeper screens, as rows: each is a full screen of its own. */}
+      <ActionRow
+        title="כרטיס הלקוח"
+        explanation="הלקוח שהסניף שייך לו, וכל הסניפים שלו"
         onPress={() => router.push(`/staff/customers/c/${site.customer_id}`)}
       />
-      <Button
-        label="חיובים ותשלומים לסניף"
-        tone="secondary"
+      <ActionRow
+        title="חיובים ותשלומים לסניף"
+        explanation="החיובים, התשלומים והיתרה של הסניף"
         onPress={() => router.push(`/staff/finance/sites/${site.id}`)}
       />
-      <Button
-        label="הביקורים של הסניף"
-        tone="secondary"
+      <ActionRow
+        title="הביקורים של הסניף"
+        explanation="לוח הביקורים, מסונן לסניף הזה"
         onPress={() => router.push(`/staff/visits?site_id=${site.id}`)}
       />
-      <Button
-        label="הקריאות של הסניף"
-        tone="secondary"
+      <ActionRow
+        title="הקריאות של הסניף"
+        explanation="רשימת הקריאות, מסוננת לסניף הזה"
         onPress={() => router.push(`/staff/tickets?site_id=${site.id}`)}
       />
+      <ActionRow
+        title="מסלול הסניף, שינוי והקפאה"
+        explanation="שינוי המסלול והקפאתו — מסך נפרד"
+        onPress={() => router.push(`/staff/plans/${site.id}`)}
+      />
 
+      {/* 3. Visible state: the plan in force, the quota, the contract terms. */}
       <PlanSection plan={plan} />
 
       {/* The month's quota: plan hours less the actual time of completed visits (§40). */}
       <QuotaBlock siteId={site.id} showEntries={false} />
 
-      {/* The site's contract terms: management only (§37). */}
+      {/* The site's contract terms: management only (§37); the new-version
+          form opens from its row. */}
       {actor?.actor_type === 'employee' && actor.role === 'owner_admin' ? (
-        <ContractTermsBlock siteId={site.id} />
+        <ContractTermsBlock siteId={site.id} entry="row" />
       ) : null}
-      <Button
-        label="מסלול הסניף, שינוי והקפאה"
-        tone="secondary"
-        onPress={() => router.push(`/staff/plans/${site.id}`)}
-      />
 
+      {/* 6. The short history this card has: the latest internal notes. */}
       <Heading
         title="הערות פנימיות"
         description="הערות אלה גלויות לצוות ארגמן בלבד ואינן מגיעות לעולם אל הלקוח שהן עוסקות בו."
       />
       {notes === null ? (
         <Note>אין לך הרשאה לקרוא הערות פנימיות.</Note>
+      ) : notes.length === 0 ? (
+        <Text style={styles.hint}>אין הערות פנימיות לסניף הזה.</Text>
       ) : (
         <>
-          {notes.length === 0 ? (
-            <Text style={styles.hint}>אין הערות פנימיות לסניף הזה.</Text>
-          ) : (
-            notes.map((note) => (
-              <Card key={note.id}>
-                <Text style={styles.body}>{note.body}</Text>
-                <Text style={styles.hint}>
-                  {note.created_by_name} · {formatInstant(note.created_at)}
-                </Text>
-              </Card>
-            ))
-          )}
-          <FormCard
-            title="הוספת הערה"
-            action={noteAction}
-            submitLabel="שמירה"
-            onSubmit={addNote}
-            disabled={noteBody.trim() === ''}
-          >
-            <Field
-              label="תוכן ההערה"
-              value={noteBody}
-              onChangeText={setNoteBody}
-              multiline
-              editable={!noteAction.busy}
+          {(shownNotes ?? []).map((note) => (
+            <Text key={note.id} style={styles.historyLine}>
+              {formatInstant(note.created_at)} · {note.created_by_name} — {note.body}
+            </Text>
+          ))}
+          {notes.length > NOTES_SHOWN ? (
+            <Button
+              label={allNotes ? 'פחות' : `הכול (${String(notes.length)})`}
+              tone="ghost"
+              size="sm"
+              onPress={() => setAllNotes((value) => !value)}
             />
-          </FormCard>
+          ) : null}
         </>
       )}
 
@@ -267,12 +267,69 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         ))
       )}
 
-      <FormCard
+      {/* 5. The changes: rows, each opening one sheet. Nothing here destroys. */}
+      <SectionTitle>עוד פעולות</SectionTitle>
+      <ActionRow
+        title="החלפת הטכנאי הקבוע"
+        explanation="ביקורים עתידיים שהמערכת שיבצה עוברים לטכנאי החדש"
+        onPress={() => openSheet('technician')}
+      />
+      {notes === null ? null : (
+        <ActionRow
+          title="הוספת הערה פנימית"
+          explanation="גלויה לצוות ארגמן בלבד · לא ללקוח"
+          onPress={() => openSheet('note')}
+        />
+      )}
+      <ActionRow
         title="עריכת פרטי הסניף"
-        description="שם, כתובת ואזור ריקים נשארים כפי שהם; איש קשר או טלפון ריקים מתרוקנים. הסטטוס משתנה רק דרך הקפאה או ארכוב הלקוח, ולא כאן."
-        action={editAction}
-        submitLabel="שמירה"
+        explanation="שם, כתובת, אזור ואיש קשר · הסטטוס משתנה רק דרך הקפאה או ארכוב"
+        onPress={() => openSheet('edit')}
+      />
+
+      {sheet === 'technician' ? (
+        <RegularTechnicianSheet
+          site={site}
+          onClose={() => setSheet(null)}
+          onSaved={() => {
+            setSheet(null);
+            reload();
+          }}
+        />
+      ) : null}
+
+      <BottomSheet
+        visible={sheet === 'note'}
+        title="הוספת הערה פנימית"
+        explanation="ההערה גלויה לצוות ארגמן בלבד ואינה מגיעה לעולם אל הלקוח."
+        submitLabel="שמירת ההערה"
+        cancelLabel="חזרה לסניף"
+        busy={noteAction.busy}
+        submitDisabled={noteBody.trim() === ''}
+        onSubmit={addNote}
+        onClose={() => setSheet(null)}
+      >
+        <Field
+          label="תוכן ההערה"
+          value={noteBody}
+          onChangeText={setNoteBody}
+          multiline
+          editable={!noteAction.busy}
+        />
+        {noteAction.error === null ? null : (
+          <ErrorPanel message={noteAction.error} reference={noteAction.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={sheet === 'edit'}
+        title="עריכת פרטי הסניף"
+        explanation="שם, כתובת ואזור ריקים נשארים כפי שהם; איש קשר או טלפון ריקים מתרוקנים."
+        submitLabel="שמירת הפרטים"
+        cancelLabel="חזרה לסניף"
+        busy={editAction.busy}
         onSubmit={saveSite}
+        onClose={() => setSheet(null)}
       >
         <Field label="שם הסניף" value={name} onChangeText={setName} editable={!editAction.busy} />
         <Field
@@ -298,7 +355,10 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
           onChangeText={setContactPhone}
           editable={!editAction.busy}
         />
-      </FormCard>
+        {editAction.error === null ? null : (
+          <ErrorPanel message={editAction.error} reference={editAction.reference} />
+        )}
+      </BottomSheet>
     </ScrollView>
   );
 }
@@ -311,11 +371,19 @@ function regularTechnicianLabel(site: SiteSummary): string {
 }
 
 /**
- * "החלפה" of the regular technician: an active technician or senior
- * technician, or nobody. The API moves the future visits the system had given
- * the previous one; a visit assigned by hand stays where it is.
+ * "החלפה" of the regular technician, in its sheet: an active technician or
+ * senior technician, or nobody. The API moves the future visits the system
+ * had given the previous one; a visit assigned by hand stays where it is.
  */
-function RegularTechnicianCard({ site, onSaved }: { site: SiteSummary; onSaved: () => void }) {
+function RegularTechnicianSheet({
+  site,
+  onClose,
+  onSaved,
+}: {
+  site: SiteSummary;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const { api } = useSession();
   const action = useAction();
   const load = useCallback(() => listEmployees(api), [api]);
@@ -343,13 +411,16 @@ function RegularTechnicianCard({ site, onSaved }: { site: SiteSummary; onSaved: 
   };
 
   return (
-    <FormCard
+    <BottomSheet
+      visible
       title="החלפת הטכנאי הקבוע"
-      description="הביקורים העתידיים שהמערכת שיבצה לטכנאי הקודם יעברו לטכנאי החדש, וכל ביקור עתידי שאיש לא שובץ אליו יקבל אותו. ביקור ששובץ ידנית נשאר כפי שהוא."
-      action={action}
-      submitLabel="שמירה"
+      explanation="הביקורים העתידיים שהמערכת שיבצה לטכנאי הקודם יעברו לחדש; ביקור ששובץ ידנית נשאר כפי שהוא."
+      submitLabel="שמירת הטכנאי הקבוע"
+      cancelLabel="חזרה לסניף"
+      busy={action.busy}
+      submitDisabled={staff.loading}
       onSubmit={save}
-      disabled={staff.loading}
+      onClose={onClose}
     >
       {staff.error === null ? null : (
         <ErrorPanel message={staff.error} reference={staff.errorReference} onRetry={staff.reload} />
@@ -362,7 +433,10 @@ function RegularTechnicianCard({ site, onSaved }: { site: SiteSummary; onSaved: 
         emptyLabel="ללא טכנאי קבוע"
         disabled={action.busy}
       />
-    </FormCard>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
   );
 }
 
@@ -384,7 +458,7 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
       {current === null ? (
         <Note>
           {plan.upcoming === null
-            ? 'לסניף אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה — במסך המסלול, בכפתור שמתחת.'
+            ? 'לסניף אין מסלול בתוקף. הגדרת מסלול, שינוי והקפאה — במסך המסלול, מהשורה שלמעלה.'
             : 'לסניף אין מסלול בתוקף היום.'}
         </Note>
       ) : (
@@ -403,9 +477,6 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
           />
           <Row label="בתוקף מ־" value={formatIsoDate(current.valid_from)} />
           <Row label="הערות הנחה" value={orDash(current.discount_notes)} />
-          <Text style={styles.hint}>
-            שינוי מסלול והקפאה — במסך המסלול, בכפתור שמתחת; הביקורים שהם משנים בלוח הביקורים.
-          </Text>
         </Card>
       )}
       {/* The next version, announced beside the one in force — by the server's status. */}
@@ -451,6 +522,12 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  historyLine: { fontSize: T.help, textAlign: 'right', opacity: 0.8, lineHeight: 19 },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

@@ -3,6 +3,8 @@ export * from './auth-restore.ts';
 export * from './bootstrap.ts';
 export * from './checklists.ts';
 export * from './chunked-storage.ts';
+export * from './entity-ui.tsx';
+export * from './entity-ui-styles.ts';
 export * from './errors.ts';
 export * from './format.ts';
 export * from './ids.ts';

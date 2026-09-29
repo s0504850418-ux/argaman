@@ -8,9 +8,10 @@ import { recordKey, ticketFromDays, withQueuedTicket } from '@argaman/offline-co
 import type { FieldTicket } from '@argaman/offline-core';
 import {
   Badge,
+  BottomSheet,
   Button,
   Card,
-  ConfirmDialog,
+  Chip,
   ErrorPanel,
   Loading,
   Note,
@@ -74,8 +75,10 @@ export default function TicketScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [incompleteReason, setIncompleteReason] = useState('');
-  const [showIncomplete, setShowIncomplete] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  // The outcome sheet (round 2b item 10): one window choosing how the
+  // treatment ended — done, or not completed with its mandatory reason.
+  const [finishing, setFinishing] = useState(false);
+  const [outcome, setOutcome] = useState<'done' | 'incomplete'>('done');
 
   const state = useFieldRead<FieldTicket>(
     recordKey.ticket(ticketId),
@@ -182,7 +185,6 @@ export default function TicketScreen() {
         });
 
         const report = await syncNow();
-        setShowIncomplete(false);
         setIncompleteReason('');
 
         if (report !== null && report.conflicted > 0) {
@@ -246,16 +248,17 @@ export default function TicketScreen() {
     })();
   };
 
-  const confirmDone = () => {
-    setConfirming(true);
-  };
-
-  const submitIncomplete = () => {
-    if (incompleteReason.trim().length === 0) {
-      setActionError('יש לציין מדוע הקריאה לא הושלמה.');
+  /** The sheet's one submit: the chosen outcome through the same queue as ever. */
+  const submitOutcome = () => {
+    if (outcome === 'done') {
+      setFinishing(false);
+      move('done');
       return;
     }
-    move('incomplete', incompleteReason.trim());
+    const reason = incompleteReason.trim();
+    if (reason.length === 0) return;
+    setFinishing(false);
+    move('incomplete', reason);
   };
 
   return (
@@ -326,42 +329,20 @@ export default function TicketScreen() {
 
       {ticket.status === 'in_progress' ? (
         <>
+          {/* One primary by state (round 2b item 10): the outcome — done, or
+              not completed with a reason — is chosen in the sheet, so the
+              incomplete path stays reachable while the photo rule still
+              guards "done" alone. */}
           <Button
-            label={busy ? 'מעדכן…' : 'סיום הקריאה'}
-            onPress={confirmDone}
-            disabled={busy || !hasAfterPhoto}
+            label={busy ? 'מעדכן…' : 'סיום הטיפול'}
+            onPress={() => {
+              setOutcome('done');
+              setFinishing(true);
+            }}
+            disabled={busy}
           />
           {hasAfterPhoto ? null : (
             <Text style={styles.hint}>לא ניתן לסגור קריאה ללא צילום תיעוד.</Text>
-          )}
-
-          {showIncomplete ? (
-            <>
-              <SectionTitle>הקריאה לא הושלמה</SectionTitle>
-              <TextInput
-                style={styles.input}
-                value={incompleteReason}
-                onChangeText={setIncompleteReason}
-                placeholder="מדוע לא ניתן היה להשלים?"
-                multiline
-                editable={!busy}
-                maxLength={2000}
-              />
-              <Button
-                label={busy ? 'מעדכן…' : 'שמירה כלא הושלמה'}
-                tone="danger"
-                onPress={submitIncomplete}
-                disabled={busy}
-              />
-              <Button label="ביטול" tone="secondary" onPress={() => setShowIncomplete(false)} />
-            </>
-          ) : (
-            <Button
-              label="לא ניתן היה להשלים"
-              tone="secondary"
-              onPress={() => setShowIncomplete(true)}
-              disabled={busy}
-            />
           )}
         </>
       ) : null}
@@ -385,19 +366,40 @@ export default function TicketScreen() {
         </Note>
       )}
 
-      <ConfirmDialog
-        visible={confirming}
-        title="סגירת הקריאה"
-        message="לסמן את הקריאה כהושלמה?"
-        confirmLabel="סגירה"
-        onConfirm={() => {
-          setConfirming(false);
-          move('done');
-        }}
-        onCancel={() => {
-          setConfirming(false);
-        }}
-      />
+      <BottomSheet
+        visible={finishing}
+        title="סיום הטיפול"
+        explanation="בחרו את התוצאה: הושלמה, או שהטיפול לא הושלם — עם סיבה שנרשמת בקריאה."
+        tone={outcome === 'incomplete' ? 'danger' : 'primary'}
+        submitLabel={outcome === 'incomplete' ? 'שמירה כלא הושלמה' : 'סימון כהושלמה'}
+        cancelLabel="חזרה לקריאה"
+        submitDisabled={
+          outcome === 'incomplete' ? incompleteReason.trim().length === 0 : !hasAfterPhoto
+        }
+        onSubmit={submitOutcome}
+        onClose={() => setFinishing(false)}
+      >
+        <View style={styles.outcomes}>
+          <Chip label="הושלמה" active={outcome === 'done'} onPress={() => setOutcome('done')} />
+          <Chip
+            label="הטיפול לא הושלם"
+            active={outcome === 'incomplete'}
+            onPress={() => setOutcome('incomplete')}
+          />
+        </View>
+        {outcome === 'incomplete' ? (
+          <TextInput
+            style={styles.input}
+            value={incompleteReason}
+            onChangeText={setIncompleteReason}
+            placeholder="מדוע לא ניתן היה להשלים?"
+            multiline
+            maxLength={2000}
+          />
+        ) : hasAfterPhoto ? null : (
+          <Text style={styles.hint}>לא ניתן לסגור קריאה ללא צילום תיעוד.</Text>
+        )}
+      </BottomSheet>
     </ScrollView>
   );
 }
@@ -409,6 +411,7 @@ const styles = StyleSheet.create({
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
   notice: { fontSize: T.help, textAlign: 'right', color: palette.successText },
+  outcomes: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
   input: {
     borderWidth: 1,
     borderColor: palette.sand,
