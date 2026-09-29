@@ -802,39 +802,6 @@ if (photoSite !== null) {
   }
 }
 
-// --- round 2b item 10ז: the test tickets become demonstration data ----------
-// The Playwright specs run before this script in the same deploy job. The
-// office slice opens its ticket on a demonstration site, where the inherit
-// trigger tags it at birth; the portal spec signs in as a real customer on a
-// real site, where nothing inherits — so its ticket, and whatever earlier
-// runs left unmarked, is swept up here by the test-title pattern. The PATCH
-// is one-way and a re-mark is a silent no-op on the server, so blindly
-// re-marking last month's tickets costs nothing and writes no audit noise.
-if (tokens.owner !== null) {
-  const testTitle = /^(בדיקה אוטומטית |בדיקת קובץ |בדיקה ללא תמונה )/;
-  const listed = await api(tokens.owner, 'GET', '/tickets?limit=200');
-  const items = Array.isArray(listed.body?.data?.items) ? listed.body.data.items : null;
-  if (items === null) {
-    record('owner', 'list tickets for the demonstration-data sweep', 200, listed.status);
-  } else {
-    const candidates = items.filter((ticket) => testTitle.test(String(ticket.title)));
-    let marked = 0;
-    for (const ticket of candidates) {
-      const response = await api(tokens.owner, 'PATCH', `/tickets/${ticket.id}/demo`, {
-        is_demo: true,
-      });
-      if (response.status === 200) marked += 1;
-    }
-    record(
-      'owner',
-      'test tickets marked as demonstration data',
-      candidates.length,
-      marked,
-      `(${String(candidates.length)} matched the test-title pattern)`,
-    );
-  }
-}
-
 const table = ['| who | what | expected | actual | ok |', '|---|---|---|---|---|', ...rows].join(
   '\n',
 );

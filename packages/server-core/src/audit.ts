@@ -81,8 +81,6 @@ export const AUDIT_ACTIONS = {
   CONTRACT_TERMS_CREATED: 'contract_terms.created',
   CUSTOMER_PAYMENT_TERMS_CREATED: 'customer_payment_terms.created',
   TICKET_TIER_SET: 'ticket.tier_set',
-  /** A ticket marked as demonstration data after creation (round 2b item 10ז). */
-  TICKET_MARKED_DEMO: 'ticket.marked_demo',
   SURCHARGE_REQUESTED: 'surcharge.requested',
   SURCHARGE_DECIDED: 'surcharge.decided',
   IMPORT_DUPLICATE_CONFIRMED: 'import.duplicate_confirmed',

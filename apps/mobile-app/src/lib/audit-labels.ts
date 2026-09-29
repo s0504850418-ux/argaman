@@ -87,7 +87,6 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'contract_terms.created': 'גרסה חדשה של תנאי חוזה',
   'customer_payment_terms.created': 'גרסה חדשה של תנאי תשלום',
   'ticket.tier_set': 'שיוך קריאה לתעריף במחירון',
-  'ticket.marked_demo': 'סימון קריאה כנתוני הדגמה',
   'surcharge.requested': 'הוצעה תוספת לעבודה',
   'surcharge.decided': 'החלטה על תוספת',
   'import.duplicate_confirmed': 'אישור ייבוא קובץ זהה לייבוא קודם',

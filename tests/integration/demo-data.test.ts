@@ -171,7 +171,8 @@ describe('the "show demo data" switch', () => {
  * Round 2b item 10ז: the Staging E2E suites mark what they create, so the
  * existing switch hides it. An explicit `is_demo: true` rides ticket creation
  * on both paths — the office opening on behalf of a customer, and a customer
- * in the portal — and the role smoke's sweep marks a ticket after the fact.
+ * in the portal — and the deploy job's report-filing step sweeps the rest by
+ * their test-title pattern (scripts/file-staging-reports.mjs).
  */
 describe('tickets the E2E suites create are marked as demonstration data', () => {
   const isDemoOf = async (ticketId: string) => {
@@ -273,47 +274,61 @@ describe('tickets the E2E suites create are marked as demonstration data', () =>
     expect(errorCode(refused)).toBe('VALIDATION_FAILED');
   });
 
-  it('lets the office mark an existing ticket after the fact, once, one way only', async () => {
-    const ticket = expectData<{ id: string }>(
+  it('the CI sweep marks only the un-flagged test-titled tickets, one way', async () => {
+    // The ticket the portal spec leaves behind: a real customer, a real site,
+    // nothing inherits, no flag.
+    const portalMade = expectData<{ id: string }>(
       await api.post(
         '/tickets',
         { site_id: realSite, title: 'בדיקה אוטומטית 4' },
         { as: accountOwner.authUserId },
       ),
     );
-    expect((await isDemoOf(ticket.id)).is_demo).toBe(false);
-
-    // The smoke's sweep: the office marks the portal-created test ticket.
-    const marked = expectData<{ id: string; is_demo: boolean }>(
-      await api.patch(`/tickets/${ticket.id}/demo`, { is_demo: true }, { as: office.authUserId }),
+    // A smoke ticket, already tagged at creation.
+    const alreadyDemo = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקת קובץ 2026-09-29T00:00:00.000Z', is_demo: true },
+        { as: owner.authUserId },
+      ),
     );
-    expect(marked.is_demo).toBe(true);
-    const after = await isDemoOf(ticket.id);
-    expect(after.is_demo).toBe(true);
-    // The existing history rows stay as written: the table is append-only,
-    // and nothing reads it through the demo filter (a ticket opened by id is
-    // deliberately unfiltered, DECISIONS.md section 42).
-    expect(after.history_demo.length).toBeGreaterThan(0);
-    expect(after.history_demo.some(Boolean)).toBe(false);
+    // Real work, whose title is its own.
+    const realWork = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'ברז מטפטף' },
+        { as: owner.authUserId },
+      ),
+    );
 
-    // Audited once; a re-mark is a silent no-op, so the sweep can re-run.
+    // The exact statement the deploy job runs through the pooler after the
+    // smoke (scripts/file-staging-reports.mjs): CI hygiene over rows CI
+    // itself created — no API surface, no audit entry — and one way only,
+    // like the inherit trigger.
+    const sweep = `update public.tickets
+        set is_demo = true
+      where is_demo = false
+        and (title like 'בדיקה אוטומטית %'
+          or title like 'בדיקת קובץ %'
+          or title like 'בדיקה ללא תמונה %')`;
+
+    const swept = await pool.query(sweep);
+    expect(swept.rowCount).toBe(1);
+    expect((await isDemoOf(portalMade.id)).is_demo).toBe(true);
+    expect((await isDemoOf(alreadyDemo.id)).is_demo).toBe(true);
+    expect((await isDemoOf(realWork.id)).is_demo).toBe(false);
+
+    // Idempotent: a second run finds nothing left to mark.
+    expect((await pool.query(sweep)).rowCount).toBe(0);
+
+    // And the swept ticket now hides behind the switch like any other demo row.
     expectData(
-      await api.patch(`/tickets/${ticket.id}/demo`, { is_demo: true }, { as: office.authUserId }),
+      await api.patch('/me/preferences', { show_demo_data: false }, { as: owner.authUserId }),
     );
-    const { rows: audits } = await pool.query<{ n: number }>(
-      `select count(*)::int as n from public.audit_log
-        where action = 'ticket.marked_demo' and entity_id = $1`,
-      [ticket.id],
-    );
-    expect(audits[0]!.n).toBe(1);
-
-    // One way only: the flag marks and filters, and nothing un-marks.
-    const unmark = await api.patch(
-      `/tickets/${ticket.id}/demo`,
-      { is_demo: false },
-      { as: office.authUserId },
-    );
-    expect(unmark.status).toBe(422);
-    expect((await isDemoOf(ticket.id)).is_demo).toBe(true);
+    const listed = expectData<{ items: { id: string }[] }>(
+      await api.get('/tickets', { as: owner.authUserId }),
+    ).items.map((row) => row.id);
+    expect(listed).toContain(realWork.id);
+    expect(listed).not.toContain(portalMade.id);
   });
 });

@@ -1357,15 +1357,6 @@ const CASES: readonly RouteCase[] = [
     technicianOwn: true,
   },
   {
-    // Marking demonstration data after creation (round 2b item 10ז): the
-    // Staging role smoke's sweep over the browser suites' test tickets. Held
-    // by whoever may open a ticket on a customer's behalf.
-    route: 'PATCH /tickets/:id/demo',
-    guards: [E('tickets', 'create_on_behalf')],
-    allow: OWNER_OFFICE,
-    build: ({ t }) => ({ path: `/tickets/${t.ticketId}/demo`, body: { is_demo: true } }),
-  },
-  {
     route: 'POST /tickets/:id/cancel',
     guards: [E('tickets', 'cancel'), C('tickets', 'cancel')],
     allow: ['owner_admin', 'office_staff', 'primary_account_owner', 'site_employee'],
