@@ -38,8 +38,16 @@ export async function signIn(page: Page, persona: Persona): Promise<void> {
   const names = VARIABLES[persona];
 
   await page.goto('/login');
-  await page.getByLabel('דוא״ל').fill(required(names.email));
-  await page.getByLabel('סיסמה').fill(required(names.password));
+  // By the input's `name` attribute — the form contract the server action
+  // reads (`apps/admin-web/src/app/(auth)/login/page.tsx`) — not by label
+  // text. `getByLabel` matches accessible names by substring, and since the
+  // round 2a mojibake repair the show-password eye carries
+  // aria-label="הצג סיסמה" (`apps/admin-web/src/components/ui.tsx`,
+  // PasswordField), so `getByLabel('סיסמה')` resolves both the input and the
+  // button and fails strict mode. The email locator is switched the same way
+  // so the pair survives the next wording wave together.
+  await page.locator('input[name="email"]').fill(required(names.email));
+  await page.locator('input[name="password"]').fill(required(names.password));
   await page.getByRole('button', { name: 'כניסה' }).click();
 
   // The session is an httpOnly cookie set by the server; the token never

@@ -50,7 +50,15 @@ test.describe('a customer uses the portal', () => {
 
     // A customer with one site sees it named rather than offered; with several,
     // a select. The suite runs against whichever the Staging account has.
-    const site = page.getByLabel('סניף');
+    //
+    // By the select's `name` attribute, not `getByLabel('סניף')`: the "מתי"
+    // radio (`ticket-when-field.tsx`) wraps its description in its label, and
+    // "הקריאה מצטרפת לביקור הבא של הסניף." contains "סניף", so the label text
+    // matches the radio too — and for a single-site account it matches *only*
+    // the radio, which `selectOption` cannot drive. The single-site form
+    // carries site_id as a hidden `<input>`, so `select[name=...]` still
+    // counts zero there and the branch below stays correct.
+    const site = page.locator('select[name="site_id"]');
     if ((await site.count()) > 0) await site.selectOption({ index: 0 });
 
     await page.getByLabel('נושא הקריאה').fill(title);

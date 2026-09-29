@@ -54,8 +54,14 @@ const CUSTOMER_ROLES = [
   { role: 'site_employee', label: 'עובד בסניף' },
 ] as const;
 
-function inviteForm(page: Page) {
-  return page.locator('form').filter({ has: page.getByRole('button', { name: 'שליחת הזמנה' }) });
+/**
+ * The invite form, found by its own submit button. The two screens no longer
+ * share the wording: round 2b's initial-password work rebuilt the employee
+ * form and its submit is now "הוספת העובד", while the customer-user form
+ * still says "שליחת הזמנה" — so the caller names the button it expects.
+ */
+function inviteForm(page: Page, submit: string) {
+  return page.locator('form').filter({ has: page.getByRole('button', { name: submit }) });
 }
 
 async function expectAccepted(page: Page): Promise<void> {
@@ -75,11 +81,16 @@ test.describe('invitations', () => {
       await page.goto('/employees');
       // The invitation opens from the button at the top of the list (7ה).
       await page.getByRole('link', { name: 'הוספת עובד' }).click();
-      const form = inviteForm(page);
+      const form = inviteForm(page, 'הוספת העובד');
       await form.getByLabel('שם מלא').fill(`בדיקה ${entry.label}`);
-      await form.getByLabel('דוא״ל').fill(plusAddress(entry.role.replace('_', '-')));
+      // The "דרך ההצטרפות" choice (round 2b) defaults to "הזמנה במייל", which
+      // keeps the e-mail field visible — but that radio's wrapped label also
+      // says "נשלח קישור לכתובת הדוא״ל...", so `getByLabel('דוא״ל')` now
+      // resolves the radio as well as the field. The `name` attribute is the
+      // form contract the server action reads, so it is the stable handle.
+      await form.locator('input[name="email"]').fill(plusAddress(entry.role.replace('_', '-')));
       await form.getByLabel('תפקיד').selectOption(entry.role);
-      await form.getByRole('button', { name: 'שליחת הזמנה' }).click();
+      await form.getByRole('button', { name: 'הוספת העובד' }).click();
       await expectAccepted(page);
     }
   });
@@ -91,7 +102,7 @@ test.describe('invitations', () => {
       await page.goto('/customer-users');
       // The invitation opens from the button at the top of the list (part F).
       await page.getByRole('link', { name: 'הזמנת משתמש לקוח' }).click();
-      const form = inviteForm(page);
+      const form = inviteForm(page, 'שליחת הזמנה');
 
       const customer = form.getByLabel('לקוח');
       // Named explicitly, not "whichever sorts first" (see the header comment):
