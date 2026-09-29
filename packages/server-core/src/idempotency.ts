@@ -17,9 +17,12 @@ import { ApiError } from './errors.ts';
  * Three outcomes, all of them deliberate:
  *
  *   * First time — the key is claimed, the handler runs, the response is
- *     stored against the key.
+ *     stored against the key. A route that answered a secret exactly once
+ *     (DECISIONS.md §8's initial password) hands a redacted copy to store
+ *     instead, so the secret never rests in `idempotency_keys`.
  *   * Retry of the same call — the stored response is replayed. Nothing runs
- *     twice, and the client sees exactly what it saw the first time.
+ *     twice, and the client sees exactly what it saw the first time — minus
+ *     any once-only secret, which exists in no store to replay from.
  *   * Same key, different body — rejected. That is a client bug, and returning
  *     the first call's response for a second, different request would be worse
  *     than an error.
@@ -237,7 +240,7 @@ export async function withIdempotency<T>(
      */
     beforeFirstRun?: () => Promise<void>;
   },
-  work: () => Promise<{ status: number; body: T }>,
+  work: () => Promise<{ status: number; body: T; storedBody?: unknown }>,
 ): Promise<{ status: number; body: T; replayed: boolean }> {
   const fingerprint = fingerprintPayload(input.payload);
 
@@ -270,9 +273,11 @@ export async function withIdempotency<T>(
     await storeResponse(database, context, {
       endpoint: input.endpoint,
       status: result.status,
-      body: result.body,
+      // The redacted copy when the route supplied one ("never stored",
+      // DECISIONS.md §8); otherwise the answer itself.
+      body: result.storedBody === undefined ? result.body : result.storedBody,
     });
-    return { ...result, replayed: false };
+    return { status: result.status, body: result.body, replayed: false };
   } catch (error) {
     await releaseKey(database, context, input.endpoint);
     throw error;

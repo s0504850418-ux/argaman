@@ -125,6 +125,17 @@ export async function createIsolatedApi(pool: Pool): Promise<IsolatedApi> {
       );
       return { authUserId: created[0]!.id, created: true };
     },
+    // The initial-password account (DECISIONS.md §8): a real auth.users row
+    // on the pinned connection, so a positive case rolls back with the rest.
+    // The password itself is written nowhere, exactly as in production.
+    createUserWithPassword: async (input) => {
+      const created = await raw<{ id: string }>(
+        `insert into auth.users (id, email) values (gen_random_uuid(), $1) returning id`,
+        [input.email],
+      );
+      return { authUserId: created[0]!.id };
+    },
+    setUserPassword: () => Promise.resolve(),
     sendPasswordReset: () => Promise.resolve(),
     setUserDisabled: () => Promise.resolve(),
     // As the main harness does: Supabase Auth removes the factor row in this

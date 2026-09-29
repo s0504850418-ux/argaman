@@ -49,6 +49,15 @@ export interface RouteResponse {
   status: number;
   body: unknown;
   /**
+   * What the idempotency store keeps for replay, when it must differ from
+   * `body`. The one use is a secret answered exactly once (DECISIONS.md §8's
+   * initial password): the live answer carries it, the stored copy does not,
+   * so a retried request replays the same response *without* the secret and
+   * the `idempotency_keys` table never holds it. Absent — every other route —
+   * the body itself is stored, byte for byte.
+   */
+  storedBody?: unknown;
+  /**
    * Transport headers the runtime should copy onto the response.
    *
    * Only used where HTTP itself carries the meaning and the envelope cannot:
@@ -320,12 +329,17 @@ export class Router {
           },
           async () => {
             const response = await run();
-            return { status: response.status, body: response.body };
+            return {
+              status: response.status,
+              body: response.body,
+              ...(response.storedBody !== undefined ? { storedBody: response.storedBody } : {}),
+            };
           },
         );
         // A replayed response is reported as replayed. The body is byte for
-        // byte what the first call returned, so the flag rides on meta rather
-        // than changing what was stored.
+        // byte what was stored for the first call — the whole answer, except
+        // where the route stored a redacted copy (`storedBody`) — so the flag
+        // rides on meta rather than changing what was stored.
         return {
           status: result.status,
           body: result.replayed ? withReplayFlag(result.body) : result.body,

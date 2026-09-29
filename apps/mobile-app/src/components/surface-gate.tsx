@@ -1,7 +1,13 @@
 import type { ReactNode } from 'react';
 import { Redirect } from 'expo-router';
 
-import { Loading, mfaStepOf, surfaceFor, useSession } from '@argaman/mobile-core';
+import {
+  Loading,
+  mfaStepOf,
+  mustChoosePassword,
+  surfaceFor,
+  useSession,
+} from '@argaman/mobile-core';
 import type { MobileSurface } from '@argaman/mobile-core';
 
 /**
@@ -26,6 +32,10 @@ export function SurfaceGate({
   if (surfaceFor(actor) !== surface) return <Redirect href="/" />;
   // A second factor still to answer or to set up: the landing handles it.
   if (mfaStepOf(actor) !== 'none') return <Redirect href="/" />;
+  // An initial password still to replace (DECISIONS.md §8): every surface is
+  // gated here as well as at the landing, so a deep link or a restored
+  // navigation state cannot open a screen first.
+  if (mustChoosePassword(actor)) return <Redirect href="/choose-password" />;
 
   return <>{children}</>;
 }

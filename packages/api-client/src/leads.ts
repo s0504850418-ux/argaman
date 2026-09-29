@@ -493,18 +493,34 @@ export interface InviteEmployeeBody {
   role: 'owner_admin' | 'senior_technician' | 'office_staff' | 'technician';
   phone?: string | null;
   territory?: string | null;
+  /**
+   * "סיסמה ראשונית" (DECISIONS.md §8, owner_admin only): no e-mail is sent;
+   * the server generates a password and answers it once in
+   * `initial_password`. The `email` is then the username
+   * `<first-name>@argaman-business.co.il` — an identifier, not a mailbox.
+   */
+  initial_password?: true;
+}
+
+export interface InviteEmployeeResult {
+  employee_id: string;
+  invited: boolean;
+  already_existed: boolean;
+  /**
+   * Present exactly once, on the first answer of an `initial_password`
+   * invitation. Never stored anywhere, never replayed: show it now or it is
+   * gone (DECISIONS.md §8).
+   */
+  initial_password?: string;
+  must_change_password?: boolean;
 }
 
 export async function inviteEmployee(
   client: ApiClient,
   body: InviteEmployeeBody,
   options: RequestOptions = {},
-): Promise<{ employee_id: string; invited: boolean; already_existed: boolean }> {
-  const response = await client.post<{
-    employee_id: string;
-    invited: boolean;
-    already_existed: boolean;
-  }>('/employees/invite', body, options);
+): Promise<InviteEmployeeResult> {
+  const response = await client.post<InviteEmployeeResult>('/employees/invite', body, options);
   return response.data;
 }
 
@@ -541,6 +557,26 @@ export async function sendEmployeePasswordReset(
     {},
     options,
   );
+  return response.data;
+}
+
+/**
+ * The same endpoint in its management mode (DECISIONS.md §8, owner_admin
+ * only): instead of a link, the server sets a generated password on the
+ * account, marks it `must_change_password`, and answers the password exactly
+ * once in `initial_password` — absent on an idempotent replay, because it is
+ * stored nowhere to replay from.
+ */
+export async function resetEmployeeInitialPassword(
+  client: ApiClient,
+  employeeId: string,
+  options: RequestOptions = {},
+): Promise<{ employee_id: string; initial_password?: string; must_change_password: boolean }> {
+  const response = await client.post<{
+    employee_id: string;
+    initial_password?: string;
+    must_change_password: boolean;
+  }>(`/employees/${employeeId}/password-reset`, { mode: 'initial_password' }, options);
   return response.data;
 }
 

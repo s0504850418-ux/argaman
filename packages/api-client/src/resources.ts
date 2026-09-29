@@ -168,6 +168,12 @@ export interface CurrentEmployee extends ActorCommon {
   customer_name: null;
   /** The "הצג נתוני הדגמה" switch (DECISIONS.md §42). Optional for an older server. */
   show_demo_data?: boolean;
+  /**
+   * True while the account still holds a management-issued initial password
+   * (DECISIONS.md §8): the client must open nothing but the
+   * choose-a-new-password screen. Optional for an older server.
+   */
+  must_change_password?: boolean;
   /** The second factor (Doc 2 §19.2). Optional for an older server. */
   mfa?: MeMfa;
 }
@@ -200,6 +206,24 @@ export async function setShowDemoData(
   const response = await client.patch<{ show_demo_data: boolean }>(
     '/me/preferences',
     { show_demo_data: show },
+    options,
+  );
+  return response.data;
+}
+
+/**
+ * Tells the server the signed-in employee has just chosen a new password with
+ * their own Supabase session, which clears `must_change_password`
+ * (DECISIONS.md §8). Called right after `auth.updateUser({ password })`
+ * succeeded on the forced first-sign-in screen; no password travels here.
+ */
+export async function confirmPasswordChanged(
+  client: ApiClient,
+  options: RequestOptions = {},
+): Promise<{ must_change_password: boolean }> {
+  const response = await client.patch<{ must_change_password: boolean }>(
+    '/me/preferences',
+    { password_was_changed: true },
     options,
   );
   return response.data;

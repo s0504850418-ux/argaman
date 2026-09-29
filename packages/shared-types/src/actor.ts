@@ -63,6 +63,14 @@ export interface RequestContext {
    */
   showDemoData?: boolean;
   /**
+   * True while an employee account still holds a management-issued initial
+   * password (DECISIONS.md section 8): the first sign-in must choose a new
+   * one. Read in the same query as the actor, carried so `GET /me` can say so
+   * and `PATCH /me/preferences` can clear it. Absent — a customer, or every
+   * test's hand-built context — reads as false.
+   */
+  mustChangePassword?: boolean;
+  /**
    * The authenticator assurance level of the verified access token (Doc 2
    * §19.2): `aal2` once the session has answered a second factor. Absent
    * means `aal1`, which is every test's context and every token without the

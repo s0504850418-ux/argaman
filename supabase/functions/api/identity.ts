@@ -14,9 +14,13 @@ import type { IdentityPort } from '@argaman/server-core';
  *
  * Three properties, and each is a deliberate absence:
  *
- *   * **No password crosses this file.** `inviteUserByEmail` and
+ *   * **No password lingers in this file.** `inviteUserByEmail` and
  *     `resetPasswordForEmail` both send a link; the person chooses their own
- *     secret at the far end. Nothing here generates, transports or stores one.
+ *     secret at the far end. The one exception (DECISIONS.md §8 as amended,
+ *     2026-09-29) is the server-generated initial password, which
+ *     `createUserWithPassword` and `setUserPassword` hand to Supabase in one
+ *     call and forget: nothing here generates or stores one, and no error
+ *     message carries one.
  *   * **The service role key never leaves the Edge Functions runtime.** It is
  *     already in the client this adapter is handed, and no response returns
  *     any part of it.
@@ -67,6 +71,37 @@ export function supabaseIdentity(options: SupabaseIdentityOptions): IdentityPort
       if (existing !== null) return { authUserId: existing, created: false };
 
       throw new Error(`could not invite ${redact(input.email)}: ${error?.message ?? 'no user'}`);
+    },
+
+    createUserWithPassword: async (input) => {
+      /*
+       * The initial-password account (DECISIONS.md §8): created already
+       * confirmed, because the address is an identifier rather than a
+       * mailbox and no confirmation e-mail could ever arrive anywhere.
+       * The caller has already established the address holds no identity.
+       */
+      const { data, error } = await admin.auth.admin.createUser({
+        email: input.email,
+        password: input.password,
+        email_confirm: true,
+        user_metadata: { full_name: input.fullName },
+      });
+      if (error !== null || data.user === null) {
+        // The message names the address (redacted) and never the password.
+        throw new Error(`could not create ${redact(input.email)}: ${error?.message ?? 'no user'}`);
+      }
+      return { authUserId: data.user.id };
+    },
+
+    setUserPassword: async (input) => {
+      // The same admin call the ban uses, setting the one attribute the
+      // management reset replaces. The old password stops working at once.
+      const { error } = await admin.auth.admin.updateUserById(input.authUserId, {
+        password: input.password,
+      });
+      if (error !== null) {
+        throw new Error(`could not set an initial password: ${error.message}`);
+      }
     },
 
     sendPasswordReset: async (input) => {

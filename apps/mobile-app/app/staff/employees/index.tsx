@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import {
   inviteEmployee,
   listEmployees,
+  resetEmployeeInitialPassword,
   sendEmployeePasswordReset,
   updateEmployee,
 } from '@argaman/api-client';
@@ -31,9 +32,18 @@ import { ServiceAreaPicker } from '@/components/service-area-picker';
 import { FilterRow, FormCard, Heading, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
-import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+import { fieldProfile, nativeFonts, palette, radii } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
+
+/** The username domain DECISIONS.md §8 fixes: an identifier, not a mailbox. */
+const USERNAME_DOMAIN = 'argaman-business.co.il';
+
+/** The typed first name, as the username local part — or null when it cannot be one. */
+function usernameLocalPart(typed: string): string | null {
+  const latin = typed.trim().toLowerCase();
+  return /^[a-z][a-z0-9.-]{0,63}$/.test(latin) ? latin : null;
+}
 /**
  * The staff list, and the changes management alone may make: the web's
  * `/employees`, on the phone (DECISIONS.md section 18).
@@ -107,8 +117,8 @@ function EmployeesList() {
       {adding ? (
         <>
           <Text style={styles.hint}>
-            ההזמנה נשלחת בדוא״ל, והעובד בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת
-            ואינה שומרת אחת.
+            בהזמנה במייל העובד בוחר סיסמה בעצמו. בסיסמה ראשונית המערכת מייצרת סיסמה, מציגה אותה פעם
+            אחת בלבד ואינה שומרת אותה — והעובד מחליף אותה בכניסה הראשונה.
           </Text>
           <InviteCard
             onInvited={() => {
@@ -193,8 +203,53 @@ function EmployeeDetails({ employee }: { employee: EmployeeSummary }) {
 }
 
 /**
- * One member of staff: who they are, "עריכה", "השבתת עובד" and the reset
- * link.
+ * The one-time display of a server-generated initial password
+ * (DECISIONS.md §8): the app's own window — never Alert.alert — with the
+ * credential selectable and the warning that it will not be shown again.
+ * Both buttons close it, because there is nothing else to do with it; a
+ * password lost anyway is recovered with another "איפוס עם סיסמה ראשונית".
+ */
+function IssuedPasswordDialog({
+  issued,
+  onClose,
+}: {
+  issued: { title: string; username: string | null; password: string } | null;
+  onClose: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      visible={issued !== null}
+      title={issued?.title ?? 'סיסמה ראשונית'}
+      message="הסיסמה מוצגת פעם אחת בלבד — לא יוצג שוב. העבירו אותה לעובד עכשיו; בכניסה הראשונה המערכת תחייב אותו לבחור סיסמה חדשה."
+      confirmLabel="העברתי את הסיסמה לעובד"
+      cancelLabel="סגירה"
+      onConfirm={onClose}
+      onCancel={onClose}
+    >
+      {issued === null ? null : (
+        <>
+          {issued.username === null ? null : (
+            <>
+              <Text style={styles.credentialLabel}>שם משתמש</Text>
+              <Text style={styles.credential} selectable>
+                {issued.username}
+              </Text>
+            </>
+          )}
+          <Text style={styles.credentialLabel}>סיסמה ראשונית</Text>
+          <Text style={styles.credential} selectable>
+            {issued.password}
+          </Text>
+        </>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * One member of staff: who they are, "עריכה", "השבתת עובד" and the two ways
+ * back in — the reset link, and the owner-only initial password
+ * (DECISIONS.md §8).
  */
 function EmployeeCard({
   employee,
@@ -211,12 +266,15 @@ function EmployeeCard({
   const update = useAction();
   const disable = useAction();
   const reset = useAction();
+  const initialReset = useAction();
   const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(employee.full_name);
   const [phone, setPhone] = useState(employee.phone ?? '');
   const [territory, setTerritory] = useState(employee.territory ?? '');
   const [role, setRole] = useState(employee.role);
   const [confirming, setConfirming] = useState(false);
+  const [resetConfirming, setResetConfirming] = useState(false);
+  const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const chosenRole = isRole(role) ? role : null;
 
@@ -255,6 +313,17 @@ function EmployeeCard({
     reset.run(async () => {
       await sendEmployeePasswordReset(api, employee.id);
     }, 'העדכון נשמר.');
+  };
+
+  const confirmInitialReset = () => {
+    initialReset.run(async () => {
+      const result = await resetEmployeeInitialPassword(api, employee.id);
+      setResetConfirming(false);
+      // Answered exactly once; held only in this component's state until the
+      // owner closes the window, and stored nowhere (DECISIONS.md §8).
+      setIssuedPassword(result.initial_password ?? null);
+      return 'נוצרה סיסמה ראשונית.';
+    });
   };
 
   return (
@@ -324,6 +393,46 @@ function EmployeeCard({
         submitLabel="שליחת קישור לאיפוס"
         onSubmit={sendReset}
         tone="secondary"
+      >
+        {/* Owner only, like the whole screen (OwnerOnly): the initial-password
+            reset beside the reset link (DECISIONS.md §8). */}
+        <Button
+          label="איפוס עם סיסמה ראשונית"
+          tone="secondary"
+          onPress={() => {
+            initialReset.clear();
+            setResetConfirming(true);
+          }}
+        />
+        {initialReset.done === null ? null : <Text style={styles.done}>{initialReset.done}</Text>}
+      </FormCard>
+
+      <ConfirmDialog
+        visible={resetConfirming}
+        title={`איפוס עם סיסמה ראשונית — ${employee.full_name}`}
+        message="המערכת תייצר סיסמה ראשונית ותציג אותה פעם אחת. הסיסמה הנוכחית של העובד תפסיק לעבוד מיד, ובכניסה הבאה הוא יחויב לבחור סיסמה חדשה."
+        confirmLabel="איפוס והצגת הסיסמה"
+        tone="danger"
+        busy={initialReset.busy}
+        onConfirm={confirmInitialReset}
+        onCancel={() => setResetConfirming(false)}
+      >
+        {initialReset.error === null ? null : (
+          <ErrorPanel message={initialReset.error} reference={initialReset.reference} />
+        )}
+      </ConfirmDialog>
+
+      <IssuedPasswordDialog
+        issued={
+          issuedPassword === null
+            ? null
+            : {
+                title: `סיסמה ראשונית — ${employee.full_name}`,
+                username: null,
+                password: issuedPassword,
+              }
+        }
+        onClose={() => setIssuedPassword(null)}
       />
 
       <ConfirmDialog
@@ -406,73 +515,148 @@ function DisabledCard({
 }
 
 /**
- * Bringing somebody onto the staff.
+ * Bringing somebody onto the staff, one of two ways (DECISIONS.md §8).
  *
- * No password is chosen here and none is shown: the identity service sends an
- * invitation to the address given, and the person sets their own secret at the
- * other end. This screen never holds a credential, which is the only
- * arrangement in which it cannot leak one.
+ * "הזמנה במייל": no password is chosen here and none is shown — the identity
+ * service sends an invitation to the address given, and the person sets
+ * their own secret at the other end.
+ *
+ * "סיסמה ראשונית": for an employee with no mailbox. The username is built
+ * from the English first name as `<name>@argaman-business.co.il` — an
+ * identifier, no mail is sent — and the server generates the password and
+ * answers it exactly once. The card stays mounted, form and all, until the
+ * owner has closed the one-time display; only then does the list take over.
  */
 function InviteCard({ onInvited }: { onInvited: () => void }) {
   const { api } = useSession();
   const action = useAction();
+  const [mode, setMode] = useState<'invite' | 'password'>('invite');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [latinName, setLatinName] = useState('');
   const [role, setRole] = useState<EmployeeRole>(EMPLOYEE_ROLES[0]);
   const [phone, setPhone] = useState('');
   const [territory, setTerritory] = useState('');
+  const [issued, setIssued] = useState<{ username: string; password: string } | null>(null);
 
-  const canSubmit = fullName.trim() !== '' && email.trim() !== '';
+  const localPart = usernameLocalPart(latinName);
+  const username = localPart === null ? null : `${localPart}@${USERNAME_DOMAIN}`;
+  const canSubmit =
+    fullName.trim() !== '' && (mode === 'invite' ? email.trim() !== '' : username !== null);
+
+  const resetForm = () => {
+    setFullName('');
+    setEmail('');
+    setLatinName('');
+    setRole(EMPLOYEE_ROLES[0]);
+    setPhone('');
+    setTerritory('');
+  };
 
   const submit = () => {
+    const address = mode === 'password' ? username : email.trim();
+    if (address === null || address === '') return;
     action.run(async () => {
-      await inviteEmployee(api, {
-        email: email.trim(),
+      const result = await inviteEmployee(api, {
+        email: address,
         full_name: fullName.trim(),
         role,
         phone: optional(phone),
         territory: optional(territory),
+        ...(mode === 'password' ? { initial_password: true as const } : {}),
       });
-      setFullName('');
-      setEmail('');
-      setRole(EMPLOYEE_ROLES[0]);
-      setPhone('');
-      setTerritory('');
+      if (mode === 'password' && result.initial_password !== undefined) {
+        // Held only here until the window closes; nothing stores it.
+        setIssued({ username: address, password: result.initial_password });
+        return 'העובד נוסף.';
+      }
+      resetForm();
       onInvited();
-    }, 'העדכון נשמר.');
+      return 'העדכון נשמר.';
+    });
   };
 
   return (
-    <FormCard
-      title="הזמנת עובד חדש"
-      action={action}
-      submitLabel="שליחת הזמנה"
-      onSubmit={submit}
-      disabled={!canSubmit}
-    >
-      <Field label="שם מלא" value={fullName} onChangeText={setFullName} editable={!action.busy} />
-      <Field
-        label="דוא״ל"
-        value={email}
-        onChangeText={setEmail}
-        keyboardType="email-address"
-        editable={!action.busy}
-      />
-      <Text style={styles.fieldLabel}>תפקיד</Text>
-      <FilterRow>
-        {EMPLOYEE_ROLES.map((value) => (
+    <>
+      <FormCard
+        title="הוספת עובד חדש"
+        action={action}
+        submitLabel={mode === 'password' ? 'הוספה והצגת הסיסמה' : 'שליחת הזמנה'}
+        onSubmit={submit}
+        disabled={!canSubmit}
+      >
+        <Field label="שם מלא" value={fullName} onChangeText={setFullName} editable={!action.busy} />
+        <Text style={styles.fieldLabel}>דרך ההצטרפות</Text>
+        <FilterRow>
           <Chip
-            key={value}
-            label={EMPLOYEE_ROLE_LABELS[value]}
-            active={role === value}
+            label="הזמנה במייל"
+            active={mode === 'invite'}
             disabled={action.busy}
-            onPress={() => setRole(value)}
+            onPress={() => setMode('invite')}
           />
-        ))}
-      </FilterRow>
-      <Field label="טלפון" value={phone} onChangeText={setPhone} editable={!action.busy} />
-      <Field label="אזור" value={territory} onChangeText={setTerritory} editable={!action.busy} />
-    </FormCard>
+          <Chip
+            label="סיסמה ראשונית"
+            active={mode === 'password'}
+            disabled={action.busy}
+            onPress={() => setMode('password')}
+          />
+        </FilterRow>
+        {mode === 'invite' ? (
+          <Field
+            label="דוא״ל"
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            editable={!action.busy}
+          />
+        ) : (
+          <>
+            <Field
+              label="שם פרטי באנגלית"
+              value={latinName}
+              onChangeText={setLatinName}
+              editable={!action.busy}
+            />
+            <Text style={styles.hint}>
+              {username === null
+                ? `שם המשתמש ייבנה מהשם באנגלית: <השם>@${USERNAME_DOMAIN} — מזהה לכניסה בלבד, לא נשלח אליו דואר.`
+                : `שם המשתמש שייווצר: ${username} — מזהה לכניסה בלבד, לא נשלח אליו דואר.`}
+            </Text>
+          </>
+        )}
+        <Text style={styles.fieldLabel}>תפקיד</Text>
+        <FilterRow>
+          {EMPLOYEE_ROLES.map((value) => (
+            <Chip
+              key={value}
+              label={EMPLOYEE_ROLE_LABELS[value]}
+              active={role === value}
+              disabled={action.busy}
+              onPress={() => setRole(value)}
+            />
+          ))}
+        </FilterRow>
+        <Field label="טלפון" value={phone} onChangeText={setPhone} editable={!action.busy} />
+        <Field label="אזור" value={territory} onChangeText={setTerritory} editable={!action.busy} />
+      </FormCard>
+
+      <IssuedPasswordDialog
+        issued={
+          issued === null
+            ? null
+            : {
+                title: `סיסמה ראשונית — ${fullName.trim()}`,
+                username: issued.username,
+                password: issued.password,
+              }
+        }
+        onClose={() => {
+          setIssued(null);
+          resetForm();
+          onInvited();
+        }}
+      />
+    </>
   );
 }
 
@@ -486,5 +670,18 @@ const styles = StyleSheet.create({
     fontFamily: nativeFonts.body.semibold,
     color: palette.successText,
     textAlign: 'right',
+  },
+  credentialLabel: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  credential: {
+    fontSize: T.cardTitle,
+    fontFamily: nativeFonts.heading.bold,
+    color: palette.ink,
+    textAlign: 'center',
+    writingDirection: 'ltr',
+    backgroundColor: palette.base,
+    borderRadius: radii.md,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    letterSpacing: 1,
   },
 });

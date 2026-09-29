@@ -3,9 +3,14 @@ import type { RequestContext } from '@argaman/shared-types';
 import {
   inviteCustomerUserSchema,
   inviteEmployeeSchema,
+  sendCustomerPasswordResetSchema,
   sendPasswordResetSchema,
 } from '@argaman/shared-validation';
-import type { InviteCustomerUserInput, InviteEmployeeInput } from '@argaman/shared-validation';
+import type {
+  InviteCustomerUserInput,
+  InviteEmployeeInput,
+  SendPasswordResetInput,
+} from '@argaman/shared-validation';
 
 import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
@@ -13,6 +18,7 @@ import type { SqlExecutor } from '../database.ts';
 import { ApiError } from '../errors.ts';
 import { requireIdentity } from '../identity.ts';
 import type { IdentityPort } from '../identity.ts';
+import { generateInitialPassword } from '../passwords.ts';
 import { success } from '../http.ts';
 import type { RouteDefinition } from '../router.ts';
 
@@ -34,8 +40,16 @@ import type { RouteDefinition } from '../router.ts';
  * inventing an `auth_user_id`, and a record pointing at an identity that does
  * not exist is a login that silently never works.
  *
- * No password appears in this file, in either direction. Supabase sends the
- * link; the person chooses their own secret at the far end.
+ * On passwords (DECISIONS.md §8 as amended, 2026-09-29): a client sends one
+ * in no direction, ever. The default flows stay links — Supabase sends them
+ * and the person chooses their own secret at the far end. The one exception
+ * is management's initial-password mode (`initial_password: true` on the
+ * invitation, `mode: "initial_password"` on the employee reset): the
+ * **server** generates the password, answers it exactly once, marks the
+ * account `must_change_password`, and keeps it nowhere — not on the row, not
+ * in the audit entry, and not in the idempotency store, which is handed a
+ * redacted copy of the response (`storedBody`) so a replay cannot resurrect
+ * it either.
  */
 
 function employeeIdOf(context: RequestContext): string {
@@ -43,6 +57,14 @@ function employeeIdOf(context: RequestContext): string {
     throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
   }
   return context.actor.employeeId;
+}
+
+/** The acting employee's display name, for the audited Hebrew sentence DECISIONS.md §8 dictates. */
+function actorFullName(context: RequestContext): string {
+  if (context.actor.kind !== 'employee') {
+    throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+  }
+  return context.actor.fullName;
 }
 
 /**
@@ -135,44 +157,120 @@ export const inviteEmployeeRoute: RouteDefinition<InviteEmployeeInput, never> = 
     const actingEmployeeId = employeeIdOf(context);
     await assertAddressIsFree(database, body.email, 'employee');
 
-    const invitation = await inviteOrFindIdentity(database, provider, {
-      email: body.email,
-      fullName: body.full_name,
-    });
+    /*
+     * "סיסמה ראשונית" (DECISIONS.md §8): no e-mail leaves this branch — the
+     * address is a username, not a mailbox. The permission is the same
+     * `employees`/`create` asserted above, which is owner_admin alone.
+     */
+    const withInitialPassword = body.initial_password === true;
 
-    const existing = await database.query<{ id: string }>(
-      `select id from public.employees where auth_user_id = $1`,
-      [invitation.authUserId],
+    // The identity behind the address, when one exists. The database this API
+    // already holds is the authoritative list of identities
+    // (`inviteOrFindIdentity` says why), and both modes must know the answer
+    // before asking the provider for anything.
+    const held = await database.query<{ id: string }>(
+      `select id from auth.users where lower(email) = lower($1) and deleted_at is null limit 1`,
+      [body.email.trim()],
     );
-    if (existing[0] !== undefined) {
-      // The identity already belongs to a member of staff. Answering with the
-      // record rather than failing makes a retried invitation harmless.
-      return {
-        status: 200,
-        body: success({ employee_id: existing[0].id, invited: false, already_existed: true }, meta),
-      };
+    const heldIdentity = held[0]?.id ?? null;
+
+    if (heldIdentity !== null) {
+      const existing = await database.query<{ id: string }>(
+        `select id from public.employees where auth_user_id = $1`,
+        [heldIdentity],
+      );
+      if (existing[0] !== undefined) {
+        // The identity already belongs to a member of staff. Answering with
+        // the record rather than failing makes a retried invitation harmless.
+        // Deliberately no password is generated for this answer, whatever the
+        // mode: "already existed" reports what exists, it issues nothing.
+        return {
+          status: 200,
+          body: success(
+            { employee_id: existing[0].id, invited: false, already_existed: true },
+            meta,
+          ),
+        };
+      }
+    }
+
+    // Generated only now, held only in this stack frame, and never written
+    // anywhere below — the response carries it once and the redacted
+    // `storedBody` is what the idempotency store keeps.
+    const initialPassword = withInitialPassword ? generateInitialPassword() : null;
+
+    let authUserId: string;
+    if (heldIdentity !== null) {
+      // An identity with no record behind it is inert (file comment above):
+      // typically this same operation retried after a failed insert. The
+      // initial-password mode claims it with the fresh password; the
+      // invitation mode reuses it without a second e-mail, as before.
+      if (initialPassword !== null) {
+        await provider.setUserPassword({ authUserId: heldIdentity, password: initialPassword });
+      }
+      authUserId = heldIdentity;
+    } else if (initialPassword !== null) {
+      const created = await provider.createUserWithPassword({
+        email: body.email,
+        fullName: body.full_name,
+        password: initialPassword,
+      });
+      authUserId = created.authUserId;
+    } else {
+      const invitation = await provider.inviteUser({
+        email: body.email,
+        fullName: body.full_name,
+      });
+      authUserId = invitation.authUserId;
     }
 
     const employeeId = await database.transaction(async (tx) => {
       const rows = await tx.query<{ id: string }>(
-        `insert into public.employees (auth_user_id, role, full_name, phone, territory, status)
-         values ($1, $2::public.employee_role, $3, $4, $5, 'active')
+        `insert into public.employees
+           (auth_user_id, role, full_name, phone, territory, status, must_change_password)
+         values ($1, $2::public.employee_role, $3, $4, $5, 'active', $6)
          returning id`,
-        [invitation.authUserId, body.role, body.full_name, body.phone, body.territory],
+        [authUserId, body.role, body.full_name, body.phone, body.territory, withInitialPassword],
       );
       const id = rows[0]!.id;
 
       await writeAuditEntry(tx, context, {
-        action: AUDIT_ACTIONS.EMPLOYEE_INVITED,
+        action: withInitialPassword
+          ? AUDIT_ACTIONS.INITIAL_PASSWORD_CREATED
+          : AUDIT_ACTIONS.EMPLOYEE_INVITED,
         entityType: 'employees',
         entityId: id,
         // The address is recorded because who was invited is the whole point
-        // of the entry. Nothing else about the identity is.
-        newValue: { role: body.role, email: body.email, invited_by: actingEmployeeId },
+        // of the entry. Nothing else about the identity is — and never the
+        // password. The `note` is the exact sentence DECISIONS.md §8 requires.
+        newValue: {
+          role: body.role,
+          email: body.email,
+          invited_by: actingEmployeeId,
+          ...(withInitialPassword
+            ? { note: `נוצר עם סיסמה ראשונית על ידי ${actorFullName(context)}` }
+            : {}),
+        },
       });
 
       return id;
     });
+
+    if (initialPassword !== null) {
+      const answered = {
+        employee_id: employeeId,
+        invited: false,
+        already_existed: false,
+        must_change_password: true,
+      };
+      return {
+        status: 201,
+        body: success({ ...answered, initial_password: initialPassword }, meta),
+        // "Never stored": the idempotency store keeps the answer without the
+        // password, so a replay confirms the account and shows nothing.
+        storedBody: success(answered, meta),
+      };
+    }
 
     return {
       status: 201,
@@ -328,13 +426,21 @@ export const inviteCustomerUserRoute: RouteDefinition<InviteCustomerUserInput, n
  * would turn a support action into a way to redirect an account recovery to
  * somebody else's inbox — which is the whole of the attack, and it needs no
  * password to work.
+ *
+ * `mode: "initial_password"` (DECISIONS.md §8) is the second way back in:
+ * instead of a link, the server sets a generated password at the provider,
+ * answers it once, and marks the account `must_change_password`. That mode
+ * is owner_admin's alone — said explicitly below, on top of the
+ * `employees`/`update` row already being owner_admin-only, because the
+ * governing text names the role and a future widening of the general row
+ * must not silently widen this.
  */
-export const resetEmployeePasswordRoute: RouteDefinition<Record<string, never>, never> = {
+export const resetEmployeePasswordRoute: RouteDefinition<SendPasswordResetInput, never> = {
   method: 'POST',
   pattern: '/employees/:id/password-reset',
   bodySchema: sendPasswordResetSchema,
   idempotent: true,
-  handle: async ({ context, database, identity, params, meta }) => {
+  handle: async ({ context, database, identity, body, params, meta }) => {
     assertAuthorized({
       actor: context.actor,
       tenant: context.tenant,
@@ -342,10 +448,28 @@ export const resetEmployeePasswordRoute: RouteDefinition<Record<string, never>, 
       action: 'update',
     });
 
+    const withInitialPassword = body.mode === 'initial_password';
+    if (
+      withInitialPassword &&
+      (context.actor.kind !== 'employee' || context.actor.role !== 'owner_admin')
+    ) {
+      // DECISIONS.md §8: issuing a credential is management's alone. The
+      // office keeps the link-based reset above; this branch is the clear
+      // refusal for anybody else, whatever the matrix row comes to allow.
+      throw new ApiError(
+        API_ERROR_CODES.ROLE_NOT_PERMITTED,
+        'איפוס עם סיסמה ראשונית שמור להנהלה בלבד. המשרד יכול לשלוח קישור איפוס.',
+      );
+    }
+
     const provider = requireIdentity(identity);
 
-    const rows = await database.query<{ id: string; email: string | null }>(
-      `select e.id, u.email
+    const rows = await database.query<{
+      id: string;
+      auth_user_id: string;
+      email: string | null;
+    }>(
+      `select e.id, e.auth_user_id, u.email
          from public.employees e
          join auth.users u on u.id = e.auth_user_id
         where e.id = $1 and e.deleted_at is null`,
@@ -355,6 +479,40 @@ export const resetEmployeePasswordRoute: RouteDefinition<Record<string, never>, 
     if (employee === undefined) {
       throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'העובד לא נמצא.');
     }
+
+    if (withInitialPassword) {
+      // Held only in this stack frame; the response carries it once, the
+      // idempotency store keeps the redacted `storedBody`, and nothing else
+      // ever sees it. The provider is written first, so a failure here
+      // leaves the flag down and the old password working — retryable —
+      // rather than an account told to change a password nobody set.
+      const initialPassword = generateInitialPassword();
+      await provider.setUserPassword({
+        authUserId: employee.auth_user_id,
+        password: initialPassword,
+      });
+
+      await database.transaction(async (tx) => {
+        await tx.query(`update public.employees set must_change_password = true where id = $1`, [
+          employee.id,
+        ]);
+        await writeAuditEntry(tx, context, {
+          action: AUDIT_ACTIONS.INITIAL_PASSWORD_RESET,
+          entityType: 'employees',
+          entityId: employee.id,
+          // The exact sentence DECISIONS.md §8 requires, and no password.
+          newValue: { note: `סיסמה אופסה על ידי ${actorFullName(context)}` },
+        });
+      });
+
+      const answered = { employee_id: employee.id, must_change_password: true };
+      return {
+        status: 200,
+        body: success({ ...answered, initial_password: initialPassword }, meta),
+        storedBody: success(answered, meta),
+      };
+    }
+
     if (employee.email === null || employee.email === '') {
       throw new ApiError(
         API_ERROR_CODES.VALIDATION_FAILED,
@@ -379,7 +537,9 @@ export const resetEmployeePasswordRoute: RouteDefinition<Record<string, never>, 
 export const resetCustomerUserPasswordRoute: RouteDefinition<Record<string, never>, never> = {
   method: 'POST',
   pattern: '/customer-users/:id/password-reset',
-  bodySchema: sendPasswordResetSchema,
+  // The empty schema, deliberately: a customer account has no initial-password
+  // mode (DECISIONS.md §8 names employees alone), so no mode field exists here.
+  bodySchema: sendCustomerPasswordResetSchema,
   idempotent: true,
   handle: async ({ context, database, identity, params, meta }) => {
     assertAuthorized({

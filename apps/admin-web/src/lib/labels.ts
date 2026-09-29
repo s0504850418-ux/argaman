@@ -260,6 +260,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'offline_work.resolved': 'טיפול בעבודה שלא סונכרנה',
   'customer_user.invited': 'הזמנת משתמש לקוח',
   'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
+  'identity.initial_password_created': 'נוצר עובד עם סיסמה ראשונית',
+  'identity.initial_password_reset': 'איפוס סיסמה עם סיסמה ראשונית',
   'mfa.recovery_codes_generated': 'הונפקו קודי שחזור לאימות הדו-שלבי',
   'mfa.recovery_code_used': 'שימוש בקוד שחזור — האימות הדו-שלבי הוסר',
   'mfa.recovery_code_rejected': 'ניסיון כושל בקוד שחזור',

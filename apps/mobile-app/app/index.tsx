@@ -6,6 +6,7 @@ import {
   Button,
   ErrorPanel,
   mfaStepOf,
+  mustChoosePassword,
   surfaceFor,
   surfacePath,
   useSession,
@@ -103,6 +104,11 @@ export default function LandingScreen() {
       </View>
     );
   }
+
+  // An initial password still to replace (DECISIONS.md §8): the mandatory
+  // choose-a-new-password screen opens before any surface, after the second
+  // factor — authentication finishes first, then the credential is replaced.
+  if (mustChoosePassword(actor)) return <Redirect href="/choose-password" />;
 
   return <Redirect href={surfacePath(surfaceFor(actor))} />;
 }
