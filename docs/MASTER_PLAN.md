@@ -191,7 +191,7 @@ No need to turn the office computer into a second development environment unless
 
 Infrastructure secrets/passwords are kept by the owner in **two separate places** — never inside Git, application code, Excel, or WhatsApp.
 
-End-user passwords live only in the Auth system, never held by the owner as plain text.
+End-user passwords live only in the Auth system, never held by the owner as plain text — except the one-time initial password of an employee without a mailbox (DECISIONS.md §8), shown once and changed at first sign-in.
 
 *(Directly consistent with Doc 2 §19.7 and PRE_IMPLEMENTATION_CHECKLIST.md §4.)*
 

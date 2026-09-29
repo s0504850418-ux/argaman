@@ -86,26 +86,41 @@ A month is billed once, at the terms it started on.
 
 ---
 
-## 3. An SOS at a site with no technician history is not guessed at
+## 3. An SOS goes to the site's regular technician; a site without one is not guessed at
 
 | | |
 |---|---|
 | **Type** | BUSINESS |
-| **Recorded** | 2026-09-10 |
-| **Source** | `STATE_MACHINES.md` §3 note, `POST /sos/:id/assign` |
+| **Recorded** | 2026-09-10; amended 2026-09-29 (owner) |
+| **Source** | `STATE_MACHINES.md` §3 note, `POST /sos`, `POST /sos/:id/assign`, `sites.default_technician_id` |
 
-**Decision.** Do not guess a technician. The request is created and escalated
-exactly as any other, in state `open` with no assigned employee, and it waits in
-the office and management **urgent assignment queue** until a person assigns
-somebody.
+**Decision.** A new SOS is assigned, when it is created, to the site's regular
+technician: the technician set on the site (`sites.default_technician_id` —
+chosen in the customer set-up wizard, or with "החלפה" on the site card), if that
+employee is active. A site with no regular technician set — every site created
+before 2026-09-29 — goes, as before, to the technician most recently assigned
+to a visit there. A site with neither is not guessed at: the request is created
+and escalated exactly as any other, in state `open` with no assigned employee,
+and waits in the office and management urgent assignment queue until a person
+assigns somebody.
 
-**Rationale, as stated.** No availability heuristic and no geographic rule has
-ever been defined, so there is nothing to guess from.
+**When the regular technician cannot take it,** the call is passed on through
+the existing manual assignment (`POST /sos/:id/assign`) — by the regular
+technician themself, while the call is still `open` and assigned to them; by a
+senior technician; or by the owner. The office keeps the assignment right it
+already has. Passing a call on is not a state transition: the three-hour
+commitment does not move; the technician it is passed to is told directly, and
+the broadcast to seniors and management is not repeated.
 
-**Consequences already built.** Assignment is not a state transition: an
-unassigned request is already `open`, its three-hour commitment is already
-fixed — measured from `sosCommitmentStart` (§38), not from `requested_at` —
-and the broadcast has already reached every senior technician and management.
+**Rationale, as stated.** The owner names the technician who knows the site. No
+availability heuristic and no geographic rule has ever been defined, so beyond
+that choice there is nothing to guess from.
+
+**Consequences.** Assignment is not a state transition: an unassigned request
+is already `open`, its three-hour commitment is already fixed — measured from
+`sosCommitmentStart` (§38), not from `requested_at` — and the broadcast has
+already reached every senior technician and management. Any senior may still
+claim the call.
 
 ---
 
@@ -215,8 +230,17 @@ password, and disabling or revoking an account all happen server-side behind an
 `IdentityPort`, implemented against the Supabase Auth Admin API.
 
 - **Service-role credentials remain server-side only.**
-- **No password is ever invented, and no credential is ever embedded.**
-- A password travels in neither direction.
+- **No password is invented, except one.** Management (`owner_admin` only) may
+  create an employee who has no mailbox with a one-time initial password instead
+  of an e-mail invitation, and may reset an employee's password the same way
+  from the employee card. The password is generated server-side, shown once to
+  the owner who set it and never again, never stored or logged by this system,
+  and the account is marked `must_change_password`: the first sign-in, on the
+  web or the phone, allows nothing but choosing a new password. The username is
+  `<first-name>@argaman-business.co.il` — an identifier, not a mailbox; no
+  e-mail is sent. Every such act is audited ("נוצר עם סיסמה ראשונית על ידי
+  <שם>" / "סיסמה אופסה על ידי <שם>").
+- Otherwise a password travels in neither direction.
 
 ---
 
@@ -711,6 +735,10 @@ with the same audit entries. `GET /customers` and `GET /customers/:id` give the
 customer card — the umbrella above the sites, never a holder of money or work —
 and `PATCH /customers/:id` corrects its name and notes under `sites` (U).
 
+Since 2026-09-29 (round 2a) the screens set a customer up through one wizard
+that may not finish without a plan and its weekly visit day; lead conversion
+still creates the site alone.
+
 ---
 
 ## 27. Scheduled jobs run inside the platform, with a key nobody copies
@@ -732,6 +760,10 @@ nothing new. The one per-environment value an operator sets is the function's
 own URL, `argaman_api_url`, in Vault. Every step is guarded, so the test
 databases — no `pg_cron`, no `pg_net`, no Vault — apply the migration unchanged
 and the function still accepts the platform keys.
+
+A request that queued deliveries dispatches them at once, in the background
+after its transaction commits; the five-minute pg_cron call stays as the
+safety net.
 
 ---
 

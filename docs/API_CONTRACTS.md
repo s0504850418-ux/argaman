@@ -141,11 +141,15 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/customer-users/:id/password-reset`, `POST /api/v1/employees/:id/password-reset`
 
 All four run entirely server-side against Supabase Auth's admin API with the
-service role key, which never leaves the Edge Functions runtime. No password is
-ever chosen, transported or stored by this system: an invitation and a reset
-are both a link Supabase sends to the address on the record. A deployment with
-no identity adapter configured answers `NOT_CONFIGURED` rather than pretending
-to have sent one.
+service role key, which never leaves the Edge Functions runtime. An invitation
+and a reset are a link Supabase sends to the address on the record — except for
+an employee created or reset with an initial password (`owner_admin` only,
+DECISIONS.md §8): `POST /employees/invite` with `initial_password: true`
+creates the identity with `email_confirm: true` and answers the generated
+password once; `POST /employees/:id/password-reset` with
+`mode: "initial_password"` does the same for an existing employee. The password
+is never stored or logged; the account must change it at first sign-in
+(`GET /me` carries `must_change_password`).
 
 Round 2a additions, 2026-09-29 (additive): `PATCH /api/v1/employees/:id` also takes `full_name`, `phone` and `territory` (the employee's service area, stored in the spelling already in use, like a site's) — any of them may be sent alone, and they may be corrected on one's own record, unlike role and status — and `status_reason` beside `status: "disabled"`. Disabling ends every session and device (as before) and returns each future scheduled visit the employee was assigned to to "waiting for assignment" (the assignment is withdrawn, audited as `visit.unassigned`; the visit is not cancelled); re-enabling gives back the unassigned future visits of the sites where the employee is the regular technician. When the status changes the answer adds `visits_unassigned` / `visits_assigned`. `GET /api/v1/employees` takes `status` (`active`, the default, or `disabled`) and each row carries `status`. The item that asked for an initial password set by management, and for a management password reset through the same mechanism, was not built: `DECISIONS.md` §8 ("No password is ever invented… A password travels in neither direction") and the paragraph above forbid it until the owner amends them.
 

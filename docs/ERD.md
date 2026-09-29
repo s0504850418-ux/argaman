@@ -21,6 +21,7 @@ General conventions:
 - `legal_name` (optional)
 - `status` ENUM: active | frozen | cancelled
 - `notes` — free text (public-facing, not internal)
+- `archived_at` TIMESTAMPTZ NULL, `archived_reason` NULL, `archived_by_employee_id` FK → employees NULL (added 2026-09-29, round 2a: archiving a customer = `status` `cancelled`; the three are set together and cleared together on restore)
 
 ### `sites` (the actual billing/operational unit — one per branch)
 - `id` PK
@@ -29,6 +30,8 @@ General conventions:
 - `address`
 - `status` ENUM: active | frozen | cancelled
 - `service_area` / `territory` (free text or FK to future `territories` table — MVP: simple text field, Jerusalem only today)
+- `contact_name`, `contact_phone` (text, optional — added 2026-09-29, round 2a)
+- `default_technician_id` FK → employees NULL (added 2026-09-29, round 2a: the site's regular technician; the rolling visits are assigned to them, and a new SOS routes to them — DECISIONS.md §3)
 - Notes: **plan, billing, visits, tickets all attach to `site_id`, not `customer_id`.**
 
 ### `customer_users` (people on the customer side)
@@ -57,6 +60,7 @@ General conventions:
 - `full_name`, `phone`
 - `territory` (text, MVP: Jerusalem)
 - `status` ENUM: active | disabled
+- `must_change_password` BOOLEAN NOT NULL DEFAULT false
 
 ---
 
@@ -125,6 +129,17 @@ General conventions:
 - `status`: pending | fulfilled | expired
 - Notes: management-managed only (no auto-matching in MVP, per business decision).
 
+### `visit_customer_responses` (added 2026-09-29, round 2a — the customer's answer to a scheduled visit, from the portal)
+- `id` PK
+- `visit_id` FK
+- `site_id` FK
+- `customer_user_id` FK
+- `action` ENUM: confirm | request_change
+- `requested_date` NULL (only for request_change)
+- `note` NULL
+- `created_at`
+- Notes: append-only.
+
 ---
 
 ## 5. Tickets (Requests/Tasks)
@@ -165,7 +180,7 @@ General conventions:
 ### `sos_requests`
 - `id` PK
 - `site_id` FK
-- `assigned_employee_id` FK **NULL** (the regular technician, default routing target). **Amended by the CRM/foundations pass — see §14.4.** Nullable because a site with no visit history has no regular technician to route to. Such a request is created normally and left unassigned, which is what places it in the office/management urgent assignment queue; a technician is attached later by `POST /sos/:id/assign`. The system never guesses one.
+- `assigned_employee_id` FK **NULL** (the site's regular technician — `sites.default_technician_id`, otherwise the one most recently sent there; DECISIONS.md §3). **Amended by the CRM/foundations pass — see §14.4.** Nullable because a site with neither has no one to route to. Such a request is created normally and left unassigned, which is what places it in the office/management urgent assignment queue; a technician is attached later by `POST /sos/:id/assign`. The system never guesses one.
 - `status` — see STATE_MACHINES.md
 - `requested_at`
 - `arrival_target_at` (commitment start + 3h business SLA). **Amended 2026-09-27 (`DECISIONS.md` §38):** the commitment start is `sosCommitmentStart(opened_at, site)` — the opening time if it falls inside the site's service window, otherwise the opening of the site's next window — and not `requested_at`
@@ -326,7 +341,7 @@ General conventions:
 
 ### `business_events` (the event itself — decoupled from delivery, per Doc 2 §10)
 - `id` PK
-- `event_type` (visit_scheduled, technician_en_route, sos_created, overage_approval_needed, etc.)
+- `event_type` (visit_scheduled, technician_en_route, sos_created, overage_approval_needed, visit_change_requested — added 2026-09-29, round 2a — etc.)
 - `related_entity_type`, `related_entity_id`
 - `occurred_at`
 

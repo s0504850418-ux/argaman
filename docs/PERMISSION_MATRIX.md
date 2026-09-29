@@ -29,7 +29,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `tickets` (cancel, non-customer-initiated) | ✔ | ✘ | ✔ | ✘ |
 | `sos_requests` (R) | ✔ | ✔ | ✔ | ✔* |
 | `sos_requests` (claim/escalate) | ✘ (views only) | ✔ (claim) | ✘ | ✔* (claim own; escalate own only) |
-| `sos_requests` (As — manual assignment) | ✔ | ✔ | ✔ | ✘ |
+| `sos_requests` (As — manual assignment) | ✔ | ✔ | ✔ | ✔* (passing on a call assigned to them, while it is still open — DECISIONS.md §3) |
 | `sos_requests` (close, with a reason — added 2026-09-24) | ✔ (any call not yet closed) | ✔* (the call they are working) | ✘ | ✔* (the call they are working) |
 | `sos_requests` (record technician departure — added 2026-09-27, `DECISIONS.md` §39) | ✔ (any open call) | ✔* (the call they are working) | ✘ | ✔* (the call they are working) |
 | `sos_requests` (billing decision — bill or waive a resolved, departed call with no charge yet; added 2026-09-27, `DECISIONS.md` §39) | ✔ | ✘ | ✘ | ✘ |
