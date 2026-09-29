@@ -50,8 +50,8 @@ Every API response — success or failure — uses one consistent shape (per Gap
 - `POST /api/v1/auth/forgot-password`
 - `POST /api/v1/auth/reset-password`
 - `POST /api/v1/auth/logout-all-devices` (per session-security requirement, Doc 2 §19.2)
-- `GET /api/v1/me` — who is signed in, as the server resolved it. For an employee it now also carries `show_demo_data` (added 2026-09-27, `DECISIONS.md` §42)
-- `PATCH /api/v1/me/preferences` (added 2026-09-27, §42) — body `{ show_demo_data: boolean }`; the signed-in **employee**'s own "הצג נתוני הדגמה" switch, returns `{ show_demo_data }`. A customer user is refused (`ROLE_NOT_PERMITTED`). Off, every list, count and summary this employee reads leaves rows with `is_demo` out; reads by id, the audit log, the inbox and per-customer balances are not filtered. Not a permission: nothing is refused, only left out of lists
+- `GET /api/v1/me` — who is signed in, as the server resolved it. For an employee it now also carries `show_demo_data` (added 2026-09-27, `DECISIONS.md` §42) and `must_change_password` (added 2026-09-29, round 2b, `DECISIONS.md` §8: true while the account still holds a management-issued initial password, and both clients then open nothing but the choose-a-new-password screen)
+- `PATCH /api/v1/me/preferences` (added 2026-09-27, §42; extended 2026-09-29, round 2b, §8 — additive) — the signed-in **employee**'s own account state; a customer user is refused (`ROLE_NOT_PERMITTED`). Body carries either or both of two optional fields (an empty body is `VALIDATION_FAILED`): `show_demo_data: boolean` — the "הצג נתוני הדגמה" switch. Off, every list, count and summary this employee reads leaves rows with `is_demo` out; reads by id, the audit log, the inbox and per-customer balances are not filtered. Not a permission: nothing is refused, only left out of lists. `password_was_changed: true` — sent right after the client changed the password with the person's own Supabase session on the forced first-sign-in screen; clears `must_change_password`. Only `true` exists: no request can raise the flag — only management's initial-password operations do — and no password travels on this call. Returns `{ show_demo_data, must_change_password }`
 
 ### Sites / Customers (admin + customer-portal shared resource, different scopes)
 - `GET /api/v1/sites` (admin: all in tenant scope; customer: sites the logged-in customer_user has access to)
@@ -149,9 +149,19 @@ creates the identity with `email_confirm: true` and answers the generated
 password once; `POST /employees/:id/password-reset` with
 `mode: "initial_password"` does the same for an existing employee. The password
 is never stored or logged; the account must change it at first sign-in
-(`GET /me` carries `must_change_password`).
+(`GET /me` carries `must_change_password`). "Never stored" includes the
+idempotency replay store: the invite answers
+`{ employee_id, invited: false, already_existed: false, must_change_password: true, initial_password }`
+and the reset `{ employee_id, must_change_password: true, initial_password }`,
+but what is stored against the `Idempotency-Key` is that same body **without**
+`initial_password` — so a retried request replays the confirmation (with
+`meta.replayed: true`) and never the password, which exists in no store to
+replay from. A lost password is recovered only by issuing a new one. Clearing
+the flag after the person chose their own password rides
+`PATCH /me/preferences` with `password_was_changed: true` (this round added no
+endpoints).
 
-Round 2a additions, 2026-09-29 (additive): `PATCH /api/v1/employees/:id` also takes `full_name`, `phone` and `territory` (the employee's service area, stored in the spelling already in use, like a site's) — any of them may be sent alone, and they may be corrected on one's own record, unlike role and status — and `status_reason` beside `status: "disabled"`. Disabling ends every session and device (as before) and returns each future scheduled visit the employee was assigned to to "waiting for assignment" (the assignment is withdrawn, audited as `visit.unassigned`; the visit is not cancelled); re-enabling gives back the unassigned future visits of the sites where the employee is the regular technician. When the status changes the answer adds `visits_unassigned` / `visits_assigned`. `GET /api/v1/employees` takes `status` (`active`, the default, or `disabled`) and each row carries `status`. The item that asked for an initial password set by management, and for a management password reset through the same mechanism, was not built: `DECISIONS.md` §8 ("No password is ever invented… A password travels in neither direction") and the paragraph above forbid it until the owner amends them.
+Round 2a additions, 2026-09-29 (additive): `PATCH /api/v1/employees/:id` also takes `full_name`, `phone` and `territory` (the employee's service area, stored in the spelling already in use, like a site's) — any of them may be sent alone, and they may be corrected on one's own record, unlike role and status — and `status_reason` beside `status: "disabled"`. Disabling ends every session and device (as before) and returns each future scheduled visit the employee was assigned to to "waiting for assignment" (the assignment is withdrawn, audited as `visit.unassigned`; the visit is not cancelled); re-enabling gives back the unassigned future visits of the sites where the employee is the regular technician. When the status changes the answer adds `visits_unassigned` / `visits_assigned`. `GET /api/v1/employees` takes `status` (`active`, the default, or `disabled`) and each row carries `status`. The item that asked for an initial password set by management, and for a management password reset through the same mechanism, was not built in round 2a — `DECISIONS.md` §8 then forbade it. The owner amended §8 and round 2b item 6 (2026-09-29) built it, as the paragraph above now describes.
 
 ### Finance
 - `GET /api/v1/sites/:id/charges`

@@ -21,6 +21,7 @@ export * from './job-runs.ts';
 export * from './mfa.ts';
 export * from './notification-service.ts';
 export * from './pagination.ts';
+export * from './passwords.ts';
 export * from './rate-limit.ts';
 export * from './recovery-codes.ts';
 export * from './repositories.ts';

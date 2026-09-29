@@ -71,6 +71,10 @@ export const getMeRoute: RouteDefinition<never, never> = {
             site_ids: tenant.siteIds,
             // The "הצג נתוני הדגמה" switch (DECISIONS.md section 42).
             show_demo_data: context.showDemoData !== false,
+            // DECISIONS.md section 8: an account still holding a
+            // management-issued initial password may open nothing but the
+            // choose-a-new-password screen, and this is how both clients know.
+            must_change_password: context.mustChangePassword === true,
             mfa,
           },
           meta,
@@ -104,9 +108,13 @@ export const getMeRoute: RouteDefinition<never, never> = {
 };
 
 /**
- * The signed-in employee's own display preference: the "הצג נתוני הדגמה"
- * switch (DECISIONS.md section 42). A person's own setting, not a permission
- * over any resource, so no matrix row governs it; a customer has none.
+ * The signed-in employee's own account state, set by themselves alone: the
+ * "הצג נתוני הדגמה" switch (DECISIONS.md section 42), and — because the
+ * round that built the initial-password mechanism was allowed no new
+ * endpoints — `password_was_changed`, which lowers `must_change_password`
+ * (section 8) after the person has chosen a new password with their own
+ * Supabase session. Neither is a permission over any resource, so no matrix
+ * row governs it; a customer has neither.
  */
 export const updateMyPreferencesRoute: RouteDefinition<UpdateMyPreferencesInput, never> = {
   method: 'PATCH',
@@ -119,30 +127,54 @@ export const updateMyPreferencesRoute: RouteDefinition<UpdateMyPreferencesInput,
     }
     const employeeId = context.actor.employeeId;
     const before = context.showDemoData !== false;
+    const show = body.show_demo_data ?? before;
+    const mustChange =
+      body.password_was_changed === true ? false : context.mustChangePassword === true;
 
     await database.transaction(async (tx) => {
-      await tx.query(`update public.employees set show_demo_data = $2 where id = $1`, [
-        employeeId,
-        body.show_demo_data,
-      ]);
+      if (body.show_demo_data !== undefined) {
+        await tx.query(`update public.employees set show_demo_data = $2 where id = $1`, [
+          employeeId,
+          body.show_demo_data,
+        ]);
+        /*
+         * Recorded when it changes (release gates, item 9). Whether a screen
+         * was showing demonstration rows is the first question when somebody
+         * reads a figure off it that does not match the books, and the switch
+         * is the one way those rows enter a count (DECISIONS.md section 42).
+         * A request that leaves it as it was changes nothing and records
+         * nothing.
+         */
+        if (before !== body.show_demo_data) {
+          await writeAuditEntry(tx, context, {
+            action: AUDIT_ACTIONS.DEMO_DATA_PREFERENCE_CHANGED,
+            entityType: 'employees',
+            entityId: employeeId,
+            previousValue: { show_demo_data: before },
+            newValue: { show_demo_data: body.show_demo_data },
+          });
+        }
+      }
+
       /*
-       * Recorded when it changes (release gates, item 9). Whether a screen was
-       * showing demonstration rows is the first question when somebody reads a
-       * figure off it that does not match the books, and the switch is the one
-       * way those rows enter a count (DECISIONS.md section 42). A request that
-       * leaves it as it was changes nothing and records nothing.
+       * The flag only ever comes *down* here, and only on one's own row.
+       * Raising it belongs to management's initial-password operations
+       * (routes/identity.ts); the schema admits no `false`, so no client can
+       * mark somebody — or themselves — as needing a change. No audit entry:
+       * the acts DECISIONS.md section 8 requires audited are management's
+       * issue and reset, and the password change itself happened at the
+       * provider, not here.
        */
-      if (before !== body.show_demo_data) {
-        await writeAuditEntry(tx, context, {
-          action: AUDIT_ACTIONS.DEMO_DATA_PREFERENCE_CHANGED,
-          entityType: 'employees',
-          entityId: employeeId,
-          previousValue: { show_demo_data: before },
-          newValue: { show_demo_data: body.show_demo_data },
-        });
+      if (body.password_was_changed === true) {
+        await tx.query(`update public.employees set must_change_password = false where id = $1`, [
+          employeeId,
+        ]);
       }
     });
-    return { status: 200, body: success({ show_demo_data: body.show_demo_data }, meta) };
+    return {
+      status: 200,
+      body: success({ show_demo_data: show, must_change_password: mustChange }, meta),
+    };
   },
 };
 

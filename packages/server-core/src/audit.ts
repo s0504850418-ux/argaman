@@ -65,6 +65,16 @@ export const AUDIT_ACTIONS = {
   OFFLINE_WORK_RESOLVED: 'offline_work.resolved',
   CUSTOMER_USER_INVITED: 'customer_user.invited',
   PASSWORD_RESET_SENT: 'identity.password_reset_sent',
+  /*
+   * Added 2026-09-29 (round 2b item 6, DECISIONS.md §8 as amended): an
+   * employee created with a management-issued initial password instead of an
+   * e-mail invitation, and a management reset through the same mechanism.
+   * The entry's newValue carries the required Hebrew sentence naming who did
+   * it ("נוצר עם סיסמה ראשונית על ידי <שם>" / "סיסמה אופסה על ידי <שם>") and
+   * never the password.
+   */
+  INITIAL_PASSWORD_CREATED: 'identity.initial_password_created',
+  INITIAL_PASSWORD_RESET: 'identity.initial_password_reset',
   /** A new set of one-time recovery codes for the second factor; the old set is void (Doc 2 §19.2). */
   MFA_RECOVERY_CODES_GENERATED: 'mfa.recovery_codes_generated',
   /** A recovery code accepted: used up, and the account's factors removed. */

@@ -44,6 +44,7 @@ interface EmployeeRow {
   full_name: string;
   tenant_boundary_override_enabled: boolean;
   show_demo_data: boolean;
+  must_change_password: boolean;
 }
 
 interface CustomerUserRow {
@@ -58,14 +59,14 @@ export async function resolveActor(sql: SqlExecutor, authUserId: string): Promis
 }
 
 /**
- * The actor, and the viewer's own display preference read in the same query
- * (the demo-data switch, DECISIONS.md section 42) — no request pays a query
- * for it.
+ * The actor, and the viewer's own per-account state read in the same query —
+ * the demo-data switch (DECISIONS.md section 42) and the must-change-password
+ * flag (section 8) — no request pays a query for either.
  */
 export async function resolveActorWithPreferences(
   sql: SqlExecutor,
   authUserId: string,
-): Promise<{ actor: Actor; showDemoData: boolean }> {
+): Promise<{ actor: Actor; showDemoData: boolean; mustChangePassword: boolean }> {
   const actor = await resolveActorRow(sql, authUserId);
   return actor;
 }
@@ -73,9 +74,10 @@ export async function resolveActorWithPreferences(
 async function resolveActorRow(
   sql: SqlExecutor,
   authUserId: string,
-): Promise<{ actor: Actor; showDemoData: boolean }> {
+): Promise<{ actor: Actor; showDemoData: boolean; mustChangePassword: boolean }> {
   const employees = await sql.query<EmployeeRow>(
-    `select id, role, full_name, tenant_boundary_override_enabled, show_demo_data
+    `select id, role, full_name, tenant_boundary_override_enabled, show_demo_data,
+            must_change_password
        from public.employees
       where auth_user_id = $1 and status = 'active' and deleted_at is null`,
     [authUserId],
@@ -93,6 +95,7 @@ async function resolveActorRow(
         tenantBoundaryOverrideEnabled: employee.tenant_boundary_override_enabled,
       },
       showDemoData: employee.show_demo_data,
+      mustChangePassword: employee.must_change_password,
     };
   }
 
@@ -116,6 +119,9 @@ async function resolveActorRow(
       },
       // A customer sees their own records; demonstration data is Argaman's.
       showDemoData: true,
+      // An initial password is a staff mechanism (DECISIONS.md section 8);
+      // a customer account is never marked.
+      mustChangePassword: false,
     };
   }
 
@@ -170,7 +176,10 @@ export async function buildRequestContext(
     authUserId: input.authUserId,
     sessionId: input.sessionId ?? null,
   });
-  const { actor, showDemoData } = await resolveActorWithPreferences(sql, input.authUserId);
+  const { actor, showDemoData, mustChangePassword } = await resolveActorWithPreferences(
+    sql,
+    input.authUserId,
+  );
   // Before the tenant is resolved: a refused request costs no more than it must.
   const mfa = await enforceMfa(sql, actor, input.mfa);
   const tenant = await resolveTenantContext(sql, actor);
@@ -185,6 +194,7 @@ export async function buildRequestContext(
     now: input.now ?? new Date(),
     idempotencyKey: input.idempotencyKey,
     showDemoData,
+    mustChangePassword,
     assurance: input.mfa?.assurance ?? 'aal1',
     mfa,
   };

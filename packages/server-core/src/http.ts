@@ -71,6 +71,7 @@ const REDACTED_KEYS = new Set([
   'password',
   'new_password',
   'current_password',
+  'initial_password',
   'token',
   'access_token',
   'refresh_token',

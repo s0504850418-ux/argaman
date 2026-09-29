@@ -10,11 +10,14 @@ import { redact } from './http.ts';
  * other side of this interface, and the shape of the interface is the security
  * argument:
  *
- *   * **No password crosses it.** There is no `password` parameter here, in
- *     any direction. An invitation and a reset are both a link the provider
- *     sends to the address on the record, and the person chooses their own
- *     secret at the far end. This codebase never holds one, so it can never
- *     leak one.
+ *   * **One password crosses it, in one direction, and it is never kept**
+ *     (DECISIONS.md §8 as amended, 2026-09-29). An invitation and a reset are
+ *     still a link the provider sends to the address on the record, and the
+ *     person chooses their own secret at the far end. The one exception is
+ *     management's initial-password mode: the server generates the password,
+ *     hands it to the provider through `createUserWithPassword` or
+ *     `setUserPassword`, answers it once, and stores or logs it nowhere — the
+ *     account is marked `must_change_password` until the person replaces it.
  *   * **No credential lives behind it in this package.** `@argaman/server-core`
  *     runs under Deno in production and under Node in the integration suite,
  *     and neither should carry the other's SDK — the same reason the database
@@ -60,6 +63,24 @@ export interface IdentityPort {
    * identity holding both kinds of record.
    */
   inviteUser: (input: IdentityInvitationInput) => Promise<IdentityInvitation>;
+  /**
+   * Creates the identity already holding a server-generated initial password,
+   * with the address confirmed so no e-mail is ever sent (DECISIONS.md §8:
+   * the address is an identifier, not a mailbox). Called only when the
+   * address holds no identity yet; an existing address is answered from the
+   * database, never re-created.
+   */
+  createUserWithPassword: (input: {
+    email: string;
+    fullName: string;
+    password: string;
+  }) => Promise<{ authUserId: string }>;
+  /**
+   * Replaces the account's password with a server-generated initial one
+   * (DECISIONS.md §8, management reset). The old password stops working at
+   * the provider; this system keeps neither.
+   */
+  setUserPassword: (input: { authUserId: string; password: string }) => Promise<void>;
   /** Sends a reset link to an address the caller did not choose. */
   sendPasswordReset: (input: { email: string; redirectTo?: string }) => Promise<void>;
   /**
