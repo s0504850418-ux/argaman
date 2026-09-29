@@ -159,7 +159,7 @@ scoring, no revenue projection.
 | | |
 |---|---|
 | **Type** | BUSINESS |
-| **Recorded** | 2026-09-10 |
+| **Recorded** | 2026-09-10; amended 2026-09-29 (owner) |
 | **Source** | `STATE_MACHINES.md` §8, `POST /leads/:id/convert`, `tests/integration/lead-conversion.test.ts` |
 
 **Decision.** `stage = 'won'` records that the deal was agreed and creates
@@ -175,6 +175,13 @@ remain historically traceable.
 **Consequences already built.** The lead row survives conversion with its whole
 activity history and points at what it became through
 `converted_customer_id`, `converted_site_id` and `converted_at`.
+
+**Amended 2026-09-29 (round 2b).** The explicit Convert action opens the
+customer set-up wizard prefilled from the lead; conversion happens at the
+wizard's finish, still in one transaction and still idempotent — called
+twice it returns the same customer and the same site, never a second pair —
+and the site it creates carries a plan and its weekly visit day. The old
+conversion form, which created a site with no plan, is removed.
 
 ---
 
@@ -736,8 +743,14 @@ customer card — the umbrella above the sites, never a holder of money or work 
 and `PATCH /customers/:id` corrects its name and notes under `sites` (U).
 
 Since 2026-09-29 (round 2a) the screens set a customer up through one wizard
-that may not finish without a plan and its weekly visit day; lead conversion
-still creates the site alone.
+that may not finish without a plan and its weekly visit day. Amended in
+round 2b (2026-09-29): a lead still holds no plan — that is correct and
+unchanged — but converting one ("המרה ללקוח") now opens the same wizard,
+prefilled with the lead's business name, contact, telephone, address and
+service area; the site is created with its plan when the wizard finishes,
+through the same set-up function (`customer-service.ts`), and the lead is
+marked converted with a link to the site, exactly once. No screen creates a
+site without a plan any more.
 
 ---
 
@@ -772,7 +785,7 @@ safety net.
 | | |
 |---|---|
 | **Type** | BUSINESS |
-| **Recorded** | 2026-09-23 |
+| **Recorded** | 2026-09-23; amended 2026-09-29 (owner) |
 | **Source** | Owner instruction, 2026-09-23; `PERMISSION_MATRIX.md` row "Financial Dashboard (R, VF)"; §18 (the phone mirrors the web) |
 
 **Decision.** After signing in, `owner_admin` lands on a summary that answers
@@ -789,6 +802,17 @@ screen behind it. Four rows:
    charges created, money actually received, expenses recorded.
 4. **The position** — open balances (cumulative, all time, and marked so),
    and the billing expected from the plans in force.
+
+**On the phone (amended 2026-09-29, owner).** `/staff` is one open scroll,
+nothing collapsed: four large numbers in two rows — visits today as *done /
+planned* · awaiting payment · open emergencies, red when above zero ·
+technicians in the field now — then **"דורש טיפול"**, open, the urgent items
+as rows split **"ממתין לך"** / **"ממתין ללקוח"**, then one **"כסף החודש"**
+row (money in · money out · the difference) and one **"העסק במבט"** row
+(customers · sites · plans). The technician hour cost and the detailed cash
+flow sit behind **"פירוט"**, not on the home screen. The web keeps the four
+rows above, unchanged. Both surfaces read the same endpoints; no permission
+is added and none is widened.
 
 The rules the owner fixed, which no later screen may bend:
 
@@ -807,7 +831,8 @@ The rules the owner fixed, which no later screen may bend:
   belongs to a job: parts, a subcontractor — or **fixed** — it belongs to no
   customer — and a fixed cost is further marked **field crew** (technician
   pay, vehicle, fuel, equipment) or **overhead** (office pay, rent,
-  communications). On that classification the owner's home shows **"תזרים"**
+  communications). On that classification the owner's home shows — on the web
+  on its face, on the phone behind "פירוט" (2026-09-29) — **"תזרים"**
   for the month: money in (the payments received, gross, marked "כולל מע״מ")
   against money out (the expenses recorded, as recorded) and the difference —
   never called profit — and the **technician hour cost**, computed from
