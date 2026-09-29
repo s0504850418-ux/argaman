@@ -697,10 +697,15 @@ record('owner', 'a real site with a visit ahead, for the photograph', true, phot
 if (photoSite !== null) {
   const t = tokens.owner;
   const stamp = new Date().toISOString();
+  // is_demo (round 2b item 10ז): the ticket is real work on a real site so it
+  // can join a scheduled visit, but it is a test artifact, and the flag keeps
+  // it behind the "הצג נתוני הדגמה" switch. Passing it changes nothing about
+  // the site choice above.
   const created = await expectStatus(t, 'owner', 'POST', '/tickets', 201, {
     site_id: photoSite,
     title: `בדיקת קובץ ${stamp}`,
     priority: 'normal',
+    is_demo: true,
   });
   const ticketId = created.body?.data?.id ?? null;
 
@@ -777,6 +782,7 @@ if (photoSite !== null) {
     site_id: photoSite,
     title: `בדיקה ללא תמונה ${stamp}`,
     priority: 'normal',
+    is_demo: true,
   });
   const bareId = bare.body?.data?.id ?? null;
   if (bareId !== null) {

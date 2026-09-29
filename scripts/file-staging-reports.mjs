@@ -29,6 +29,16 @@
  * SUPABASE_STAGING_POOLER_HOST; GITHUB_SHA names the release. Missing
  * configuration and a failed filing both exit non-zero: a report that is not
  * filed is a run nobody can audit, and that must be loud.
+ *
+ * It also sweeps the E2E test tickets into demonstration data (round 2b item
+ * 10ז), on the same connection, after the reports are filed: one one-way
+ * UPDATE marking `is_demo = true` on the tickets whose titles carry the CI
+ * test prefixes. See the comment at the sweep itself for why this is CI's own
+ * hygiene rather than an API concern. A failed sweep fails the job like a
+ * failed filing does, but never stops the reports above from being filed. A
+ * run that produced no reports opens no session and sweeps nothing; the next
+ * run's sweep back-fills, because it matches every unmarked test ticket, not
+ * only this run's.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -95,6 +105,55 @@ try {
       failures += 1;
       print(`filing ${kind} failed: ${String(error instanceof Error ? error.message : error)}`);
     }
+  }
+
+  // --- round 2b item 10ז: CI's test tickets become demonstration data -------
+  // The Playwright specs and the role smoke, which ran earlier in this same
+  // job, leave tickets titled by fixed test prefixes. Most are tagged at
+  // birth — the office slice opens its ticket on a demonstration site and the
+  // smoke passes is_demo on create — but the portal spec signs in as a REAL
+  // customer on a real site, where the inherit trigger has nothing to
+  // inherit, so its ticket arrives un-flagged; earlier runs also left
+  // un-flagged tickets behind. This one-way UPDATE marks them all, so the
+  // existing "הצג נתוני הדגמה" switch hides them (DECISIONS.md section 42:
+  // the flag marks and filters, never deletes; nothing un-marks).
+  //
+  // It is CI hygiene over rows CI itself created, not a business act — which
+  // is why it lives here, in the pipeline's own database session through the
+  // pooler, with no API surface and no audit entry, exactly like the report
+  // filing above. tests/integration/demo-data.test.ts runs this same
+  // statement against a real database.
+  //
+  // A failure here is loud (it fails the job) but cannot mask the filing,
+  // which already happened above.
+  try {
+    const matched = await client.query(
+      `select count(*)::int as n from public.tickets
+        where title like 'בדיקה אוטומטית %'
+           or title like 'בדיקת קובץ %'
+           or title like 'בדיקה ללא תמונה %'`,
+    );
+    const swept = await client.query(
+      `update public.tickets
+          set is_demo = true
+        where is_demo = false
+          and (title like 'בדיקה אוטומטית %'
+            or title like 'בדיקת קובץ %'
+            or title like 'בדיקה ללא תמונה %')`,
+    );
+    const line = `demo sweep: marked ${String(swept.rowCount ?? 0)} of ${String(
+      matched.rows[0]?.n ?? '?',
+    )} test-titled tickets as is_demo; the rest already were.`;
+    print(line);
+    const filed = await client.query('select staging_e2e.file_report($1, $2, $3) as id', [
+      'demo-sweep',
+      release,
+      line,
+    ]);
+    print(`filed demo-sweep as staging_e2e.reports #${String(filed.rows[0]?.id ?? '?')}`);
+  } catch (error) {
+    failures += 1;
+    print(`demo sweep failed: ${String(error instanceof Error ? error.message : error)}`);
   }
 } catch (error) {
   failures += 1;

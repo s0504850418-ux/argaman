@@ -100,12 +100,18 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
 
       const status: TicketStatus = visitId === null ? 'open' : 'assigned_to_visit';
 
+      // is_demo comes straight from the caller (default false): the Staging
+      // E2E suites tag the tickets they open so the "הצג נתוני הדגמה" switch
+      // hides them (round 2b item 10ז). Any authenticated creator may set it —
+      // it only hides the new row behind the demo filter, never reveals
+      // anything — and an explicit true survives the inherit trigger, which
+      // only ever adds the flag.
       const rows = await tx.query<TicketRecord>(
         `insert into public.tickets
            (site_id, visit_id, title, description, priority, estimated_minutes, status,
             created_by_type, created_by_customer_user_id, created_by_employee_id,
-            client_change_id, maintenance_tier_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            client_change_id, maintenance_tier_id, is_demo)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          returning id, site_id, visit_id, title, description, status, priority, version,
                    created_by_customer_user_id, created_by_employee_id, incomplete_reason,
                    created_at,
@@ -127,6 +133,7 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
           context.actor.kind === 'employee' ? context.actor.employeeId : null,
           body.client_change_id ?? null,
           tierId,
+          body.is_demo,
         ],
       );
 

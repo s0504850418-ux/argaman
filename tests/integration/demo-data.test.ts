@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
-import { createTestApi, expectData } from '../helpers/api.ts';
+import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
 import type { TestApi } from '../helpers/api.ts';
 import { createPool } from '../helpers/database.ts';
 import {
@@ -164,5 +164,171 @@ describe('the "show demo data" switch', () => {
       { as: accountOwner.authUserId },
     );
     expect(refused.status).toBe(403);
+  });
+});
+
+/**
+ * Round 2b item 10ז: the Staging E2E suites mark what they create, so the
+ * existing switch hides it. An explicit `is_demo: true` rides ticket creation
+ * on both paths — the office opening on behalf of a customer, and a customer
+ * in the portal — and the deploy job's report-filing step sweeps the rest by
+ * their test-title pattern (scripts/file-staging-reports.mjs).
+ */
+describe('tickets the E2E suites create are marked as demonstration data', () => {
+  const isDemoOf = async (ticketId: string) => {
+    const { rows } = await pool.query<{ is_demo: boolean; history_demo: boolean[] }>(
+      `select t.is_demo,
+              array(select h.is_demo from public.ticket_status_history h where h.ticket_id = t.id) as history_demo
+         from public.tickets t where t.id = $1`,
+      [ticketId],
+    );
+    return rows[0]!;
+  };
+
+  it('stores an explicit is_demo: true from the staff route and from the portal route; the default stays false', async () => {
+    const byStaff = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקה אוטומטית 1', is_demo: true },
+        { as: office.authUserId },
+      ),
+    );
+    // The portal create is the same endpoint reached as a customer actor —
+    // the portal form posts to POST /tickets like every other client.
+    const byCustomer = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקה אוטומטית 2', is_demo: true },
+        { as: accountOwner.authUserId },
+      ),
+    );
+    const plain = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'קריאה רגילה' },
+        { as: office.authUserId },
+      ),
+    );
+
+    const staffMade = await isDemoOf(byStaff.id);
+    expect(staffMade.is_demo).toBe(true);
+    // The history inherits from the ticket, exactly as on a demonstration site.
+    expect(staffMade.history_demo.length).toBeGreaterThan(0);
+    expect(staffMade.history_demo.every(Boolean)).toBe(true);
+
+    const customerMade = await isDemoOf(byCustomer.id);
+    expect(customerMade.is_demo).toBe(true);
+    expect(customerMade.history_demo.every(Boolean)).toBe(true);
+
+    expect((await isDemoOf(plain.id)).is_demo).toBe(false);
+  });
+
+  it('hides an explicitly marked ticket from the list and the open-tickets counter behind the switch', async () => {
+    const flagged = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקה אוטומטית 3', is_demo: true },
+        { as: accountOwner.authUserId },
+      ),
+    );
+    const real = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'ברז מטפטף' },
+        { as: owner.authUserId },
+      ),
+    );
+
+    // Switch on (the default): the demonstration ticket is listed and counted.
+    const listedOn = expectData<{ items: { id: string }[] }>(
+      await api.get('/tickets', { as: owner.authUserId }),
+    ).items.map((row) => row.id);
+    expect(listedOn).toEqual(expect.arrayContaining([flagged.id, real.id]));
+    const summaryOn = expectData<{ tickets_open: { open: number } }>(
+      await api.get('/business-summary', { as: owner.authUserId }),
+    );
+    expect(summaryOn.tickets_open.open).toBe(2);
+
+    // Switch off: gone from the list and from the counter, for this viewer.
+    expectData(
+      await api.patch('/me/preferences', { show_demo_data: false }, { as: owner.authUserId }),
+    );
+    const listedOff = expectData<{ items: { id: string }[] }>(
+      await api.get('/tickets', { as: owner.authUserId }),
+    ).items.map((row) => row.id);
+    expect(listedOff).toContain(real.id);
+    expect(listedOff).not.toContain(flagged.id);
+    const summaryOff = expectData<{ tickets_open: { open: number } }>(
+      await api.get('/business-summary', { as: owner.authUserId }),
+    );
+    expect(summaryOff.tickets_open.open).toBe(1);
+  });
+
+  it('rejects a non-boolean is_demo', async () => {
+    const refused = await api.post(
+      '/tickets',
+      { site_id: realSite, title: 'בדיקה', is_demo: 'כן' },
+      { as: office.authUserId },
+    );
+    expect(refused.status).toBe(422);
+    expect(errorCode(refused)).toBe('VALIDATION_FAILED');
+  });
+
+  it('the CI sweep marks only the un-flagged test-titled tickets, one way', async () => {
+    // The ticket the portal spec leaves behind: a real customer, a real site,
+    // nothing inherits, no flag.
+    const portalMade = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקה אוטומטית 4' },
+        { as: accountOwner.authUserId },
+      ),
+    );
+    // A smoke ticket, already tagged at creation.
+    const alreadyDemo = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקת קובץ 2026-09-29T00:00:00.000Z', is_demo: true },
+        { as: owner.authUserId },
+      ),
+    );
+    // Real work, whose title is its own.
+    const realWork = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'ברז מטפטף' },
+        { as: owner.authUserId },
+      ),
+    );
+
+    // The exact statement the deploy job runs through the pooler after the
+    // smoke (scripts/file-staging-reports.mjs): CI hygiene over rows CI
+    // itself created — no API surface, no audit entry — and one way only,
+    // like the inherit trigger.
+    const sweep = `update public.tickets
+        set is_demo = true
+      where is_demo = false
+        and (title like 'בדיקה אוטומטית %'
+          or title like 'בדיקת קובץ %'
+          or title like 'בדיקה ללא תמונה %')`;
+
+    const swept = await pool.query(sweep);
+    expect(swept.rowCount).toBe(1);
+    expect((await isDemoOf(portalMade.id)).is_demo).toBe(true);
+    expect((await isDemoOf(alreadyDemo.id)).is_demo).toBe(true);
+    expect((await isDemoOf(realWork.id)).is_demo).toBe(false);
+
+    // Idempotent: a second run finds nothing left to mark.
+    expect((await pool.query(sweep)).rowCount).toBe(0);
+
+    // And the swept ticket now hides behind the switch like any other demo row.
+    expectData(
+      await api.patch('/me/preferences', { show_demo_data: false }, { as: owner.authUserId }),
+    );
+    const listed = expectData<{ items: { id: string }[] }>(
+      await api.get('/tickets', { as: owner.authUserId }),
+    ).items.map((row) => row.id);
+    expect(listed).toContain(realWork.id);
+    expect(listed).not.toContain(portalMade.id);
   });
 });
