@@ -1,4 +1,9 @@
-import type { PortalDocument, VisitCustomerResponse, VisitSummary } from '@argaman/api-client';
+import type {
+  PortalDocument,
+  VisitChangeRequestResolution,
+  VisitCustomerResponse,
+  VisitSummary,
+} from '@argaman/api-client';
 import {
   VISIT_CHANGE_WINDOW_CLOSED_MESSAGE,
   canCustomerRequestVisitChange,
@@ -65,6 +70,23 @@ export function visitAnswerSummary(
   return response.action === 'confirm'
     ? `הלקוח אישר את הביקור (${response.responded_by_name})`
     : `הלקוח ביקש לשנות את המועד${asked} (${response.responded_by_name})`;
+}
+
+/**
+ * The office's "טופל" mark in words (round 2b item 8, 2026-09-29), for
+ * whoever reads it: the customer is told the office handled their request —
+ * the one sentence the portal shows, plus the office's note when it left one
+ * — and the staff read who marked it. Every surface renders these rather
+ * than composing its own.
+ */
+export function visitResolutionSummary(
+  resolution: VisitChangeRequestResolution,
+  audience: 'customer' | 'staff',
+): string {
+  if (audience === 'customer') {
+    return resolution.note == null ? 'המשרד טיפל בבקשה' : `המשרד טיפל בבקשה: ${resolution.note}`;
+  }
+  return `הבקשה טופלה על ידי ${resolution.resolved_by_name}`;
 }
 
 /** What each kind of document is called on the screen. */

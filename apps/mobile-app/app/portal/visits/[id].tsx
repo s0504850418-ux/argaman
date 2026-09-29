@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getVisit } from '@argaman/api-client';
-import { visitAnswerSummary } from '@argaman/client-core';
+import { visitAnswerSummary, visitResolutionSummary } from '@argaman/client-core';
 import {
   Badge,
   Card,
@@ -79,6 +79,10 @@ export default function PortalVisitScreen() {
             label="התשובה שלכם"
             value={visitAnswerSummary(response, 'customer', formatIsoDate)}
           />
+        )}
+        {/* "המשרד טיפל בבקשה" — the office marked the request handled (round 2b item 8). */}
+        {response?.resolution == null ? null : (
+          <Row label="מצב הבקשה" value={visitResolutionSummary(response.resolution, 'customer')} />
         )}
       </Card>
 

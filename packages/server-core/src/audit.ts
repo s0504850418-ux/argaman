@@ -122,6 +122,11 @@ export const AUDIT_ACTIONS = {
   CUSTOMER_RESTORED: 'customer.restored',
   EMPLOYEE_UPDATED: 'employee.updated',
   VISIT_CUSTOMER_RESPONDED: 'visit.customer_responded',
+  /**
+   * Added 2026-09-29 (round 2b, item 8): the office marked a customer's
+   * change request handled — "טופל" — with who, when and the optional note.
+   */
+  VISIT_CHANGE_REQUEST_RESOLVED: 'visit.change_request_resolved',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

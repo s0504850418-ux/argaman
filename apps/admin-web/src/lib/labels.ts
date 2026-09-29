@@ -279,6 +279,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'customer.restored': 'החזרת לקוח מהארכיון',
   'employee.updated': 'עדכון פרטי עובד',
   'visit.customer_responded': 'תשובת הלקוח לביקור',
+  'visit.change_request_resolved': 'סימון בקשת שינוי מועד כטופלה',
 };
 
 /** The event a notification was raised for. Free text for the same reason. */

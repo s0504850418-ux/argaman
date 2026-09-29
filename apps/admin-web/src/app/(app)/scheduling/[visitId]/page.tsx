@@ -9,6 +9,7 @@ import {
   listEmployees,
   listVisitChecklists,
   recordVisitChecklist,
+  resolveVisitChangeRequest,
   updateVisitStatus,
 } from '@argaman/api-client';
 import type {
@@ -22,6 +23,7 @@ import { CHECKLIST_ITEM_RESULTS, VISIT_STATUSES } from '@argaman/shared-types';
 import type { ChecklistItemResult, VisitStatus } from '@argaman/shared-types';
 
 import {
+  CancelLink,
   Card,
   CheckboxField,
   DataTable,
@@ -32,6 +34,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -188,19 +191,44 @@ async function cancel(formData: FormData) {
   redirect(withDone(visitHref(visitId)));
 }
 
+/**
+ * "טופל" on the customer's change request (round 2b item 8): an optional note
+ * the customer is shown, and the visit leaves the change-request lists. The
+ * form renders behind `?resolve=1` — the app's second-step confirmation.
+ */
+async function resolveChange(formData: FormData) {
+  'use server';
+
+  const visitId = textField(formData, 'visit_id');
+
+  const failure = await runAction(async () => {
+    await resolveVisitChangeRequest(serverApiClient(), visitId, {
+      note: optionalTextField(formData, 'note'),
+    });
+  });
+
+  revalidatePath(visitHref(visitId));
+
+  if (failure !== null) redirect(withError(visitHref(visitId), failure));
+  redirect(withDone(visitHref(visitId)));
+}
+
 export default async function VisitPage({
   params,
   searchParams,
 }: {
   params: Promise<{ visitId: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; resolve?: string }>;
 }) {
   const { visitId } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, resolve } = await searchParams;
   const client = serverApiClient();
   const actor = await currentActor();
   const mayDispatch = hasRole(actor, ['owner_admin', 'office_staff', 'senior_technician']);
   const mayCancel = hasRole(actor, ['owner_admin', 'office_staff']);
+  // "טופל" mirrors the cancel authority: the office answers the customer.
+  const mayResolveChange = mayCancel;
+  const resolving = resolve === '1';
   // A technician's visit read is own-scope: reaching this page means they are
   // assigned to the visit. A senior technician may not raise one at all.
   const mayRaiseOverage = canRaiseOverage(actor, { isOwnWork: true });
@@ -271,10 +299,37 @@ export default async function VisitPage({
           </FieldGrid>
         </Card>
 
-        {/* The customer's answer, read-only (owner instruction, round 2a item 8). */}
+        {/* The customer's answer (round 2a item 8), and "טופל" on an open
+            change request (round 2b item 8): a query-param second step with
+            the note the customer is shown. */}
         {visit.customer_response != null && (
-          <Section title="תשובת הלקוח">
+          <Section
+            title="תשובת הלקוח"
+            actions={
+              mayResolveChange &&
+              visit.customer_response.action === 'request_change' &&
+              visit.customer_response.resolution == null &&
+              !resolving ? (
+                <LinkButton href={`${visitHref(visit.id)}?resolve=1`} label="טופל" />
+              ) : undefined
+            }
+          >
             <VisitCustomerResponseCard response={visit.customer_response} />
+            {mayResolveChange &&
+              resolving &&
+              visit.customer_response.action === 'request_change' &&
+              visit.customer_response.resolution == null && (
+                <FormCard
+                  title="סימון הבקשה כטופלה"
+                  description="הבקשה תרד מרשימת הבקשות, והלקוח יראה באזור האישי שהמשרד טיפל בה. ההערה, אם תיכתב, תוצג ללקוח."
+                  action={resolveChange}
+                >
+                  <HiddenField name="visit_id" value={visit.id} />
+                  <TextAreaField name="note" label="הערה ללקוח (לא חובה)" rows={2} />
+                  <SubmitButton label="טופל" />
+                  <CancelLink href={visitHref(visit.id)} />
+                </FormCard>
+              )}
           </Section>
         )}
 

@@ -4,7 +4,12 @@ import type { PortalDocument, VisitCustomerResponse } from '@argaman/api-client'
 import { businessLocalToInstant } from '@argaman/business-rules';
 import type { IsoDate } from '@argaman/shared-types';
 
-import { portalDocumentHref, visitAnswerOptions, visitAnswerSummary } from './visit-answers.ts';
+import {
+  portalDocumentHref,
+  visitAnswerOptions,
+  visitAnswerSummary,
+  visitResolutionSummary,
+} from './visit-answers.ts';
 
 /**
  * What the portal offers on the next visit (owner instruction, round 2a item
@@ -78,6 +83,25 @@ describe('the answer in words', () => {
     expect(visitAnswerSummary(answer('request_change'), 'staff', date)).toBe(
       'הלקוח ביקש לשנות את המועד ל-d:2026-10-20 (דנה)',
     );
+  });
+});
+
+describe('the "handled" mark in words (round 2b item 8)', () => {
+  const resolution = (note: string | null) => ({
+    resolved_at: '2026-10-02T08:00:00Z',
+    resolved_by_name: 'רות',
+    note,
+  });
+
+  it('tells the customer the office handled the request, with the note when there is one', () => {
+    expect(visitResolutionSummary(resolution(null), 'customer')).toBe('המשרד טיפל בבקשה');
+    expect(visitResolutionSummary(resolution('נדחה בשבוע בתיאום'), 'customer')).toBe(
+      'המשרד טיפל בבקשה: נדחה בשבוע בתיאום',
+    );
+  });
+
+  it('tells the staff who marked it', () => {
+    expect(visitResolutionSummary(resolution(null), 'staff')).toBe('הבקשה טופלה על ידי רות');
   });
 });
 

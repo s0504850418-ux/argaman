@@ -140,6 +140,7 @@
     "POST /tickets/:id/cancel",
     "POST /visits/:id/assign",
     "POST /visits/:id/cancel",
+    "POST /visits/:id/change-request/resolve",
     "POST /visits/:id/checklists"
   ],
   "error_codes": [

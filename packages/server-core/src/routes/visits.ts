@@ -6,12 +6,14 @@ import {
   assignVisitSchema,
   cancelVisitSchema,
   listVisitsQuerySchema,
+  resolveVisitChangeRequestSchema,
   technicianDayQuerySchema,
   updateVisitStatusSchema,
 } from '@argaman/shared-validation';
 import type {
   AssignVisitInput,
   ListVisitsQuery,
+  ResolveVisitChangeRequestInput,
   UpdateVisitStatusInput,
 } from '@argaman/shared-validation';
 import type { z } from 'zod';
@@ -26,7 +28,12 @@ import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isAssignedToVisit, loadVisit } from '../repositories.ts';
 import type { VisitRecord } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
-import { latestAnswerIsChangeRequestSql, loadCustomerResponses } from '../visit-responses.ts';
+import {
+  isLatestResponseSql,
+  isUnresolvedResponseSql,
+  latestAnswerIsChangeRequestSql,
+  loadCustomerResponses,
+} from '../visit-responses.ts';
 
 /**
  * Visit endpoints.
@@ -637,6 +644,117 @@ export const cancelVisitRoute: RouteDefinition<z.infer<typeof cancelVisitSchema>
     }),
 };
 
+/**
+ * "טופל" on a customer's change request (owner instruction, round 2b item 8).
+ *
+ * The customer's answers are frozen append-only, so "handled" is not a column
+ * on the answer: it is the office's own append-only fact
+ * (`visit_change_request_resolutions`) — who marked it, when, and an optional
+ * note the portal shows the customer. A request counts as resolved when a
+ * resolution is newer than the visit's latest request_change answer, so a new
+ * request after a resolution stands open again with nothing edited in place.
+ *
+ * Resolving moves no visit: the office may have called the customer, moved
+ * the visit through its own routes, or agreed to leave it — this records only
+ * that the request was answered, which is what takes it off the owner's and
+ * the office's lists.
+ */
+export const resolveVisitChangeRequestRoute: RouteDefinition<
+  ResolveVisitChangeRequestInput,
+  never
+> = {
+  method: 'POST',
+  pattern: '/visits/:id/change-request/resolve',
+  bodySchema: resolveVisitChangeRequestSchema,
+  // The office's mark is a record the customer is shown; a double click must
+  // not be two.
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const visit = await loadVisit(database, params['id']!);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'visits',
+      action: 'resolve_change',
+      siteId: asBranded<SiteId>(visit.site_id),
+    });
+
+    const created = await database.transaction(async (tx) => {
+      // Decided inside the transaction, against the answer it resolves: a
+      // request already handled, confirmed since, or never made is a refusal,
+      // not a second row.
+      const open = await tx.query<{ id: string }>(
+        `select r.id
+           from public.visit_customer_responses r
+          where r.visit_id = $1
+            and r.action = 'request_change'
+            and ${isLatestResponseSql('r')}
+            and ${isUnresolvedResponseSql('r')}`,
+        [visit.id],
+      );
+      if (open[0] === undefined) {
+        throw new ApiError(
+          API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+          'אין בביקור הזה בקשה פתוחה לשינוי מועד.',
+        );
+      }
+
+      const rows = await tx.query<{
+        id: string;
+        resolved_at: Date;
+        resolution_note: string | null;
+        resolved_by_name: string;
+      }>(
+        `with inserted as (
+           insert into public.visit_change_request_resolutions
+             (visit_id, site_id, resolved_by_employee_id, resolution_note)
+           values ($1, $2, $3, $4)
+           returning id, created_at, resolution_note, resolved_by_employee_id
+         )
+         select i.id, i.created_at as resolved_at, i.resolution_note, e.full_name as resolved_by_name
+           from inserted i
+           join public.employees e on e.id = i.resolved_by_employee_id`,
+        [
+          visit.id,
+          visit.site_id,
+          context.actor.kind === 'employee' ? context.actor.employeeId : null,
+          body.note ?? null,
+        ],
+      );
+      const row = rows[0]!;
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.VISIT_CHANGE_REQUEST_RESOLVED,
+        entityType: 'visits',
+        entityId: visit.id,
+        siteId: asBranded<SiteId>(visit.site_id),
+        newValue: {
+          resolution_id: row.id,
+          response_id: open[0].id,
+          note: row.resolution_note,
+        },
+      });
+
+      return row;
+    });
+
+    return {
+      status: 201,
+      body: success(
+        {
+          id: created.id,
+          visit_id: visit.id,
+          resolved_at: created.resolved_at.toISOString(),
+          resolved_by_name: created.resolved_by_name,
+          note: created.resolution_note,
+        },
+        meta,
+      ),
+    };
+  },
+};
+
 function technicianScopeId(context: RequestContext): string | null {
   return context.actor.kind === 'employee' && context.actor.role === 'technician'
     ? context.actor.employeeId
@@ -666,4 +784,5 @@ export const visitRoutes = [
   assignVisitRoute,
   updateVisitStatusRoute,
   cancelVisitRoute,
+  resolveVisitChangeRequestRoute,
 ];

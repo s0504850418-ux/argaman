@@ -109,6 +109,20 @@ export const respondToVisitSchema = z
 export type RespondToVisitInput = z.infer<typeof respondToVisitSchema>;
 
 /**
+ * `POST /visits/:id/change-request/resolve` (owner instruction, round 2b item
+ * 8, 2026-09-29): the office marks the customer's latest change request
+ * handled — "טופל" — with an optional note the portal shows the customer.
+ * Whether there is an open change request to resolve needs the answers table
+ * and is the handler's.
+ */
+export const resolveVisitChangeRequestSchema = z.object({
+  note: optionalText(2000),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type ResolveVisitChangeRequestInput = z.infer<typeof resolveVisitChangeRequestSchema>;
+
+/**
  * `GET /portal/documents` (owner instruction, round 2a item 8b): the
  * customer's documents, newest first, a page at a time, optionally one site's.
  */

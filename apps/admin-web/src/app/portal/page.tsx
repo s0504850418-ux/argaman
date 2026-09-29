@@ -17,6 +17,7 @@ import {
   portalDocumentHref,
   visitAnswerOptions,
   visitAnswerSummary,
+  visitResolutionSummary,
   wazeWebUrl,
 } from '@argaman/client-core';
 
@@ -344,6 +345,12 @@ function NextVisit({
           <p className="mt-3 text-sm text-body">
             {visitAnswerSummary(response, 'customer', formatDate)}
             {response.note === null ? '' : ` הערה: ${response.note}`}
+          </p>
+        )}
+        {/* "המשרד טיפל בבקשה" — the office marked the request handled (round 2b item 8). */}
+        {response?.resolution != null && (
+          <p className="mt-1 text-sm font-semibold text-body">
+            {visitResolutionSummary(response.resolution, 'customer')}
           </p>
         )}
 

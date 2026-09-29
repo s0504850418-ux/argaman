@@ -117,6 +117,34 @@ describe('opening a request', () => {
     expect(target / 3_600_000).toBe(SOS_ARRIVAL_SLA_HOURS);
   });
 
+  it('routes to the technician set on the site first, ahead of the visit history', async () => {
+    // DECISIONS.md section 3 as amended 2026-09-29: the owner names the
+    // technician who knows the site; the history is only the fallback.
+    await pool.query(`update public.sites set default_technician_id = $1 where id = $2`, [
+      otherTechnician.employeeId,
+      siteId,
+    ]);
+
+    const sos = await openSos(accountOwner.authUserId);
+    expect(sos.assigned_employee_id).toBe(otherTechnician.employeeId);
+  });
+
+  it('passes over a named technician who is no longer active, back to the history', async () => {
+    const departed = await createEmployee(pool, 'technician', { fullName: 'טכנאי שעזב' });
+    await pool.query(`update public.sites set default_technician_id = $1 where id = $2`, [
+      departed.employeeId,
+      siteId,
+    ]);
+    await pool.query(`update public.employees set status = 'disabled' where id = $1`, [
+      departed.employeeId,
+    ]);
+
+    // A stale name would be reminded forever and never answer. The site's
+    // visit history still knows who actually goes there.
+    const sos = await openSos(accountOwner.authUserId);
+    expect(sos.assigned_employee_id).toBe(technician.employeeId);
+  });
+
   it('ignores an arrival time a caller tries to supply', async () => {
     const sos = await openSos(accountOwner.authUserId, {
       requested_at: '2020-01-01T00:00:00.000Z',
@@ -212,7 +240,7 @@ describe('opening a request', () => {
     expect(stillQueued.items.map((item) => item.id)).not.toContain(created.id);
   });
 
-  it('never lets a technician route an emergency to a colleague', async () => {
+  it('never lets a technician route an emergency that is not theirs', async () => {
     const created = expectData<SosRecord>(
       await api.post(
         '/sos',
@@ -227,9 +255,59 @@ describe('opening a request', () => {
       { as: technician.authUserId },
     );
 
-    // The matrix mirrors visits (As): management, the office and a senior
-    // technician assign work. A technician claims, and does not delegate.
-    expect(errorCode(response)).toBe('ROLE_NOT_PERMITTED');
+    // The technician's grant is own-scope (DECISIONS.md section 3, amended):
+    // they pass on the call routed to them, and route nobody else's. This
+    // call is unassigned — the office's queue, not theirs.
+    expect(response.status).toBe(403);
+    expect(errorCode(response)).toBe('FORBIDDEN');
+  });
+
+  it('lets the regular technician pass their open call on, telling only the new technician', async () => {
+    // DECISIONS.md section 3 (amended 2026-09-29): when the regular
+    // technician cannot take it, they pass it on through the same manual
+    // assignment. Not a state transition — the three-hour clock stays put.
+    const sos = await openSos(accountOwner.authUserId);
+    expect(sos.assigned_employee_id).toBe(technician.employeeId);
+
+    const passed = expectData<SosRecord>(
+      await api.post(
+        `/sos/${sos.id}/assign`,
+        { assigned_employee_id: otherTechnician.employeeId, note: 'אני רחוק, חברי קרוב' },
+        { as: technician.authUserId },
+      ),
+    );
+    expect(passed.assigned_employee_id).toBe(otherTechnician.employeeId);
+    expect(passed.status).toBe('open');
+    expect(passed.arrival_target_at).toBe(sos.arrival_target_at);
+
+    // The one passed to is told directly; the broadcast to seniors and
+    // management is not repeated.
+    const { rows } = await pool.query<{ recipient_employee_id: string }>(
+      `select distinct d.recipient_employee_id
+         from public.notification_deliveries d
+         join public.business_events e on e.id = d.business_event_id
+        where e.related_entity_id = $1
+          and e.event_type = 'sos_created'
+          and (e.payload ->> 'manual_assignment')::boolean is true`,
+      [sos.id],
+    );
+    expect(rows.map((row) => row.recipient_employee_id)).toEqual([otherTechnician.employeeId]);
+  });
+
+  it('stops the pass-on once the call is no longer open, even for its own technician', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+    await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId });
+
+    const response = await api.post(
+      `/sos/${sos.id}/assign`,
+      { assigned_employee_id: otherTechnician.employeeId },
+      { as: technician.authUserId },
+    );
+
+    // Claimed is being worked; leaving it goes through escalation, with its
+    // journal and its re-broadcast, not through a quiet reassignment.
+    expect(response.status).toBe(403);
+    expect(errorCode(response)).toBe('FORBIDDEN');
   });
 
   it('writes a manual assignment to the journal as its own event', async () => {

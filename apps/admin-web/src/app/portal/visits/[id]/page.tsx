@@ -1,6 +1,6 @@
 import { getVisit } from '@argaman/api-client';
 import type { DayVisit } from '@argaman/api-client';
-import { visitAnswerSummary } from '@argaman/client-core';
+import { visitAnswerSummary, visitResolutionSummary } from '@argaman/client-core';
 
 import {
   Card,
@@ -77,6 +77,13 @@ export default async function PortalVisitPage({ params }: { params: Promise<{ id
               <Field
                 label="התשובה שלכם"
                 value={visitAnswerSummary(response, 'customer', formatDate)}
+              />
+            )}
+            {/* "המשרד טיפל בבקשה" — the office marked the request handled (round 2b item 8). */}
+            {response?.resolution != null && (
+              <Field
+                label="מצב הבקשה"
+                value={visitResolutionSummary(response.resolution, 'customer')}
               />
             )}
           </FieldGrid>

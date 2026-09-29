@@ -44,6 +44,7 @@ import {
   isAccountOwner,
   visitAnswerOptions,
   visitAnswerSummary,
+  visitResolutionSummary,
 } from '@argaman/client-core';
 
 import { PortalDocumentCard } from '@/components/portal-documents';
@@ -498,6 +499,19 @@ function NextVisitCard({
           }}
         >
           {visitAnswerSummary(response, 'customer', formatIsoDate)}
+        </Text>
+      )}
+      {/* "המשרד טיפל בבקשה" — the office marked the request handled (round 2b item 8). */}
+      {response?.resolution == null ? null : (
+        <Text
+          style={{
+            fontSize: text.help,
+            fontFamily: nativeFonts.body.semibold,
+            color: palette.successText,
+            textAlign: 'right',
+          }}
+        >
+          {visitResolutionSummary(response.resolution, 'customer')}
         </Text>
       )}
 

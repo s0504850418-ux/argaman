@@ -89,6 +89,9 @@ const TABLES: Readonly<Record<string, Ownership>> = {
   visit_checklist_instances: { kind: 'site', site: via('visits', 'visit_id') },
   // Round 2a item 8a: a customer's confirmation or change request, on the visit's own site.
   visit_customer_responses: { kind: 'site', site: 'x.site_id' },
+  // Round 2b item 8: the office's "handled" mark on a change request. The
+  // customer reads it (the portal shows the request was handled).
+  visit_change_request_resolutions: { kind: 'site', site: 'x.site_id' },
   waitlist_entries: { kind: 'site', site: 'x.site_id' },
   tickets: { kind: 'site', site: 'x.site_id' },
   ticket_attachments: { kind: 'site', site: via('tickets', 'ticket_id') },
@@ -172,6 +175,8 @@ const OWNER_READS_OWN = [
   'ticket_attachments',
   'tickets',
   'time_overages',
+  // Round 2b item 8: the portal shows the customer their request was handled.
+  'visit_change_request_resolutions',
   'visit_customer_responses',
   'visits',
 ].sort();
@@ -205,6 +210,12 @@ async function fillBranch(
     `insert into public.visit_customer_responses (visit_id, site_id, customer_user_id, action)
      values ($1, $2, $3, 'confirm')`,
     [visitId, siteId, users[0]!.customerUserId],
+  );
+  await pool.query(
+    `insert into public.visit_change_request_resolutions
+       (visit_id, site_id, resolved_by_employee_id, resolution_note)
+     values ($1, $2, $3, 'טופל בבדיקה')`,
+    [visitId, siteId, staff.owner],
   );
   await pool.query(
     `insert into public.visit_checklist_instances (visit_id, template_id) values ($1, $2)`,
