@@ -155,6 +155,10 @@ function AuthenticatedNavigator() {
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ title: 'כניסה', headerShown: false }} />
         <Stack.Screen name="mfa" options={{ title: 'אימות דו-שלבי', headerShown: false }} />
+        <Stack.Screen
+          name="choose-password"
+          options={{ title: 'בחירת סיסמה חדשה', headerShown: false }}
+        />
         {/* Each surface is its own navigator with its own headers. */}
         <Stack.Screen name="field" options={{ headerShown: false }} />
         <Stack.Screen name="portal" options={{ headerShown: false }} />

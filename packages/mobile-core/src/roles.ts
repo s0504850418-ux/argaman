@@ -51,6 +51,17 @@ export function profileFor(actor: CurrentActor | null): DensityProfile {
 }
 
 /**
+ * Whether the signed-in account must choose a new password before anything
+ * else (DECISIONS.md section 8): true while it still holds a
+ * management-issued initial password. The landing and every surface gate
+ * send it to the choose-password screen, so no screen of any surface opens
+ * first. A customer, and every account on an older server, reads false.
+ */
+export function mustChoosePassword(actor: CurrentActor | null): boolean {
+  return actor?.actor_type === 'employee' && actor.must_change_password === true;
+}
+
+/**
  * Whether the offline layer may be initialised for this identity.
  *
  * True for a field role and nothing else. A customer, the office and the owner
