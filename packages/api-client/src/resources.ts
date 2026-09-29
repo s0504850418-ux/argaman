@@ -106,9 +106,13 @@ export interface EmployeeSummary {
 
 /**
  * One row of the team directory (owner instruction, 2026-09-28, item 12ב):
- * name, role and telephone, nothing else — no id, no email, no territory.
+ * name, role and telephone — no email, no territory. The employee id joined
+ * the row 2026-09-29 (round 2b item 7) so the SOS pass-on picker can act on
+ * a colleague; it is optional because a copy cached on a phone before then
+ * has none.
  */
 export interface TeamDirectoryEntry {
+  id?: string;
   name: string;
   role: string;
   phone: string | null;

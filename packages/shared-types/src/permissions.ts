@@ -281,13 +281,16 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
   {
     resource: 'sos_requests',
     action: 'assign',
-    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: N },
+    scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: O },
     note:
       'Added with the frozen decision on a site with no previous technician. Such a request is ' +
       'now created unassigned rather than refused, so somebody has to be able to route it. ' +
-      'Mirrors visits (As — assign technician) exactly: attaching a technician to work is one ' +
-      'authority whether the work is a scheduled visit or an emergency. Not the same as claim — ' +
-      'a technician still cannot hand an emergency to a colleague.',
+      'Mirrors visits (As — assign technician): attaching a technician to work is one ' +
+      'authority whether the work is a scheduled visit or an emergency. Technician own-scope ' +
+      'added 2026-09-29 per DECISIONS.md section 3 (amended): when the regular technician cannot ' +
+      'take a call, they pass it on through this same route — only a call assigned to them, and ' +
+      'only while it is still open. The one passed to is told directly; the broadcast is not ' +
+      'repeated. Not the same as claim: a technician still cannot route calls that are not theirs.',
   },
   {
     resource: 'time_overages',
@@ -542,9 +545,11 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
       "Added 2026-09-28 on the owner's instruction (design round, item 12ב): every staff role " +
       'reads the directory — name, role, telephone of active employees, nothing else. It does ' +
       'not widen employees (R), which still excludes the technician from the full staff list; ' +
-      'the API returns only the three projection fields. Enforced at the API layer; RLS on ' +
-      'employees is deliberately unchanged (a technician still reads only their own row at the ' +
-      'data layer, since row-level security cannot narrow columns).',
+      'the API returns only the projection fields (plus, since 2026-09-29 round 2b item 7, the ' +
+      'employee id, which the SOS pass-on picker acts on — never email, pay or territory). ' +
+      'Enforced at the API layer; RLS on employees is deliberately unchanged (a technician ' +
+      'still reads only their own row at the data layer, since row-level security cannot ' +
+      'narrow columns).',
   },
   {
     resource: 'audit_log',

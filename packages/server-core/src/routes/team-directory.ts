@@ -7,13 +7,17 @@ import type { RouteDefinition } from '../router.ts';
  * technician in the field opens to ring a colleague.
  *
  * Deliberately not `GET /employees`: that is the dispatcher's list, whose
- * matrix row excludes the technician, and it carries ids and territory. This
- * returns the three projection fields and nothing else — no ids, no email,
- * no pay, no territory — under its own matrix row (`team_directory`), which
- * grants read to all four staff roles and to neither customer role. RLS on
- * `employees` is unchanged on purpose: row-level security cannot narrow
- * columns, so widening it would expose the whole row; the narrowing lives
- * here, at the API layer, where columns can be chosen.
+ * matrix row excludes the technician, and it carries email-adjacent detail
+ * and territory. This returns the projection fields and nothing else — no
+ * email, no pay, no territory — under its own matrix row (`team_directory`),
+ * which grants read to all four staff roles and to neither customer role.
+ * The employee id joined the projection 2026-09-29 (round 2b item 7): the
+ * SOS pass-on picker is built from this list, and acting on a colleague
+ * takes their id; an id names a row the caller may already see everywhere a
+ * call or visit carries it. RLS on `employees` is unchanged on purpose:
+ * row-level security cannot narrow columns, so widening it would expose the
+ * whole row; the narrowing lives here, at the API layer, where columns can
+ * be chosen.
  *
  * Sorted as the owner listed it: management, then the senior technicians,
  * then the office, then the technicians; by name inside each. The office
@@ -22,6 +26,7 @@ import type { RouteDefinition } from '../router.ts';
  */
 
 interface DirectoryRow {
+  id: string;
   name: string;
   role: string;
   phone: string | null;
@@ -39,7 +44,7 @@ export const teamDirectoryRoute: RouteDefinition<never, never> = {
     });
 
     const rows = await database.query<DirectoryRow>(
-      `select full_name as name, role::text as role, phone
+      `select id, full_name as name, role::text as role, phone
          from public.employees
         where status = 'active'
           and deleted_at is null

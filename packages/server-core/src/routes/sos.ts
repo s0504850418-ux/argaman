@@ -208,17 +208,33 @@ function transitionActor(context: RequestContext, request: SosRow): TransitionAc
 /**
  * The site's regular technician: the default routing target.
  *
- * ERD.md section 6 names the concept but the schema has no column for it, so
- * it is derived from the assignment history — whoever has most recently been
- * sent to this site. That is the narrowest reading of "regular technician"
- * that the data supports, and it is only a default: the fan-out reaches every
- * senior technician and management too, and any senior may take the call.
+ * DECISIONS.md section 3 (as amended 2026-09-29) names two sources, in order.
+ * First the technician set on the site itself — `sites.default_technician_id`,
+ * chosen in the set-up wizard or on the site card — provided that employee is
+ * still an active technician or senior technician; a name that has gone stale
+ * is passed over rather than reminded forever. A site with no regular
+ * technician set — every site created before 2026-09-29 — falls back to the
+ * assignment history: whoever has most recently been sent there. Either way it
+ * is only a default: the fan-out reaches every senior technician and
+ * management too, and any senior may take the call.
  *
- * A site nobody has ever visited has no regular technician, and this returns
- * null rather than picking someone. Routing an emergency to an arbitrary
- * person is a decision, not a fallback.
+ * A site with neither has no regular technician, and this returns null rather
+ * than picking someone. Routing an emergency to an arbitrary person is a
+ * decision, not a fallback.
  */
 async function findRegularTechnician(sql: SqlExecutor, siteId: string): Promise<string | null> {
+  const named = await sql.query<{ employee_id: string }>(
+    `select e.id as employee_id
+       from public.sites si
+       join public.employees e on e.id = si.default_technician_id
+      where si.id = $1
+        and e.status = 'active'
+        and e.deleted_at is null
+        and e.role in ('technician', 'senior_technician')`,
+    [siteId],
+  );
+  if (named[0] !== undefined) return named[0].employee_id;
+
   const rows = await sql.query<{ employee_id: string }>(
     `select va.employee_id
        from public.visit_assignments va
@@ -332,7 +348,8 @@ export const createSosRoute: RouteDefinition<CreateSosInput, never> = {
     }
 
     /*
-     * A site with no visit history has no regular technician.
+     * A site with no regular technician set and no visit history has no
+     * regular technician.
      *
      * Frozen decision: **do not guess one.** The request is created exactly as
      * any other — same state, same three-hour clock, same broadcast — and left
@@ -1001,6 +1018,17 @@ export const assignSosRoute: RouteDefinition<AssignSosInput, never> = {
       resource: 'sos_requests',
       action: 'assign',
       siteId: asBranded<SiteId>(request.site_id),
+      // The technician's grant is own-scope (DECISIONS.md section 3, amended
+      // 2026-09-29): the regular technician may pass on the call routed to
+      // them, while it is still `open` and theirs. Once somebody claimed it —
+      // them included — routing it is back to the office, a senior or
+      // management, whose `all` scope never reads this fact.
+      ownership: {
+        isOwnRecord:
+          context.actor.kind === 'employee' &&
+          request.assigned_employee_id === context.actor.employeeId &&
+          request.status === 'open',
+      },
     });
 
     if (isSosClosed(request.status)) {

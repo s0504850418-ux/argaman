@@ -4,14 +4,16 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   ApiClientError,
+  assignSos,
   claimSos,
   escalateSos,
   getSos,
+  getTeamDirectory,
   markSosArrived,
   markSosDeparted,
   updateSosStatus,
 } from '@argaman/api-client';
-import type { SosSummary } from '@argaman/api-client';
+import type { SosSummary, TeamDirectoryEntry } from '@argaman/api-client';
 import {
   SOS_LIVE_ONLY_MESSAGE,
   missedArrivalTarget,
@@ -24,6 +26,8 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
+  ConfirmDialog,
   ErrorPanel,
   Field,
   Loading,
@@ -78,6 +82,14 @@ export default function FieldSosScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [escalating, setEscalating] = useState(false);
   const [reason, setReason] = useState('');
+  // The pass-on (DECISIONS.md section 3, amended 2026-09-29): the assigned
+  // technician hands their still-open call to a colleague from the team list.
+  const [passing, setPassing] = useState(false);
+  const [colleagues, setColleagues] = useState<TeamDirectoryEntry[] | null>(null);
+  const [colleaguesError, setColleaguesError] = useState<string | null>(null);
+  const [passTarget, setPassTarget] = useState<TeamDirectoryEntry | null>(null);
+  const [passNote, setPassNote] = useState('');
+  const [confirmingPass, setConfirmingPass] = useState(false);
 
   const load = useCallback(() => getSos(api, sosId), [api, sosId]);
   const state = useAsync(load, [api, sosId]);
@@ -171,6 +183,48 @@ export default function FieldSosScreen() {
   // The one reason worth showing when nothing can be done: the claim's, since
   // taking the call is the first thing anyone would try.
   const whyNot = anyOffered ? null : (actions.claim.reason ?? actions.resolve.reason);
+
+  // Only the technician the call was routed to, and only while it is still
+  // open and untaken — once claimed, leaving it goes through escalation.
+  const mayPassOn =
+    actor !== null && sos.assigned_employee_id === actor.id && sos.status === 'open';
+
+  const openPassOn = () => {
+    setPassing(true);
+    if (colleagues !== null) return;
+    setColleaguesError(null);
+    // The one list the field surface may read (team_directory); GET
+    // /employees is the dispatcher's and excludes the technician.
+    getTeamDirectory(api)
+      .then((entries) => {
+        setColleagues(
+          entries.filter(
+            (entry) =>
+              (entry.role === 'technician' || entry.role === 'senior_technician') &&
+              typeof entry.id === 'string' &&
+              entry.id !== actor?.id,
+          ),
+        );
+      })
+      .catch((thrown: unknown) => {
+        setColleaguesError(isOffline(thrown) ? SOS_LIVE_ONLY_MESSAGE : displayMessage(thrown));
+      });
+  };
+
+  const submitPassOn = () => {
+    const target = passTarget?.id;
+    if (target === undefined) return;
+    setConfirmingPass(false);
+    act('הקריאה הועברה.', () =>
+      assignSos(api, sos.id, {
+        assigned_employee_id: target,
+        note: passNote.trim() === '' ? null : passNote.trim(),
+      }),
+    );
+    setPassing(false);
+    setPassTarget(null);
+    setPassNote('');
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -295,6 +349,77 @@ export default function FieldSosScreen() {
         )
       ) : null}
 
+      {/* The pass-on (DECISIONS.md section 3): direct word to the colleague, no re-broadcast. */}
+      {mayPassOn ? (
+        passing ? (
+          <>
+            <SectionTitle>העברת הקריאה לטכנאי אחר</SectionTitle>
+            <Note>
+              הקריאה תישאר פתוחה ויעד ההגעה לא יזוז. הטכנאי שתבחרו יקבל הודעה ישירה; ההתראה לבכירים
+              ולהנהלה לא תישלח שוב.
+            </Note>
+            {colleaguesError !== null ? (
+              <Note>{colleaguesError}</Note>
+            ) : colleagues === null ? (
+              <Loading />
+            ) : colleagues.length === 0 ? (
+              <Note>אין כרגע טכנאי פעיל אחר להעביר אליו את הקריאה.</Note>
+            ) : (
+              <View style={styles.chips}>
+                {colleagues.map((entry) => (
+                  <Chip
+                    key={entry.id ?? entry.name}
+                    label={entry.name}
+                    active={passTarget?.id === entry.id}
+                    disabled={disabled}
+                    onPress={() => setPassTarget(entry)}
+                  />
+                ))}
+              </View>
+            )}
+            <Field
+              label="הערה לטכנאי (לא חובה)"
+              value={passNote}
+              onChangeText={setPassNote}
+              multiline
+              editable={!disabled}
+              maxLength={2000}
+            />
+            <Button
+              label="העברת הקריאה"
+              onPress={() => setConfirmingPass(true)}
+              disabled={disabled || passTarget === null}
+            />
+            <Button
+              label="ביטול"
+              tone="secondary"
+              onPress={() => {
+                setPassing(false);
+              }}
+            />
+          </>
+        ) : (
+          <Button
+            label="העברת הקריאה לטכנאי אחר"
+            tone="secondary"
+            onPress={openPassOn}
+            disabled={disabled}
+          />
+        )
+      ) : null}
+
+      <ConfirmDialog
+        visible={confirmingPass}
+        title="העברת הקריאה לטכנאי אחר"
+        message={
+          passTarget === null ? '' : `הקריאה תועבר אל ${passTarget.name}, עם הודעה ישירה. להעביר?`
+        }
+        confirmLabel="העברה"
+        busy={busy}
+        onConfirm={submitPassOn}
+        onCancel={() => setConfirmingPass(false)}
+      />
+
       {whyNot === null ? null : <Note>{whyNot}</Note>}
 
       <SectionTitle>מצב הקריאה</SectionTitle>
@@ -346,4 +471,5 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   notice: { fontSize: T.help, textAlign: 'right', color: palette.successText },
+  chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
 });

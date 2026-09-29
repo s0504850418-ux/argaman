@@ -675,13 +675,18 @@ const CASES: readonly RouteCase[] = [
     technicianOwn: true,
   },
   {
+    // Technician own-scope (DECISIONS.md §3, amended 2026-09-29): the regular
+    // technician passes on a call assigned to them while it is still open.
+    // A.sosOpenId is routed to the technician and open; B's is routed to the
+    // senior, so the technicianOwn probe meets a call that is not theirs.
     route: 'POST /sos/:id/assign',
     guards: [E('sos_requests', 'assign')],
-    allow: ['owner_admin', 'senior_technician', 'office_staff'],
+    allow: ['owner_admin', 'senior_technician', 'office_staff', 'technician'],
     build: ({ w, t }) => ({
       path: `/sos/${t.sosOpenId}/assign`,
       body: { assigned_employee_id: w.base.employees.technician.employeeId },
     }),
+    technicianOwn: true,
   },
   {
     route: 'POST /sos/:id/arrived',
@@ -1410,7 +1415,6 @@ const CASES: readonly RouteCase[] = [
     allow: OWNER_OFFICE,
     build: ({ t }) => ({ path: `/visits/${t.visitId}/cancel`, body: { reason: 'בוטל בבדיקה' } }),
   },
-
   // --- the customer portal (owner instruction, round 2a item 8, 2026-09-29) ----------------------
   {
     route: 'POST /portal/visits/:id/respond',
