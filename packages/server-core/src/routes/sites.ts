@@ -1,5 +1,5 @@
 import { businessDate } from '@argaman/business-rules';
-import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
+import { asBranded } from '@argaman/shared-types';
 import type { RequestContext, SiteId } from '@argaman/shared-types';
 import {
   createSiteSchema,
@@ -10,17 +10,15 @@ import type { CreateSiteInput, ListSitesQuery, UpdateSiteInput } from '@argaman/
 
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { assertAuthorized, checkAuthorization } from '../authorization.ts';
-import { createSiteWithCustomer } from '../customer-service.ts';
+import { assertAssignableTechnician, setUpSiteWithCustomer } from '../customer-service.ts';
 import type { SqlExecutor } from '../database.ts';
 import { demoFilter } from '../demo.ts';
-import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isTechnicianAtSite, loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 import { replaceRegularTechnician } from '../scheduling-service.ts';
 import { canonicalServiceArea, listServiceAreas } from '../service-areas.ts';
-import { createFirstPlan } from './plans.ts';
 
 /**
  * Sites — one resource, two audiences.
@@ -214,30 +212,12 @@ async function readSite(sql: SqlExecutor, siteId: string): Promise<SiteListRow> 
 }
 
 /**
- * The regular technician a request names: an active technician or senior
- * technician, the only people a visit may be given to (`POST
- * /visits/:id/assign` accepts no one else).
- */
-async function assertAssignableTechnician(sql: SqlExecutor, employeeId: string): Promise<void> {
-  const rows = await sql.query<{ id: string }>(
-    `select id from public.employees
-      where id = $1 and status = 'active' and deleted_at is null
-        and role in ('technician', 'senior_technician')`,
-    [employeeId],
-  );
-  if (rows[0] === undefined) {
-    throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הטכנאי הקבוע חייב להיות טכנאי פעיל.', {
-      field: 'default_technician_id',
-    });
-  }
-}
-
-/**
  * A customer and a site, without a lead.
  *
  * `sites` (C) in PERMISSION_MATRIX.md — management and the office. The same
- * set-up conversion performs, through the same function, so the two doors
- * cannot produce two kinds of customer. Idempotent: a retried request answers
+ * set-up conversion performs, through the same function
+ * (`setUpSiteWithCustomer`, customer-service.ts), so the two doors cannot
+ * produce two kinds of customer. Idempotent: a retried request answers
  * with what the first one made.
  *
  * Round 2a (item 9, the set-up wizard): the request may carry the branch's
@@ -267,37 +247,21 @@ export const createSiteRoute: RouteDefinition<CreateSiteInput, never> = {
       });
     }
 
-    const outcome = await database.transaction(async (tx) => {
-      const created = await createSiteWithCustomer(tx, context, {
+    const outcome = await database.transaction(async (tx) =>
+      setUpSiteWithCustomer(tx, context, {
         customerId: body.customer_id ?? null,
         customerName: body.customer_name,
         legalName: body.legal_name,
         siteName: body.name,
         address: body.address,
         serviceArea: body.service_area,
+        contactName: body.contact_name,
+        contactPhone: body.contact_phone,
+        defaultTechnicianId: body.default_technician_id ?? null,
+        plan: body.plan ?? null,
         origin: {},
-      });
-
-      const technicianId = body.default_technician_id ?? null;
-      if (technicianId !== null) await assertAssignableTechnician(tx, technicianId);
-      if (body.contact_name !== null || body.contact_phone !== null || technicianId !== null) {
-        await tx.query(
-          `update public.sites
-              set contact_name = $2, contact_phone = $3, default_technician_id = $4
-            where id = $1`,
-          [created.siteId, body.contact_name, body.contact_phone, technicianId],
-        );
-      }
-
-      // After the regular technician is on the site, so the visits the plan
-      // generates are theirs from the start.
-      const plan =
-        body.plan == null
-          ? null
-          : await createFirstPlan(tx, context, { siteId: created.siteId, plan: body.plan });
-
-      return { ...created, plan };
-    });
+      }),
+    );
 
     const site = await readSite(database, outcome.siteId);
 

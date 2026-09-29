@@ -21,11 +21,23 @@ import {
  * happens after somebody has checked the details, and produces the operational
  * records — once, however many times it is asked for.
  *
+ * Since round 2b (DECISIONS.md §5 and §26, amended 2026-09-29) conversion is
+ * the set-up wizard's finish: the body carries the whole set-up `POST /sites`
+ * takes, the plan is required, and the one transaction creates the customer,
+ * the site with its branch contact and regular technician, the plan with its
+ * pattern and its visits — through the same set-up function — and stamps the
+ * lead converted. The old plan-less body is refused.
+ *
  * The quote half is here too, because it is the same story from the other end:
  * a quote raised against a lead is unbillable while the lead has no site, and
  * conversion is the moment that changes. Nothing about the quote rules changes
  * with it.
+ *
+ * The clock is fixed: Monday 5 October 2026, 11:00 in Jerusalem, so the
+ * generation window is measured from it rather than from the machine's date.
  */
+
+const NOW = new Date('2026-10-05T08:00:00Z');
 
 interface LeadShape {
   id: string;
@@ -43,6 +55,8 @@ interface ConversionShape {
   created_site: boolean;
   linked_quotes: number;
   already_converted: boolean;
+  plan?: { id: string; visits_per_month: number; based_on_template_id: string | null } | null;
+  visits_created?: number;
   contact: { full_name: string | null; phone: string | null; email: string | null };
 }
 
@@ -99,7 +113,25 @@ async function wonLead(businessName = 'מאפיית הבוקר'): Promise<string
   });
 }
 
-const CONVERSION_BODY = { site_address: 'רחוב עזה 12, ירושלים' };
+/**
+ * The wizard's plan step, as `initialPlanFromTemplate` sends it: four visits
+ * a month, Sundays at eight, from the fixed clock's own day.
+ */
+const PLAN_BODY = {
+  visits_per_month: 4,
+  hours_per_visit: '2',
+  monthly_price: '2400.00',
+  valid_from: '2026-10-05',
+  pattern: {
+    frequency: 'weekly',
+    day_of_week: 0,
+    start_time_local: '08:00',
+    duration_minutes: 120,
+    anchor_date: '2026-10-05',
+  },
+};
+
+const CONVERSION_BODY = { site_address: 'רחוב עזה 12, ירושלים', plan: PLAN_BODY };
 
 async function convert(
   leadId: string,
@@ -110,7 +142,7 @@ async function convert(
   return api.post(
     `/leads/${leadId}/convert`,
     { ...CONVERSION_BODY, ...body },
-    idempotencyKey === undefined ? { as } : { as, idempotencyKey },
+    idempotencyKey === undefined ? { as, now: NOW } : { as, now: NOW, idempotencyKey },
   );
 }
 
@@ -137,9 +169,31 @@ describe('when conversion is allowed at all', () => {
   it('needs a site address, because a site without one cannot be visited', async () => {
     const leadId = await wonLead();
 
-    const response = await api.post(`/leads/${leadId}/convert`, {}, { as: officeStaff.authUserId });
+    const response = await api.post(
+      `/leads/${leadId}/convert`,
+      { plan: PLAN_BODY },
+      { as: officeStaff.authUserId, now: NOW },
+    );
 
     expect(errorCode(response)).toBe('VALIDATION_FAILED');
+  });
+
+  it('refuses the old plan-less body: no screen creates a site without a plan (§5 amended)', async () => {
+    const leadId = await wonLead();
+
+    const response = await api.post(
+      `/leads/${leadId}/convert`,
+      { site_address: 'רחוב עזה 12, ירושלים' },
+      { as: officeStaff.authUserId, now: NOW },
+    );
+
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+    // Nothing half done: the refused body created neither customer nor site.
+    const customers = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.customers where id <> $1`,
+      [existingCustomerId],
+    );
+    expect(customers.rows[0]!.count).toBe('0');
   });
 
   it('serves management and the office, and nobody else', async () => {
@@ -225,7 +279,95 @@ describe('what conversion creates', () => {
     expect(rows[0]!.count).toBe('0');
   });
 
-  it('writes the conversion to the lead timeline and to the audit log', async () => {
+  it('creates the plan, its pattern and its visits, given to the chosen regular technician', async () => {
+    const leadId = await wonLead();
+
+    const result = expectData<ConversionShape>(
+      await convert(leadId, officeStaff.authUserId, {
+        contact_name: 'רונית',
+        contact_phone: '050-1234567',
+        default_technician_id: technician.employeeId,
+      }),
+    );
+
+    expect(result.plan).toMatchObject({ visits_per_month: 4 });
+    expect(result.visits_created).toBeGreaterThan(0);
+
+    const site = await pool.query<{
+      contact_name: string | null;
+      contact_phone: string | null;
+      default_technician_id: string | null;
+    }>(
+      `select contact_name, contact_phone, default_technician_id from public.sites where id = $1`,
+      [result.site_id],
+    );
+    expect(site.rows[0]).toMatchObject({
+      contact_name: 'רונית',
+      contact_phone: '050-1234567',
+      default_technician_id: technician.employeeId,
+    });
+
+    const plans = await pool.query<{ id: string; visits_per_month: number }>(
+      `select id, visits_per_month from public.site_plans where site_id = $1`,
+      [result.site_id],
+    );
+    expect(plans.rows).toHaveLength(1);
+    expect(plans.rows[0]!.visits_per_month).toBe(4);
+
+    const patterns = await pool.query<{ day_of_week: number }>(
+      `select day_of_week from public.recurring_visit_patterns
+        where site_plan_id = $1 and deleted_at is null and active`,
+      [plans.rows[0]!.id],
+    );
+    expect(patterns.rows).toEqual([{ day_of_week: 0 }]);
+
+    // Every visit a Sunday from the plan's first day on, and every one the
+    // regular technician's — made by the setting, not by a person.
+    const visits = await pool.query<{ id: string; scheduled_date: string }>(
+      `select id, scheduled_date::text as scheduled_date from public.visits
+        where site_id = $1 and status = 'scheduled' and deleted_at is null
+        order by scheduled_date`,
+      [result.site_id],
+    );
+    expect(visits.rows).toHaveLength(result.visits_created!);
+    for (const visit of visits.rows) {
+      expect(new Date(`${visit.scheduled_date}T12:00:00Z`).getUTCDay()).toBe(0);
+      expect(visit.scheduled_date >= '2026-10-05').toBe(true);
+    }
+
+    const assignments = await pool.query<{
+      employee_id: string;
+      assigned_by_employee_id: string | null;
+    }>(
+      `select va.employee_id, va.assigned_by_employee_id
+         from public.visit_assignments va
+         join public.visits v on v.id = va.visit_id
+        where v.site_id = $1 and va.deleted_at is null`,
+      [result.site_id],
+    );
+    expect(assignments.rows).toHaveLength(visits.rows.length);
+    for (const assignment of assignments.rows) {
+      expect(assignment.employee_id).toBe(technician.employeeId);
+      expect(assignment.assigned_by_employee_id).toBeNull();
+    }
+  });
+
+  it('refuses a regular technician who is not an active technician, and creates nothing', async () => {
+    const leadId = await wonLead();
+
+    const response = await convert(leadId, officeStaff.authUserId, {
+      default_technician_id: officeStaff.employeeId,
+    });
+
+    expect(errorCode(response)).toBe('VALIDATION_FAILED');
+    const customers = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.customers where id <> $1`,
+      [existingCustomerId],
+    );
+    expect(customers.rows[0]!.count).toBe('0');
+  });
+
+  it('writes the conversion to the lead timeline and to the audit log, with the set-up entries', async () => {
     const leadId = await wonLead();
     await convert(leadId, officeStaff.authUserId);
 
@@ -240,6 +382,16 @@ describe('what conversion creates', () => {
       [leadId],
     );
     expect(audit.rows.map((row) => row.action)).toContain('lead.converted');
+
+    // The same audit entries the set-up function writes for the direct door
+    // (customer-service.ts): the customer, the site and the plan.
+    const setupAudit = await pool.query<{ action: string }>(
+      `select action from public.audit_log order by created_at`,
+    );
+    const actions = setupAudit.rows.map((row) => row.action);
+    expect(actions).toContain('customer.created');
+    expect(actions).toContain('site.created');
+    expect(actions).toContain('plan.changed');
   });
 
   it('keeps the lead and its whole history afterwards', async () => {
@@ -266,13 +418,27 @@ describe('conversion is idempotent and transaction-safe', () => {
     const first = expectData<ConversionShape>(await convert(leadId, officeStaff.authUserId));
     // A different idempotency key, so this is a genuinely new request rather
     // than a replay: the endpoint itself has to be idempotent, not only the
-    // replay cache in front of it.
+    // replay cache in front of it. The plan it carries is ignored the same
+    // way the site fields are — nothing new is created.
     const second = expectData<ConversionShape>(await convert(leadId, ownerAdmin.authUserId));
 
     expect(second.already_converted).toBe(true);
     expect(second.customer_id).toBe(first.customer_id);
     expect(second.site_id).toBe(first.site_id);
     expect(second.created_site).toBe(false);
+
+    const plans = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.site_plans where site_id = $1`,
+      [first.site_id],
+    );
+    expect(plans.rows[0]!.count).toBe('1');
+
+    const visits = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.visits
+        where site_id = $1 and deleted_at is null`,
+      [first.site_id],
+    );
+    expect(Number(visits.rows[0]!.count)).toBe(first.visits_created);
   });
 
   it('creates exactly one site however many times it is called', async () => {
@@ -296,16 +462,24 @@ describe('conversion is idempotent and transaction-safe', () => {
     expect(customers.rows[0]!.count).toBe('2');
   });
 
-  it('replays a retried request byte for byte', async () => {
+  it('replays a retried request byte for byte, visits included', async () => {
     const leadId = await wonLead();
     const key = 'bbbbbbbb-2222-4222-8222-222222222222';
 
     const first = await convert(leadId, officeStaff.authUserId, {}, key);
     const second = await convert(leadId, officeStaff.authUserId, {}, key);
 
-    expect(expectData<ConversionShape>(second).site_id).toBe(
-      expectData<ConversionShape>(first).site_id,
+    const data = expectData<ConversionShape>(second);
+    expect(data.site_id).toBe(expectData<ConversionShape>(first).site_id);
+    expect(data.visits_created).toBe(expectData<ConversionShape>(first).visits_created);
+
+    // The replay answered from the cache: one plan, one set of visits.
+    const visits = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.visits
+        where site_id = $1 and deleted_at is null`,
+      [data.site_id],
     );
+    expect(Number(visits.rows[0]!.count)).toBe(data.visits_created);
   });
 
   it('leaves no stray customer behind when the conversion cannot complete', async () => {

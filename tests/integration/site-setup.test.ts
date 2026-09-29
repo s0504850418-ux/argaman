@@ -189,7 +189,7 @@ describe('POST /sites with the whole set-up', () => {
     expect(errorCode(call)).toBe('VALIDATION_FAILED');
   });
 
-  it('still creates a bare site when no plan is sent, as lead conversion and older clients do', async () => {
+  it('still creates a bare site when no plan is sent, as an older client may (no screen does)', async () => {
     const call = await api.post(
       '/sites',
       { customer_name: 'לקוח', name: 'סניף', address: 'כתובת 1' },

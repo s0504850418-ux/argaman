@@ -3,13 +3,15 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
+  convertLead,
   createSite,
   createSiteContractTerms,
+  getLead,
   listCustomers,
   listEmployees,
   listPlanTemplates,
 } from '@argaman/api-client';
-import type { EmployeeSummary, PlanTemplate } from '@argaman/api-client';
+import type { EmployeeSummary, LeadDetail, PlanTemplate } from '@argaman/api-client';
 import { businessDate } from '@argaman/business-rules';
 import {
   DEFAULT_VISIT_START,
@@ -31,6 +33,7 @@ import {
   NumberField,
   Row,
   TimeField,
+  formatInstant,
   formatMoney,
   newClientChangeId,
   useAsync,
@@ -38,7 +41,7 @@ import {
 } from '@argaman/mobile-core';
 
 import { ServiceAreaPicker } from '@/components/service-area-picker';
-import { FilterRow, OwnerOnly, Picker } from '@/components/staff-ui';
+import { FilterRow, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
 import { PAGE_LIMIT, optional, orDash, useAction } from '@/lib/staff';
 
 const T = fieldProfile.text;
@@ -56,12 +59,84 @@ const T = fieldProfile.text;
  * the customer, the site, the plan, its visits and the regular technician
  * together. The full weekly service window of a contract is edited on the
  * site's card afterwards.
+ *
+ * Round 2b (DECISIONS.md §5 and §26, amended 2026-09-29): converting a lead
+ * ("המרה ללקוח") comes through this same wizard. The lead card opens it with
+ * the lead's values as entry params plus `lead_id`; with a `lead_id`, "סיום"
+ * calls `POST /leads/:id/convert` — the same set-up, in one transaction,
+ * that also marks the lead converted. The old plan-less conversion screen is
+ * gone.
  */
 export default function NewCustomerScreen() {
   return (
     <OwnerOnly>
-      <SetupWizard />
+      <WizardEntry />
     </OwnerOnly>
+  );
+}
+
+/** With a `lead_id`, the lead is loaded first: the guards need its state. */
+function WizardEntry() {
+  const params = useLocalSearchParams<{ lead_id?: string }>();
+  const leadId = (params.lead_id ?? '').trim();
+  if (leadId === '') return <SetupWizard lead={null} />;
+  return <LeadConvertGate leadId={leadId} />;
+}
+
+function LeadConvertGate({ leadId }: { leadId: string }) {
+  const { api } = useSession();
+  const router = useRouter();
+  const load = useCallback(() => getLead(api, leadId), [api, leadId]);
+  const state = useAsync(load, [api, leadId]);
+
+  return (
+    <Loaded state={state} notFound="הליד לא נמצא.">
+      {(lead) => {
+        if (lead.converted_at !== null) {
+          return (
+            <ScrollView contentContainerStyle={styles.content}>
+              <Text style={styles.heading}>המרה של הליד {lead.business_name}</Text>
+              <Card>
+                <Text style={styles.cardTitle}>הליד הזה כבר הומר ללקוח</Text>
+                <Text style={styles.hint}>
+                  {`ההמרה בוצעה ב־${formatInstant(lead.converted_at)}. לחיצה חוזרת לא תיצור לקוח או סניף נוספים.`}
+                </Text>
+              </Card>
+              <Heading title="הרשומות שנוצרו" />
+              <Button
+                label="כרטיס הסניף"
+                onPress={() => router.push(`/staff/customers/${lead.converted_site_id ?? ''}`)}
+              />
+              <Button
+                label="חזרה לליד"
+                tone="secondary"
+                onPress={() => router.push(`/staff/crm/leads/${lead.id}`)}
+              />
+            </ScrollView>
+          );
+        }
+        if (lead.stage !== 'won') {
+          return (
+            <ScrollView contentContainerStyle={styles.content}>
+              <Text style={styles.heading}>המרה של הליד {lead.business_name}</Text>
+              <Card>
+                <Text style={styles.cardTitle}>הליד עדיין לא נסגר בהצלחה</Text>
+                <Text style={styles.hint}>
+                  המרה ללקוח אפשרית רק אחרי שהליד סומן כנסגר בהצלחה. סימון הזכייה עצמו אינו יוצר דבר
+                  — הוא רק רושם שהעסקה סוכמה.
+                </Text>
+              </Card>
+              <Button
+                label="חזרה לליד"
+                tone="secondary"
+                onPress={() => router.push(`/staff/crm/leads/${lead.id}`)}
+              />
+            </ScrollView>
+          );
+        }
+        return <SetupWizard lead={lead} />;
+      }}
+    </Loaded>
   );
 }
 
@@ -84,25 +159,37 @@ function technicianLabel(employee: EmployeeSummary): string {
   return `${employee.full_name} (${role})`;
 }
 
-function SetupWizard() {
+function SetupWizard({ lead }: { lead: LeadDetail | null }) {
   const { api } = useSession();
   const router = useRouter();
-  const params = useLocalSearchParams<{ existing?: string; customer_id?: string }>();
+  // The wizard's entry params: the same names the web wizard reads from its
+  // GET form, and what `leadWizardParams` builds when a lead card opens this
+  // screen ("המרה ללקוח", round 2b).
+  const params = useLocalSearchParams<{
+    existing?: string;
+    customer_id?: string;
+    customer_name?: string;
+    name?: string;
+    address?: string;
+    service_area?: string;
+    contact_name?: string;
+    contact_phone?: string;
+  }>();
   const existing = params.existing === '1' || (params.customer_id ?? '') !== '';
   const action = useAction();
   const changeId = useMemo(() => newClientChangeId(), []);
   const today = useMemo(() => businessDate(new Date()), []);
 
   const [step, setStep] = useState<StepIndex>(0);
-  // Step 1: the customer and the branch.
+  // Step 1: the customer and the branch, prefilled from the entry params.
   const [customerId, setCustomerId] = useState<string | null>(params.customer_id ?? null);
-  const [customerName, setCustomerName] = useState('');
+  const [customerName, setCustomerName] = useState(params.customer_name ?? '');
   const [legalName, setLegalName] = useState('');
-  const [name, setName] = useState('');
-  const [address, setAddress] = useState('');
-  const [serviceArea, setServiceArea] = useState('');
-  const [contactName, setContactName] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
+  const [name, setName] = useState(params.name ?? '');
+  const [address, setAddress] = useState(params.address ?? '');
+  const [serviceArea, setServiceArea] = useState(params.service_area ?? '');
+  const [contactName, setContactName] = useState(params.contact_name ?? '');
+  const [contactPhone, setContactPhone] = useState(params.contact_phone ?? '');
   // Step 2: the plan.
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [validFrom, setValidFrom] = useState<string>(today);
@@ -113,14 +200,19 @@ function SetupWizard() {
   // Step 3: the regular technician; null is "nobody for now".
   const [technicianId, setTechnicianId] = useState<string | null>(null);
 
+  // A lead usually becomes a new customer, but the old conversion form also
+  // opened a branch under an existing one, so a conversion offers the list too.
+  const wantsCustomers = existing || lead !== null;
   const customersLoad = useCallback(
     () =>
-      existing
+      wantsCustomers
         ? listCustomers(api, { status: 'active', limit: PAGE_LIMIT }).then((page) => page.items)
         : Promise.resolve([]),
-    [api, existing],
+    [api, wantsCustomers],
   );
-  const customers = useAsync(customersLoad, [api, existing]);
+  const customers = useAsync(customersLoad, [api, wantsCustomers]);
+  /** An existing customer takes the branch; otherwise a new one is described. */
+  const useExistingCustomer = existing || (lead !== null && customerId !== null);
   const templatesLoad = useCallback(
     () => listPlanTemplates(api).then((items) => items.filter((item) => item.is_active)),
     [api],
@@ -133,7 +225,7 @@ function SetupWizard() {
   const { sameArea, otherAreas } = techniciansForArea(staff.data ?? [], optional(serviceArea));
 
   const stepOneReady =
-    (existing ? customerId !== null : customerName.trim() !== '') &&
+    (useExistingCustomer ? customerId !== null : customerName.trim() !== '') &&
     name.trim() !== '' &&
     address.trim() !== '' &&
     serviceArea.trim() !== '';
@@ -142,30 +234,57 @@ function SetupWizard() {
   const finish = () => {
     if (template === null) return;
     action.run(async () => {
-      const created = await createSite(
-        api,
-        {
-          customer_id: existing ? customerId : null,
-          customer_name: existing ? null : optional(customerName),
-          legal_name: existing ? null : optional(legalName),
-          name: name.trim(),
-          address: address.trim(),
-          service_area: optional(serviceArea),
-          contact_name: optional(contactName),
-          contact_phone: optional(contactPhone),
-          default_technician_id: technicianId,
-          plan: initialPlanFromTemplate(template, {
-            validFrom,
-            dayOfWeek: visitDay,
-            startTime: visitTime,
-          }),
-        },
-        { idempotencyKey: changeId },
-      );
+      const plan = initialPlanFromTemplate(template, {
+        validFrom,
+        dayOfWeek: visitDay,
+        startTime: visitTime,
+      });
+      let siteId: string;
+      if (lead === null) {
+        const created = await createSite(
+          api,
+          {
+            customer_id: useExistingCustomer ? customerId : null,
+            customer_name: useExistingCustomer ? null : optional(customerName),
+            legal_name: useExistingCustomer ? null : optional(legalName),
+            name: name.trim(),
+            address: address.trim(),
+            service_area: optional(serviceArea),
+            contact_name: optional(contactName),
+            contact_phone: optional(contactPhone),
+            default_technician_id: technicianId,
+            plan,
+          },
+          { idempotencyKey: changeId },
+        );
+        siteId = created.id;
+      } else {
+        // The same set-up through `POST /leads/:id/convert`: one transaction
+        // that also marks the lead converted with a link to the site,
+        // exactly once (DECISIONS.md §5 amended).
+        const converted = await convertLead(
+          api,
+          lead.id,
+          {
+            customer_id: useExistingCustomer ? customerId : null,
+            customer_name: useExistingCustomer ? null : optional(customerName),
+            legal_name: useExistingCustomer ? null : optional(legalName),
+            site_name: name.trim(),
+            site_address: address.trim(),
+            service_area: optional(serviceArea),
+            contact_name: optional(contactName),
+            contact_phone: optional(contactPhone),
+            default_technician_id: technicianId,
+            plan,
+          },
+          { idempotencyKey: changeId },
+        );
+        siteId = converted.site_id ?? '';
+      }
       // The contract's terms are a version of their own, management's alone,
       // from the plan's first day. Only when something was agreed.
       if (agreedRate.trim() !== '' || nightCoverage) {
-        await createSiteContractTerms(api, created.id, {
+        await createSiteContractTerms(api, siteId, {
           service_schedule: null,
           night_coverage: nightCoverage,
           agreed_sos_rate: optional(agreedRate.replace(/,/g, '')),
@@ -174,14 +293,19 @@ function SetupWizard() {
           notes: null,
         });
       }
-      router.replace(`/staff/customers/${created.id}`);
-      return 'הלקוח הוקם.';
+      router.replace(`/staff/customers/${siteId}`);
+      return lead === null ? 'הלקוח הוקם.' : 'הלקוח הוקם והליד הומר.';
     });
   };
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>{existing ? 'הוספת סניף' : 'לקוח חדש'}</Text>
+      {lead === null ? null : (
+        <Text style={styles.convertLine}>
+          המרה של הליד {lead.business_name} — הסניף ייווצר עם מסלול, והליד יסומן כהומר.
+        </Text>
+      )}
       <FilterRow>
         {SETUP_STEPS.map((entry, index) => (
           <Badge
@@ -205,7 +329,19 @@ function SetupWizard() {
               value={customerId}
               onChange={setCustomerId}
             />
-          ) : (
+          ) : lead !== null ? (
+            <Picker
+              label="לקוח"
+              emptyLabel="יצירת לקוח חדש"
+              options={(customers.data ?? []).map((customer) => ({
+                value: customer.id,
+                label: `סניף נוסף אצל ${customer.name}`,
+              }))}
+              value={customerId}
+              onChange={setCustomerId}
+            />
+          ) : null}
+          {useExistingCustomer ? null : (
             <>
               <Field label="שם הלקוח" value={customerName} onChangeText={setCustomerName} />
               <Field label="שם משפטי (לא חובה)" value={legalName} onChangeText={setLegalName} />
@@ -321,7 +457,9 @@ function SetupWizard() {
             <ErrorPanel message={action.error} reference={action.reference} />
           )}
           <Button
-            label={action.busy ? 'שולח…' : 'סיום — הקמת הלקוח'}
+            label={
+              action.busy ? 'שולח…' : lead === null ? 'סיום — הקמת הלקוח' : 'סיום ההקמה והמרת הליד'
+            }
             onPress={finish}
             disabled={action.busy || !stepOneReady || !stepTwoReady}
           />
@@ -344,6 +482,12 @@ const styles = StyleSheet.create({
     fontSize: T.cardTitle,
     fontFamily: nativeFonts.heading.bold,
     color: palette.ink,
+    textAlign: 'right',
+  },
+  convertLine: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.heading.bold,
+    color: palette.blueDeep,
     textAlign: 'right',
   },
   label: {

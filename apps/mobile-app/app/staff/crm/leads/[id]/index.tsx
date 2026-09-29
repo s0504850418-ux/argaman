@@ -16,6 +16,7 @@ import {
 } from '@argaman/api-client';
 import type { EmployeeSummary, LeadActivity, LeadDetail } from '@argaman/api-client';
 import { nextStagesFrom } from '@argaman/business-rules';
+import { leadWizardParams } from '@argaman/client-core';
 import {
   Badge,
   Button,
@@ -165,11 +166,13 @@ function LeadBody({ page, reload }: { page: LeadPage; reload: () => void }) {
         <>
           <Heading
             title="המרה ללקוח"
-            description="זכייה בליד אינה יוצרת לקוח. ההמרה היא פעולה נפרדת ומכוונת, אחרי שמישהו בדק את הפרטים."
+            description="זכייה בליד אינה יוצרת לקוח. ההמרה נעשית באשף הקמת הלקוח, שנפתח עם פרטי הליד; בסיום ההקמה נוצר הסניף עם מסלול, והליד מסומן כהומר."
           />
           <Button
             label="פתיחת מסך ההמרה"
-            onPress={() => router.push(`/staff/crm/leads/${lead.id}/convert`)}
+            onPress={() =>
+              router.push({ pathname: '/staff/customers/new', params: leadWizardParams(lead) })
+            }
           />
         </>
       ) : null}

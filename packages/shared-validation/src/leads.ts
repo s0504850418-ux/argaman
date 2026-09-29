@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { LEAD_CALL_OUTCOMES, LEAD_SOURCES, LEAD_STAGES } from '@argaman/shared-types';
 
+import { initialPlanSchema } from './plans.ts';
 import {
   clientChangeIdSchema,
   nonEmptyText,
@@ -155,17 +156,22 @@ export const logLeadCallSchema = z.object({
 export type LogLeadCallInput = z.infer<typeof logLeadCallSchema>;
 
 /**
- * Turning a won lead into a customer.
+ * Turning a won lead into a customer — the set-up wizard's finish
+ * (DECISIONS.md §5 and §26, both amended 2026-09-29).
  *
- * The important detail is what is **not** here: nothing that would let the
+ * The body is the whole set-up `POST /sites` takes, because since round 2b
+ * conversion *is* the wizard's finish: the customer or a branch of an
+ * existing one, the site with its branch contact, the regular technician,
+ * and the first plan with its weekly visit day. The plan is **required** —
+ * the old conversion form, which created a site with no plan, is removed,
+ * and no screen creates a site without a plan any more. A plan-less body is
+ * refused with `VALIDATION_FAILED`.
+ *
+ * One detail is still deliberately **not** here: nothing that would let the
  * caller attach the lead to an unrelated existing customer by guessing an id
  * they should not know. `customer_id` is accepted so a second branch of an
  * existing customer can be opened from a lead, and the handler checks it
  * exists before using it.
- *
- * No plan is set up here. Plans have their own versioned flow with its own
- * rules, and a conversion that quietly created one would be a price nobody
- * chose on a screen built for something else.
  */
 export const convertLeadSchema = z.object({
   /** Reuse an existing customer instead of creating one. */
@@ -176,16 +182,22 @@ export const convertLeadSchema = z.object({
   site_name: optionalText(200),
   site_address: nonEmptyText(500, 'כתובת'),
   service_area: optionalText(200),
-  /**
-   * The first customer-side user, when there is one to create.
-   *
-   * Optional because the account itself is a Supabase Auth operation with its
-   * own endpoint and its own invitation; conversion records who the person is
-   * and leaves inviting them to the flow built for it.
-   */
-  contact_full_name: optionalText(200),
+  /** The contact person at the branch and their telephone, stored on the site. */
+  contact_name: optionalText(200),
   contact_phone: phoneSchema,
+  /**
+   * Kept for the invitation screen's prefill. The account itself is a
+   * Supabase Auth operation with its own endpoint and its own invitation;
+   * conversion records who the person is and creates no identity.
+   */
   contact_email: emailSchema,
+  /** "טכנאי קבוע": an active technician or senior technician, or nobody. */
+  default_technician_id: uuidSchema.nullish(),
+  /**
+   * The site's first plan, required: the site is created with its plan and
+   * its weekly visit day, in the conversion's one transaction.
+   */
+  plan: initialPlanSchema,
   client_change_id: clientChangeIdSchema.nullish(),
 });
 

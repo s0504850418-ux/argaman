@@ -149,9 +149,26 @@ describe('what it counts', () => {
   it('counts conversions, which is not the same number as won', async () => {
     await createLead(pool, ownerAdmin.employeeId, { stage: 'won' });
     const converted = await createLead(pool, ownerAdmin.employeeId, { stage: 'won' });
+    // The wizard's full payload: since round 2b the conversion carries the
+    // site's first plan (DECISIONS.md §5 amended).
     await api.post(
       `/leads/${converted}/convert`,
-      { site_address: 'רחוב עזה 12' },
+      {
+        site_address: 'רחוב עזה 12',
+        plan: {
+          visits_per_month: 4,
+          hours_per_visit: '2',
+          monthly_price: '2400.00',
+          valid_from: '2026-09-20',
+          pattern: {
+            frequency: 'weekly',
+            day_of_week: 0,
+            start_time_local: '08:00',
+            duration_minutes: 120,
+            anchor_date: '2026-09-20',
+          },
+        },
+      },
       { as: officeStaff.authUserId, now: NOW },
     );
 

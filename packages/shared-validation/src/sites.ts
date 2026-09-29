@@ -50,8 +50,9 @@ export const createSiteSchema = z
     default_technician_id: uuidSchema.nullish(),
     /**
      * The site's first plan, created in the same transaction (round 2a item
-     * 9). Omitted, the site is created with no plan, exactly as before —
-     * lead conversion and older clients send none.
+     * 9). Omitted, the site is created with no plan, exactly as before — an
+     * older client may still send none, though since round 2b no screen
+     * does, and lead conversion (`POST /leads/:id/convert`) requires one.
      */
     plan: initialPlanSchema.nullish(),
     client_change_id: clientChangeIdSchema.nullish(),
