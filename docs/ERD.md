@@ -140,6 +140,15 @@ General conventions:
 - `created_at`
 - Notes: append-only.
 
+### `visit_change_request_resolutions` (added 2026-09-29, round 2b — the office's "handled" mark on a customer's change request)
+- `id` PK
+- `visit_id` FK
+- `site_id` FK
+- `resolved_by_employee_id` FK
+- `resolution_note` NULL
+- `created_at`
+- Notes: append-only. The companion of `visit_customer_responses`, which is append-only and takes no resolved_* columns: a change request counts as resolved when a resolution row here is newer than the visit's latest `request_change` answer, and a newer answer stands open again. Written by `owner_admin` / `office_staff` through `POST /visits/:id/change-request/resolve` only; customers may read it (the portal shows "המשרד טיפל בבקשה" with the office's note).
+
 ---
 
 ## 5. Tickets (Requests/Tasks)
