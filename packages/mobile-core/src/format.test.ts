@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  addMinutesToLocalTime,
   formatAmount,
   formatInstant,
   formatInstantTime,
@@ -130,6 +131,26 @@ describe('formatMinutes', () => {
     expect(formatMinutes(180)).toBe('3 שעות');
     expect(formatMinutes(150)).toBe('2 שעות וחצי');
     expect(formatMinutes(200)).toBe('3 שעות ו-20 דקות');
+  });
+});
+
+/**
+ * The other end of a visit's window on the day card (round 2b item 1): the
+ * scheduled start plus the allocated route time, as a wall clock reads it.
+ */
+describe('addMinutesToLocalTime', () => {
+  it('adds the allocated minutes to a local time', () => {
+    expect(addMinutesToLocalTime('08:00:00', 120)).toBe('10:00');
+    expect(addMinutesToLocalTime('08:15', 90)).toBe('09:45');
+    expect(addMinutesToLocalTime('09:30:00', 45)).toBe('10:15');
+  });
+
+  it('wraps at midnight as a wall clock does', () => {
+    expect(addMinutesToLocalTime('23:30:00', 60)).toBe('00:30');
+  });
+
+  it('passes through a value that is not a local time', () => {
+    expect(addMinutesToLocalTime('לא שעה', 30)).toBe('לא שעה');
   });
 });
 

@@ -3,8 +3,18 @@ import { useRouter } from 'expo-router';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { CircleCheck, MapPin, Phone, TriangleAlert } from 'lucide-react-native';
 
-import { getTechnicianDay, listSos } from '@argaman/api-client';
-import type { SosSummary, TechnicianDay } from '@argaman/api-client';
+import {
+  getTechnicianDay,
+  listChecklistTemplates,
+  listSos,
+  listVisitChecklists,
+} from '@argaman/api-client';
+import type {
+  ChecklistInstance,
+  ChecklistTemplate,
+  SosSummary,
+  TechnicianDay,
+} from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate, evaluateVisitTransition } from '@argaman/business-rules';
 import type { IsoDate } from '@argaman/shared-types';
 import { nativeFonts, palette, radii } from '@argaman/design-tokens';
@@ -13,37 +23,64 @@ import {
   Button,
   Card,
   Chip,
+  ConfirmDialog,
   Empty,
   ErrorPanel,
   Loading,
   Note,
+  addMinutesToLocalTime,
+  checklistEntityId,
   displayMessage,
+  formatInstantTime,
   formatIsoDateLong,
   formatLocalTime,
+  formatMinutes,
   isOffline,
+  mergeChecklistRows,
   newClientChangeId,
+  openedTemplateIds,
   useAsync,
   useSession,
   useUiProfile,
 } from '@argaman/mobile-core';
 import type { ChipTone } from '@argaman/design-tokens';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
-import type { VisitStatus } from '@argaman/shared-types';
+import type { TicketStatus, VisitStatus } from '@argaman/shared-types';
 import { minutesToArrivalTarget, sosFieldQueues } from '@argaman/client-core';
-import { withQueuedDay } from '@argaman/offline-core';
+import { readThrough, recordKey, withQueuedDay } from '@argaman/offline-core';
+import type { QueuedChange } from '@argaman/offline-core';
 
 import { SyncBanner } from '@/components/sync-banner';
+import { VisitChecklists } from '@/components/visit-checklists';
+import { VisitSuccess } from '@/components/visit-success';
 import { telephoneHref } from '@/lib/crm-helpers';
 import { openNavigation } from '@/lib/maps';
 import { useOffline } from '@/lib/offline';
+import { capturePhoto, preparePhoto } from '@/lib/photos';
 
 /**
- * The technician's day (TechDay.html): a dark crown with the greeting, the
- * day's numbers and the SOS button; the offline strip under it; the current
- * or next visit as one large card with navigation, a call to the branch's
- * contact person and the arrival button;
- * an assigned emergency always first, with the red bar; and the rest of the
- * day by its hours — the completed dimmed at the foot with the mint check.
+ * The technician's work screen (round 2b items 1, 4 and 10ד, 2026-09-29): the
+ * day's card carries the whole daily flow, because the technician does not
+ * decide — the card hands them what was defined.
+ *
+ *   * Before the work starts the card shows the window and the allocated
+ *     route time ("08:00–10:00 · שעתיים במסלול"), the branch's contact, what
+ *     the visit holds — its tickets and its maintenance-checklist items, read
+ *     offline-first from the phone's store — and one big "תחילת עבודה".
+ *   * Once started (including a start queued with no signal) the card shows
+ *     when the work began and when it should end, marks each finished item
+ *     with a check, hosts the checklist itself, offers "תיעוד" (a photo onto
+ *     the visit's ticket) and "סיום עבודה" behind the same all-tickets-terminal
+ *     rule the server enforces. Running over the allocated time turns the time
+ *     line gold, and clearly over — past OVERRUN_RED_RATIO — red.
+ *   * Finishing shows a summary (each ticket's outcome, the checklist count),
+ *     queues the same visit_status change the visit screen queues, and lands
+ *     on a branded thank-you with the day's next visit.
+ *
+ * The crown above it slims down (item 10ד): no greeting, one pressable
+ * progress line instead of two counters (item 4), the assigned emergencies as
+ * their own section above the visits. The full visit screen stays for
+ * details; the daily flow no longer needs it.
  *
  * One request per day (OFFLINE_SYNC_SPEC.md section 2): the server when it
  * answers, the phone's cache when it does not. The emergency strip is
@@ -71,12 +108,41 @@ const VISIT_CHIP_TONES: Readonly<Record<VisitStatus, ChipTone>> = {
   cancelled: 'cancelled',
 };
 
+/** The server's own reading of "terminal" (repositories.ts, all_tickets_terminal). */
+const TERMINAL_TICKET = new Set<TicketStatus>(['done', 'incomplete', 'cancelled']);
+
+/**
+ * When running over the allocated route time turns from a gold marking into a
+ * red one: 25% past the allocation. Past the window is worth noticing (gold);
+ * a quarter again over it is a day already slipping (red). The ratios are
+ * against `planned_duration_minutes`, the same allocation the line prints.
+ */
+const OVERRUN_RED_RATIO = 1.25;
+
+/** One section of the day the crown's numbers can put alone on screen (item 4). */
+type Focus = 'remaining' | 'completed' | 'sos';
+
+const FOCUS_TITLES: Readonly<Record<Focus, string>> = {
+  remaining: 'נשארו להיום',
+  completed: 'בוצעו',
+  sos: 'SOS בטיפולך',
+};
+
 interface LoadedDays {
   days: { date: string; day: TechnicianDay }[];
   /** Days that could not be read with no signal and are not on the phone. */
   missing: number;
   /** The emergencies this person is working; empty with no signal. */
   mySos: SosSummary[];
+}
+
+/** What the day card lists for the visit: a ticket or one checklist item. */
+interface CardItem {
+  key: string;
+  label: string;
+  done: boolean;
+  sub?: string | null;
+  onPress?: () => void;
 }
 
 export default function DayViewScreen() {
@@ -87,11 +153,17 @@ export default function DayViewScreen() {
 
   const today = businessDate(new Date());
   const [tab, setTab] = useState<Tab>('today');
-  const [startError, setStartError] = useState<string | null>(null);
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [confirmingFinish, setConfirmingFinish] = useState(false);
+  const [celebratedId, setCelebratedId] = useState<string | null>(null);
+  const [docChooser, setDocChooser] = useState(false);
+  const [docBusy, setDocBusy] = useState(false);
+  const [docNotice, setDocNotice] = useState<string | null>(null);
 
   const employeeId = actor?.id ?? null;
-  const firstName = actor?.full_name.split(' ')[0] ?? '';
 
   /**
    * The server when it can be reached, the cache when it cannot.
@@ -160,16 +232,6 @@ export default function DayViewScreen() {
 
   const state = useAsync(load, [load]);
 
-  if (actorError !== null) {
-    return (
-      <View
-        style={{ flex: 1, padding: profile.space.screenPadding, backgroundColor: palette.base }}
-      >
-        <ErrorPanel message={actorError} onRetry={reloadActor} />
-      </View>
-    );
-  }
-
   // What the phone did and has not sent yet, laid over the day: a visit
   // started in a basement reads "in progress" (round 2a item 0).
   const visits = (state.data?.days ?? []).flatMap((entry) =>
@@ -180,7 +242,7 @@ export default function DayViewScreen() {
   const done = todayVisits.filter((visit) => visit.status === 'completed').length;
   const cancelled = todayVisits.filter((visit) => visit.status === 'cancelled').length;
   const planned = todayVisits.length - cancelled;
-  const remaining = planned - done;
+  const remaining = Math.max(planned - done, 0);
   const mySos = state.data?.mySos ?? [];
 
   /** The visit the day is at: in progress first, else the next scheduled. */
@@ -190,6 +252,49 @@ export default function DayViewScreen() {
         todayVisits.find((visit) => visit.status === 'scheduled') ??
         null)
       : null;
+  const currentId = current?.id ?? null;
+
+  /*
+   * What the visit holds beyond its tickets: the maintenance checklists, read
+   * offline-first exactly as the visit screen reads them (round 2b item 1) —
+   * the server with a signal, the phone's kept copy without one, both kept by
+   * every read and by the sync's prefetch.
+   */
+  const checklistLoad = useCallback(async (): Promise<
+    readonly [ChecklistTemplate[], ChecklistInstance[]] | null
+  > => {
+    if (currentId === null) return null;
+    const now = () => new Date();
+    const [templates, instances] = await Promise.all([
+      readThrough({
+        store,
+        key: recordKey.checklistTemplates(),
+        online,
+        fetch: () => listChecklistTemplates(api),
+        now,
+      }),
+      readThrough({
+        store,
+        key: recordKey.checklists(currentId),
+        online,
+        fetch: () => listVisitChecklists(api, currentId),
+        fromDays: () => Promise.resolve([] as ChecklistInstance[]),
+        now,
+      }),
+    ]);
+    return [templates.data, instances.data] as const;
+  }, [api, currentId, store, online]);
+  const checklistState = useAsync(checklistLoad, [checklistLoad]);
+
+  if (actorError !== null) {
+    return (
+      <View
+        style={{ flex: 1, padding: profile.space.screenPadding, backgroundColor: palette.base }}
+      >
+        <ErrorPanel message={actorError} onRetry={reloadActor} />
+      </View>
+    );
+  }
 
   /**
    * The branch's contact person (owner instruction, round 2a item 7,
@@ -204,6 +309,127 @@ export default function DayViewScreen() {
   const rest = visits.filter(({ visit }) => visit.id !== current?.id);
   const upcoming = rest.filter(({ visit }) => visit.status !== 'completed');
   const completed = rest.filter(({ visit }) => visit.status === 'completed');
+
+  // --- the card's list: what the visit holds, checked off as it is done ----
+
+  const templates: ChecklistTemplate[] = checklistState.data?.[0] ?? [];
+  const instances: ChecklistInstance[] = checklistState.data?.[1] ?? [];
+  const checklistChanges =
+    current === null
+      ? []
+      : changes
+          .filter(
+            (change) =>
+              change.entity === 'checklist' && change.entityId.startsWith(`${current.id}/`),
+          )
+          .sort((a, b) => a.sequence - b.sequence);
+  const templateById = new Map(templates.map((template) => [template.id, template]));
+  const instanceByTemplate = new Map(instances.map((instance) => [instance.template_id, instance]));
+  const openedIds =
+    current === null
+      ? []
+      : openedTemplateIds({
+          visitId: current.id,
+          instanceTemplateIds: instances.map((instance) => instance.template_id),
+          queuedEntityIds: checklistChanges.map((change) => change.entityId),
+        });
+  const openedSet = new Set(openedIds);
+  const cardTemplateIds = [
+    ...openedIds,
+    ...templates
+      .filter((template) => template.is_active && !openedSet.has(template.id))
+      .map((template) => template.id),
+  ];
+
+  // Each checklist item by name, checked once any result is recorded — the
+  // phone's unsent answers laid over the server's (mergeChecklistRows).
+  const checklistItems: CardItem[] =
+    current === null
+      ? []
+      : cardTemplateIds.flatMap((templateId) => {
+          const template = templateById.get(templateId);
+          const instance = instanceByTemplate.get(templateId);
+          const items = instance?.items ?? template?.items ?? [];
+          const queued = checklistChanges
+            .filter((change) => change.entityId === checklistEntityId(current.id, templateId))
+            .map((change) =>
+              change.operation.kind === 'checklist_results' ? change.operation.results : {},
+            );
+          return mergeChecklistRows({
+            items,
+            serverResults: instance?.results ?? null,
+            queued,
+          }).map((row) => ({
+            key: `${templateId}:${row.key}`,
+            label: row.label,
+            done: row.result !== null,
+          }));
+        });
+  const checklistDone = checklistItems.filter((item) => item.done).length;
+
+  const ticketItems: CardItem[] =
+    current === null
+      ? []
+      : current.tickets.map((ticket) => ({
+          key: ticket.id,
+          label: ticket.title,
+          done: TERMINAL_TICKET.has(ticket.status),
+          sub: labelFor(TICKET_STATUS_LABELS, ticket.status),
+          onPress: () => router.push(`/field/tickets/${ticket.id}`),
+        }));
+
+  const allTicketsTerminal =
+    current?.tickets.every((ticket) => TERMINAL_TICKET.has(ticket.status)) ?? false;
+
+  // --- the card's clock: started when, expected to end when ----------------
+
+  /** The unsent change that started the visit, for its local start time. */
+  const queuedStart = changes.reduce<QueuedChange | null>((latest, change) => {
+    if (current === null || change.entity !== 'visit' || change.entityId !== current.id) {
+      return latest;
+    }
+    if (change.status !== 'pending' && change.status !== 'syncing') return latest;
+    if (change.operation.kind !== 'visit_status' || change.operation.status !== 'in_progress') {
+      return latest;
+    }
+    return latest === null || change.sequence > latest.sequence ? change : latest;
+  }, null);
+
+  const allocatedMinutes = current?.planned_duration_minutes ?? 0;
+  // The server's stamp when it has one; the phone's queued time until then.
+  const startedIso = current?.actual_start_at ?? queuedStart?.clientTimestamp ?? null;
+  const startedMs = startedIso === null ? null : new Date(startedIso).getTime();
+  const overrunRatio =
+    current !== null &&
+    current.status === 'in_progress' &&
+    startedMs !== null &&
+    allocatedMinutes > 0
+      ? (Date.now() - startedMs) / 60000 / allocatedMinutes
+      : 0;
+  const timeLineColor =
+    overrunRatio > OVERRUN_RED_RATIO
+      ? palette.err
+      : overrunRatio > 1
+        ? palette.gold
+        : palette.muted;
+
+  const timeLine =
+    current === null
+      ? ''
+      : current.status === 'in_progress'
+        ? `התחלת ${formatInstantTime(startedIso)}${
+            startedMs === null
+              ? ''
+              : ` · סיום צפוי ${formatInstantTime(
+                  new Date(startedMs + allocatedMinutes * 60_000).toISOString(),
+                )}`
+          }${overrunRatio > 1 ? ' · מעבר לזמן במסלול' : ''}`
+        : `${formatLocalTime(current.scheduled_start_time)}–${addMinutesToLocalTime(
+            current.scheduled_start_time,
+            allocatedMinutes,
+          )} · ${formatMinutes(allocatedMinutes)} במסלול`;
+
+  // --- the flow's moves, queued exactly as the visit screen queues them ----
 
   const startCurrent = () => {
     if (current === null || starting || engine === null || actor?.actor_type !== 'employee') return;
@@ -220,7 +446,7 @@ export default function DayViewScreen() {
       return;
     }
     setStarting(true);
-    setStartError(null);
+    setActionError(null);
     void (async () => {
       try {
         await engine.queueChange({
@@ -232,14 +458,141 @@ export default function DayViewScreen() {
         });
         await syncNow();
         await refresh();
-        router.push(`/field/visits/${current.id}`);
       } catch (thrown: unknown) {
-        setStartError(displayMessage(thrown));
+        setActionError(displayMessage(thrown));
       } finally {
         setStarting(false);
       }
     })();
   };
+
+  const canFinish =
+    current !== null &&
+    actor?.actor_type === 'employee' &&
+    evaluateVisitTransition({
+      from: current.status,
+      to: 'completed',
+      actor: { kind: 'employee', role: actor.role, isAssignedToRecord: true },
+      scheduledDate: current.scheduled_date as IsoDate,
+      allTicketsTerminal,
+      now: new Date(),
+    }).ok;
+
+  const queueFinish = () => {
+    if (current === null || finishing || engine === null) return;
+    setFinishing(true);
+    setActionError(null);
+    void (async () => {
+      try {
+        await engine.queueChange({
+          entity: 'visit',
+          entityId: current.id,
+          operation: { kind: 'visit_status', status: 'completed' },
+          localBaseVersion: current.version,
+          clientChangeId: newClientChangeId(),
+        });
+        const report = await syncNow();
+        await refresh();
+        if (report !== null && report.conflicted + report.rejected > 0) {
+          setActionError('העדכון לא התקבל. פרטים במסך הסנכרון.');
+        } else {
+          setDocNotice(null);
+          setFocus(null);
+          setCelebratedId(current.id);
+        }
+      } catch (thrown: unknown) {
+        setActionError(displayMessage(thrown));
+      } finally {
+        setFinishing(false);
+      }
+    })();
+  };
+
+  /**
+   * "תיעוד" — the photo lives on a ticket (engine.queuePhoto), reusing the
+   * ticket screen's capture path without leaving the day. One ticket goes
+   * straight to the camera; more than one asks which first; a visit with no
+   * tickets has nowhere to put a photo, so the button is not offered.
+   */
+  const takeDocPhoto = (ticketId: string) => {
+    if (docBusy || engine === null) return;
+    setDocChooser(false);
+    setDocBusy(true);
+    setActionError(null);
+    setDocNotice(null);
+    void (async () => {
+      try {
+        const captured = await capturePhoto();
+        if (captured.kind === 'denied') {
+          setActionError('אין הרשאה למצלמה. אפשרו גישה בהגדרות המכשיר.');
+          return;
+        }
+        if (captured.kind === 'cancelled') return;
+        const prepared = await preparePhoto(captured.uri);
+        await engine.queuePhoto({
+          ticketId,
+          localUri: prepared.uri,
+          sizeBytes: prepared.sizeBytes,
+          mimeType: prepared.mimeType,
+          tag: 'after',
+          clientChangeId: newClientChangeId(),
+        });
+        await syncNow();
+        await refresh();
+        setDocNotice('התמונה נשמרה.');
+      } catch (thrown: unknown) {
+        setActionError(displayMessage(thrown));
+      } finally {
+        setDocBusy(false);
+      }
+    })();
+  };
+
+  const pressDoc = () => {
+    if (current === null || current.tickets.length === 0) return;
+    const only = current.tickets.length === 1 ? current.tickets[0] : undefined;
+    if (only !== undefined) {
+      takeDocPhoto(only.id);
+      return;
+    }
+    setDocChooser(true);
+  };
+
+  /** The reason an unsent "לא הושלמה" carried, for the finish summary. */
+  const queuedIncompleteReason = (ticketId: string): string | null => {
+    const latest = changes.reduce<QueuedChange | null>((kept, change) => {
+      if (change.entity !== 'ticket' || change.entityId !== ticketId) return kept;
+      if (change.status !== 'pending' && change.status !== 'syncing') return kept;
+      if (change.operation.kind !== 'ticket_status') return kept;
+      return kept === null || change.sequence > kept.sequence ? change : kept;
+    }, null);
+    return latest !== null && latest.operation.kind === 'ticket_status'
+      ? latest.operation.incomplete_reason
+      : null;
+  };
+
+  // The branded thank-you after the close (item 1): full screen, then back to
+  // the day, where the visit now sits under "בוצעו".
+  if (celebratedId !== null) {
+    const next =
+      todayVisits.find((visit) => visit.status === 'scheduled' && visit.id !== celebratedId) ??
+      null;
+    return (
+      <VisitSuccess
+        next={
+          next === null
+            ? null
+            : { id: next.id, siteName: next.site_name, startTime: next.scheduled_start_time }
+        }
+        onNext={() => {
+          setCelebratedId(null);
+        }}
+        onClose={() => {
+          setCelebratedId(null);
+        }}
+      />
+    );
+  }
 
   const text = profile.text;
   const contactLine = {
@@ -248,18 +601,53 @@ export default function DayViewScreen() {
     color: palette.muted,
     textAlign: 'right' as const,
   };
+  const hintLine = {
+    fontSize: text.help,
+    fontFamily: nativeFonts.body.regular,
+    color: palette.muted,
+    textAlign: 'right' as const,
+    opacity: 0.9,
+  };
+  const noticeLine = {
+    fontSize: text.help,
+    fontFamily: nativeFonts.body.regular,
+    color: palette.successText,
+    textAlign: 'right' as const,
+  };
+  const crownLineText = {
+    fontSize: text.label,
+    fontFamily: nativeFonts.heading.bold,
+    color: palette.white,
+    textAlign: 'right' as const,
+  };
+  const summaryLine = {
+    fontSize: text.help,
+    fontFamily: nativeFonts.body.regular,
+    color: palette.body,
+    textAlign: 'right' as const,
+  };
+
+  const showSos = focus === null || focus === 'sos';
+  const showCurrent = focus === null || focus === 'remaining';
+  const showUpcoming = focus === null || focus === 'remaining';
+  const showCompleted = focus === null || focus === 'completed';
+  const toggleFocus = (next: Focus) => {
+    setFocus((value) => (value === next ? null : next));
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.base }}>
-      {/* The dark crown, continuous with the header above it. */}
+      {/* The slimmed dark crown (item 10ד): the date, the SOS button, one
+          pressable progress line — no greeting, no big logo (the header above
+          already carries the small one). */}
       <View
         style={{
           backgroundColor: palette.bluePress,
           paddingHorizontal: profile.space.screenPadding,
-          paddingBottom: 18,
+          paddingBottom: 14,
           borderBottomStartRadius: radii.lg + 8,
           borderBottomEndRadius: radii.lg + 8,
-          gap: 12,
+          gap: 10,
         }}
       >
         <View
@@ -269,28 +657,16 @@ export default function DayViewScreen() {
             justifyContent: 'space-between',
           }}
         >
-          <View style={{ gap: 2 }}>
-            <Text
-              style={{
-                fontSize: text.help,
-                fontFamily: nativeFonts.body.regular,
-                color: palette.mist,
-                textAlign: 'right',
-              }}
-            >
-              {formatIsoDateLong(today)}
-            </Text>
-            <Text
-              style={{
-                fontSize: text.screenTitle,
-                fontFamily: nativeFonts.heading.extrabold,
-                color: palette.white,
-                textAlign: 'right',
-              }}
-            >
-              {firstName === '' ? 'היום שלך' : `היום שלך, ${firstName}`}
-            </Text>
-          </View>
+          <Text
+            style={{
+              fontSize: text.help,
+              fontFamily: nativeFonts.body.regular,
+              color: palette.mist,
+              textAlign: 'right',
+            }}
+          >
+            {formatIsoDateLong(today)}
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="קריאת חירום"
@@ -320,14 +696,35 @@ export default function DayViewScreen() {
 
         {tab === 'today' ? (
           <>
-            <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
-              <HeroStat value={`${String(done)} / ${String(planned)}`} label="ביקורים הושלמו" />
-              <HeroStat value={String(remaining < 0 ? 0 : remaining)} label="נשארו להיום" />
-              <HeroStat
-                value={String(mySos.length)}
-                label="SOS בטיפולך"
-                accent={mySos.length > 0}
-              />
+            {/* One progress line instead of two counters (item 10ד); each of
+                its numbers puts that list alone on screen (item 4). */}
+            <View
+              style={{
+                flexDirection: 'row-reverse',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="הצגת הביקורים שבוצעו היום"
+                onPress={() => toggleFocus('completed')}
+                style={{ paddingVertical: 8 }}
+              >
+                <Text style={crownLineText}>
+                  {`${String(done)} מתוך ${String(planned)} הושלמו`}
+                </Text>
+              </Pressable>
+              <Text style={crownLineText}>·</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="הצגת הביקורים שנשארו להיום"
+                onPress={() => toggleFocus('remaining')}
+                style={{ paddingVertical: 8 }}
+              >
+                <Text style={crownLineText}>{`נשארו ${String(remaining)}`}</Text>
+              </Pressable>
             </View>
             <View
               style={{
@@ -347,6 +744,18 @@ export default function DayViewScreen() {
                 }}
               />
             </View>
+            {mySos.length === 0 ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="הצגת קריאות ה-SOS שבטיפולך"
+                onPress={() => toggleFocus('sos')}
+                style={{ paddingVertical: 8 }}
+              >
+                <Text style={{ ...crownLineText, color: palette.gold }}>
+                  {`SOS בטיפולך: ${String(mySos.length)}`}
+                </Text>
+              </Pressable>
+            )}
           </>
         ) : null}
       </View>
@@ -368,6 +777,7 @@ export default function DayViewScreen() {
               active={value === tab}
               onPress={() => {
                 setTab(value);
+                setFocus(null);
               }}
             />
           ))}
@@ -396,24 +806,57 @@ export default function DayViewScreen() {
               // announce (OFFLINE_SYNC_SPEC.md §1); said, not failed.
               <Note>קריאות חירום חיות ושיבוצים חדשים מתעדכנים רק כשיש רשת.</Note>
             )}
-            {/* An assigned emergency outranks everything (TechDay.html). */}
-            {mySos.map((sos) => (
-              <SosFirstCard
-                key={sos.id}
-                sos={sos}
-                onOpen={() => router.push(`/field/sos/${sos.id}`)}
-              />
-            ))}
 
-            {startError === null ? null : <ErrorPanel message={startError} />}
+            {focus === null ? null : (
+              // One list alone on screen, and a clear way back (item 4).
+              <View
+                style={{
+                  flexDirection: 'row-reverse',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <SectionLabel text={FOCUS_TITLES[focus]} />
+                <Chip
+                  label="הצגת כל היום"
+                  active={false}
+                  role="button"
+                  onPress={() => {
+                    setFocus(null);
+                  }}
+                />
+              </View>
+            )}
 
-            {current !== null ? (
+            {/* An assigned emergency outranks everything: its own section,
+                above the visits, never mixed in (item 10ד). */}
+            {showSos ? (
+              <>
+                {mySos.length > 0 && focus === null ? <SectionLabel text="SOS בטיפולך" /> : null}
+                {mySos.map((sos) => (
+                  <SosFirstCard
+                    key={sos.id}
+                    sos={sos}
+                    onOpen={() => router.push(`/field/sos/${sos.id}`)}
+                  />
+                ))}
+                {focus === 'sos' && mySos.length === 0 ? (
+                  <Note>אין כרגע קריאות SOS בטיפולך.</Note>
+                ) : null}
+              </>
+            ) : null}
+
+            {actionError === null ? null : <ErrorPanel message={actionError} />}
+
+            {showCurrent && current !== null ? (
               <Card variant="accent" emphasis>
                 <View
                   style={{
                     flexDirection: 'row-reverse',
                     alignItems: 'center',
                     justifyContent: 'space-between',
+                    gap: 8,
                   }}
                 >
                   <Badge
@@ -422,12 +865,14 @@ export default function DayViewScreen() {
                   />
                   <Text
                     style={{
+                      flexShrink: 1,
                       fontSize: text.label,
                       fontFamily: nativeFonts.heading.bold,
-                      color: palette.muted,
+                      color: timeLineColor,
+                      textAlign: 'left',
                     }}
                   >
-                    {formatLocalTime(current.scheduled_start_time)}
+                    {timeLine}
                   </Text>
                 </View>
                 <Text
@@ -457,19 +902,30 @@ export default function DayViewScreen() {
                   </Text>
                 )}
                 {contactPhone === null ? <Text style={contactLine}>אין טלפון איש קשר</Text> : null}
-                {current.tickets.slice(0, 3).map((ticket) => (
-                  <Text
-                    key={ticket.id}
-                    style={{
-                      fontSize: text.help,
-                      fontFamily: nativeFonts.body.regular,
-                      color: palette.muted,
-                      textAlign: 'right',
-                    }}
-                  >
-                    · {ticket.title} — {labelFor(TICKET_STATUS_LABELS, ticket.status)}
-                  </Text>
-                ))}
+
+                {/* What the visit holds — its tickets and its checklist
+                    items, checked off as they are done (item 1). */}
+                {ticketItems.length === 0 && checklistItems.length === 0 ? null : (
+                  <View style={{ gap: 4 }}>
+                    <Text
+                      style={{
+                        fontSize: text.label,
+                        fontFamily: nativeFonts.heading.bold,
+                        color: palette.ink,
+                        textAlign: 'right',
+                      }}
+                    >
+                      מה בביקור
+                    </Text>
+                    {ticketItems.map((item) => (
+                      <WorkItemRow key={item.key} item={item} />
+                    ))}
+                    {checklistItems.map((item) => (
+                      <WorkItemRow key={item.key} item={item} />
+                    ))}
+                  </View>
+                )}
+
                 <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
                   {/* Waze first, then the phone's chooser (round 2a item 6, 2026-09-29). */}
                   <ActionLink
@@ -479,7 +935,7 @@ export default function DayViewScreen() {
                       void openNavigation(current.site_address);
                     }}
                   />
-                  {/* In place of "פרטי הביקור", which moved to the link below (round 2a item 7). */}
+                  {/* The phone icon appears here and nowhere else (item 10ד). */}
                   {contactHref === null ? null : (
                     <ActionLink
                       label="התקשר"
@@ -493,20 +949,79 @@ export default function DayViewScreen() {
                     />
                   )}
                 </View>
+
                 {current.status === 'scheduled' ? (
                   <Button
-                    label={starting ? 'מתחיל…' : 'הגעתי — התחל ביקור'}
+                    label={starting ? 'מתחיל…' : 'תחילת עבודה'}
                     size="lg"
                     onPress={startCurrent}
                     disabled={starting}
                   />
                 ) : (
-                  <Button
-                    label="המשך בביקור"
-                    size="lg"
-                    onPress={() => router.push(`/field/visits/${current.id}`)}
-                  />
+                  <>
+                    {/* The checklist itself, filled in on the card — the same
+                        component the visit screen hosts. */}
+                    <VisitChecklists visitId={current.id} />
+
+                    {docChooser ? (
+                      <View style={{ gap: 6 }}>
+                        <Text style={hintLine}>לאיזו קריאה שייך התיעוד?</Text>
+                        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
+                          {current.tickets.map((ticket) => (
+                            <Chip
+                              key={ticket.id}
+                              label={ticket.title}
+                              active={false}
+                              role="button"
+                              onPress={() => {
+                                takeDocPhoto(ticket.id);
+                              }}
+                            />
+                          ))}
+                          <Chip
+                            label="ביטול"
+                            active={false}
+                            role="button"
+                            onPress={() => {
+                              setDocChooser(false);
+                            }}
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+                    {docNotice === null ? null : <Text style={noticeLine}>{docNotice}</Text>}
+
+                    <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
+                      <View style={{ flex: 2 }}>
+                        <Button
+                          label={finishing ? 'מעדכן…' : 'סיום עבודה'}
+                          size="lg"
+                          onPress={() => {
+                            setConfirmingFinish(true);
+                          }}
+                          disabled={finishing || !canFinish}
+                        />
+                      </View>
+                      {current.tickets.length === 0 ? null : (
+                        <View style={{ flex: 1 }}>
+                          <Button
+                            label={docBusy ? 'רגע…' : 'תיעוד'}
+                            size="lg"
+                            tone="secondary"
+                            onPress={pressDoc}
+                            disabled={docBusy}
+                          />
+                        </View>
+                      )}
+                    </View>
+                    {allTicketsTerminal ? null : (
+                      <Text style={hintLine}>
+                        ניתן לסיים את הביקור לאחר שכל הקריאות יסומנו כהושלמו או כלא הושלמו.
+                      </Text>
+                    )}
+                  </>
                 )}
+
                 <Pressable
                   accessibilityRole="link"
                   onPress={() => router.push(`/field/visits/${current.id}`)}
@@ -530,95 +1045,177 @@ export default function DayViewScreen() {
               </Card>
             ) : null}
 
-            {visits.length === 0 && mySos.length === 0 ? (
+            {focus === 'remaining' && current === null && upcoming.length === 0 ? (
+              <Note>לא נשארו ביקורים להיום.</Note>
+            ) : null}
+
+            {visits.length === 0 && mySos.length === 0 && focus === null ? (
               <Empty
                 label={
                   tab === 'later'
                     ? 'אין ביקורים משובצים בימים הקרובים.'
-                    : 'אין ביקורים משובצים ליום זה.'
+                    : tab === 'today'
+                      ? 'לא שובצו לך ביקורים להיום.'
+                      : 'אין ביקורים משובצים ליום זה.'
                 }
               />
             ) : null}
 
-            {upcoming.length > 0 ? <SectionLabel text="בהמשך היום" /> : null}
-            {upcoming.map(({ date, visit }, index) => (
-              <View key={visit.id} style={{ gap: 6 }}>
-                {tab === 'later' && (index === 0 || upcoming[index - 1]!.date !== date) ? (
-                  <Text
-                    style={{
-                      fontSize: text.label,
-                      fontFamily: nativeFonts.heading.bold,
-                      color: palette.ink,
-                      textAlign: 'right',
-                      marginTop: 6,
-                    }}
-                  >
-                    {formatIsoDateLong(date)}
-                  </Text>
-                ) : null}
-                <HourRow visit={visit} onPress={() => router.push(`/field/visits/${visit.id}`)} />
-              </View>
-            ))}
+            {showUpcoming ? (
+              <>
+                {upcoming.length > 0 ? <SectionLabel text="בהמשך היום" /> : null}
+                {upcoming.map(({ date, visit }, index) => (
+                  <View key={visit.id} style={{ gap: 6 }}>
+                    {tab === 'later' && (index === 0 || upcoming[index - 1]!.date !== date) ? (
+                      <Text
+                        style={{
+                          fontSize: text.label,
+                          fontFamily: nativeFonts.heading.bold,
+                          color: palette.ink,
+                          textAlign: 'right',
+                          marginTop: 6,
+                        }}
+                      >
+                        {formatIsoDateLong(date)}
+                      </Text>
+                    ) : null}
+                    <HourRow
+                      visit={visit}
+                      onPress={() => router.push(`/field/visits/${visit.id}`)}
+                    />
+                  </View>
+                ))}
+              </>
+            ) : null}
 
-            {completed.length > 0 ? <SectionLabel text="בוצעו" /> : null}
-            {completed.map(({ visit }) => (
-              <View key={visit.id} style={{ opacity: 0.55 }}>
-                <HourRow
-                  visit={visit}
-                  onPress={() => router.push(`/field/visits/${visit.id}`)}
-                  check
-                />
-              </View>
-            ))}
+            {showCompleted ? (
+              <>
+                {completed.length > 0 && focus !== 'completed' ? (
+                  <SectionLabel text="בוצעו" />
+                ) : null}
+                {focus === 'completed' && completed.length === 0 ? (
+                  <Note>עוד לא בוצעו ביקורים היום.</Note>
+                ) : null}
+                {completed.map(({ visit }) => (
+                  <View key={visit.id} style={{ opacity: 0.55 }}>
+                    <HourRow
+                      visit={visit}
+                      onPress={() => router.push(`/field/visits/${visit.id}`)}
+                      check
+                    />
+                  </View>
+                ))}
+              </>
+            ) : null}
           </>
         )}
       </ScrollView>
+
+      {/* The finish summary (item 1): each ticket's outcome, the checklist
+          count, then the same queued close the visit screen makes. */}
+      {current === null ? null : (
+        <ConfirmDialog
+          visible={confirmingFinish}
+          title="סיום עבודה"
+          message="לסמן את הביקור כהושלם?"
+          confirmLabel="סיום"
+          busy={finishing}
+          onConfirm={() => {
+            setConfirmingFinish(false);
+            queueFinish();
+          }}
+          onCancel={() => {
+            setConfirmingFinish(false);
+          }}
+        >
+          <View style={{ gap: 4 }}>
+            {current.tickets.map((ticket) => {
+              const reason =
+                ticket.status === 'incomplete' ? queuedIncompleteReason(ticket.id) : null;
+              return (
+                <Text key={ticket.id} style={summaryLine}>
+                  {`${ticket.title} — ${labelFor(TICKET_STATUS_LABELS, ticket.status)}${
+                    reason === null ? '' : ` (${reason})`
+                  }`}
+                </Text>
+              );
+            })}
+            {checklistItems.length === 0 ? null : (
+              <Text style={summaryLine}>
+                {`רשימות בדיקה: ${String(checklistDone)} מתוך ${String(checklistItems.length)} נבדקו`}
+              </Text>
+            )}
+          </View>
+        </ConfirmDialog>
+      )}
     </View>
   );
 }
 
-function HeroStat({
-  value,
-  label,
-  accent = false,
-}: {
-  value: string;
-  label: string;
-  accent?: boolean;
-}) {
+/** One thing the visit holds: a ticket (pressable) or a checklist item. */
+function WorkItemRow({ item }: { item: CardItem }) {
   const profile = useUiProfile();
+  const body = (
+    <>
+      {item.done ? (
+        <CircleCheck color={palette.successText} size={20} />
+      ) : (
+        <View
+          style={{
+            width: 18,
+            height: 18,
+            borderRadius: radii.pill,
+            borderWidth: 1.5,
+            borderColor: palette.sand,
+          }}
+        />
+      )}
+      <Text
+        numberOfLines={1}
+        style={{
+          flex: 1,
+          fontSize: profile.text.body,
+          fontFamily: nativeFonts.body.regular,
+          color: palette.ink,
+          textAlign: 'right',
+        }}
+      >
+        {item.label}
+      </Text>
+      {item.sub == null ? null : (
+        <Text
+          style={{
+            fontSize: profile.text.help,
+            fontFamily: nativeFonts.body.regular,
+            color: palette.muted,
+          }}
+        >
+          {item.sub}
+        </Text>
+      )}
+    </>
+  );
+  if (item.onPress === undefined) {
+    return (
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, minHeight: 28 }}>
+        {body}
+      </View>
+    );
+  }
   return (
-    <View
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={item.label}
+      onPress={item.onPress}
       style={{
-        flex: 1,
-        backgroundColor: palette.blueDeep,
-        borderRadius: radii.md,
-        paddingVertical: 10,
-        paddingHorizontal: 12,
-        gap: 2,
+        flexDirection: 'row-reverse',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: profile.control.buttonSm,
       }}
     >
-      <Text
-        style={{
-          fontSize: profile.text.cardTitle + 4,
-          fontFamily: nativeFonts.heading.extrabold,
-          color: accent ? palette.gold : palette.white,
-          textAlign: 'right',
-        }}
-      >
-        {value}
-      </Text>
-      <Text
-        style={{
-          fontSize: profile.text.caption,
-          fontFamily: nativeFonts.body.regular,
-          color: palette.mist,
-          textAlign: 'right',
-        }}
-      >
-        {label}
-      </Text>
-    </View>
+      {body}
+    </Pressable>
   );
 }
 
