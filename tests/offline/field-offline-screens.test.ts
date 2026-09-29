@@ -46,7 +46,8 @@ import { emitAppState } from '../helpers/rn/react-native.ts';
 
 /**
  * The owner's airplane-mode test, through the screens (round 2a item 0.ד,
- * 2026-09-29).
+ * 2026-09-29; reshaped for the day card that carries the whole flow, round 2b
+ * items 1/4/10ד).
  *
  * The APK showed "לא ניתן להתחבר לשרת" on a visit opened with no signal. This
  * renders the real day (`field/index`), `field/visits/[id]` with its
@@ -54,9 +55,13 @@ import { emitAppState } from '../helpers/rn/react-native.ts';
  * `OfflineProvider`, with the real sync engine, the real API router and a
  * real PostgreSQL, and walks the owner's scenario: load with a network, lose
  * it (the connectivity listener reports none and every request fails), open
- * the day and the team, open the visit, start it, mark two checklist items, start the ticket,
- * photograph it, close it, close the visit — then the network returns and
- * everything reaches the server exactly once.
+ * the day and the team, open the visit — then work the whole visit from the
+ * day card: start it ("תחילת עבודה"), open its checklist there and mark two
+ * items, open the ticket from the card and start it, photograph it from the
+ * card's "תיעוד", close the ticket on its screen, finish from the card
+ * ("סיום עבודה" through the summary dialog) and land on the branded
+ * thank-you — then the network returns and everything reaches the server
+ * exactly once.
  *
  * What stands in for the phone, and nothing else (tests/helpers/rn):
  *
@@ -454,29 +459,43 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     expect(shown()).not.toContain('לא ניתן להתחבר לשרת');
     expect(shown()).toContain(TICKET_TITLE);
 
-    // 4. Started with no signal: queued, and shown as started at once.
-    await press('התחלת הביקור');
+    // 4. The day card carries the flow (round 2b item 1): the window with the
+    // allocated route time, what the visit holds — its ticket and its
+    // checklist items by name, from the lists the phone kept — and one big
+    // start button. Started with no signal: queued, and shown as started.
+    await open({ name: 'day' });
+    await waitFor('the day card from the phone', () => shown().includes(SITE_NAME));
+    expect(shown()).toContain('3 שעות במסלול');
+    expect(shown()).toContain(TICKET_TITLE);
+    await waitFor('the checklist names on the card', () =>
+      CHECKLIST_ITEMS.every((item) => shown().includes(item.label)),
+    );
+    await press('תחילת עבודה');
     await waitFor(
-      'the start to be queued and shown',
-      () => queued() === 1 && pressables('התחלת הביקור').length === 0,
+      'the start to be queued and the card to flip to work',
+      () =>
+        queued() === 1 && pressables('תחילת עבודה').length === 0 && shown().includes('סיום צפוי'),
     );
 
-    // 5. Two checklist items, from the lists the phone kept.
-    await waitFor('the checklist templates', () => pressables(TEMPLATE_NAME).length === 1);
+    // 5. Two checklist items, marked on the card itself.
+    await waitFor(
+      'the checklist templates on the card',
+      () => pressables(TEMPLATE_NAME).length === 1,
+    );
     await press(TEMPLATE_NAME);
-    await waitFor('the checklist to open', () => shown().includes(CHECKLIST_ITEMS[0]!.label));
+    await waitFor('the checklist to open on the card', () => pressables('תקין').length >= 3);
     await press('תקין', 0);
     await waitFor('the first item to be queued', () => queued() === 2);
     await press('תקין', 1);
     await waitFor('the second item to be queued', () => queued() === 3);
     expect(shown()).toContain('ממתין לסנכרון');
 
-    // 6. The ticket, from the visit's own link.
-    const ticketCard = renderer!.root.findAll(
+    // 6. The ticket, from the card's own list row.
+    const ticketRow = renderer!.root.findAll(
       (node) => isHost(node, 'Pressable') && textOf(node).includes(TICKET_TITLE),
     )[0]!;
     await act(async () => {
-      (ticketCard.props['onPress'] as () => void)();
+      (ticketRow.props['onPress'] as () => void)();
       await Promise.resolve();
     });
     expect(screen.pushed.at(-1)).toBe(`/field/tickets/${ticketId}`);
@@ -491,16 +510,22 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     );
     expect(shown()).toContain('העדכון נשמר במכשיר ויישלח כשתהיה רשת.');
 
-    // 7. The photo: kept on the phone, and enough to close the ticket.
+    // 7. The photo, from the card's "תיעוד": one ticket on the visit, so the
+    // button goes straight to the camera; kept on the phone, and enough to
+    // close the ticket.
+    await open({ name: 'day' });
+    await waitFor('the card to offer תיעוד', () => pressables('תיעוד').length === 1);
     camera.nextUri = 'file:///cache/after-1.jpg';
     phoneFiles.set(camera.nextUri, PHOTO);
-    await press('צילום תיעוד');
+    await press('תיעוד');
     await waitFor(
-      'the photo to be kept',
+      'the photo to be kept from the card',
       () => queued() === 5 && shown().includes('התמונה נשמרה.'),
     );
-    expect(shown()).toContain('צילום אחד שמור בטלפון ויישלח כשתהיה רשת.');
 
+    await open({ name: 'ticket', id: ticketId });
+    await waitFor('the ticket again', () => shown().includes(TICKET_TITLE));
+    expect(shown()).toContain('צילום אחד שמור בטלפון ויישלח כשתהיה רשת.');
     await press('סיום הקריאה');
     await waitFor('the closing dialog', () => pressables('סגירה').length === 1);
     await press('סגירה');
@@ -509,13 +534,28 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
       () => queued() === 6 && pressables('סיום הקריאה').length === 0,
     );
 
-    // 8. Back on the visit: its ticket reads done, so it may be closed.
-    await open({ name: 'visit', id: visitId });
-    await waitFor('the visit to offer closing', () => pressables('סיום הביקור').length === 1);
-    await press('סיום הביקור');
-    await waitFor('the visit dialog', () => pressables('סיום').length === 1);
+    // 8. Back on the day: the ticket reads done on the card, so the work may
+    // be finished from it — through the summary dialog, onto the branded
+    // thank-you.
+    await open({ name: 'day' });
+    await waitFor('the card to offer finishing', () =>
+      pressables('סיום עבודה').some((node) => node.props['disabled'] !== true),
+    );
+    await press('סיום עבודה');
+    await waitFor('the finish summary dialog', () => pressables('סיום').length === 1);
+    expect(shown()).toContain(`${TICKET_TITLE} — הושלמה`);
+    expect(shown()).toContain('2 מתוך 3 נבדקו');
     await press('סיום');
-    await waitFor('the visit close to be queued', () => queued() === 7);
+    await waitFor(
+      'the visit close to be queued and the thank-you shown',
+      () => queued() === 7 && shown().includes('תודה! הביקור הושלם'),
+    );
+    expect(shown()).toContain('סיימת להיום');
+    await press('חזרה ליום');
+    await waitFor(
+      'the day again, the visit under בוצעו',
+      () => shown().includes('בוצעו') && shown().includes(SITE_NAME),
+    );
 
     // Nothing was even tried while the listener said there was no signal, so
     // no backoff grew; and the server has not moved.
@@ -578,9 +618,10 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     expect(await serverState()).toEqual(synced);
 
     // The screen is the server's again.
+    await open({ name: 'visit', id: visitId });
     await waitFor(
       'the visit read from the server',
-      () => !shown().includes('מוצג מהזיכרון של הטלפון'),
+      () => shown().includes(SITE_NAME) && !shown().includes('מוצג מהזיכרון של הטלפון'),
     );
     expect(shown()).not.toContain(app.OFFLINE_BANNER_TEXT);
   });

@@ -148,6 +148,19 @@ export function normaliseAmount(value: string): string {
   return value.replace(/[,\s₪]/g, '');
 }
 
+/**
+ * `08:00:00` plus 120 becomes `10:00` — the other end of a visit's window,
+ * for the day card's "08:00–10:00 · שעתיים במסלול" line. Wraps at midnight
+ * as a wall clock does; a value that is not a local time is passed through.
+ */
+export function addMinutesToLocalTime(time: string, minutes: number): string {
+  const match = /^(\d{2}):(\d{2})/.exec(time);
+  if (match === null) return time;
+  const total =
+    (((Number(match[1]) * 60 + Number(match[2]) + Math.round(minutes)) % 1440) + 1440) % 1440;
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
 /** `180` becomes `3 שעות`, `90` becomes `שעה וחצי`. */
 export function formatMinutes(minutes: number): string {
   if (minutes < 60) return `${String(minutes)} דקות`;
