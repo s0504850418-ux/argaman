@@ -342,9 +342,7 @@ function OwnerHome() {
         <Tile
           label="טכנאים בשטח עכשיו"
           value={
-            summary === null || summary.technicians_in_field === undefined
-              ? '—'
-              : String(summary.technicians_in_field)
+            summary?.technicians_in_field === undefined ? '—' : String(summary.technicians_in_field)
           }
           hint="טכנאים משובצים לביקורים שבביצוע כעת"
           onPress={() => router.push('/staff/visits?status=in_progress')}

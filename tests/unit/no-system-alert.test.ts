@@ -35,9 +35,6 @@ function* walk(dir: string): Generator<string> {
   }
 }
 
-/** The call, not the phrase: a comment may still say "never Alert.alert". */
-const ALERT_CALL = /Alert\.alert\(/;
-
 /** `Alert` inside a react-native import's braces — not AlertCircle or TriangleAlert. */
 function importsAlertFromReactNative(text: string): boolean {
   for (const match of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*'react-native'/g)) {
@@ -55,7 +52,8 @@ describe("the system's Alert.alert stays out of the mobile app", () => {
         const text = readFileSync(file, 'utf8');
         const path = file.slice(repoRoot.length).replaceAll('\\', '/');
         text.split('\n').forEach((line, index) => {
-          if (ALERT_CALL.test(line)) offences.push(`${path}:${String(index + 1)} ${line.trim()}`);
+          if (line.includes('Alert.alert('))
+            offences.push(`${path}:${String(index + 1)} ${line.trim()}`);
         });
         if (importsAlertFromReactNative(text)) offences.push(`${path} imports Alert`);
       }
@@ -64,8 +62,8 @@ describe("the system's Alert.alert stays out of the mobile app", () => {
   });
 
   it('recognises what it guards against, and only that', () => {
-    expect(ALERT_CALL.test("Alert.alert('יציאה', 'לצאת?');")).toBe(true);
-    expect(ALERT_CALL.test('// the app never uses Alert.alert for questions')).toBe(false);
+    expect("Alert.alert('יציאה', 'לצאת?');".includes('Alert.alert(')).toBe(true);
+    expect('// the app never uses Alert.alert for questions'.includes('Alert.alert(')).toBe(false);
 
     expect(importsAlertFromReactNative("import { Alert, Text } from 'react-native';")).toBe(true);
     expect(importsAlertFromReactNative("import { Text, Alert } from 'react-native';")).toBe(true);
