@@ -283,6 +283,35 @@ export async function getVisit(
   return response.data;
 }
 
+/** The "טופל" mark as the server answered it (round 2b item 8, 2026-09-29). */
+export interface VisitChangeResolutionRecord {
+  id: string;
+  visit_id: string;
+  resolved_at: string;
+  resolved_by_name: string;
+  note: string | null;
+}
+
+/**
+ * Marks the visit's open change request handled — "טופל" — with an optional
+ * note the portal shows the customer (owner instruction, round 2b item 8).
+ * Owner and office only. Refused with `INVALID_STATUS_TRANSITION` when the
+ * visit's latest customer answer is not an open change request.
+ */
+export async function resolveVisitChangeRequest(
+  client: ApiClient,
+  visitId: string,
+  body: { note?: string | null; client_change_id?: string | null } = {},
+  options: RequestOptions = {},
+): Promise<VisitChangeResolutionRecord> {
+  const response = await client.post<VisitChangeResolutionRecord>(
+    `/visits/${visitId}/change-request/resolve`,
+    body,
+    options,
+  );
+  return response.data;
+}
+
 /**
  * A short-lived link to an attachment's bytes.
  *

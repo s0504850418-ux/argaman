@@ -6,7 +6,7 @@ import { SOS_LIVE_CHARGE_EXISTS_SQL } from './billing-service.ts';
 import type { SqlExecutor } from './database.ts';
 import { demoFilter } from './demo.ts';
 import { businessDateSql, inEffectOnSql } from './versions-sql.ts';
-import { isLatestResponseSql } from './visit-responses.ts';
+import { isLatestResponseSql, isUnresolvedResponseSql } from './visit-responses.ts';
 
 /**
  * "What needs me now" — the first layer of the owner's home screen (owner
@@ -194,9 +194,10 @@ export async function loadOwnerAttention(
    * "בקשות לשינוי מועד" (owner instruction, round 2a item 8, 2026-09-29): a
    * future scheduled visit whose customer's latest answer asks to move it.
    * The request moves nothing; the office decides, so it waits here until the
-   * visit is cancelled or done, the customer confirms after all, or the day
-   * passes. The nearest visit first: it is the one that runs out of time.
-   * Read from the answers, which are few, rather than from every future visit.
+   * office marks it handled ("טופל", round 2b item 8), the visit is cancelled
+   * or done, the customer confirms after all, or the day passes. The nearest
+   * visit first: it is the one that runs out of time. Read from the answers,
+   * which are few, rather than from every future visit.
    */
   const changeRequests = await sql.query<ChangeRequestRow>(
     `select v.id, v.site_id, si.name as site_name, v.scheduled_date::text as scheduled_date,
@@ -210,6 +211,7 @@ export async function loadOwnerAttention(
        join public.customer_users cu on cu.id = r.customer_user_id
       where r.action = 'request_change'
         and ${isLatestResponseSql('r')}
+        and ${isUnresolvedResponseSql('r')}
         and v.status = 'scheduled' and v.deleted_at is null and v.scheduled_date >= $1::date${demoFilter(context, 'v')}
       order by v.scheduled_date asc, v.scheduled_start_time asc, v.id asc
       limit $2`,

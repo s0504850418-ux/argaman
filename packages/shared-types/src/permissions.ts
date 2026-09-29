@@ -84,6 +84,8 @@ export const PERMISSION_ACTIONS = [
   'override',
   /** A customer's answer to an upcoming visit: confirm it, or ask to move it (2026-09-29). */
   'respond',
+  /** The office marks a customer's change request handled — "טופל" (round 2b, 2026-09-29). */
+  'resolve_change',
 ] as const;
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 
@@ -204,6 +206,20 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     resource: 'visits',
     action: 'cancel',
     scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+  },
+  {
+    resource: 'visits',
+    action: 'resolve_change',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note:
+      "Added 2026-09-29 on the owner's instruction (round 2b, item 8): POST " +
+      "/visits/:id/change-request/resolve — mark the customer's latest change request handled " +
+      '("טופל"), with an optional note. The office answers the customer and clears its own ' +
+      'list, so it mirrors visits (cancel): owner_admin and office_staff, the people who move ' +
+      'visits. Technicians are not the ones who call the customer back, and a customer does ' +
+      'not resolve their own request — the office does, and the portal shows them it was ' +
+      'handled. Recorded append-only (visit_change_request_resolutions); resolving moves no ' +
+      'visit.',
   },
   {
     resource: 'visits',

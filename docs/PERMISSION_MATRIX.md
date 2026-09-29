@@ -23,6 +23,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `visits` (R) | ✔ | ✔ | ✔ | ✔* |
 | `visits` (As — assign technician) | ✔ | ✔ | ✔ | ✘ |
 | `visits` (cancel) | ✔ | ✘ | ✔ | ✘ |
+| `visits` (resolve change request — mark the customer's latest change request handled, "טופל", with an optional note the portal shows the customer; `POST /visits/:id/change-request/resolve`; added 2026-09-29, round 2b item 8. Recorded append-only in `visit_change_request_resolutions`; resolving moves no visit) | ✔ | ✘ | ✔ | ✘ |
 | `tickets` (R) | ✔ | ✔ | ✔ | ✔* |
 | `tickets` (C on behalf of customer) | ✔ | ✘ | ✔ | ✘ |
 | `tickets` (U status) | ✔ | ✔* (only on escalated-to-them tickets) | ✘ | ✔* (own assigned tickets) |

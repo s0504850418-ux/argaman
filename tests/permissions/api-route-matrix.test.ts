@@ -1415,6 +1415,21 @@ const CASES: readonly RouteCase[] = [
     allow: OWNER_OFFICE,
     build: ({ t }) => ({ path: `/visits/${t.visitId}/cancel`, body: { reason: 'בוטל בבדיקה' } }),
   },
+  {
+    // "טופל" on a customer's change request (round 2b item 8, 2026-09-29).
+    route: 'POST /visits/:id/change-request/resolve',
+    guards: [E('visits', 'resolve_change')],
+    allow: OWNER_OFFICE,
+    build: ({ t }) => ({
+      path: `/visits/${t.visitId}/change-request/resolve`,
+      body: { note: 'תואם עם הלקוח' },
+    }),
+    cross: 'refused',
+    // The handler refuses a visit with no open change request, so one is
+    // written for each tenant's visit inside the request's own transaction.
+    prepare: openChangeRequests,
+  },
+
   // --- the customer portal (owner instruction, round 2a item 8, 2026-09-29) ----------------------
   {
     route: 'POST /portal/visits/:id/respond',
@@ -1578,6 +1593,23 @@ async function visitsStillToCome(client: PoolClient, w: World): Promise<void> {
       where id = any($1::uuid[])`,
     [[w.A.visitId, w.B.visitId, w.A2.visitId]],
   );
+}
+
+/**
+ * An open change request on each tenant's visit, inside the request's own
+ * rolled-back transaction: POST /visits/:id/change-request/resolve refuses a
+ * visit whose latest answer is not one.
+ */
+async function openChangeRequests(client: PoolClient, w: World): Promise<void> {
+  for (const t of [w.A, w.B, w.A2]) {
+    await client.query(
+      `insert into public.visit_customer_responses
+         (visit_id, site_id, customer_user_id, action)
+       select v.id, v.site_id, $2, 'request_change'
+         from public.visits v where v.id = $1`,
+      [t.visitId, t.accountOwnerUserId],
+    );
+  }
 }
 
 async function addFactorOn(

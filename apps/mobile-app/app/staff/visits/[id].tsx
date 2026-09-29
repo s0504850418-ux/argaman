@@ -8,6 +8,7 @@ import {
   getVisit,
   listEmployees,
   listVisitChecklists,
+  resolveVisitChangeRequest,
   updateVisitStatus,
 } from '@argaman/api-client';
 import type { ChecklistInstance, EmployeeSummary, VisitDetail } from '@argaman/api-client';
@@ -16,6 +17,7 @@ import {
   Button,
   Card,
   Chip,
+  ErrorPanel,
   Field,
   Note,
   Row,
@@ -104,6 +106,7 @@ function VisitBody({
   const assign = useAction();
   const status = useAction();
   const cancel = useAction();
+  const resolveChange = useAction();
 
   const [chosen, setChosen] = useState<string[]>([]);
   const [nextStatus, setNextStatus] = useState<VisitStatus>(visit.status);
@@ -176,10 +179,24 @@ function VisitBody({
         <Text style={styles.hint}>לחיצה פותחת את כרטיס הסניף.</Text>
       </Card>
 
-      {/* The customer's answer, read-only (owner instruction, round 2a item 8). */}
+      {/* The customer's answer (round 2a item 8), and the office's "טופל" on
+          an open change request (round 2b item 8). */}
       {visit.customer_response == null ? null : (
-        <VisitCustomerResponseBlock response={visit.customer_response} />
+        <VisitCustomerResponseBlock
+          response={visit.customer_response}
+          busy={resolveChange.busy}
+          onResolve={(note) => {
+            resolveChange.run(async () => {
+              await resolveVisitChangeRequest(api, visit.id, { note });
+              reload();
+            }, 'הבקשה סומנה כטופלה.');
+          }}
+        />
       )}
+      {resolveChange.error === null ? null : (
+        <ErrorPanel message={resolveChange.error} reference={resolveChange.reference} />
+      )}
+      {resolveChange.done === null ? null : <Note>{resolveChange.done}</Note>}
 
       <SectionTitle>העבודה בביקור</SectionTitle>
       {visit.tickets.length === 0 ? (

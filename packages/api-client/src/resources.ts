@@ -92,6 +92,19 @@ export interface VisitCustomerResponse {
   note: string | null;
   responded_at: string;
   responded_by_name: string;
+  /**
+   * The office's "טופל" mark written after this answer, or null while the
+   * request waits (round 2b item 8, 2026-09-29). Optional for a server older
+   * than the field.
+   */
+  resolution?: VisitChangeRequestResolution | null;
+}
+
+/** Who marked the change request handled, when, and the note the customer is shown. */
+export interface VisitChangeRequestResolution {
+  resolved_at: string;
+  resolved_by_name: string;
+  note: string | null;
 }
 
 export interface EmployeeSummary {
