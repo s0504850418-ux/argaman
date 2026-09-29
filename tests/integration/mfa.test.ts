@@ -527,6 +527,8 @@ describe('end to end with supabase-js and the model of Supabase Auth', () => {
     const unused = () => Promise.reject(new Error('not used by this test'));
     const adapter: IdentityPort = {
       inviteUser: unused,
+      createUserWithPassword: unused,
+      setUserPassword: unused,
       sendPasswordReset: unused,
       setUserDisabled: unused,
       deleteMfaFactor: async (input) => {

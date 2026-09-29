@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
+import { INITIAL_PASSWORD_SHAPE } from '@argaman/server-core';
+
 import { createPool } from '../helpers/database.ts';
 import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
 import type { TestApi } from '../helpers/api.ts';
@@ -22,10 +24,15 @@ import {
  * delivers the e-mail is Supabase's behaviour and is verified on Staging.
  *
  * The property that matters most is the one that is easiest to miss: **no
- * password appears anywhere in this flow, in either direction.** There is no
- * parameter for one, nothing is generated, and nothing is stored. An
+ * client ever sends a password, and this system never keeps one.** An
  * invitation and a reset are both a link the provider sends to the address on
- * the record.
+ * the record — except the one owner-approved exception (DECISIONS.md §8 as
+ * amended, 2026-09-29): management's initial-password mode, where the server
+ * generates the password, answers it exactly once, marks the account
+ * `must_change_password`, and stores it nowhere. The suites below hold it to
+ * every word of that: the answer-once, the empty invitation log, the exact
+ * audit sentence, the redacted idempotency replay, and a scan of the whole
+ * database for the password string.
  */
 
 let pool: Pool;
@@ -53,6 +60,8 @@ afterAll(async () => {
 beforeEach(async () => {
   await truncateAll(pool);
   api.identity.invitations.length = 0;
+  api.identity.creates.length = 0;
+  api.identity.passwordsSet.length = 0;
   api.identity.resets.length = 0;
 
   ownerAdmin = await createEmployee(pool, 'owner_admin');
@@ -445,5 +454,377 @@ describe('a deployment with no identity adapter', () => {
     const response = await inviteEmployee(technician.authUserId, {}, unconfigured);
 
     expect(errorCode(response)).toBe('ROLE_NOT_PERMITTED');
+  });
+
+  it('refuses the initial-password mode too, creating nothing', async () => {
+    const response = await inviteEmployee(
+      ownerAdmin.authUserId,
+      { email: 'dana@argaman-business.co.il', initial_password: true },
+      unconfigured,
+    );
+
+    expect(errorCode(response)).toBe('NOT_CONFIGURED');
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.employees where full_name = 'טכנאי חדש'`,
+    );
+    expect(rows[0]!.count).toBe('0');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The initial password (DECISIONS.md §8 as amended, 2026-09-29; round 2b
+// item 6)
+// ---------------------------------------------------------------------------
+
+/**
+ * Every table of the schemas this system writes, scanned for the password
+ * string. "Never stored" is a claim about the whole database — the employee
+ * row, the audit log and `idempotency_keys` included — so the whole database
+ * is what the test reads, not the three places a reviewer thought of.
+ */
+async function tablesHolding(password: string): Promise<string[]> {
+  const tables = await pool.query<{ table_schema: string; table_name: string }>(
+    `select table_schema, table_name from information_schema.tables
+      where table_schema in ('public', 'auth') and table_type = 'BASE TABLE'`,
+  );
+  const found: string[] = [];
+  for (const table of tables.rows) {
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count
+         from "${table.table_schema}"."${table.table_name}" t
+        where t::text like $1`,
+      [`%${password}%`],
+    );
+    if (rows[0]!.count !== '0') found.push(`${table.table_schema}.${table.table_name}`);
+  }
+  return found;
+}
+
+const USERNAME = 'dana@argaman-business.co.il';
+
+const inviteWithPassword = (
+  as: string,
+  body: Record<string, unknown> = {},
+  options: { idempotencyKey?: string } = {},
+) =>
+  api.post(
+    '/employees/invite',
+    {
+      email: USERNAME,
+      full_name: 'טכנאית חדשה',
+      role: 'technician',
+      initial_password: true,
+      ...body,
+    },
+    { as, ...options },
+  );
+
+interface IssuedAnswer {
+  employee_id: string;
+  invited: boolean;
+  already_existed: boolean;
+  must_change_password: boolean;
+  initial_password?: string;
+}
+
+describe('creating an employee with an initial password', () => {
+  it('creates the account with a server-generated password, shown once, and sends nothing', async () => {
+    const response = await inviteWithPassword(ownerAdmin.authUserId);
+    expect(response.status).toBe(201);
+    const result = expectData<IssuedAnswer>(response);
+
+    // The server invented the password; it has the published readable shape.
+    expect(result.initial_password).toMatch(INITIAL_PASSWORD_SHAPE);
+    expect(result.must_change_password).toBe(true);
+    expect(result.invited).toBe(false);
+
+    // No invitation e-mail — the address is an identifier, not a mailbox.
+    expect(api.identity.invitations).toEqual([]);
+    // The provider received the account with exactly the password answered.
+    expect(api.identity.creates).toEqual([
+      { email: USERNAME, fullName: 'טכנאית חדשה', password: result.initial_password },
+    ]);
+
+    const { rows } = await pool.query<{ must_change_password: boolean; role: string }>(
+      `select must_change_password, role::text as role from public.employees where id = $1`,
+      [result.employee_id],
+    );
+    expect(rows[0]).toEqual({ must_change_password: true, role: 'technician' });
+  });
+
+  it('is management alone, like the invitation it replaces', async () => {
+    for (const actor of [officeStaff, technician, accountOwner]) {
+      expect((await inviteWithPassword(actor.authUserId)).status).toBe(403);
+    }
+    expect(api.identity.creates).toEqual([]);
+  });
+
+  it('audits the exact sentence naming who created it, and never the password', async () => {
+    const namedOwner = await createEmployee(pool, 'owner_admin', { fullName: 'דנה ראש הצוות' });
+    const result = expectData<IssuedAnswer>(await inviteWithPassword(namedOwner.authUserId));
+
+    const { rows } = await pool.query<{
+      actor_employee_id: string;
+      new_value: { note?: string };
+    }>(
+      `select actor_employee_id, new_value from public.audit_log
+        where action = 'identity.initial_password_created'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.actor_employee_id).toBe(namedOwner.employeeId);
+    // The sentence DECISIONS.md §8 dictates, word for word.
+    expect(rows[0]!.new_value.note).toBe('נוצר עם סיסמה ראשונית על ידי דנה ראש הצוות');
+    expect(JSON.stringify(rows[0]!.new_value)).not.toContain(result.initial_password!);
+  });
+
+  it('stores the password nowhere in the database, idempotency store included', async () => {
+    const result = expectData<IssuedAnswer>(await inviteWithPassword(ownerAdmin.authUserId));
+
+    // The account exists, the request's idempotency row exists, the audit row
+    // exists — and none of them, nor any other row anywhere, holds the string.
+    expect(await tablesHolding(result.initial_password!)).toEqual([]);
+  });
+
+  it('replays a retried request with the confirmation and without the password', async () => {
+    // The stored key is a uuid, like every Idempotency-Key the clients send.
+    const key = '7f9c1c66-30f5-4b1e-9a49-0d6ad61a2b01';
+    const first = await inviteWithPassword(ownerAdmin.authUserId, {}, { idempotencyKey: key });
+    const second = await inviteWithPassword(ownerAdmin.authUserId, {}, { idempotencyKey: key });
+
+    const firstData = expectData<IssuedAnswer>(first);
+    const secondData = expectData<IssuedAnswer>(second);
+
+    expect(second.status).toBe(201);
+    expect(secondData.employee_id).toBe(firstData.employee_id);
+    expect(secondData.must_change_password).toBe(true);
+    // The replay answer shape, as documented in API_CONTRACTS.md: the same
+    // body minus `initial_password`, flagged as a replay. The password exists
+    // in no store to replay from.
+    expect(secondData.initial_password).toBeUndefined();
+    expect((second.body as { meta: { replayed?: boolean } }).meta.replayed).toBe(true);
+
+    // Nothing ran twice: one account, one password handed to the provider.
+    expect(api.identity.creates).toHaveLength(1);
+    const { rows } = await pool.query<{ count: string }>(
+      `select count(*)::text as count from public.employees where full_name = 'טכנאית חדשה'`,
+    );
+    expect(rows[0]!.count).toBe('1');
+  });
+
+  it('answers a repeated address with the record and no fresh password', async () => {
+    const first = expectData<IssuedAnswer>(await inviteWithPassword(ownerAdmin.authUserId));
+    const second = await inviteWithPassword(ownerAdmin.authUserId);
+
+    expect(second.status).toBe(200);
+    const result = expectData<IssuedAnswer>(second);
+    expect(result.already_existed).toBe(true);
+    expect(result.employee_id).toBe(first.employee_id);
+    // "Already existed" reports what exists; it issues nothing.
+    expect(result.initial_password).toBeUndefined();
+    expect(api.identity.creates).toHaveLength(1);
+    expect(api.identity.passwordsSet).toEqual([]);
+  });
+});
+
+describe('resetting an employee with an initial password', () => {
+  const resetWithPassword = (
+    as: string,
+    employeeId: string,
+    options: { idempotencyKey?: string } = {},
+  ) =>
+    api.post(
+      `/employees/${employeeId}/password-reset`,
+      { mode: 'initial_password' },
+      { as, ...options },
+    );
+
+  it('sets a generated password at the provider and answers it once, sending no link', async () => {
+    const response = await resetWithPassword(ownerAdmin.authUserId, technician.employeeId);
+    expect(response.status).toBe(200);
+    const result = expectData<{
+      employee_id: string;
+      initial_password?: string;
+      must_change_password: boolean;
+    }>(response);
+
+    expect(result.employee_id).toBe(technician.employeeId);
+    expect(result.initial_password).toMatch(INITIAL_PASSWORD_SHAPE);
+    expect(result.must_change_password).toBe(true);
+
+    // The provider was handed exactly the answered password, for exactly the
+    // right identity — and no reset link went anywhere.
+    expect(api.identity.passwordsSet).toEqual([
+      { authUserId: technician.authUserId, password: result.initial_password },
+    ]);
+    expect(api.identity.resets).toEqual([]);
+
+    const { rows } = await pool.query<{ must_change_password: boolean }>(
+      `select must_change_password from public.employees where id = $1`,
+      [technician.employeeId],
+    );
+    expect(rows[0]!.must_change_password).toBe(true);
+  });
+
+  it('is refused to the office and to everyone else below management', async () => {
+    for (const actor of [officeStaff, technician, accountOwner]) {
+      const response = await resetWithPassword(actor.authUserId, technician.employeeId);
+      expect(response.status).toBe(403);
+      expect(errorCode(response)).toBe('ROLE_NOT_PERMITTED');
+    }
+    expect(api.identity.passwordsSet).toEqual([]);
+  });
+
+  it('audits the exact sentence naming who reset it, and never the password', async () => {
+    const namedOwner = await createEmployee(pool, 'owner_admin', { fullName: 'דנה ראש הצוות' });
+    const result = expectData<{ initial_password?: string }>(
+      await resetWithPassword(namedOwner.authUserId, technician.employeeId),
+    );
+
+    const { rows } = await pool.query<{ entity_id: string; new_value: { note?: string } }>(
+      `select entity_id, new_value from public.audit_log
+        where action = 'identity.initial_password_reset'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.entity_id).toBe(technician.employeeId);
+    expect(rows[0]!.new_value.note).toBe('סיסמה אופסה על ידי דנה ראש הצוות');
+    expect(JSON.stringify(rows[0]!.new_value)).not.toContain(result.initial_password!);
+  });
+
+  it('stores the password nowhere in the database, idempotency store included', async () => {
+    const result = expectData<{ initial_password?: string }>(
+      await resetWithPassword(ownerAdmin.authUserId, technician.employeeId),
+    );
+
+    expect(await tablesHolding(result.initial_password!)).toEqual([]);
+  });
+
+  it('replays a retried request without the password, and runs nothing twice', async () => {
+    // The stored key is a uuid, like every Idempotency-Key the clients send.
+    const key = '7f9c1c66-30f5-4b1e-9a49-0d6ad61a2b02';
+    const first = await resetWithPassword(ownerAdmin.authUserId, technician.employeeId, {
+      idempotencyKey: key,
+    });
+    const second = await resetWithPassword(ownerAdmin.authUserId, technician.employeeId, {
+      idempotencyKey: key,
+    });
+
+    expect(expectData<{ initial_password?: string }>(first).initial_password).toMatch(
+      INITIAL_PASSWORD_SHAPE,
+    );
+    const replay = expectData<{ initial_password?: string; must_change_password: boolean }>(second);
+    expect(replay.initial_password).toBeUndefined();
+    expect(replay.must_change_password).toBe(true);
+    expect((second.body as { meta: { replayed?: boolean } }).meta.replayed).toBe(true);
+    expect(api.identity.passwordsSet).toHaveLength(1);
+  });
+
+  it('leaves the ordinary link-based reset exactly as it was', async () => {
+    await pool.query(`update auth.users set email = $2 where id = $1`, [
+      technician.authUserId,
+      'tech@example.test',
+    ]);
+
+    const response = await api.post(
+      `/employees/${technician.employeeId}/password-reset`,
+      {},
+      { as: ownerAdmin.authUserId },
+    );
+
+    expect(expectData<{ sent: boolean }>(response).sent).toBe(true);
+    expect(api.identity.resets).toEqual([{ email: 'tech@example.test' }]);
+    expect(api.identity.passwordsSet).toEqual([]);
+    // A link does not force a change: the person chooses through the link.
+    const { rows } = await pool.query<{ must_change_password: boolean }>(
+      `select must_change_password from public.employees where id = $1`,
+      [technician.employeeId],
+    );
+    expect(rows[0]!.must_change_password).toBe(false);
+  });
+
+  it('refuses a person who does not exist', async () => {
+    const response = await resetWithPassword(
+      ownerAdmin.authUserId,
+      '11111111-1111-4111-8111-111111111111',
+    );
+    expect(errorCode(response)).toBe('NOT_FOUND');
+  });
+});
+
+describe('the forced password change', () => {
+  it('GET /me carries the flag, false until management raises it', async () => {
+    const before = expectData<{ must_change_password: boolean }>(
+      await api.get('/me', { as: technician.authUserId }),
+    );
+    expect(before.must_change_password).toBe(false);
+
+    await pool.query(`update public.employees set must_change_password = true where id = $1`, [
+      technician.employeeId,
+    ]);
+
+    const after = expectData<{ must_change_password: boolean }>(
+      await api.get('/me', { as: technician.authUserId }),
+    );
+    expect(after.must_change_password).toBe(true);
+  });
+
+  it('PATCH /me/preferences with password_was_changed clears it, on one’s own row alone', async () => {
+    await pool.query(`update public.employees set must_change_password = true where id = $1`, [
+      technician.employeeId,
+    ]);
+
+    const response = await api.patch(
+      '/me/preferences',
+      { password_was_changed: true },
+      { as: technician.authUserId },
+    );
+
+    expect(response.status).toBe(200);
+    const result = expectData<{ must_change_password: boolean; show_demo_data: boolean }>(response);
+    expect(result.must_change_password).toBe(false);
+    // The other preference is untouched by the clear.
+    expect(result.show_demo_data).toBe(true);
+
+    const { rows } = await pool.query<{ must_change_password: boolean }>(
+      `select must_change_password from public.employees where id = $1`,
+      [technician.employeeId],
+    );
+    expect(rows[0]!.must_change_password).toBe(false);
+
+    const me = expectData<{ must_change_password: boolean }>(
+      await api.get('/me', { as: technician.authUserId }),
+    );
+    expect(me.must_change_password).toBe(false);
+  });
+
+  it('is a staff mechanism: a customer is refused', async () => {
+    const response = await api.patch(
+      '/me/preferences',
+      { password_was_changed: true },
+      { as: accountOwner.authUserId },
+    );
+    expect(errorCode(response)).toBe('ROLE_NOT_PERMITTED');
+  });
+
+  it('can never raise the flag, and an empty request asks for nothing', async () => {
+    expect(
+      errorCode(
+        await api.patch(
+          '/me/preferences',
+          { password_was_changed: false },
+          { as: technician.authUserId },
+        ),
+      ),
+    ).toBe('VALIDATION_FAILED');
+    expect(errorCode(await api.patch('/me/preferences', {}, { as: technician.authUserId }))).toBe(
+      'VALIDATION_FAILED',
+    );
+  });
+
+  it('keeps the demo-data switch working on its own', async () => {
+    const result = expectData<{ show_demo_data: boolean; must_change_password: boolean }>(
+      await api.patch('/me/preferences', { show_demo_data: false }, { as: ownerAdmin.authUserId }),
+    );
+    expect(result.show_demo_data).toBe(false);
+    expect(result.must_change_password).toBe(false);
   });
 });

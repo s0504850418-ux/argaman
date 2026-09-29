@@ -154,6 +154,10 @@ export function recordingStorage(): RecordedStorage {
  */
 export interface RecordedIdentity extends IdentityPort {
   invitations: { email: string; fullName: string }[];
+  /** Accounts created with a server-generated initial password (DECISIONS.md §8). */
+  creates: { email: string; fullName: string; password: string }[];
+  /** Passwords set by a management reset. Recorded in memory only — never in the database. */
+  passwordsSet: { authUserId: string; password: string }[];
   resets: { email: string }[];
   disables: { authUserId: string; disabled: boolean }[];
   /**
@@ -172,12 +176,16 @@ export interface RecordedIdentity extends IdentityPort {
 
 export function recordingIdentity(pool: Pool): RecordedIdentity {
   const invitations: { email: string; fullName: string }[] = [];
+  const creates: { email: string; fullName: string; password: string }[] = [];
+  const passwordsSet: { authUserId: string; password: string }[] = [];
   const resets: { email: string }[] = [];
   const disables: { authUserId: string; disabled: boolean }[] = [];
   const factorDeletions: { authUserId: string; factorId: string }[] = [];
 
   const recorded: RecordedIdentity = {
     invitations,
+    creates,
+    passwordsSet,
     resets,
     disables,
     disableFailure: null,
@@ -201,6 +209,26 @@ export function recordingIdentity(pool: Pool): RecordedIdentity {
         [input.email],
       );
       return { authUserId: created.rows[0]!.id, created: true };
+    },
+    /*
+     * The initial-password account (DECISIONS.md §8): a real auth.users row,
+     * exactly as Supabase would write one, so the employees foreign key is
+     * satisfied genuinely. The password is recorded on this object — test
+     * memory, so a suite can assert the provider received exactly what the
+     * response answered — and reaches the database nowhere, which the suite
+     * also asserts by scanning it.
+     */
+    createUserWithPassword: async (input) => {
+      creates.push({ email: input.email, fullName: input.fullName, password: input.password });
+      const created = await pool.query<{ id: string }>(
+        `insert into auth.users (id, email) values (gen_random_uuid(), $1) returning id`,
+        [input.email],
+      );
+      return { authUserId: created.rows[0]!.id };
+    },
+    setUserPassword: (input) => {
+      passwordsSet.push(input);
+      return Promise.resolve();
     },
     sendPasswordReset: (input) => {
       resets.push({ email: input.email });
