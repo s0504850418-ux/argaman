@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   assignVisit,
@@ -45,6 +45,7 @@ import type { VisitStatus } from '@argaman/shared-types';
 import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock } from '@/components/catalog-work';
 import { FilterRow, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { telephoneHref } from '@/lib/crm-helpers';
 import { openNavigation } from '@/lib/maps';
 import { VisitCustomerResponseBlock } from '@/components/visit-customer-response';
 import { optional, orDash, useAction } from '@/lib/staff';
@@ -173,6 +174,14 @@ function VisitBody({
 
   const blocked = blockingLine(visit);
 
+  // Who is on the visit (round 2b item 10, staff-only additive field): the
+  // contact row while the work is theirs, and "שיבוץ טכנאי" only when the
+  // visit is nobody's.
+  const assigned = visit.assignments ?? [];
+  const contactable = visit.status === 'scheduled' || visit.status === 'in_progress';
+  const first = contactable ? assigned[0] : undefined;
+  const firstHref = first === undefined ? null : telephoneHref(first.phone);
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {/* 1. What it is: the site, the state always in words, one context line. */}
@@ -185,6 +194,14 @@ function VisitBody({
 
       {/* 2. One card of facts; pressing it opens the site card. */}
       <FactsCard onPress={() => router.push(`/staff/customers/${visit.site_id}`)}>
+        <Row
+          label="טכנאי"
+          value={
+            assigned.length === 0
+              ? 'לא שובץ'
+              : assigned.map((assignment) => assignment.full_name).join(' · ')
+          }
+        />
         <Row label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
         <Row label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
         <Row label="כל הקריאות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
@@ -197,14 +214,59 @@ function VisitBody({
         <Text style={styles.hint}>לחיצה פותחת את כרטיס הסניף.</Text>
       </FactsCard>
 
-      {/* Waze first, then the phone's chooser (owner instruction, round 2a item 6). */}
-      <Button
-        label="ניווט"
-        tone="secondary"
-        onPress={() => {
-          void openNavigation(visit.site_address);
-        }}
-      />
+      {/* The contact row beside the navigation while a technician holds the
+          visit; Waze first, then the phone's chooser (round 2a item 6). A
+          technician without a number gets a sentence, never a dead button. */}
+      {first !== undefined ? (
+        <View style={styles.callRow}>
+          <View style={styles.callItem}>
+            {firstHref === null ? (
+              <Note>ל{first.full_name} אין טלפון במערכת.</Note>
+            ) : (
+              <Button
+                label={`התקשר ל${first.full_name}`}
+                onPress={() => {
+                  void Linking.openURL(firstHref);
+                }}
+              />
+            )}
+          </View>
+          <View style={styles.callItem}>
+            <Button
+              label="ניווט"
+              tone="secondary"
+              onPress={() => {
+                void openNavigation(visit.site_address);
+              }}
+            />
+          </View>
+        </View>
+      ) : (
+        <Button
+          label="ניווט"
+          tone="secondary"
+          onPress={() => {
+            void openNavigation(visit.site_address);
+          }}
+        />
+      )}
+      {contactable
+        ? assigned.slice(1).map((assignment) => {
+            const href = telephoneHref(assignment.phone);
+            return href === null ? (
+              <Note key={assignment.employee_id}>ל{assignment.full_name} אין טלפון במערכת.</Note>
+            ) : (
+              <Button
+                key={assignment.employee_id}
+                label={`התקשר ל${assignment.full_name}`}
+                tone="secondary"
+                onPress={() => {
+                  void Linking.openURL(href);
+                }}
+              />
+            );
+          })
+        : null}
 
       {/* 3. Visible state, never behind a tap: the customer's answer and the
           office's "טופל" on it (round 2b item 8), the work in the visit with
@@ -270,7 +332,7 @@ function VisitBody({
           assignment; under way or done, the technician's work speaks. */}
       {assign.done === null ? null : <Text style={styles.done}>{assign.done}</Text>}
       {status.done === null ? null : <Text style={styles.done}>{status.done}</Text>}
-      {visit.status === 'scheduled' && technicians.length > 0 ? (
+      {visit.status === 'scheduled' && assigned.length === 0 && technicians.length > 0 ? (
         <Button label="שיבוץ טכנאי" onPress={() => openSheet('assign')} />
       ) : null}
 
@@ -392,6 +454,8 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  callRow: { flexDirection: 'row-reverse', gap: 10 },
+  callItem: { flexGrow: 1, flexBasis: 0, justifyContent: 'center' },
   done: {
     fontSize: T.body,
     fontFamily: nativeFonts.body.semibold,

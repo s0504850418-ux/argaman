@@ -358,6 +358,28 @@ export const getVisitRoute: RouteDefinition<never, never> = {
     const tickets = await database.query<DayTicketRow>(TICKETS_ON_VISITS_SQL, [[visit.id]]);
     const responses = await loadCustomerResponses(database, [visit.id]);
 
+    // Who is going — staff only (round 2b item 10, additive rule §7): the
+    // owner's screens dial the technician and offer assignment only to a
+    // visit nobody holds. A customer's visit read carries no employee
+    // identity, exactly as before.
+    const assignments =
+      context.actor.kind === 'employee'
+        ? await database.query<{
+            employee_id: string;
+            full_name: string;
+            phone: string | null;
+            role_on_visit: string;
+          }>(
+            `select va.employee_id, e.full_name, e.phone,
+                    va.role_on_visit::text as role_on_visit
+               from public.visit_assignments va
+               join public.employees e on e.id = va.employee_id
+              where va.visit_id = $1 and va.deleted_at is null
+              order by va.role_on_visit, e.full_name`,
+            [visit.id],
+          )
+        : null;
+
     return {
       status: 200,
       body: success(
@@ -370,6 +392,7 @@ export const getVisitRoute: RouteDefinition<never, never> = {
             ? {
                 cancelled_at: rows[0]!.cancelled_at?.toISOString() ?? null,
                 cancelled_reason: rows[0]!.cancelled_reason ?? null,
+                assignments: assignments ?? [],
               }
             : {}),
           all_tickets_terminal: visit.all_tickets_terminal,

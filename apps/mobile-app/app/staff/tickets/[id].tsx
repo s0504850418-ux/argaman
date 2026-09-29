@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   cancelTicket,
@@ -29,10 +29,13 @@ import {
   Note,
   Row,
   SectionTitle,
+  displayMessage,
   formatInstant,
   formatIsoDateLong,
   formatLocalTime,
   formatMinutes,
+  isOffline,
+  newClientChangeId,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
@@ -49,7 +52,9 @@ import type { TicketStatus } from '@argaman/shared-types';
 import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock, TicketCatalogBlock, hoursToMinutes } from '@/components/catalog-work';
 import { FilterRow, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { telephoneHref } from '@/lib/crm-helpers';
 import { openNavigation } from '@/lib/maps';
+import { capturePhoto, preparePhoto, uploadPhoto } from '@/lib/photos';
 import { optional, siteLabel, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -133,7 +138,7 @@ function TicketBody({
   reload: () => void;
   onCancelled: () => void;
 }) {
-  const { api } = useSession();
+  const { api, supabase } = useSession();
   const router = useRouter();
   const { ticket, attachments, visit, site } = page;
 
@@ -147,11 +152,65 @@ function TicketBody({
   const [cancelReason, setCancelReason] = useState('');
   // The "החלטה" sheet on a not-completed ticket: back to the next visit, or cancel.
   const [decision, setDecision] = useState<'next_visit' | 'cancel'>('next_visit');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+
+  // Who holds the visit (round 2b item 10, staff-only `assignments` on
+  // GET /visits/:id): the facts row's name and the contact row.
+  const assigned = visit?.assignments ?? [];
+  const first = assigned[0];
+  const firstHref = first === undefined ? null : telephoneHref(first.phone);
+  const contactable = ticket.status === 'assigned_to_visit' || ticket.status === 'in_progress';
 
   const openSheet = (which: Exclude<Sheet, null>) => {
     status.clear();
     cancel.clear();
     setSheet(which);
+  };
+
+  /**
+   * "+ צילום" — the same camera-shrink-upload path the technician's queue
+   * uses, run directly (createTicketAttachment → signed URL → confirm), with
+   * `tag: 'general'` so an office photo never stands in for the technician's
+   * mandatory completion photo. Online-only: the owner's screens have no
+   * offline queue, so a failure says the network is what it needs.
+   */
+  const takePhoto = () => {
+    if (photoBusy) return;
+    setPhotoError(null);
+    setPhotoNotice(null);
+    setPhotoBusy(true);
+    void (async () => {
+      try {
+        const captured = await capturePhoto();
+        if (captured.kind === 'denied') {
+          setPhotoError('אין הרשאה למצלמה. אפשרו גישה בהגדרות המכשיר.');
+          return;
+        }
+        if (captured.kind === 'cancelled') return;
+        const prepared = await preparePhoto(captured.uri);
+        const result = await uploadPhoto({
+          api,
+          supabase,
+          ticketId: ticket.id,
+          photo: prepared,
+          tag: 'general',
+          clientChangeId: newClientChangeId(),
+        });
+        if (result.uploaded) setPhotoNotice('התמונה הועלתה.');
+        else setPhotoError(result.uploadError ?? 'ההעלאה לא הסתיימה. נסו שוב.');
+        reload();
+      } catch (thrown: unknown) {
+        setPhotoError(
+          isOffline(thrown)
+            ? 'צילום מהמסך הזה נשלח מיד ולכן דורש רשת. בדקו את החיבור ונסו שוב.'
+            : displayMessage(thrown),
+        );
+      } finally {
+        setPhotoBusy(false);
+      }
+    })();
   };
 
   const submitStatus = () => {
@@ -213,22 +272,26 @@ function TicketBody({
           >
             <Row
               label="הביקור"
-              value={`${formatIsoDateLong(visit.scheduled_date)} · ${formatLocalTime(visit.scheduled_start_time)} ›`}
+              value={`${formatIsoDateLong(visit.scheduled_date)} · ${formatLocalTime(visit.scheduled_start_time)}${
+                first === undefined ? '' : ` · ${first.full_name}`
+              } ›`}
             />
           </Pressable>
         )}
         <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
         <Row label="זמן משוער לפי המחירון" value={tierEstimateLabel(ticket)} />
-        <Row label="תיעוד" value={attachmentsLabel(attachments)} />
+        {attachments.length === 0 ? null : (
+          <Row label="תיעוד" value={attachmentsLabel(attachments)} />
+        )}
         {ticket.incomplete_reason === null ? null : (
           <Row label="סיבת אי-השלמה" value={ticket.incomplete_reason} />
         )}
       </FactsCard>
       {ticket.description === null ? null : <Text style={styles.body}>{ticket.description}</Text>}
 
-      {/* 3. Visible state: the files that exist (an empty list is one facts
-          line above, not an empty area), the catalog card, and the surcharges
-          with any pending approval as a highlighted line. */}
+      {/* 3. Visible state: the files that exist, the catalog card, and the
+          surcharges with any pending approval as a highlighted line. No files
+          is one small line beside "+ צילום" (item 10ב), never an empty area. */}
       {attachments.map((attachment) => (
         <Card key={attachment.id}>
           <Row label="סוג" value={labelFor(ATTACHMENT_TAG_LABELS, attachment.tag)} />
@@ -237,6 +300,18 @@ function TicketBody({
           <Row label="נוצר" value={formatInstant(attachment.created_at)} />
         </Card>
       ))}
+      <View style={styles.photoRow}>
+        <Button
+          label={photoBusy ? 'רגע…' : '+ צילום'}
+          tone="secondary"
+          size="sm"
+          onPress={takePhoto}
+          disabled={photoBusy}
+        />
+        {attachments.length === 0 ? <Text style={styles.hint}>אין קבצים מצורפים.</Text> : null}
+      </View>
+      {photoNotice === null ? null : <Text style={styles.done}>{photoNotice}</Text>}
+      {photoError === null ? null : <ErrorPanel message={photoError} />}
 
       <TicketCatalogBlock ticket={ticket} mayPlan reload={reload} entry="row" />
       <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork entry="row" />
@@ -252,15 +327,37 @@ function TicketBody({
           <Note>השיוך נעשה בלוח הביקורים: פותחים את הביקור המתאים ומשבצים בו.</Note>
         </>
       ) : null}
-      {(ticket.status === 'assigned_to_visit' || ticket.status === 'in_progress') &&
-      site !== null ? (
-        <Button
-          label="ניווט"
-          tone="secondary"
-          onPress={() => {
-            void openNavigation(site.address);
-          }}
-        />
+      {/* Assigned or under way: no primary — the technician works. The
+          contact row (round 2b item 10, `assignments` on GET /visits/:id)
+          beside the navigation; no number = a sentence, never a dead button. */}
+      {contactable && (first !== undefined || site !== null) ? (
+        <View style={styles.callRow}>
+          {first === undefined ? null : (
+            <View style={styles.callItem}>
+              {firstHref === null ? (
+                <Note>ל{first.full_name} אין טלפון במערכת.</Note>
+              ) : (
+                <Button
+                  label={`התקשר ל${first.full_name}`}
+                  onPress={() => {
+                    void Linking.openURL(firstHref);
+                  }}
+                />
+              )}
+            </View>
+          )}
+          {site === null ? null : (
+            <View style={styles.callItem}>
+              <Button
+                label="ניווט"
+                tone="secondary"
+                onPress={() => {
+                  void openNavigation(site.address);
+                }}
+              />
+            </View>
+          )}
+        </View>
       ) : null}
       {ticket.status === 'incomplete' ? (
         <Button label="החלטה" onPress={() => openSheet('decision')} />
@@ -397,6 +494,9 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  callRow: { flexDirection: 'row-reverse', gap: 10 },
+  callItem: { flexGrow: 1, flexBasis: 0, justifyContent: 'center' },
+  photoRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
   done: {
     fontSize: T.body,
     fontFamily: nativeFonts.body.semibold,
