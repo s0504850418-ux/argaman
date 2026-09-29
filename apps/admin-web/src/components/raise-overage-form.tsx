@@ -50,7 +50,7 @@ export function RaiseOverageForm({
         placeholder="300.00"
         hint="הסכום שהלקוח יתבקש לאשר."
       />
-      <TextAreaField name="reason" label="סיבת החריגה" required rows={3} />
+      <TextAreaField name="reason" label="סיבת הבקשה" required rows={3} />
       <CheckboxField
         name="emergency_proceed"
         value="1"

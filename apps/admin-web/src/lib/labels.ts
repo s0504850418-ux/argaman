@@ -352,7 +352,7 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   // The overage form's own refusals, before anything is sent (lib/overage-form.ts).
   OVERAGE_MINUTES_INVALID: 'יש להזין את הזמן הנוסף בדקות שלמות, בין 1 ל־1440.',
   OVERAGE_COST_INVALID: 'העלות המוערכת חייבת להיות סכום בשקלים, עם עד שתי ספרות אחרי הנקודה.',
-  OVERAGE_REASON_REQUIRED: 'יש לכתוב את סיבת החריגה.',
+  OVERAGE_REASON_REQUIRED: 'יש לכתוב את סיבת הבקשה.',
   RECONCILIATION_NOTE_REQUIRED: 'יש לבחור מה נעשה ולתעד את הטיפול.',
   CANCELLATION_WINDOW_CLOSED: 'חלון הביטול נסגר.',
   VISIT_CHANGE_WINDOW_CLOSED: 'לא ניתן לשנות ביקור בפחות משבוע — פנו למשרד.',

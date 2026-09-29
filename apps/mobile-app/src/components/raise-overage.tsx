@@ -152,7 +152,7 @@ export function RaiseOverage({
             maxLength={13}
           />
           <Field
-            label="סיבת החריגה"
+            label="סיבת הבקשה"
             value={reason}
             onChangeText={setReason}
             multiline
