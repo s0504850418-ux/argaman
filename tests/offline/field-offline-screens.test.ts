@@ -488,7 +488,10 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     await waitFor('the first item to be queued', () => queued() === 2);
     await press('תקין', 1);
     await waitFor('the second item to be queued', () => queued() === 3);
-    expect(shown()).toContain('ממתין לסנכרון');
+    expect(shown()).toContain('ממתין לשליחה');
+    // Offline, nothing reached the server — so nothing may claim it did
+    // (round 2b item 3א): the queued notices stand in for the acknowledgement.
+    expect(shown()).not.toContain('נשמר ✓');
 
     // 6. The ticket, from the card's own list row.
     const ticketRow = renderer!.root.findAll(
@@ -509,6 +512,7 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
       () => queued() === 4 && pressables('צילום תיעוד').length === 1,
     );
     expect(shown()).toContain('העדכון נשמר במכשיר ויישלח כשתהיה רשת.');
+    expect(shown()).not.toContain('נשמר ✓');
 
     // 7. The photo, from the card's "תיעוד": one ticket on the visit, so the
     // button goes straight to the camera; kept on the phone, and enough to
@@ -626,5 +630,46 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
       () => shown().includes(SITE_NAME) && !shown().includes('מוצג מהזיכרון של הטלפון'),
     );
     expect(shown()).not.toContain(app.OFFLINE_BANNER_TEXT);
+  });
+
+  it('acknowledges an online save with "נשמר ✓" once the round-trip lands (round 2b item 3א)', async () => {
+    await mountPhone();
+    await waitFor('the first sync to keep the ticket', async () => {
+      const store = phoneStore.current;
+      return (
+        (await store.getRecord(recordKey.ticket(ticketId))) !== null &&
+        (await store.getRecord(recordKey.checklistTemplates())) !== null
+      );
+    });
+
+    // A ticket started with a signal: the queue drains in the same breath,
+    // and the screen says the save landed rather than that it is waiting.
+    await open({ name: 'ticket', id: ticketId });
+    await waitFor('the ticket from the server', () => shown().includes(TICKET_TITLE));
+    await press('התחלת טיפול');
+    await waitFor(
+      'the start to reach the server and be acknowledged',
+      () => queued() === 0 && shown().includes('נשמר ✓'),
+    );
+    expect(shown()).not.toContain('העדכון נשמר במכשיר ויישלח כשתהיה רשת.');
+    expect((await serverState()).ticket).toBe('in_progress');
+
+    // A checklist item marked with a signal: the acknowledgement sits on the
+    // item's own row, and the pending suffix never appears.
+    await open({ name: 'visit', id: visitId });
+    await waitFor('the visit from the server', () => shown().includes(SITE_NAME));
+    await waitFor(
+      'the checklist templates to be offered',
+      () => pressables(TEMPLATE_NAME).length >= 1,
+    );
+    await press(TEMPLATE_NAME);
+    await waitFor('the checklist to open', () => pressables('תקין').length >= 3);
+    await press('תקין', 0);
+    await waitFor(
+      'the mark to reach the server and be acknowledged',
+      () => queued() === 0 && shown().includes('נשמר ✓'),
+    );
+    expect(shown()).not.toContain('ממתין לשליחה');
+    expect((await serverState()).checklists).toHaveLength(1);
   });
 });

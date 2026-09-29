@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getOverage, listSites, submitCustomerOverageDecision } from '@argaman/api-client';
 import { ApiClientError } from '@argaman/api-client';
@@ -10,6 +10,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   ErrorPanel,
   Field,
   Loading,
@@ -62,6 +63,8 @@ export default function ApprovalDetailScreen() {
   const [reference, setReference] = useState<string | null>(null);
   const [conflict, setConflict] = useState<OverageSummary | null>(null);
   const [busy, setBusy] = useState(false);
+  // The app's own window (round 2b item 5): which decision is being confirmed.
+  const [confirming, setConfirming] = useState<'approved' | 'rejected' | null>(null);
 
   /*
    * One key per decision, held for the life of the screen.
@@ -163,23 +166,7 @@ export default function ApprovalDetailScreen() {
   };
 
   const confirm = (decision: 'approved' | 'rejected') => {
-    const approving = decision === 'approved';
-    Alert.alert(
-      approving ? 'אישור תוספת הזמן' : 'דחיית תוספת הזמן',
-      approving
-        ? `לאשר תוספת של ${formatMinutes(overage.estimated_extra_minutes)} בעלות ${formatMoney(overage.estimated_extra_cost)}?`
-        : 'לדחות את הבקשה? העבודה הנוספת לא תבוצע.',
-      [
-        { text: 'חזרה', style: 'cancel' },
-        {
-          text: approving ? 'אישור' : 'דחייה',
-          style: approving ? 'default' : 'destructive',
-          onPress: () => {
-            decide(decision);
-          },
-        },
-      ],
-    );
+    setConfirming(decision);
   };
 
   return (
@@ -265,6 +252,28 @@ export default function ApprovalDetailScreen() {
         label="חזרה לרשימה"
         tone="secondary"
         onPress={() => router.push('/portal/approvals')}
+      />
+
+      {/* The buttons name the act, never a bare "אישור" (round 2b item 5). */}
+      <ConfirmDialog
+        visible={confirming !== null}
+        title={confirming === 'approved' ? 'אישור תוספת הזמן' : 'דחיית תוספת הזמן'}
+        message={
+          confirming === 'approved'
+            ? `לאשר תוספת של ${formatMinutes(overage.estimated_extra_minutes)} בעלות ${formatMoney(overage.estimated_extra_cost)}?`
+            : 'לדחות את הבקשה? העבודה הנוספת לא תבוצע.'
+        }
+        confirmLabel={confirming === 'approved' ? 'אישור התוספת בתשלום' : 'דחיית התוספת'}
+        tone={confirming === 'approved' ? 'primary' : 'danger'}
+        busy={busy}
+        onConfirm={() => {
+          const decision = confirming;
+          setConfirming(null);
+          if (decision !== null) decide(decision);
+        }}
+        onCancel={() => {
+          setConfirming(null);
+        }}
       />
     </ScrollView>
   );

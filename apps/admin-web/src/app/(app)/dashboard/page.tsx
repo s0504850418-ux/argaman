@@ -146,8 +146,8 @@ const TIER_GAP_COLUMNS: readonly Column<TierGapTicket>[] = [
     cell: (ticket) => <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />,
   },
   { header: 'סניף', cell: (ticket) => ticket.site_name },
-  { header: 'דרג', cell: (ticket) => ticket.tier_code },
-  { header: 'הערכה', cell: (ticket) => formatMinutes(ticket.estimate_minutes) },
+  { header: 'עבודה מהמחירון', cell: (ticket) => ticket.tier_code },
+  { header: 'זמן משוער לפי המחירון', cell: (ticket) => formatMinutes(ticket.estimate_minutes) },
   { header: 'בפועל', cell: (ticket) => formatMinutes(ticket.actual_minutes) },
 ];
 
@@ -275,8 +275,8 @@ async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
 
       {summary !== null && (summary.tickets_tier_gap ?? []).length > 0 && (
         <Section
-          title="פער בין הדרג לזמן בפועל"
-          description="הדרג הוא הערכה. פער של יותר מחצי השעה מסומן כאן לבדיקה: ההערכה או העבודה."
+          title="פער בין הזמן המשוער לזמן בפועל"
+          description="הזמן המשוער לפי המחירון הוא הערכה. פער של יותר מחצי השעה מסומן כאן לבדיקה: ההערכה או העבודה."
         >
           <DataTable
             columns={TIER_GAP_COLUMNS}

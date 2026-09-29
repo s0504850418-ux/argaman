@@ -77,11 +77,11 @@ function Checklists() {
         />
       ) : null}
 
-      <Loaded state={state} notFound="רשימות הבדיקה לא נטענו.">
+      <Loaded state={state} notFound="בדיקות התחזוקה לא נטענו.">
         {(templates) => (
           <>
             {templates.length === 0 ? (
-              <Empty label="לא הוגדרו רשימות בדיקה." />
+              <Empty label="לא הוגדרו בדיקות תחזוקה." />
             ) : (
               templates.map((template) => (
                 <TemplateCard key={template.id} template={template} onSaved={state.reload} />
@@ -90,9 +90,9 @@ function Checklists() {
 
             <Heading title="מי ממלא" />
             <Note>
-              מילוי רשימת בדיקה מתבצע באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור — הוא זה שעמד
-              מול הציוד. המשרד רואה את הרשימות שמולאו במסך הביקור. ביקור נסגר גם אם הרשימה לא מולאה
-              עד הסוף.
+              מילוי בדיקות התחזוקה מתבצע באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור — הוא זה
+              שעמד מול הציוד. המשרד רואה את הבדיקות שמולאו במסך הביקור. ביקור נסגר גם אם הבדיקות לא
+              מולאו עד הסוף.
             </Note>
           </>
         )}
@@ -123,7 +123,7 @@ function TemplateCard({ template, onSaved }: { template: ChecklistTemplate; onSa
   };
 
   return (
-    <FormCard title={template.name} action={action} submitLabel="שמירה" onSubmit={submit}>
+    <FormCard title={template.name} action={action} submitLabel="שמירת הרשימה" onSubmit={submit}>
       <Badge label={template.is_active ? 'פעילה' : 'הוצאה משימוש'} />
       <Row label="פריטים" value={String(template.items.length)} />
       <Row label="מה נבדק" value={template.items.map((item) => item.label).join(' · ')} />
@@ -163,7 +163,7 @@ function CreateTemplateCard({ onCreated }: { onCreated: () => void }) {
 
   return (
     <FormCard
-      title="הגדרת רשימת בדיקה"
+      title="הגדרת בדיקות תחזוקה"
       description="רשימה שהוצאה משימוש נשארת על הביקורים שכבר השתמשו בה, ואינה נבחרת יותר לביקורים חדשים."
       action={action}
       submitLabel="יצירת רשימה"

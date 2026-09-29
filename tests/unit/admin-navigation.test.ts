@@ -296,13 +296,19 @@ describe('the seven categories change nothing about who is offered what', () => 
     }
   });
 
-  it('renames two items and no others', () => {
+  it('renames the two the owner asked for plus the wording round, and no others', () => {
+    // Round 2b items 3 and 10ו (2026-09-29): the approvals queue speaks of
+    // extra time rather than "חריגת זמן", the checklists are "בדיקות תחזוקה",
+    // and the sync vocabulary left the interface.
     const renamed = NAV_ITEMS.filter((item) => item.label !== BEFORE[item.href]!.label).map(
       (item) => [item.href, item.label],
     );
     expect(renamed).toEqual([
       ['/customers', 'רשימת לקוחות'],
+      ['/approvals', 'אישורי זמן נוסף'],
+      ['/checklists', 'בדיקות תחזוקה'],
       ['/employees', 'עובדי ארגמן'],
+      ['/reconciliation', 'עבודה שלא נשלחה'],
     ]);
   });
 

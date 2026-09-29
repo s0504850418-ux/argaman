@@ -15,6 +15,7 @@ import {
   Loading,
   Note,
   Row,
+  SavedFlash,
   SectionTitle,
   displayMessage,
   errorReference,
@@ -24,6 +25,7 @@ import {
   formatMinutes,
   formatInstant,
   newClientChangeId,
+  useSavedFlash,
   useSession,
 } from '@argaman/mobile-core';
 import { RaiseOverage } from '@/components/raise-overage';
@@ -74,6 +76,8 @@ export default function VisitScreen() {
   const [actionReference, setActionReference] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // "נשמר ✓" (round 2b item 3א): only after a round-trip that reached the server.
+  const saved = useSavedFlash();
 
   const state = useFieldRead(
     recordKey.visit(visitId),
@@ -117,7 +121,10 @@ export default function VisitScreen() {
 
         const report = await syncNow();
         if (report !== null && report.conflicted + report.rejected > 0) {
-          setActionError('העדכון לא התקבל. פרטים במסך הסנכרון.');
+          setActionError('העדכון לא התקבל. פרטים ב׳עבודה שממתינה לשליחה׳.');
+        } else if (report !== null && report.applied + report.alreadyApplied > 0) {
+          // The change is on the server: say so beside the button that sent it.
+          saved.flash();
         }
 
         await refresh();
@@ -195,6 +202,7 @@ export default function VisitScreen() {
       {actionError === null ? null : (
         <ErrorPanel message={actionError} reference={actionReference} />
       )}
+      <SavedFlash visible={saved.visible} />
 
       {canMoveTo('in_progress') ? (
         <Button
@@ -246,8 +254,7 @@ export default function VisitScreen() {
         </>
       ) : (
         <Note>
-          דיווח חריגת זמן ותוספת לעבודה דורשים רשת — הלקוח מתבקש לאשר מיד. כשתחזור הרשת הם יופיעו
-          כאן.
+          בקשת זמן נוסף ותוספת לעבודה דורשות רשת — הלקוח מתבקש לאשר מיד. כשתחזור הרשת הן יופיעו כאן.
         </Note>
       )}
 

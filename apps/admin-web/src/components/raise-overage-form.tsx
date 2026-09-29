@@ -27,7 +27,11 @@ export function RaiseOverageForm({
   sourceId: string;
 }) {
   return (
-    <FormCard title="דיווח חריגת זמן" description={OVERAGE_FORM_EXPLANATION} action={raiseOverage}>
+    <FormCard
+      title="בקשת זמן נוסף"
+      description={`מעבר לשעות המסלול · הלקוח מאשר לפני. ${OVERAGE_FORM_EXPLANATION}`}
+      action={raiseOverage}
+    >
       <HiddenField name="source_kind" value={kind} />
       <HiddenField name="source_id" value={sourceId} />
       <HiddenField name="client_change_id" value={crypto.randomUUID()} />
@@ -52,7 +56,7 @@ export function RaiseOverageForm({
         value="1"
         label="העבודה נמשכה לפני אישור כי לא היה בטוח לעצור (לא מדלג על אישור)"
       />
-      <SubmitButton label="דיווח חריגה" />
+      <SubmitButton label="שליחת הבקשה" />
     </FormCard>
   );
 }

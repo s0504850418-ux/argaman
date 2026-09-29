@@ -271,7 +271,7 @@ export default async function TicketPage({
                 rows={2}
               />
               <TextAreaField name="note" label="הערה לתיעוד" rows={2} />
-              <SubmitButton label="עדכון" />
+              <SubmitButton label="שמירת המצב" />
             </FormCard>
 
             {visit === null && (

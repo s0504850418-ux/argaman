@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   Empty,
   ErrorPanel,
   Note,
@@ -55,6 +56,18 @@ export default function SyncStatusScreen() {
   const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * The sign-out conversation, one step at a time (DECISIONS.md §23), in the
+   * app's own dialogs rather than the system's Alert (round 2b item 5):
+   * `clean` when nothing waits, `unsent` when something does — keeping is one
+   * tap, discarding opens `discard`, the second explicit confirmation, and
+   * only that step's confirm ever throws unsent work away.
+   */
+  const [signOutStep, setSignOutStep] = useState<{
+    kind: 'clean' | 'unsent' | 'discard';
+    everywhere: boolean;
+    unsent: number;
+  } | null>(null);
 
   const loadConflicts = useCallback(async () => {
     if (store === null) return;
@@ -90,7 +103,7 @@ export default function SyncStatusScreen() {
         await syncNow();
         await loadConflicts();
       } catch {
-        setError('הסנכרון נכשל. נסו שוב.');
+        setError('השליחה נכשלה. נסו שוב.');
       } finally {
         setBusy(false);
       }
@@ -149,7 +162,7 @@ export default function SyncStatusScreen() {
     // A checklist entry says how much was filled in rather than naming every
     // item: the queue screen is a list of what is waiting, not a form.
     const marked = Object.keys(operation.results).length;
-    return `רשימת בדיקה — ${String(marked)} פריטים`;
+    return `בדיקות תחזוקה — ${String(marked)} פריטים`;
   };
 
   const nothingWaiting = changes.length === 0 && photos.length === 0 && conflicts.length === 0;
@@ -166,49 +179,15 @@ export default function SyncStatusScreen() {
    * cached days leave with the person either way (§2).
    */
   const confirmSignOut = (everywhere: boolean) => {
-    const title = everywhere ? 'יציאה מכל המכשירים' : 'יציאה';
     void (async () => {
       if (online && unsent > 0) await syncNow().catch(() => null);
       const decision = decideSignOut(await unsentCount());
 
       if (decision.kind === 'sign_out') {
-        Alert.alert(title, 'אין פריטים שממתינים לשליחה. הנתונים המקומיים יימחקו מהמכשיר.', [
-          { text: 'חזרה', style: 'cancel' },
-          {
-            text: 'יציאה',
-            onPress: () => {
-              void endSession({ everywhere, discardUnsent: false });
-            },
-          },
-        ]);
+        setSignOutStep({ kind: 'clean', everywhere, unsent: 0 });
         return;
       }
-
-      Alert.alert(title, unsentSignOutWarning(decision.unsent), [
-        { text: 'חזרה', style: 'cancel' },
-        {
-          text: 'יציאה ושמירה במכשיר',
-          onPress: () => {
-            void endSession({ everywhere, discardUnsent: false });
-          },
-        },
-        {
-          text: 'מחיקה ויציאה',
-          style: 'destructive',
-          onPress: () => {
-            Alert.alert('מחיקת עבודה שלא נשלחה', discardConfirmation(decision.unsent), [
-              { text: 'חזרה', style: 'cancel' },
-              {
-                text: 'מחיקה ויציאה',
-                style: 'destructive',
-                onPress: () => {
-                  void endSession({ everywhere, discardUnsent: true });
-                },
-              },
-            ]);
-          },
-        },
-      ]);
+      setSignOutStep({ kind: 'unsent', everywhere, unsent: decision.unsent });
     })();
   };
 
@@ -227,12 +206,12 @@ export default function SyncStatusScreen() {
       {error === null ? null : <ErrorPanel message={error} />}
 
       <Button
-        label={busy ? 'מסנכרן…' : 'סנכרון עכשיו'}
+        label={busy ? 'שולח…' : 'שליחה עכשיו'}
         onPress={retryAll}
         disabled={busy || !online}
       />
 
-      {nothingWaiting ? <Empty label="הכול מסונכרן. אין פריטים ממתינים." /> : null}
+      {nothingWaiting ? <Empty label="הכול נשלח. אין פריטים ממתינים." /> : null}
 
       {conflicts.length === 0 ? null : (
         <>
@@ -310,8 +289,8 @@ export default function SyncStatusScreen() {
       <SectionTitle>המכשיר</SectionTitle>
       {unsent > 0 ? (
         <Note>
-          יש פריטים שטרם נשלחו. סנכרנו לפני יציאה — יציאה מוחקת את הנתונים המקומיים, כולל מה שממתין
-          לשליחה.
+          יש פריטים שטרם נשלחו. שלחו אותם לפני יציאה — יציאה מוחקת את הנתונים המקומיים, כולל מה
+          שממתין לשליחה.
         </Note>
       ) : (
         <Note>יציאה מוחקת את הנתונים המקומיים מהמכשיר.</Note>
@@ -331,6 +310,65 @@ export default function SyncStatusScreen() {
           confirmSignOut(true);
         }}
         disabled={busy}
+      />
+
+      {/* Step one, nothing waiting: leaving only wipes the local copies. */}
+      <ConfirmDialog
+        visible={signOutStep?.kind === 'clean'}
+        title={signOutStep?.everywhere === true ? 'יציאה מכל המכשירים' : 'יציאה'}
+        message="אין פריטים שממתינים לשליחה. הנתונים המקומיים יימחקו מהמכשיר."
+        confirmLabel={signOutStep?.everywhere === true ? 'יציאה מכל המכשירים' : 'יציאה'}
+        onConfirm={() => {
+          const everywhere = signOutStep?.everywhere === true;
+          setSignOutStep(null);
+          void endSession({ everywhere, discardUnsent: false });
+        }}
+        onCancel={() => {
+          setSignOutStep(null);
+        }}
+      />
+
+      {/* Step one, unsent work: keeping it sealed on the phone is the plain
+          way out; discarding only opens the second step. */}
+      <ConfirmDialog
+        visible={signOutStep?.kind === 'unsent'}
+        title={signOutStep?.everywhere === true ? 'יציאה מכל המכשירים' : 'יציאה'}
+        message={signOutStep === null ? '' : unsentSignOutWarning(signOutStep.unsent)}
+        confirmLabel="יציאה ושמירה במכשיר"
+        onConfirm={() => {
+          const everywhere = signOutStep?.everywhere === true;
+          setSignOutStep(null);
+          void endSession({ everywhere, discardUnsent: false });
+        }}
+        onCancel={() => {
+          setSignOutStep(null);
+        }}
+      >
+        <Button
+          label="מחיקה ויציאה"
+          tone="danger"
+          onPress={() => {
+            setSignOutStep((step) => (step === null ? null : { ...step, kind: 'discard' }));
+          }}
+        />
+      </ConfirmDialog>
+
+      {/* Step two: the second explicit confirmation (DECISIONS.md §23) — only
+          this confirm discards unsent work. */}
+      <ConfirmDialog
+        visible={signOutStep?.kind === 'discard'}
+        title="מחיקת עבודה שלא נשלחה"
+        message={signOutStep === null ? '' : discardConfirmation(signOutStep.unsent)}
+        confirmLabel="מחיקה ויציאה"
+        tone="danger"
+        onConfirm={() => {
+          const everywhere = signOutStep?.everywhere === true;
+          setSignOutStep(null);
+          void endSession({ everywhere, discardUnsent: true });
+        }}
+        onCancel={() => {
+          setSignOutStep(null);
+        }}
       />
     </ScrollView>
   );

@@ -136,7 +136,7 @@ export const OVERAGE_FORM_EXPLANATION =
 
 /** Why the form is not there on a phone without a connection. */
 export const OVERAGE_NEEDS_CONNECTION =
-  'דיווח חריגת זמן דורש חיבור לרשת: בקשת האישור נשלחת ללקוח מיד. נסו שוב כשתהיה רשת.';
+  'בקשת זמן נוסף דורשת חיבור לרשת: בקשת האישור נשלחת ללקוח מיד. נסו שוב כשתהיה רשת.';
 
 /** What just happened to the overage that was raised, in words. */
 export function describeRaisedOverage(

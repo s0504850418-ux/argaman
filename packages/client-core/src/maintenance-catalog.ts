@@ -1,7 +1,7 @@
 /**
  * How a maintenance tier reads on screen (DECISIONS.md §36), the same on the
  * web and in the app: "עד 5 פריטים, עד 3 תיקונים מכל אחד · שווה שעה אחת
- * מהמכסה החודשית".
+ * משעות המסלול החודשי".
  */
 export function maintenanceTierSummary(tier: {
   max_items: number | null;
@@ -15,6 +15,6 @@ export function maintenanceTierSummary(tier: {
     parts.push(`עד ${String(tier.max_repairs_per_item)} תיקונים מכל אחד`);
   }
   const hours = tier.quota_hours === '1.00' ? 'שעה אחת' : `${tier.quota_hours} שעות`;
-  const worth = `שווה ${hours} מהמכסה החודשית`;
+  const worth = `שווה ${hours} משעות המסלול החודשי`;
   return parts.length === 0 ? worth : `${parts.join(', ')} · ${worth}`;
 }

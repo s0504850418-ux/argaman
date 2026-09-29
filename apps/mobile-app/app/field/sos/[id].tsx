@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   ApiClientError,
@@ -90,6 +90,9 @@ export default function FieldSosScreen() {
   const [passTarget, setPassTarget] = useState<TeamDirectoryEntry | null>(null);
   const [passNote, setPassNote] = useState('');
   const [confirmingPass, setConfirmingPass] = useState(false);
+  // The app's own windows (round 2b item 5), never the system's Alert.
+  const [confirmingResolve, setConfirmingResolve] = useState(false);
+  const [confirmingEscalate, setConfirmingEscalate] = useState(false);
 
   const load = useCallback(() => getSos(api, sosId), [api, sosId]);
   const state = useAsync(load, [api, sosId]);
@@ -148,35 +151,11 @@ export default function FieldSosScreen() {
   };
 
   const confirmResolve = () => {
-    Alert.alert('סגירת קריאת החירום', resolveConfirmation(sos), [
-      { text: 'חזרה', style: 'cancel' },
-      {
-        text: 'סגירה',
-        style: 'destructive',
-        onPress: () =>
-          act('קריאת החירום נסגרה.', () =>
-            updateSosStatus(api, sos.id, { status: 'resolved', expected_version: sos.version }),
-          ),
-      },
-    ]);
+    setConfirmingResolve(true);
   };
 
   const confirmEscalate = () => {
-    Alert.alert(
-      'הסלמה לטכנאי בכיר',
-      'הקריאה תועבר לטכנאי בכיר ולהנהלה, ולא תוכלו לקחת אותה בחזרה. להסלים?',
-      [
-        { text: 'חזרה', style: 'cancel' },
-        {
-          text: 'הסלמה',
-          style: 'destructive',
-          onPress: () =>
-            act('הקריאה הוסלמה לטכנאי בכיר.', () =>
-              escalateSos(api, sos.id, { reason: reason.trim() === '' ? null : reason.trim() }),
-            ),
-        },
-      ],
-    );
+    setConfirmingEscalate(true);
   };
 
   const anyOffered = Object.values(actions).some((gate) => gate.offered);
@@ -414,10 +393,42 @@ export default function FieldSosScreen() {
         message={
           passTarget === null ? '' : `הקריאה תועבר אל ${passTarget.name}, עם הודעה ישירה. להעביר?`
         }
-        confirmLabel="העברה"
+        confirmLabel="העברת הקריאה"
         busy={busy}
         onConfirm={submitPassOn}
         onCancel={() => setConfirmingPass(false)}
+      />
+
+      <ConfirmDialog
+        visible={confirmingResolve}
+        title="סגירת קריאת החירום"
+        message={resolveConfirmation(sos)}
+        confirmLabel="סגירת הקריאה"
+        tone="danger"
+        busy={busy}
+        onConfirm={() => {
+          setConfirmingResolve(false);
+          act('קריאת החירום נסגרה.', () =>
+            updateSosStatus(api, sos.id, { status: 'resolved', expected_version: sos.version }),
+          );
+        }}
+        onCancel={() => setConfirmingResolve(false)}
+      />
+
+      <ConfirmDialog
+        visible={confirmingEscalate}
+        title="הסלמה לטכנאי בכיר"
+        message="הקריאה תועבר לטכנאי בכיר ולהנהלה, ולא תוכלו לקחת אותה בחזרה. להסלים?"
+        confirmLabel="הסלמת הקריאה"
+        tone="danger"
+        busy={busy}
+        onConfirm={() => {
+          setConfirmingEscalate(false);
+          act('הקריאה הוסלמה לטכנאי בכיר.', () =>
+            escalateSos(api, sos.id, { reason: reason.trim() === '' ? null : reason.trim() }),
+          );
+        }}
+        onCancel={() => setConfirmingEscalate(false)}
       />
 
       {whyNot === null ? null : <Note>{whyNot}</Note>}

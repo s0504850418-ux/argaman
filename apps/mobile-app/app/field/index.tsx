@@ -28,6 +28,7 @@ import {
   ErrorPanel,
   Loading,
   Note,
+  SavedFlash,
   addMinutesToLocalTime,
   checklistEntityId,
   displayMessage,
@@ -40,6 +41,7 @@ import {
   newClientChangeId,
   openedTemplateIds,
   useAsync,
+  useSavedFlash,
   useSession,
   useUiProfile,
 } from '@argaman/mobile-core';
@@ -141,6 +143,8 @@ interface CardItem {
   key: string;
   label: string;
   done: boolean;
+  /** A checklist item whose recorded result is a defect (fail). */
+  failed?: boolean;
   sub?: string | null;
   onPress?: () => void;
 }
@@ -162,6 +166,8 @@ export default function DayViewScreen() {
   const [docChooser, setDocChooser] = useState(false);
   const [docBusy, setDocBusy] = useState(false);
   const [docNotice, setDocNotice] = useState<string | null>(null);
+  // "נשמר ✓" (round 2b item 3א): only after a round-trip that reached the server.
+  const saved = useSavedFlash();
 
   const employeeId = actor?.id ?? null;
 
@@ -363,9 +369,11 @@ export default function DayViewScreen() {
             key: `${templateId}:${row.key}`,
             label: row.label,
             done: row.result !== null,
+            failed: row.result === 'fail',
           }));
         });
   const checklistDone = checklistItems.filter((item) => item.done).length;
+  const checklistFailed = checklistItems.filter((item) => item.failed === true).length;
 
   const ticketItems: CardItem[] =
     current === null
@@ -456,8 +464,16 @@ export default function DayViewScreen() {
           localBaseVersion: current.version,
           clientChangeId: newClientChangeId(),
         });
-        await syncNow();
+        const report = await syncNow();
         await refresh();
+        // The start is on the server: say so beside the card that sent it.
+        if (
+          report !== null &&
+          report.conflicted + report.rejected === 0 &&
+          report.applied + report.alreadyApplied > 0
+        ) {
+          saved.flash();
+        }
       } catch (thrown: unknown) {
         setActionError(displayMessage(thrown));
       } finally {
@@ -494,8 +510,9 @@ export default function DayViewScreen() {
         const report = await syncNow();
         await refresh();
         if (report !== null && report.conflicted + report.rejected > 0) {
-          setActionError('העדכון לא התקבל. פרטים במסך הסנכרון.');
+          setActionError('העדכון לא התקבל. פרטים ב׳עבודה שממתינה לשליחה׳.');
         } else {
+          if (report !== null && report.applied + report.alreadyApplied > 0) saved.flash();
           setDocNotice(null);
           setFocus(null);
           setCelebratedId(current.id);
@@ -537,9 +554,11 @@ export default function DayViewScreen() {
           tag: 'after',
           clientChangeId: newClientChangeId(),
         });
-        await syncNow();
+        const report = await syncNow();
         await refresh();
         setDocNotice('התמונה נשמרה.');
+        // Only when the bytes actually left the phone in this round-trip.
+        if (report !== null && report.photosUploaded > 0) saved.flash();
       } catch (thrown: unknown) {
         setActionError(displayMessage(thrown));
       } finally {
@@ -848,6 +867,7 @@ export default function DayViewScreen() {
             ) : null}
 
             {actionError === null ? null : <ErrorPanel message={actionError} />}
+            <SavedFlash visible={saved.visible} />
 
             {showCurrent && current !== null ? (
               <Card variant="accent" emphasis>
@@ -1142,7 +1162,13 @@ export default function DayViewScreen() {
             })}
             {checklistItems.length === 0 ? null : (
               <Text style={summaryLine}>
-                {`רשימות בדיקה: ${String(checklistDone)} מתוך ${String(checklistItems.length)} נבדקו`}
+                {`בדיקות תחזוקה: ${String(checklistDone)} מתוך ${String(checklistItems.length)} נבדקו${
+                  checklistFailed === 0
+                    ? ''
+                    : checklistFailed === 1
+                      ? ' · נמצא ליקוי אחד'
+                      : ` · נמצאו ${String(checklistFailed)} ליקויים`
+                }`}
               </Text>
             )}
           </View>

@@ -186,7 +186,7 @@ function CustomerUserCard({
 
   return (
     <>
-      <FormCard title={user.full_name} action={update} submitLabel="שמירה" onSubmit={save}>
+      <FormCard title={user.full_name} action={update} submitLabel="שמירת הפרטים" onSubmit={save}>
         <Row label="לקוח" value={user.customer_name} />
         <Row label="תפקיד" value={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} />
         <Row label="טלפון" value={<PhoneLink phone={user.phone} />} />

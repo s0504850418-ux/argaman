@@ -233,7 +233,7 @@ export default async function MaintenanceCatalogPage({
                   ))}
                 </select>
                 <ActiveBox active={item.is_active} />
-                <SubmitButton label="שמירה" />
+                <SubmitButton label="שמירת הפריט" />
               </form>
             ),
           },
@@ -262,7 +262,7 @@ export default async function MaintenanceCatalogPage({
                   aria-label="מחיר"
                 />
                 <ActiveBox active={row.is_active} />
-                <SubmitButton label="שמירה" />
+                <SubmitButton label="שמירת התוספת" />
               </form>
             ),
           },
@@ -282,7 +282,7 @@ export default async function MaintenanceCatalogPage({
                 <HiddenField name="reason_id" value={row.id} />
                 <input name="name" defaultValue={row.name} className={INPUT} aria-label="שם" />
                 <ActiveBox active={row.is_active} />
-                <SubmitButton label="שמירה" />
+                <SubmitButton label="שמירת העילה" />
               </form>
             ),
           },
@@ -294,7 +294,7 @@ export default async function MaintenanceCatalogPage({
     <>
       <PageHeader
         title="מחירון אחזקה"
-        description="כל תעריף שווה שעת עבודה אחת מהמכסה החודשית. ההבדל הוא כמה מקבלים באותה שעה: עבודה כבדה יותר, פחות פריטים."
+        description="כל תעריף שווה שעת עבודה אחת משעות המסלול החודשי. ההבדל הוא כמה מקבלים באותה שעה: עבודה כבדה יותר, פחות פריטים."
         {...(mayEdit && !adding
           ? { actions: <LinkButton href={`${PATH}?new=1`} label="פריט חדש" /> }
           : {})}
@@ -318,7 +318,7 @@ export default async function MaintenanceCatalogPage({
 
       <Note>
         בשלב זה המחירון הוא רשימה לעיון: הטכנאי רואה בו מה נכלל, והמשרד יודע מה שייך לאיזה תעריף.
-        המערכת עדיין לא מחייבת לפיו ולא מורידה שעות מהמכסה — זה ייבנה אחרי שיוחלט איך.
+        המערכת עדיין לא מחייבת לפיו ולא מורידה שעות מהמסלול — זה ייבנה אחרי שיוחלט איך.
         {mayEdit ? '' : ' עריכת המחירון שמורה להנהלה.'}
       </Note>
 
@@ -353,7 +353,7 @@ export default async function MaintenanceCatalogPage({
               />
               <NumberField
                 name="quota_hours"
-                label="שעות מהמכסה החודשית"
+                label="שעות מהמסלול החודשי (למשל 1.00)"
                 kind="decimal"
                 required
                 defaultValue={tier.quota_hours}
@@ -365,7 +365,7 @@ export default async function MaintenanceCatalogPage({
                 label="פעיל"
                 defaultChecked={tier.is_active}
               />
-              <SubmitButton label="שמירה" />
+              <SubmitButton label="שמירת התעריף" />
             </FormCard>
           )}
         </Section>

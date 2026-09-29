@@ -64,8 +64,8 @@ export const OWNER_MENU: readonly MenuItem[] = [
   { category: 'work', href: '/staff/visits', label: 'לוח ביקורים' },
   { category: 'work', href: '/staff/tickets', label: 'קריאות' },
   { category: 'work', href: '/staff/sos', label: 'קריאות חירום' },
-  { category: 'work', href: '/staff/approvals', label: 'אישורי חריגת זמן' },
-  { category: 'work', href: '/staff/checklists', label: 'רשימות בדיקה' },
+  { category: 'work', href: '/staff/approvals', label: 'אישורי זמן נוסף' },
+  { category: 'work', href: '/staff/checklists', label: 'בדיקות תחזוקה' },
   { category: 'finance', href: '/staff/finance', label: 'חיובים ותשלומים' },
   { category: 'finance', href: '/staff/expenses', label: 'הוצאות' },
   { category: 'finance', href: '/staff/expenses/imports', label: 'ייבוא הוצאות' },
@@ -76,7 +76,7 @@ export const OWNER_MENU: readonly MenuItem[] = [
   { category: 'team', href: '/staff/customer-users', label: 'משתמשי לקוח' },
   { category: 'system', href: '/staff/notifications', label: 'התראות' },
   { category: 'system', href: '/staff/audit', label: 'יומן פעולות' },
-  { category: 'system', href: '/staff/reconciliation', label: 'עבודה שלא סונכרנה' },
+  { category: 'system', href: '/staff/reconciliation', label: 'עבודה שלא נשלחה' },
 ];
 
 /** The owner's search: a button above the categories, in none of them. */
@@ -95,14 +95,14 @@ export const OFFICE_MENU: readonly OfficeMenuItem[] = [
   { category: 'system', href: '/staff/notifications', label: 'הודעות', tone: 'primary' },
 ];
 
-/** The day screen's buttons. Maestro's technician-offline flow taps "מצב סנכרון" by that label. */
+/** The day screen's buttons. Maestro's technician-offline flow taps "עבודה שממתינה לשליחה" by that label. */
 export const FIELD_MENU: readonly MenuItem[] = [
   { category: 'work', href: '/field/sos', label: 'קריאות חירום', tone: 'danger' },
   { category: 'finance', href: '/field/catalog', label: 'מה נכלל — מחירון אחזקה' },
   // The team directory (owner instruction, 2026-09-28, item 12ב), cached so
   // a technician can ring a colleague with no signal.
   { category: 'team', href: '/field/team', label: 'הצוות' },
-  { category: 'system', href: '/field/sync', label: 'מצב סנכרון' },
+  { category: 'system', href: '/field/sync', label: 'עבודה שממתינה לשליחה' },
 ];
 
 /**

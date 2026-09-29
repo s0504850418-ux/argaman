@@ -41,10 +41,10 @@ env:
 - assertVisible:
     text: 'יום העבודה'
     timeout: 20000
-- tapOn: 'מצב סנכרון'
-- tapOn: 'סנכרון עכשיו'
+- tapOn: 'עבודה שממתינה לשליחה'
+- tapOn: 'שליחה עכשיו'
 - assertVisible:
-    text: 'הכול מסונכרן.*'
+    text: 'הכול נשלח.*'
     timeout: 30000
 - back
 
@@ -87,14 +87,14 @@ env:
 - launchApp
 - assertNotVisible: 'כניסה למערכת'
 - assertVisible:
-    text: '.*ממתינים לסנכרון.*'
+    text: '.*ממתינות לשליחה.*'
     timeout: 20000
 
 - setAirplaneMode: disabled
-- tapOn: 'מצב סנכרון'
-- tapOn: 'סנכרון עכשיו'
+- tapOn: 'עבודה שממתינה לשליחה'
+- tapOn: 'שליחה עכשיו'
 
 - assertVisible:
-    text: 'הכול מסונכרן.*'
+    text: 'הכול נשלח.*'
     timeout: 60000
-- assertNotVisible: '.*ממתינים לסנכרון.*'
+- assertNotVisible: '.*ממתינות לשליחה.*'

@@ -39,7 +39,7 @@ export default function FieldCatalogScreen() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>
-        כל תעריף שווה שעת עבודה אחת מהמכסה החודשית. ההבדל הוא כמה עושים באותה שעה.
+        כל תעריף שווה שעת עבודה אחת משעות המסלול החודשי. ההבדל הוא כמה עושים באותה שעה.
       </Text>
       <MaintenanceCatalogView catalog={state.data.data} />
     </ScrollView>

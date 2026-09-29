@@ -64,7 +64,7 @@ function Catalog() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>
-        כל תעריף שווה שעת עבודה אחת מהמכסה החודשית. ההבדל הוא כמה מקבלים באותה שעה.
+        כל תעריף שווה שעת עבודה אחת משעות המסלול החודשי. ההבדל הוא כמה מקבלים באותה שעה.
       </Text>
       {/* Opens at the top of the screen (owner instruction, part F); stays open for the next one. */}
       <Button
@@ -74,7 +74,7 @@ function Catalog() {
       />
       {adding ? <NewItemCard tiers={state.data?.tiers ?? []} onSaved={state.reload} /> : null}
       <Note>
-        בשלב זה המחירון הוא רשימה לעיון. המערכת עדיין לא מחייבת לפיו ולא מורידה שעות מהמכסה.
+        בשלב זה המחירון הוא רשימה לעיון. המערכת עדיין לא מחייבת לפיו ולא מורידה שעות מהמסלול.
       </Note>
 
       <Loaded state={state} notFound="מחירון האחזקה לא נטען.">
@@ -134,7 +134,7 @@ function TierCard({ tier, onSaved }: { tier: MaintenanceTier; onSaved: () => voi
   };
 
   return (
-    <FormCard title={tier.name} action={action} submitLabel="שמירה" onSubmit={save}>
+    <FormCard title={tier.name} action={action} submitLabel="שמירת התעריף" onSubmit={save}>
       <Text style={styles.hint}>{maintenanceTierSummary(tier)}</Text>
       <FilterRow>
         {tier.items.map((item) => (
@@ -163,7 +163,7 @@ function TierCard({ tier, onSaved }: { tier: MaintenanceTier; onSaved: () => voi
         editable={!action.busy}
       />
       <NumberField
-        label="שעות מהמכסה החודשית (למשל 1.00)"
+        label="שעות מהמסלול החודשי (למשל 1.00)"
         kind="decimal"
         value={hours}
         onChangeText={setHours}

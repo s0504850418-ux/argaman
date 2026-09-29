@@ -45,7 +45,7 @@ export const TICKET_STATUS_LABELS: Readonly<Record<TicketStatus, string>> = {
   assigned_to_visit: 'משויכת לביקור',
   in_progress: 'בטיפול',
   done: 'הושלמה',
-  incomplete: 'לא הושלמה',
+  incomplete: 'הטיפול לא הושלם',
   cancelled: 'בוטלה',
 };
 
@@ -59,7 +59,7 @@ export const TICKET_PRIORITY_LABELS: Readonly<Record<TicketPriority, string>> = 
 export const VISIT_STATUS_LABELS: Readonly<Record<VisitStatus, string>> = {
   scheduled: 'מתוכנן',
   in_progress: 'בביצוע',
-  completed: 'הושלם',
+  completed: 'הביקור הושלם',
   cancelled: 'בוטל',
 };
 
@@ -88,7 +88,7 @@ export const SOS_STATUS_LABELS: Readonly<Record<SosStatus, string>> = {
 export const OVERAGE_STATUS_LABELS: Readonly<Record<OverageStatus, string>> = {
   pending_customer_approval: 'ממתין לאישור הלקוח',
   pending_manual_approval: 'ממתין לאישור ידני',
-  approved: 'אושר',
+  approved: 'אושר על ידי הלקוח',
   rejected: 'נדחה',
   management_reviewed: 'נסקר בהנהלה',
 };
@@ -96,7 +96,7 @@ export const OVERAGE_STATUS_LABELS: Readonly<Record<OverageStatus, string>> = {
 export const CHARGE_TYPE_LABELS: Readonly<Record<ChargeType, string>> = {
   plan_monthly: 'מנוי חודשי',
   sos: 'קריאת חירום',
-  overage: 'חריגת זמן',
+  overage: 'זמן נוסף',
   quote_work: 'עבודה לפי הצעת מחיר',
   surcharge: 'תוספת מאושרת',
 };
@@ -262,7 +262,7 @@ export const SOS_BILLING_STATUS_LABELS: Readonly<Record<string, string>> = {
 /** A catalog surcharge on a piece of work (DECISIONS.md §40). */
 export const SURCHARGE_STATUS_LABELS: Readonly<Record<string, string>> = {
   pending_approval: 'ממתינה לאישור הלקוח',
-  approved: 'אושרה',
+  approved: 'אושרה על ידי הלקוח',
   declined: 'נדחתה',
   cancelled: 'בוטלה',
 };

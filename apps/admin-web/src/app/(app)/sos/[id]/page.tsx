@@ -545,7 +545,7 @@ export default async function SosDetailPage({
                 )}
               />
               <TextAreaField name="note" label="הערה ליומן" rows={2} />
-              <SubmitButton label="עדכון" />
+              <SubmitButton label="שמירת המצב" />
             </FormCard>
 
             {mayRaiseOverage && <RaiseOverageForm kind="sos_request" sourceId={call.id} />}

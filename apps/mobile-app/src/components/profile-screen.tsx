@@ -1,10 +1,12 @@
-import { Alert, ScrollView } from 'react-native';
+import { useState } from 'react';
+import { ScrollView } from 'react-native';
 
 import { isAccountOwner } from '@argaman/client-core';
 import { palette } from '@argaman/design-tokens';
 import {
   Button,
   Card,
+  ConfirmDialog,
   Note,
   Row,
   SectionTitle,
@@ -31,21 +33,12 @@ export function ProfileScreen() {
 
   const unsent = offline.summary.pendingChanges + offline.summary.pendingPhotos;
 
+  // The app's own window (round 2b item 5), asking with the act's own name:
+  // null when closed, otherwise whether the exit is from every device.
+  const [confirming, setConfirming] = useState<{ everywhere: boolean } | null>(null);
+
   const confirm = (everywhere: boolean) => {
-    Alert.alert(
-      'יציאה',
-      unsent > 0 ? `יש ${String(unsent)} פעולות שטרם סונכרנו. לצאת בכל זאת?` : 'לצאת מהחשבון?',
-      [
-        { text: 'חזרה', style: 'cancel' },
-        {
-          text: everywhere ? 'יציאה מכל המכשירים' : 'יציאה',
-          style: 'destructive',
-          onPress: () => {
-            void (everywhere ? signOutEverywhere() : signOut());
-          },
-        },
-      ],
-    );
+    setConfirming({ everywhere });
   };
 
   return (
@@ -81,6 +74,26 @@ export function ProfileScreen() {
       {/* The answer to a lost phone: every session the account holds ends, so
           a device nobody can reach stops working at its next refresh. */}
       <Button label="יציאה מכל המכשירים" tone="danger" onPress={() => confirm(true)} />
+
+      <ConfirmDialog
+        visible={confirming !== null}
+        title={confirming?.everywhere === true ? 'יציאה מכל המכשירים' : 'יציאה'}
+        message={
+          unsent > 0
+            ? `יש ${String(unsent)} פעולות שממתינות לשליחה. לצאת בכל זאת?`
+            : 'לצאת מהחשבון?'
+        }
+        confirmLabel={confirming?.everywhere === true ? 'יציאה מכל המכשירים' : 'יציאה'}
+        tone="danger"
+        onConfirm={() => {
+          const everywhere = confirming?.everywhere === true;
+          setConfirming(null);
+          void (everywhere ? signOutEverywhere() : signOut());
+        }}
+        onCancel={() => {
+          setConfirming(null);
+        }}
+      />
     </ScrollView>
   );
 }

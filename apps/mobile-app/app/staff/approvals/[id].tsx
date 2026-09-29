@@ -93,7 +93,7 @@ function OverageBody({
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>חריגת זמן</Text>
+      <Text style={styles.heading}>בקשה לזמן נוסף</Text>
       <Badge label={labelFor(OVERAGE_STATUS_LABELS, overage.status)} />
       {justRaised ? <Note>{describeRaisedOverage(overage)}</Note> : null}
 

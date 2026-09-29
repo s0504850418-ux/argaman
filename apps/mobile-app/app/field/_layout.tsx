@@ -27,7 +27,7 @@ export default function FieldLayout() {
           >
             <Stack.Screen name="index" options={{ title: 'העבודה שלי' }} />
             <Stack.Screen name="notifications" options={{ title: 'הודעות' }} />
-            <Stack.Screen name="sync" options={{ title: 'מצב סנכרון' }} />
+            <Stack.Screen name="sync" options={{ title: 'עבודה שממתינה לשליחה' }} />
             <Stack.Screen name="catalog" options={{ title: 'מה נכלל — מחירון אחזקה' }} />
             <Stack.Screen name="profile" options={{ title: 'פרופיל' }} />
             <Stack.Screen name="team" options={{ title: 'הצוות' }} />

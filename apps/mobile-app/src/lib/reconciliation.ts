@@ -54,7 +54,7 @@ export function describeOfflineItem(item: ItemShape): string {
   }
   if (kind === 'checklist_results') {
     const results = record(operation?.results);
-    return `רשימת בדיקה — ${String(results === null ? 0 : Object.keys(results).length)} פריטים סומנו`;
+    return `בדיקות תחזוקה — ${String(results === null ? 0 : Object.keys(results).length)} פריטים סומנו`;
   }
   return `שינוי מסוג ${item.entity} שלא ניתן לפענח. רישום המכשיר נשמר כפי שהוא.`;
 }

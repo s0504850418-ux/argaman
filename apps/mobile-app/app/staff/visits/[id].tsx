@@ -305,13 +305,13 @@ function VisitBody({
       )}
 
       <Heading
-        title="רשימות בדיקה"
-        description="הרשימות ממולאות באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור. המשרד קורא אותן כאן."
+        title="בדיקות תחזוקה"
+        description="הבדיקות ממולאות באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור. המשרד קורא אותן כאן."
       />
       {checklists === null ? (
-        <Note>אין לך הרשאה לקרוא רשימות בדיקה.</Note>
+        <Note>אין לך הרשאה לקרוא בדיקות תחזוקה.</Note>
       ) : checklists.length === 0 ? (
-        <Text style={styles.hint}>לא נפתחו רשימות בדיקה בביקור הזה.</Text>
+        <Text style={styles.hint}>לא נפתחו בדיקות תחזוקה בביקור הזה.</Text>
       ) : (
         checklists.map((instance) => (
           <Card key={instance.id}>

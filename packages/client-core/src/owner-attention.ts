@@ -133,7 +133,7 @@ type UnbilledKind = OwnerAttention['unbilled_work']['items'][number]['kind'];
 
 const UNBILLED_KIND: Readonly<Record<UnbilledKind, { label: string; finished: string }>> = {
   sos: { label: 'קריאת חירום', finished: 'נסגרה' },
-  overage: { label: 'חריגת זמן שנסקרה', finished: 'נסקרה' },
+  overage: { label: 'זמן נוסף שנסקר', finished: 'נסקר' },
   quote: { label: 'הצעת מחיר שאושרה', finished: 'אושרה' },
   surcharge: { label: 'תוספת שאושרה', finished: 'אושרה' },
 };

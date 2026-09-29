@@ -299,7 +299,7 @@ export default async function SitePage({
                   })),
                 ]}
               />
-              <SubmitButton label="שמירה" />
+              <SubmitButton label="שמירת השיבוץ" />
             </FormCard>
             <CancelLink href={siteHref(site.id)} />
           </Section>
@@ -331,7 +331,7 @@ export default async function SitePage({
               <FormCard title="הוספת הערה" action={addNote}>
                 <HiddenField name="site_id" value={site.id} />
                 <TextAreaField name="body" label="תוכן ההערה" required rows={4} />
-                <SubmitButton label="שמירה" />
+                <SubmitButton label="שמירת ההערה" />
               </FormCard>
             </div>
           )}
@@ -368,7 +368,7 @@ export default async function SitePage({
                 label="טלפון איש הקשר"
                 defaultValue={site.contact_phone ?? ''}
               />
-              <SubmitButton label="שמירה" />
+              <SubmitButton label="שמירת הפרטים" />
             </FormCard>
           </Section>
         )}

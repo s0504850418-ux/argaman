@@ -620,7 +620,7 @@ export default async function EmployeesPage({
               />
             )}
             <ServiceAreaField name="territory" areas={areas} current={editing.territory} />
-            <SubmitButton label="שמירה" />
+            <SubmitButton label="שמירת הפרטים" />
           </FormCard>
           {editing.id === self?.id && (
             <div className="mt-2">

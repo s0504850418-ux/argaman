@@ -116,7 +116,7 @@ export function RaiseOverage({
 
   return (
     <View style={styles.section}>
-      {entry === 'row' ? null : <SectionTitle>חריגת זמן</SectionTitle>}
+      {entry === 'row' ? null : <SectionTitle>בקשה לזמן נוסף</SectionTitle>}
       {result === null ? null : <Text style={styles.result}>{result}</Text>}
 
       {!online ? (
@@ -129,7 +129,7 @@ export function RaiseOverage({
             onPress={() => setOpen(true)}
           />
         ) : (
-          <Button label="דיווח חריגת זמן" tone="secondary" onPress={() => setOpen(true)} />
+          <Button label="בקשת זמן נוסף" tone="secondary" onPress={() => setOpen(true)} />
         )
       ) : (
         <>

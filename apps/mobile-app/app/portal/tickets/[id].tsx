@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useLocalSearchParams } from 'expo-router';
-import { Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   cancelTicket,
@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   ErrorPanel,
   Loading,
   Note,
@@ -69,6 +70,8 @@ export default function TicketDetailScreen() {
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelReference, setCancelReference] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The app's own window (round 2b item 5), never the system's Alert.
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   const load = useCallback(async () => {
     const ticket = await getTicket(api, ticketId);
@@ -135,10 +138,7 @@ export default function TicketDetailScreen() {
   };
 
   const confirmCancel = () => {
-    Alert.alert('ביטול הקריאה', 'לבטל את הקריאה?', [
-      { text: 'חזרה', style: 'cancel' },
-      { text: 'ביטול הקריאה', style: 'destructive', onPress: doCancel },
-    ]);
+    setConfirmingCancel(true);
   };
 
   return (
@@ -216,6 +216,22 @@ export default function TicketDetailScreen() {
       <SurchargesBlock kind="ticket" sourceId={ticket.id} isOwnWork={false} />
 
       <Button label="חזרה לרשימה" tone="secondary" onPress={() => router.push('/portal/tickets')} />
+
+      <ConfirmDialog
+        visible={confirmingCancel}
+        title="ביטול הקריאה"
+        message="לבטל את הקריאה?"
+        confirmLabel="ביטול הקריאה"
+        tone="danger"
+        busy={busy}
+        onConfirm={() => {
+          setConfirmingCancel(false);
+          doCancel();
+        }}
+        onCancel={() => {
+          setConfirmingCancel(false);
+        }}
+      />
     </ScrollView>
   );
 }

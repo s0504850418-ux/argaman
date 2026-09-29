@@ -45,7 +45,8 @@ env:
 
 - tapOn: 'אישור תוספת הזמן'
 - assertVisible: 'לאשר תוספת של.*'
-- tapOn: 'אישור'
+# The app's own dialog (round 2b item 5); its confirm names the payment.
+- tapOn: 'אישור התוספת בתשלום'
 
 # The decision is recorded and the buttons are gone: it is no longer a
 # question.
