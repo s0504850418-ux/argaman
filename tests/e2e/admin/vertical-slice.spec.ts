@@ -35,9 +35,24 @@ test.describe('the office works a ticket', () => {
 
     const title = `בדיקה אוטומטית ${String(Date.now())}`;
     await page.getByLabel('נושא הקריאה').fill(title);
-    // Exact, because the list's own filter is labelled "סינון לפי סניף". The
-    // first option is the placeholder.
-    await page.getByLabel('סניף', { exact: true }).selectOption({ index: 1 });
+    // Exact, because the list's own filter is labelled "סינון לפי סניף".
+    //
+    // The site is a demonstration site — option values are site ids, and the
+    // demonstration month's sites all carry the fixed prefix de000002-
+    // (supabase/migrations/20260927300100) — so the inherit trigger marks the
+    // ticket is_demo and the "הצג נתוני הדגמה" switch hides it from real work
+    // (round 2b item 10ז). Staging seeds seven such sites; none in the list
+    // means the seed or the office account's demo switch is broken, and that
+    // deserves a loud failure rather than a ticket on a real customer.
+    const siteSelect = page.getByLabel('סניף', { exact: true });
+    await expect(siteSelect).toBeVisible();
+    const demoOptions = siteSelect.locator('option[value^="de000002-"]');
+    expect(
+      await demoOptions.count(),
+      'no demonstration site (id prefix de000002-) offered by the form',
+    ).toBeGreaterThan(0);
+    const demoSiteId = await demoOptions.first().getAttribute('value');
+    await siteSelect.selectOption(demoSiteId!);
     await page.getByRole('button', { name: 'פתיחת קריאה' }).click();
 
     // A server action redirects back to the list on success, newest first.

@@ -31,6 +31,15 @@ test.describe('a customer uses the portal', () => {
   });
 
   test('opens a ticket and finds it on the list', async ({ page }) => {
+    /*
+     * This ticket lands on a real site, un-tagged (round 2b item 10ז): the
+     * whole point of the test is the portal form reaching the API through a
+     * server action, so creating it by direct API call would gut it, and the
+     * customer's real site inherits no demonstration flag. Instead the role
+     * smoke, which runs right after Playwright in the same deploy job, sweeps
+     * tickets titled 'בדיקה אוטומטית …' into demonstration data
+     * (scripts/staging-smoke.mjs, PATCH /tickets/:id/demo).
+     */
     await signIn(page, 'customer');
 
     await page.goto('/portal/tickets/new');

@@ -37,10 +37,35 @@ export const createTicketSchema = z.object({
    * only; a customer's value is ignored.
    */
   maintenance_tier_id: uuidSchema.nullish(),
+  /**
+   * Marks the new ticket as demonstration data (DECISIONS.md section 42,
+   * round 2b item 10ז): the Staging E2E suites open real-looking tickets and
+   * tag them here, so the existing "הצג נתוני הדגמה" switch hides them from
+   * daily work. Any authenticated creator may set it, because the flag only
+   * hides the row behind the demo filter — it never reveals anything. The
+   * default is false: an ordinary ticket is real data, and a ticket on a
+   * demonstration site is tagged by the inherit trigger regardless.
+   */
+  is_demo: z.boolean().default(false),
   client_change_id: clientChangeIdSchema.nullish(),
 });
 
 export type CreateTicketInput = z.infer<typeof createTicketSchema>;
+
+/**
+ * Marks an EXISTING ticket as demonstration data (round 2b item 10ז): the
+ * Staging role smoke sweeps up the test tickets the browser suites created
+ * where nothing could tag them at birth — a real customer signing in to the
+ * real portal. One direction only: the flag marks and filters, never deletes,
+ * and nothing ever un-marks (DECISIONS.md section 42), so only `true` is
+ * accepted.
+ */
+export const markTicketDemoSchema = z.object({
+  is_demo: z.literal(true, { message: 'סימון נתוני הדגמה הוא חד-כיווני: רק true מתקבל.' }),
+  client_change_id: clientChangeIdSchema.nullish(),
+});
+
+export type MarkTicketDemoInput = z.infer<typeof markTicketDemoSchema>;
 
 /** Plans a ticket against a catalog tier, or clears it (null). */
 export const setTicketTierSchema = z.object({

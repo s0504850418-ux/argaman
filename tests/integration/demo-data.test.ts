@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { Pool } from 'pg';
 
-import { createTestApi, expectData } from '../helpers/api.ts';
+import { createTestApi, errorCode, expectData } from '../helpers/api.ts';
 import type { TestApi } from '../helpers/api.ts';
 import { createPool } from '../helpers/database.ts';
 import {
@@ -164,5 +164,156 @@ describe('the "show demo data" switch', () => {
       { as: accountOwner.authUserId },
     );
     expect(refused.status).toBe(403);
+  });
+});
+
+/**
+ * Round 2b item 10ז: the Staging E2E suites mark what they create, so the
+ * existing switch hides it. An explicit `is_demo: true` rides ticket creation
+ * on both paths — the office opening on behalf of a customer, and a customer
+ * in the portal — and the role smoke's sweep marks a ticket after the fact.
+ */
+describe('tickets the E2E suites create are marked as demonstration data', () => {
+  const isDemoOf = async (ticketId: string) => {
+    const { rows } = await pool.query<{ is_demo: boolean; history_demo: boolean[] }>(
+      `select t.is_demo,
+              array(select h.is_demo from public.ticket_status_history h where h.ticket_id = t.id) as history_demo
+         from public.tickets t where t.id = $1`,
+      [ticketId],
+    );
+    return rows[0]!;
+  };
+
+  it('stores an explicit is_demo: true from the staff route and from the portal route; the default stays false', async () => {
+    const byStaff = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקה אוטומטית 1', is_demo: true },
+        { as: office.authUserId },
+      ),
+    );
+    // The portal create is the same endpoint reached as a customer actor —
+    // the portal form posts to POST /tickets like every other client.
+    const byCustomer = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקה אוטומטית 2', is_demo: true },
+        { as: accountOwner.authUserId },
+      ),
+    );
+    const plain = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'קריאה רגילה' },
+        { as: office.authUserId },
+      ),
+    );
+
+    const staffMade = await isDemoOf(byStaff.id);
+    expect(staffMade.is_demo).toBe(true);
+    // The history inherits from the ticket, exactly as on a demonstration site.
+    expect(staffMade.history_demo.length).toBeGreaterThan(0);
+    expect(staffMade.history_demo.every(Boolean)).toBe(true);
+
+    const customerMade = await isDemoOf(byCustomer.id);
+    expect(customerMade.is_demo).toBe(true);
+    expect(customerMade.history_demo.every(Boolean)).toBe(true);
+
+    expect((await isDemoOf(plain.id)).is_demo).toBe(false);
+  });
+
+  it('hides an explicitly marked ticket from the list and the open-tickets counter behind the switch', async () => {
+    const flagged = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקה אוטומטית 3', is_demo: true },
+        { as: accountOwner.authUserId },
+      ),
+    );
+    const real = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'ברז מטפטף' },
+        { as: owner.authUserId },
+      ),
+    );
+
+    // Switch on (the default): the demonstration ticket is listed and counted.
+    const listedOn = expectData<{ items: { id: string }[] }>(
+      await api.get('/tickets', { as: owner.authUserId }),
+    ).items.map((row) => row.id);
+    expect(listedOn).toEqual(expect.arrayContaining([flagged.id, real.id]));
+    const summaryOn = expectData<{ tickets_open: { open: number } }>(
+      await api.get('/business-summary', { as: owner.authUserId }),
+    );
+    expect(summaryOn.tickets_open.open).toBe(2);
+
+    // Switch off: gone from the list and from the counter, for this viewer.
+    expectData(
+      await api.patch('/me/preferences', { show_demo_data: false }, { as: owner.authUserId }),
+    );
+    const listedOff = expectData<{ items: { id: string }[] }>(
+      await api.get('/tickets', { as: owner.authUserId }),
+    ).items.map((row) => row.id);
+    expect(listedOff).toContain(real.id);
+    expect(listedOff).not.toContain(flagged.id);
+    const summaryOff = expectData<{ tickets_open: { open: number } }>(
+      await api.get('/business-summary', { as: owner.authUserId }),
+    );
+    expect(summaryOff.tickets_open.open).toBe(1);
+  });
+
+  it('rejects a non-boolean is_demo', async () => {
+    const refused = await api.post(
+      '/tickets',
+      { site_id: realSite, title: 'בדיקה', is_demo: 'כן' },
+      { as: office.authUserId },
+    );
+    expect(refused.status).toBe(422);
+    expect(errorCode(refused)).toBe('VALIDATION_FAILED');
+  });
+
+  it('lets the office mark an existing ticket after the fact, once, one way only', async () => {
+    const ticket = expectData<{ id: string }>(
+      await api.post(
+        '/tickets',
+        { site_id: realSite, title: 'בדיקה אוטומטית 4' },
+        { as: accountOwner.authUserId },
+      ),
+    );
+    expect((await isDemoOf(ticket.id)).is_demo).toBe(false);
+
+    // The smoke's sweep: the office marks the portal-created test ticket.
+    const marked = expectData<{ id: string; is_demo: boolean }>(
+      await api.patch(`/tickets/${ticket.id}/demo`, { is_demo: true }, { as: office.authUserId }),
+    );
+    expect(marked.is_demo).toBe(true);
+    const after = await isDemoOf(ticket.id);
+    expect(after.is_demo).toBe(true);
+    // The existing history rows stay as written: the table is append-only,
+    // and nothing reads it through the demo filter (a ticket opened by id is
+    // deliberately unfiltered, DECISIONS.md section 42).
+    expect(after.history_demo.length).toBeGreaterThan(0);
+    expect(after.history_demo.some(Boolean)).toBe(false);
+
+    // Audited once; a re-mark is a silent no-op, so the sweep can re-run.
+    expectData(
+      await api.patch(`/tickets/${ticket.id}/demo`, { is_demo: true }, { as: office.authUserId }),
+    );
+    const { rows: audits } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from public.audit_log
+        where action = 'ticket.marked_demo' and entity_id = $1`,
+      [ticket.id],
+    );
+    expect(audits[0]!.n).toBe(1);
+
+    // One way only: the flag marks and filters, and nothing un-marks.
+    const unmark = await api.patch(
+      `/tickets/${ticket.id}/demo`,
+      { is_demo: false },
+      { as: office.authUserId },
+    );
+    expect(unmark.status).toBe(422);
+    expect((await isDemoOf(ticket.id)).is_demo).toBe(true);
   });
 });

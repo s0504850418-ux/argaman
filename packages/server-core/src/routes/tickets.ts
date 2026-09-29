@@ -13,6 +13,7 @@ import {
   cancelTicketSchema,
   createTicketSchema,
   listTicketsQuerySchema,
+  markTicketDemoSchema,
   setTicketTierSchema,
   updateTicketStatusSchema,
 } from '@argaman/shared-validation';
@@ -20,6 +21,7 @@ import type {
   CancelTicketInput,
   CreateTicketInput,
   ListTicketsQuery,
+  MarkTicketDemoInput,
   SetTicketTierInput,
   UpdateTicketStatusInput,
 } from '@argaman/shared-validation';
@@ -100,12 +102,18 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
 
       const status: TicketStatus = visitId === null ? 'open' : 'assigned_to_visit';
 
+      // is_demo comes straight from the caller (default false): the Staging
+      // E2E suites tag the tickets they open so the "הצג נתוני הדגמה" switch
+      // hides them (round 2b item 10ז). Any authenticated creator may set it —
+      // it only hides the new row behind the demo filter, never reveals
+      // anything — and an explicit true survives the inherit trigger, which
+      // only ever adds the flag.
       const rows = await tx.query<TicketRecord>(
         `insert into public.tickets
            (site_id, visit_id, title, description, priority, estimated_minutes, status,
             created_by_type, created_by_customer_user_id, created_by_employee_id,
-            client_change_id, maintenance_tier_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            client_change_id, maintenance_tier_id, is_demo)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          returning id, site_id, visit_id, title, description, status, priority, version,
                    created_by_customer_user_id, created_by_employee_id, incomplete_reason,
                    created_at,
@@ -127,6 +135,7 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
           context.actor.kind === 'employee' ? context.actor.employeeId : null,
           body.client_change_id ?? null,
           tierId,
+          body.is_demo,
         ],
       );
 
@@ -629,6 +638,66 @@ export const setTicketTierRoute: RouteDefinition<SetTicketTierInput, never> = {
   },
 };
 
+/**
+ * Marks an existing ticket as demonstration data (round 2b item 10ז).
+ *
+ * The Staging E2E job opens a handful of real-looking tickets through the
+ * browser; where nothing could tag them at creation — a real customer signing
+ * in to the real portal, whose site inherits nothing — the role smoke marks
+ * them here afterwards, by their test-title pattern. Held by whoever may open
+ * a ticket on a customer's behalf, the owner and the office (the matrix's
+ * `tickets` create_on_behalf row). One direction only: the flag marks and
+ * filters, never deletes, and nothing un-marks (DECISIONS.md section 42), so
+ * the schema accepts only true — marking hides the ticket behind the viewer's
+ * switch and reveals nothing.
+ */
+export const markTicketDemoRoute: RouteDefinition<MarkTicketDemoInput, never> = {
+  method: 'PATCH',
+  pattern: '/tickets/:id/demo',
+  bodySchema: markTicketDemoSchema,
+  idempotent: true,
+  handle: async ({ context, database, params, meta }) => {
+    const ticket = await loadTicket(database, params['id']!);
+    const siteId = asBranded<SiteId>(ticket.site_id);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'tickets',
+      action: 'create_on_behalf',
+      siteId,
+    });
+
+    await database.transaction(async (tx) => {
+      const marked = await tx.query<{ id: string }>(
+        `update public.tickets set is_demo = true where id = $1 and not is_demo returning id`,
+        [ticket.id],
+      );
+      // Already demonstration data: nothing changed, so nothing is recorded.
+      // The sweep in scripts/staging-smoke.mjs re-marks by title every run and
+      // leans on this to keep the audit log quiet.
+      if (marked[0] === undefined) return;
+
+      // The ticket's EXISTING status-history rows keep is_demo = false:
+      // ticket_status_history is append-only (forbid_update_and_delete), and
+      // no list or counter reads it through the demo filter — it is only ever
+      // shown inside a ticket opened by id, which DECISIONS.md section 42
+      // deliberately leaves unfiltered. Rows written from here on inherit
+      // the flag from the ticket, as everywhere else.
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.TICKET_MARKED_DEMO,
+        entityType: 'tickets',
+        entityId: ticket.id,
+        siteId,
+        previousValue: { is_demo: false },
+        newValue: { is_demo: true },
+      });
+    });
+
+    return { status: 200, body: success({ id: ticket.id, is_demo: true }, meta) };
+  },
+};
+
 const BUSINESS_EVENT_BY_STATUS: Readonly<Record<TicketStatus, BusinessEventType>> = {
   open: 'ticket_created',
   assigned_to_visit: 'ticket_assigned_to_visit',
@@ -713,5 +782,6 @@ export const ticketRoutes = [
   getTicketRoute,
   updateTicketStatusRoute,
   setTicketTierRoute,
+  markTicketDemoRoute,
   cancelTicketRoute,
 ];
