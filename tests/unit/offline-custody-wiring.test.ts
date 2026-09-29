@@ -81,11 +81,13 @@ describe('signing out from the sync screen', () => {
   const screen = source('apps/mobile-app/app/field/sync.tsx');
 
   it('tries to send first, then offers keep or discard, and asks twice before discarding', () => {
+    // The steps are the app's own ConfirmDialogs since round 2b item 5; the
+    // sequence and the custody rules (DECISIONS.md §23) are unchanged.
     expect(screen).toContain('if (online && unsent > 0) await syncNow()');
     expect(screen).toContain('decideSignOut(await unsentCount())');
-    expect(screen).toContain('unsentSignOutWarning(decision.unsent)');
-    expect(screen).toContain("text: 'יציאה ושמירה במכשיר'");
-    expect(screen).toContain('discardConfirmation(decision.unsent)');
+    expect(screen).toContain('unsentSignOutWarning(signOutStep.unsent)');
+    expect(screen).toContain('confirmLabel="יציאה ושמירה במכשיר"');
+    expect(screen).toContain('discardConfirmation(signOutStep.unsent)');
     expect(screen.match(/discardUnsent: true/g)).toHaveLength(1);
     expect(screen).not.toMatch(/signOut\(\)|signOutEverywhere\(\)/);
   });

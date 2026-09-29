@@ -35,7 +35,7 @@ export const TICKET_STATUS_LABELS: Readonly<Record<TicketStatus, string>> = {
   assigned_to_visit: 'משויכת לביקור',
   in_progress: 'בטיפול',
   done: 'הושלמה',
-  incomplete: 'לא הושלמה',
+  incomplete: 'הטיפול לא הושלם',
   cancelled: 'בוטלה',
 };
 
@@ -49,7 +49,7 @@ export const TICKET_PRIORITY_LABELS: Readonly<Record<TicketPriority, string>> = 
 export const VISIT_STATUS_LABELS: Readonly<Record<VisitStatus, string>> = {
   scheduled: 'מתוכנן',
   in_progress: 'בביצוע',
-  completed: 'הושלם',
+  completed: 'הביקור הושלם',
   cancelled: 'בוטל',
 };
 
@@ -65,13 +65,13 @@ export const SOS_STATUS_LABELS: Readonly<Record<SosStatus, string>> = {
 export const OVERAGE_STATUS_LABELS: Readonly<Record<OverageStatus, string>> = {
   pending_customer_approval: 'ממתין לאישור הלקוח',
   pending_manual_approval: 'ממתין לאישור ידני',
-  approved: 'אושר',
+  approved: 'אושר על ידי הלקוח',
   rejected: 'נדחה',
   management_reviewed: 'נסקר בהנהלה',
 };
 
 export const QUOTE_OUTCOME_LABELS: Readonly<Record<QuoteOutcome, string>> = {
-  pending: 'ממתינה',
+  pending: 'ממתינה להחלטת הלקוח',
   accepted: 'התקבלה',
   declined: 'נדחתה',
 };
@@ -84,7 +84,7 @@ export const QUOTE_SOURCE_LABELS: Readonly<Record<QuoteSource, string>> = {
 export const CHARGE_TYPE_LABELS: Readonly<Record<ChargeType, string>> = {
   plan_monthly: 'מנוי חודשי',
   sos: 'קריאת חירום',
-  overage: 'חריגת זמן',
+  overage: 'זמן נוסף',
   quote_work: 'עבודה לפי הצעת מחיר',
   surcharge: 'תוספת מאושרת',
 };
@@ -132,7 +132,7 @@ export const CUSTOMER_USER_ROLE_LABELS: Readonly<Record<CustomerUserRole, string
 
 export const CHECKLIST_RESULT_LABELS: Readonly<Record<ChecklistItemResult, string>> = {
   pass: 'תקין',
-  fail: 'תקלה',
+  fail: 'נמצא ליקוי',
   not_applicable: 'לא רלוונטי',
 };
 
@@ -177,7 +177,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   site_contract_terms: 'תנאי חוזה',
   customer_payment_terms: 'תנאי תשלום',
   surcharge_applications: 'תוספת לעבודה',
-  time_overages: 'חריגת זמן',
+  time_overages: 'בקשה לזמן נוסף',
   quotes: 'הצעת מחיר',
   leads: 'ליד',
   lead_import_runs: 'ייבוא לידים',
@@ -190,7 +190,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   employees: 'עובד',
   customer_users: 'משתמש לקוח',
   device_tokens: 'מכשיר',
-  offline_reconciliation_items: 'עבודה שלא סונכרנה',
+  offline_reconciliation_items: 'עבודה שלא נשלחה',
 };
 
 export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
@@ -215,8 +215,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'sos.status_changed': 'שינוי סטטוס קריאת חירום',
   'sos.escalated': 'הסלמת קריאת חירום',
   'sos.resolved': 'סגירת קריאת חירום',
-  'overage.created': 'נפתחה חריגת זמן',
-  'overage.raised': 'דיווח חריגת זמן',
+  'overage.created': 'נפתחה בקשה לזמן נוסף',
+  'overage.raised': 'בקשת זמן נוסף',
   'overage.approved': 'אישור חריגה',
   'overage.rejected': 'דחיית חריגה',
   'overage.management_reviewed': 'סקירת הנהלה לחריגה',
@@ -256,8 +256,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'device_token.revoked': 'ביטול מכשיר להתראות',
   'employee.invited': 'הזמנת עובד',
   'employee.bootstrapped': 'הקמת מנהל ראשון לסביבה',
-  'offline_work.submitted': 'העברת עבודה שלא סונכרנה לטיפול המשרד',
-  'offline_work.resolved': 'טיפול בעבודה שלא סונכרנה',
+  'offline_work.submitted': 'העברת עבודה שלא נשלחה לטיפול המשרד',
+  'offline_work.resolved': 'טיפול בעבודה שלא נשלחה',
   'customer_user.invited': 'הזמנת משתמש לקוח',
   'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
   'identity.initial_password_created': 'נוצר עובד עם סיסמה ראשונית',
@@ -272,7 +272,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
   'contract_terms.created': 'גרסה חדשה של תנאי חוזה',
   'customer_payment_terms.created': 'גרסה חדשה של תנאי תשלום',
-  'ticket.tier_set': 'שיוך קריאה לתעריף במחירון',
+  'ticket.tier_set': 'בחירת עבודה מהמחירון לקריאה',
   'surcharge.requested': 'הוצעה תוספת לעבודה',
   'surcharge.decided': 'החלטה על תוספת',
   'import.duplicate_confirmed': 'אישור ייבוא קובץ זהה לייבוא קודם',
@@ -352,7 +352,7 @@ export const ERROR_LABELS: Readonly<Record<string, string>> = {
   // The overage form's own refusals, before anything is sent (lib/overage-form.ts).
   OVERAGE_MINUTES_INVALID: 'יש להזין את הזמן הנוסף בדקות שלמות, בין 1 ל־1440.',
   OVERAGE_COST_INVALID: 'העלות המוערכת חייבת להיות סכום בשקלים, עם עד שתי ספרות אחרי הנקודה.',
-  OVERAGE_REASON_REQUIRED: 'יש לכתוב את סיבת החריגה.',
+  OVERAGE_REASON_REQUIRED: 'יש לכתוב את סיבת הבקשה.',
   RECONCILIATION_NOTE_REQUIRED: 'יש לבחור מה נעשה ולתעד את הטיפול.',
   CANCELLATION_WINDOW_CLOSED: 'חלון הביטול נסגר.',
   VISIT_CHANGE_WINDOW_CLOSED: 'לא ניתן לשנות ביקור בפחות משבוע — פנו למשרד.',

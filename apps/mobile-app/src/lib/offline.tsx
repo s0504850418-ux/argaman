@@ -70,6 +70,15 @@ import { TICKET_ATTACHMENTS_BUCKET } from '@argaman/shared-types';
  * visit data is shown, not tucked behind an icon.
  */
 
+/**
+ * The changes' report plus how many photo uploads landed in the same pass, so
+ * a screen that queued a photo can tell a delivered save ("נשמר ✓") from one
+ * still waiting on the phone.
+ */
+export interface AppSyncReport extends SyncReport {
+  photosUploaded: number;
+}
+
 export interface OfflineValue {
   /** True for a field-role session. False means every other field is inert. */
   enabled: boolean;
@@ -83,7 +92,7 @@ export interface OfflineValue {
   photos: QueuedPhoto[];
   engine: SyncEngine | null;
   /** Sends the queue and the photos, then refreshes the cache. */
-  syncNow: () => Promise<SyncReport | null>;
+  syncNow: () => Promise<AppSyncReport | null>;
   /** Re-reads the counts after a change was queued. */
   refresh: () => Promise<void>;
   store: LocalStore | null;
@@ -283,7 +292,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
    * copy of a change that has not been sent, and the technician would watch
    * their own work disappear.
    */
-  const syncNow = useCallback(async (): Promise<SyncReport | null> => {
+  const syncNow = useCallback(async (): Promise<AppSyncReport | null> => {
     if (engine === null || syncing.current) return null;
     // With no signal the queue waits for the radio (round 2a item 0): a
     // request sent from a basement cannot succeed, and each failure pushed the
@@ -300,7 +309,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       // every later one, and an object already at the key — this photo's own
       // bytes from an attempt whose confirmation was lost — counts as
       // delivered.
-      const { changes: report } = await runSyncPass(
+      const { changes: report, photos: photoReport } = await runSyncPass(
         engine,
         guardPhotoUpload(
           (photo) =>
@@ -347,7 +356,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       }
 
       await refresh();
-      return report;
+      return { ...report, photosUploaded: photoReport.uploaded };
     } finally {
       syncing.current = false;
     }

@@ -103,7 +103,7 @@ export default function MfaScreen() {
           onSubmitEditing={submit}
         />
 
-        <Button label={busy ? 'בודק…' : 'אישור'} onPress={submit} disabled={!canSubmit} />
+        <Button label={busy ? 'בודק…' : 'אימות הקוד'} onPress={submit} disabled={!canSubmit} />
         <Button
           label={mode === 'code' ? 'אין לי גישה לאפליקציה — קוד שחזור' : 'חזרה לקוד מהאפליקציה'}
           tone="secondary"

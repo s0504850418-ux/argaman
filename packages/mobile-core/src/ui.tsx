@@ -1,4 +1,12 @@
-import { createContext, useContext, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -696,6 +704,54 @@ export function ConfirmDialog({
       </View>
     </Modal>
   );
+}
+
+/**
+ * "נשמר ✓" (round 2b item 3א): the quiet acknowledgement, beside the control
+ * that acted, that a save actually reached the server. Shown only after a
+ * successful online round-trip — a change that was merely queued shows the
+ * queued notice instead — and it leaves by itself after about two seconds.
+ */
+export const SAVED_FLASH_TEXT = 'נשמר ✓';
+
+/** How long the acknowledgement stays before it fades away. */
+export const SAVED_FLASH_VISIBLE_MS = 2000;
+
+/**
+ * Owns the flash's timing so screens share one behaviour and a test can read
+ * `visible` as plain state instead of racing a timer: `flash()` shows it and
+ * schedules the fade; unmounting cancels the pending hide.
+ */
+export function useSavedFlash(visibleForMs: number = SAVED_FLASH_VISIBLE_MS): {
+  visible: boolean;
+  flash: () => void;
+} {
+  const [visible, setVisible] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const flash = useCallback(() => {
+    setVisible(true);
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      setVisible(false);
+    }, visibleForMs);
+  }, [visibleForMs]);
+
+  return { visible, flash };
+}
+
+/** The acknowledgement itself: nothing at all until `visible`. */
+export function SavedFlash({ visible }: { visible: boolean }) {
+  const ui = useUi();
+  if (!visible) return null;
+  return <Text style={ui['savedFlash']}>{SAVED_FLASH_TEXT}</Text>;
 }
 
 /**

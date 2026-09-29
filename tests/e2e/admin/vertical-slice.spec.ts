@@ -97,7 +97,7 @@ test.describe('the office works a ticket', () => {
     await page.locator('main table a').first().click();
 
     await page.getByLabel('סטטוס חדש').selectOption('in_progress');
-    await page.getByRole('button', { name: 'עדכון' }).click();
+    await page.getByRole('button', { name: 'שמירת המצב' }).click();
 
     await expect(page.getByText('אין לך הרשאה לבצע פעולה זו.')).toBeVisible();
   });

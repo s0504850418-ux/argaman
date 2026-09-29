@@ -164,9 +164,9 @@ export default async function OveragePage({
     return (
       <>
         <PageHeader
-          title="חריגת זמן"
+          title="בקשה לזמן נוסף"
           backHref="/approvals"
-          backLabel="חזרה לרשימת החריגות"
+          backLabel="חזרה לרשימת הבקשות"
           actions={
             <StatusBadge status={overage.status} label={OVERAGE_STATUS_LABELS[overage.status]} />
           }

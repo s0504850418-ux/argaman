@@ -234,7 +234,7 @@ export default async function CustomerUsersPage({
               </>
             )}
 
-            <SubmitButton label="שמירה" />
+            <SubmitButton label="שמירת הפרטים" />
           </form>
         );
       },

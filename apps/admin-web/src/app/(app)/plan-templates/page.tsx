@@ -236,7 +236,7 @@ export default async function PlanTemplatesPage({
                   label="פעיל — מוצע לסניפים"
                   defaultChecked={template.is_active}
                 />
-                <SubmitButton label="שמירה" />
+                <SubmitButton label="שמירת המסלול" />
               </FormCard>
             ))}
           </div>

@@ -138,7 +138,7 @@ export default async function ChecklistsPage({
                   />
                   <span>פעילה</span>
                 </label>
-                <SubmitButton label="שמירה" />
+                <SubmitButton label="שמירת הרשימה" />
               </form>
             ),
           },
@@ -149,8 +149,8 @@ export default async function ChecklistsPage({
   return (
     <>
       <PageHeader
-        title="רשימות בדיקה"
-        description="רשימות התחזוקה המונעת שהטכנאים ממלאים בביקור."
+        title="בדיקות תחזוקה"
+        description="בדיקות התחזוקה המונעת שהטכנאים ממלאים בביקור."
         {...(mayEdit && !adding
           ? { actions: <LinkButton href="/checklists?new=1" label="רשימה חדשה" /> }
           : {})}
@@ -163,7 +163,7 @@ export default async function ChecklistsPage({
       {mayEdit && adding && (
         <Section title="רשימה חדשה">
           <FormCard
-            title="הגדרת רשימת בדיקה"
+            title="הגדרת בדיקות תחזוקה"
             description="רשימה שהוצאה משימוש נשארת על הביקורים שכבר השתמשו בה, ואינה נבחרת יותר לביקורים חדשים."
             action={create}
           >
@@ -184,13 +184,14 @@ export default async function ChecklistsPage({
         columns={columns}
         rows={templates}
         rowKey={(template) => template.id}
-        empty="לא הוגדרו רשימות בדיקה."
+        empty="לא הוגדרו בדיקות תחזוקה."
       />
 
       <Section title="מי ממלא">
         <p className="text-sm text-muted">
-          מילוי רשימת בדיקה מתבצע באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור — הוא זה שעמד מול
-          הציוד. המשרד רואה את הרשימות שמולאו במסך הביקור. ביקור נסגר גם אם הרשימה לא מולאה עד הסוף.
+          מילוי בדיקות התחזוקה מתבצע באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור — הוא זה שעמד
+          מול הציוד. המשרד רואה את הבדיקות שמולאו במסך הביקור. ביקור נסגר גם אם הבדיקות לא מולאו עד
+          הסוף.
         </p>
       </Section>
     </>

@@ -67,8 +67,8 @@ export default function StaffLayout() {
             <Stack.Screen name="quotes/new" options={{ title: 'הצעת מחיר חדשה' }} />
             <Stack.Screen name="quotes/[id]" options={{ title: 'הצעת מחיר' }} />
 
-            <Stack.Screen name="approvals/index" options={{ title: 'אישורי חריגת זמן' }} />
-            <Stack.Screen name="approvals/[id]" options={{ title: 'חריגת זמן' }} />
+            <Stack.Screen name="approvals/index" options={{ title: 'אישורי זמן נוסף' }} />
+            <Stack.Screen name="approvals/[id]" options={{ title: 'בקשה לזמן נוסף' }} />
 
             <Stack.Screen name="crm/index" options={{ title: 'לידים' }} />
             <Stack.Screen name="crm/leads/index" options={{ title: 'רשימת הלידים' }} />
@@ -77,11 +77,11 @@ export default function StaffLayout() {
             <Stack.Screen name="crm/import/index" options={{ title: 'ייבוא לידים' }} />
             <Stack.Screen name="crm/import/[id]" options={{ title: 'קובץ ייבוא לידים' }} />
 
-            <Stack.Screen name="checklists/index" options={{ title: 'רשימות בדיקה' }} />
+            <Stack.Screen name="checklists/index" options={{ title: 'בדיקות תחזוקה' }} />
             <Stack.Screen name="plan-templates/index" options={{ title: 'מחירון מסלולים' }} />
             <Stack.Screen name="maintenance-catalog/index" options={{ title: 'מחירון אחזקה' }} />
             <Stack.Screen name="audit/index" options={{ title: 'יומן פעולות' }} />
-            <Stack.Screen name="reconciliation/index" options={{ title: 'עבודה שלא סונכרנה' }} />
+            <Stack.Screen name="reconciliation/index" options={{ title: 'עבודה שלא נשלחה' }} />
             <Stack.Screen name="search/index" options={{ title: 'חיפוש' }} />
 
             {/* A category's hub (2026-09-27, evening); the screen sets the category's name as its title. */}

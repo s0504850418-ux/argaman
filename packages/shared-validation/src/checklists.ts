@@ -22,7 +22,7 @@ const checklistItemSchema = z.object({
 
 export const createChecklistTemplateSchema = z.object({
   name: nonEmptyText(120, 'שם הרשימה'),
-  items: z.array(checklistItemSchema).min(1, 'רשימת בדיקה חייבת לכלול לפחות פריט אחד.').max(100),
+  items: z.array(checklistItemSchema).min(1, 'בדיקות תחזוקה חייבות לכלול לפחות פריט אחד.').max(100),
 });
 
 export type CreateChecklistTemplateInput = z.infer<typeof createChecklistTemplateSchema>;

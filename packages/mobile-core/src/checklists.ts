@@ -108,7 +108,7 @@ export function openedTemplateIds(input: {
 
 export const CHECKLIST_RESULT_LABELS: Readonly<Record<ChecklistItemResult, string>> = {
   pass: 'תקין',
-  fail: 'תקלה',
+  fail: 'נמצא ליקוי',
   not_applicable: 'לא רלוונטי',
 };
 

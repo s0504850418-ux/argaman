@@ -439,15 +439,15 @@ function TierGap({ tickets }: { tickets: NonNullable<BusinessSummary['tickets_ti
   return (
     <>
       <Heading
-        title="פער בין הדרג לזמן בפועל"
-        description="הדרג הוא הערכה. פער של יותר מחצי השעה מסומן כאן לבדיקה: ההערכה או העבודה."
+        title="פער בין הזמן המשוער לזמן בפועל"
+        description="הזמן המשוער לפי המחירון הוא הערכה. פער של יותר מחצי השעה מסומן כאן לבדיקה: ההערכה או העבודה."
       />
       {tickets.map((ticket) => (
         <Tile
           key={ticket.id}
           label={`${ticket.title} · ${ticket.site_name}`}
           value={`${formatMinutes(ticket.actual_minutes)} בפועל`}
-          hint={`דרג ${ticket.tier_code}: בערך ${formatMinutes(ticket.estimate_minutes)}`}
+          hint={`זמן משוער לפי המחירון: ${formatMinutes(ticket.estimate_minutes)}`}
           onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
         />
       ))}

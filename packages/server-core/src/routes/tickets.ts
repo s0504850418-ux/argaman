@@ -288,7 +288,7 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
       if (fit.approval_required) {
         throw new ApiError(
           API_ERROR_CODES.QUOTA_APPROVAL_REQUIRED,
-          `העבודה (${ticket.tier_name ?? 'לפי המחירון'}, בערך ${String(fit.estimate_minutes)} דקות) לא נכנסת במכסה שנשארה החודש (${String(Math.max(0, fit.remaining_minutes ?? 0))} דקות). נדרש אישור חריגה לפני תחילת העבודה.`,
+          `העבודה (${ticket.tier_name ?? 'לפי המחירון'}, בערך ${String(fit.estimate_minutes)} דקות) לא נכנסת בשעות שנשארו במסלול החודש (${String(Math.max(0, fit.remaining_minutes ?? 0))} דקות). נדרש אישור הלקוח לזמן נוסף לפני תחילת העבודה.`,
           { current: { quota: fit } },
         );
       }

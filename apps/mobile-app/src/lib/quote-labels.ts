@@ -2,7 +2,7 @@ import type { QuoteOutcome, QuoteSource } from '@argaman/shared-types';
 
 /** The web's own words for a quote's outcome and origin (`apps/admin-web/src/lib/labels.ts`). */
 export const QUOTE_OUTCOME_LABELS: Readonly<Record<QuoteOutcome, string>> = {
-  pending: 'ממתינה',
+  pending: 'ממתינה להחלטת הלקוח',
   accepted: 'התקבלה',
   declined: 'נדחתה',
 };

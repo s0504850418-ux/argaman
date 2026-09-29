@@ -81,11 +81,19 @@ const OWNER_ROUTES_BEFORE = new Set([
 const ADDED_2026_09_28 = ['/staff/team'];
 const OWNER_ROUTES_NOW = new Set([...OWNER_ROUTES_BEFORE, ...ADDED_2026_09_28]);
 
-/** The three the owner renamed; every other label stays as it was. */
+/**
+ * The three the owner renamed at the grouping, plus the wording round
+ * (round 2b items 3 and 10ו, 2026-09-29): the approvals queue speaks of
+ * extra time rather than "חריגת זמן", the checklists are "בדיקות תחזוקה",
+ * and the sync vocabulary left the interface. Every other label stays.
+ */
 const RELABELLED: Readonly<Record<string, string>> = {
   '/staff/customers': 'רשימת לקוחות',
   '/staff/finance': 'חיובים ותשלומים',
   '/staff/employees': 'עובדי ארגמן',
+  '/staff/approvals': 'אישורי זמן נוסף',
+  '/staff/checklists': 'בדיקות תחזוקה',
+  '/staff/reconciliation': 'עבודה שלא נשלחה',
 };
 
 describe("the owner's menu", () => {
@@ -187,8 +195,9 @@ describe('the field menu', () => {
       ['/field/sos', 'קריאות חירום', 'danger'],
       ['/field/catalog', 'מה נכלל — מחירון אחזקה', 'secondary'],
       ['/field/team', 'הצוות', 'secondary'],
-      // Maestro's technician-offline flow taps this label.
-      ['/field/sync', 'מצב סנכרון', 'secondary'],
+      // Maestro's technician-offline flow taps this label (round 2b item 3:
+      // the sync vocabulary left the interface).
+      ['/field/sync', 'עבודה שממתינה לשליחה', 'secondary'],
     ]);
     expect(FIELD_MENU).toHaveLength(4);
     expect(fieldMenu().map((section) => section.category.key)).toEqual([

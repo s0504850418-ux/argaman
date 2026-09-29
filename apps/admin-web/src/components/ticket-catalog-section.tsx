@@ -56,21 +56,23 @@ export async function TicketCatalogSection({
   return (
     <Section
       title="לפי מחירון האחזקה"
-      description="הדרג הוא הערכה לתכנון ולאישור מראש. מהמכסה נגרע הזמן בפועל."
+      description="הזמן המשוער הוא הערכה לתכנון ולאישור מראש. על חשבון שעות המסלול נרשם הזמן בפועל."
     >
       <FieldGrid>
         <Field
-          label="דרג (הערכה)"
-          value={
-            tier === null
-              ? 'לא שויך דרג'
-              : `${tier.name ?? tier.code ?? ''}${estimate === null ? '' : ` · בערך ${formatMinutes(estimate)}`}`
-          }
+          label="עבודה מהמחירון"
+          value={tier === null ? 'לא נבחר' : (tier.name ?? tier.code ?? '')}
+        />
+        <Field
+          label="זמן משוער לפי המחירון"
+          value={estimate === null ? 'לא נקבע' : formatMinutes(estimate)}
         />
         <Field
           label="זמן בפועל"
           value={
-            ticket.actual_minutes == null ? (
+            ticket.status === 'open' || ticket.status === 'assigned_to_visit' ? (
+              'הטיפול טרם התחיל'
+            ) : ticket.actual_minutes == null ? (
               'טרם הסתיימה'
             ) : (
               <>
@@ -90,15 +92,15 @@ export async function TicketCatalogSection({
         />
         {quota !== null && (
           <Field
-            label="מול המכסה"
+            label="מול שעות המסלול"
             value={
               quota.fits ? (
-                `נכנסת במכסה שנשארה${quota.remaining_minutes === null ? '' : ` (יתרה ${formatMinutes(quota.remaining_minutes)})`}`
+                `נכנסת בשעות שנשארו במסלול${quota.remaining_minutes === null ? '' : ` (יתרה ${formatMinutes(quota.remaining_minutes)})`}`
               ) : quota.approved_overage ? (
-                <Badge label="חורגת מהמכסה — חריגה אושרה" tone="neutral" />
+                <Badge label="מעבר לשעות המסלול — אושר זמן נוסף" tone="neutral" />
               ) : (
                 <Badge
-                  label={`לא נכנסת במכסה שנשארה (יתרה ${formatMinutes(Math.max(0, quota.remaining_minutes ?? 0))}) — נדרש אישור חריגה לפני תחילת העבודה`}
+                  label={`לא נכנסת בשעות שנשארו במסלול (יתרה ${formatMinutes(Math.max(0, quota.remaining_minutes ?? 0))}) — נדרש אישור לזמן נוסף לפני תחילת העבודה`}
                   tone="danger"
                 />
               )
@@ -109,15 +111,19 @@ export async function TicketCatalogSection({
 
       {catalog !== null && (
         <div className="mt-3">
-          <FormCard title="שיוך לדרג במחירון" action={setTicketTierAction}>
+          <FormCard
+            title="בחירת עבודה מהמחירון"
+            description="מסווג את העבודה; אינו אישור לקוח"
+            action={setTicketTierAction}
+          >
             <HiddenField name="back" value={back} />
             <HiddenField name="ticket_id" value={ticket.id} />
             <SelectField
               name="maintenance_tier_id"
-              label="דרג"
+              label="עבודה מהמחירון"
               defaultValue={tier?.id ?? ''}
               options={[
-                { value: '', label: 'ללא דרג' },
+                { value: '', label: 'לא נבחר' },
                 ...catalog.tiers
                   .filter((row) => row.is_active)
                   .map((row) => ({
@@ -126,7 +132,7 @@ export async function TicketCatalogSection({
                   })),
               ]}
             />
-            <SubmitButton label="שמירה" />
+            <SubmitButton label="שמירת הבחירה מהמחירון" />
           </FormCard>
         </div>
       )}

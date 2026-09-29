@@ -111,7 +111,7 @@ export async function SurchargesSection({
 
   return (
     <Section
-      title="תוספות לפי המחירון"
+      title="עבודות בתשלום נוסף"
       description="תוספת מחויבת בנפרד, מע״מ מעליה, ורק אחרי שאישור הלקוח נרשם: מי אישר, מתי ובאיזה אמצעי. בלי אישור רשום — אין חיוב."
     >
       <DataTable
@@ -124,8 +124,8 @@ export async function SurchargesSection({
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         {mayRequest && surcharges.length > 0 && (
           <FormCard
-            title="הצעת תוספת"
-            description="הלקוח יתבקש לאשר לפני העבודה. בעל החשבון מקבל הודעה באפליקציה."
+            title="הצעת עבודה נוספת"
+            description="מהמחירון · הלקוח מאשר לפני · מע״מ בנפרד. בעל החשבון מקבל הודעה באפליקציה."
             action={requestSurchargeAction}
           >
             <HiddenField name="back" value={back} />

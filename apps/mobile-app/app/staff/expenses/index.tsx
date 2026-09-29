@@ -571,7 +571,7 @@ function CategoryRow({ category, onDone }: { category: ExpenseCategory; onDone: 
     <FormCard
       title={category.name}
       action={edit}
-      submitLabel="שמירה"
+      submitLabel="שמירת הקטגוריה"
       disabled={name.trim() === ''}
       onSubmit={() => {
         edit.run(async () => {

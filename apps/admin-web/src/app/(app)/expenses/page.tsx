@@ -394,7 +394,7 @@ export default async function ExpensesPage({
           ) : (
             <CheckboxField name="is_payroll" value="1" label="שכר (חסום למשרד, לצמיתות)" />
           )}
-          <SubmitButton label="שמירה" />
+          <SubmitButton label="שמירת הקטגוריה" />
         </form>
       ),
     },

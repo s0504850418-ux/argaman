@@ -349,7 +349,7 @@ export default async function CustomerPage({
                 rows={3}
                 defaultValue={customer.notes ?? ''}
               />
-              <SubmitButton label="שמירה" />
+              <SubmitButton label="שמירת הפרטים" />
             </FormCard>
           </Section>
         )}

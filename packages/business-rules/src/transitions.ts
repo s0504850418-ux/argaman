@@ -355,7 +355,7 @@ export function evaluateOverageTransition(input: OverageTransitionInput): RuleRe
       return notPermitted('אישור דיגיטלי של חריגה מתבצע על ידי הלקוח.');
     }
     if (actor.role !== 'primary_account_owner') {
-      return notPermitted('רק בעל החשבון יכול לאשר חריגת זמן בתשלום.');
+      return notPermitted('רק בעל החשבון יכול לאשר זמן נוסף בתשלום.');
     }
     return RULE_OK;
   }

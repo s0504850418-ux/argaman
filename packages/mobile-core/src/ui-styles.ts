@@ -173,6 +173,19 @@ export function uiStyles(profile: DensityProfile) {
       color: palette.muted,
       lineHeight: Math.round(text.body * 1.5),
     },
+    /** "נשמר ✓" — the small acknowledgement beside a control whose save landed. */
+    savedFlash: {
+      alignSelf: 'flex-end' as const,
+      fontSize: text.help,
+      fontFamily: nativeFonts.body.semibold,
+      color: palette.successText,
+      backgroundColor: palette.mint,
+      borderRadius: radii.pill,
+      paddingVertical: 2,
+      paddingHorizontal: 10,
+      overflow: 'hidden' as const,
+      textAlign: 'right' as const,
+    },
     dimmed: { opacity: 0.45 },
     chip: {
       minHeight: Math.max(36, profile.control.buttonSm - 8),

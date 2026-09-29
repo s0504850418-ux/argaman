@@ -148,8 +148,8 @@ export default async function ApprovalsPage({
   return (
     <>
       <PageHeader
-        title="אישורי חריגת זמן"
-        description="חריגה אינה הופכת לחיוב מעצמה: היא זקוקה להחלטת לקוח ולסקירת הנהלה."
+        title="אישורי זמן נוסף"
+        description="בקשה לזמן נוסף אינה הופכת לחיוב מעצמה: היא זקוקה להחלטת לקוח ולסקירת הנהלה."
       />
 
       <FilterTabs options={tabs} />

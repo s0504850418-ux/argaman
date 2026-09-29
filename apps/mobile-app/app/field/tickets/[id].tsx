@@ -16,12 +16,14 @@ import {
   Loading,
   Note,
   Row,
+  SavedFlash,
   SectionTitle,
   displayMessage,
   errorReference,
   formatInstant,
   formatIsoDateLong,
   newClientChangeId,
+  useSavedFlash,
   useSession,
 } from '@argaman/mobile-core';
 import {
@@ -79,6 +81,8 @@ export default function TicketScreen() {
   // treatment ended — done, or not completed with its mandatory reason.
   const [finishing, setFinishing] = useState(false);
   const [outcome, setOutcome] = useState<'done' | 'incomplete'>('done');
+  // "נשמר ✓" (round 2b item 3א): only after a round-trip that reached the server.
+  const saved = useSavedFlash();
 
   const state = useFieldRead<FieldTicket>(
     recordKey.ticket(ticketId),
@@ -188,11 +192,14 @@ export default function TicketScreen() {
         setIncompleteReason('');
 
         if (report !== null && report.conflicted > 0) {
-          setActionError('הקריאה עודכנה במשרד בזמן שהייתם מנותקים. בדקו במסך הסנכרון.');
+          setActionError('הקריאה עודכנה במשרד בזמן שהייתם מנותקים. פרטים ב׳עבודה שממתינה לשליחה׳.');
         } else if (report !== null && report.rejected > 0) {
-          setActionError('העדכון נדחה. פרטים במסך הסנכרון.');
+          setActionError('העדכון נדחה. פרטים ב׳עבודה שממתינה לשליחה׳.');
         } else if (report === null || report.applied + report.alreadyApplied === 0) {
           setNotice('העדכון נשמר במכשיר ויישלח כשתהיה רשת.');
+        } else {
+          // The change is on the server: say so beside the button that sent it.
+          saved.flash();
         }
 
         await refresh();
@@ -236,9 +243,11 @@ export default function TicketScreen() {
           clientChangeId: newClientChangeId(),
         });
 
-        await syncNow();
+        const report = await syncNow();
         await refresh();
         setNotice('התמונה נשמרה.');
+        // Only when the bytes actually left the phone in this round-trip.
+        if (report !== null && report.photosUploaded > 0) saved.flash();
         state.reload();
       } catch (thrown: unknown) {
         setActionError(displayMessage(thrown));
@@ -291,6 +300,7 @@ export default function TicketScreen() {
         <ErrorPanel message={actionError} reference={actionReference} />
       )}
       {notice === null ? null : <Text style={styles.notice}>{notice}</Text>}
+      <SavedFlash visible={saved.visible} />
 
       <SectionTitle>תיעוד</SectionTitle>
       {photosOnPhone.length === 0 ? null : (
@@ -361,8 +371,8 @@ export default function TicketScreen() {
         </>
       ) : (
         <Note>
-          דיווח חריגת זמן, שיוך לתעריף ותוספת לעבודה דורשים רשת — הם נשלחים ללקוח או למשרד מיד.
-          כשתחזור הרשת הם יופיעו כאן.
+          בקשת זמן נוסף, בחירת עבודה מהמחירון ותוספת לעבודה דורשות רשת — הן נשלחות ללקוח או למשרד
+          מיד. כשתחזור הרשת הן יופיעו כאן.
         </Note>
       )}
 

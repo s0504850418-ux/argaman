@@ -343,8 +343,8 @@ export default async function VisitPage({
         </Section>
 
         <Section
-          title="רשימות בדיקה"
-          description="כל סעיף נשמר בנפרד, עם מצב משלו והערה. סעיף שלא סומן נשאר „טרם נבדק”. הרשימה אינה תנאי לסגירת הביקור."
+          title="בדיקות תחזוקה"
+          description="כל סעיף נשמר בנפרד, עם מצב משלו והערה. סעיף שלא סומן נשאר „טרם נבדק”. הבדיקות אינן תנאי לסגירת הביקור."
         >
           <ChecklistSection
             visitId={visit.id}
@@ -392,7 +392,7 @@ export default async function VisitPage({
                   label: VISIT_STATUS_LABELS[value],
                 }))}
               />
-              <SubmitButton label="עדכון" />
+              <SubmitButton label="שמירת המצב" />
             </FormCard>
 
             {mayCancel && (
@@ -469,7 +469,7 @@ function ChecklistSection({
   if (checklists === null) {
     return (
       <Card>
-        <p className="text-sm text-muted">אין לך הרשאה לקרוא רשימות בדיקה.</p>
+        <p className="text-sm text-muted">אין לך הרשאה לקרוא בדיקות תחזוקה.</p>
       </Card>
     );
   }
@@ -492,7 +492,7 @@ function ChecklistSection({
     <div className="space-y-4">
       {checklists.length === 0 && (
         <Card>
-          <p className="text-sm text-muted">לא נפתחו רשימות בדיקה בביקור הזה.</p>
+          <p className="text-sm text-muted">לא נפתחו בדיקות תחזוקה בביקור הזה.</p>
         </Card>
       )}
 
@@ -563,7 +563,7 @@ function ChecklistSection({
 
       {mayFill && openable.length > 0 && (
         <FormCard
-          title="פתיחת רשימת בדיקה בביקור"
+          title="פתיחת בדיקות תחזוקה בביקור"
           description="בוחרים תבנית; הסעיפים שלה יופיעו כאן למילוי, כל אחד בנפרד."
           action={recordChecklist}
         >

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, Linking, ScrollView, StyleSheet, Text } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text } from 'react-native';
 
 import {
   addLeadNote,
@@ -203,19 +203,19 @@ function Outcome({ action }: { action: ActionState }) {
   );
 }
 
-/**
- * A `tel:`, `wa.me` or `mailto:` link, handed to whatever the phone has for
- * it. The web's `ContactAction` is a plain anchor for the same reason. A
- * device with nothing to open it says so rather than doing nothing.
- */
-function openLink(href: string) {
-  Linking.openURL(href).catch(() => {
-    Alert.alert('לא ניתן לפתוח את הקישור במכשיר זה.');
-  });
-}
-
 /** Who they are and how to reach them. A link with nothing behind it is not shown. */
 function ContactCard({ lead }: { lead: LeadDetail }) {
+  // A `tel:`, `wa.me` or `mailto:` link, handed to whatever the phone has for
+  // it. The web's `ContactAction` is a plain anchor for the same reason. A
+  // device with nothing to open it says so inline (round 2b item 5: the app's
+  // own notice, never the system's Alert) rather than doing nothing.
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const openLink = (href: string) => {
+    Linking.openURL(href).catch(() => {
+      setLinkError('לא ניתן לפתוח את הקישור במכשיר זה.');
+    });
+  };
+
   const links = [
     { label: 'חיוג', href: telephoneHref(lead.phone) },
     { label: 'וואטסאפ', href: whatsAppHref(lead.phone) },
@@ -237,6 +237,7 @@ function ContactCard({ lead }: { lead: LeadDetail }) {
           ))}
         </FilterRow>
       )}
+      {linkError === null ? null : <Note>{linkError}</Note>}
       <Row label="איש קשר" value={lead.contact_name ?? '—'} />
       <Row label="טלפון" value={<PhoneLink phone={lead.phone} />} />
       <Row label="דוא״ל" value={lead.email ?? '—'} />
@@ -658,7 +659,7 @@ function EditCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
       title="עריכה"
       description="הטופס שומר את כל השדות יחד. שדה שנמחק — נמחק."
       action={action}
-      submitLabel="שמירה"
+      submitLabel="שמירת הפרטים"
       onSubmit={submit}
       disabled={businessName.trim() === ''}
     >

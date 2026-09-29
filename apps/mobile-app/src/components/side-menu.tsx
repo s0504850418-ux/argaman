@@ -1,7 +1,7 @@
 import logo from '../../assets/argaman-logo.png';
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LucideIcon } from 'lucide-react-native';
@@ -22,7 +22,7 @@ import {
 import { isAccountOwner } from '@argaman/client-core';
 import type { NavCategoryKey, NavSection } from '@argaman/client-core';
 import { nativeFonts, palette, radii } from '@argaman/design-tokens';
-import { useSession, useUiProfile } from '@argaman/mobile-core';
+import { Button, ConfirmDialog, useSession, useUiProfile } from '@argaman/mobile-core';
 
 import { useOffline } from '@/lib/offline';
 import {
@@ -61,11 +61,18 @@ export function useSideMenu() {
   return useContext(SideMenuContext);
 }
 
-/** Where "עבודה שלא סונכרנה" lives, per surface; null hides the row. */
-function unsyncedPath(surface: MenuSurface, role: string | null): string | null {
-  if (surface === 'field') return '/field/sync';
+/**
+ * The unsent-work row, per surface; null hides it. The field's row opens the
+ * queue of work still waiting to leave the phone; the staff's opens the
+ * office's list of work that never sent and was handed over.
+ */
+function unsyncedRow(
+  surface: MenuSurface,
+  role: string | null,
+): { href: string; label: string } | null {
+  if (surface === 'field') return { href: '/field/sync', label: 'עבודה שממתינה לשליחה' };
   if (surface === 'staff' && (role === 'owner_admin' || role === 'office_staff')) {
-    return '/staff/reconciliation';
+    return { href: '/staff/reconciliation', label: 'עבודה שלא נשלחה' };
   }
   return null;
 }
@@ -125,185 +132,200 @@ function SideMenuPanel({
     router.push(href);
   };
 
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const unsent = offline.summary.pendingChanges + offline.summary.pendingPhotos;
+
   const confirmSignOut = () => {
     close();
-    const unsent = offline.summary.pendingChanges + offline.summary.pendingPhotos;
-    Alert.alert(
-      'יציאה',
-      unsent > 0 ? `יש ${String(unsent)} פעולות שטרם סונכרנו. לצאת בכל זאת?` : 'לצאת מהחשבון?',
-      [
-        { text: 'חזרה', style: 'cancel' },
-        {
-          text: 'יציאה',
-          style: 'destructive',
-          onPress: () => {
-            void signOut();
-          },
-        },
-        {
-          // The answer to a lost phone: every session the account holds ends,
-          // so a device nobody can reach stops working at its next refresh.
-          text: 'יציאה מכל המכשירים',
-          style: 'destructive',
-          onPress: () => {
-            void signOutEverywhere();
-          },
-        },
-      ],
-    );
+    setConfirmingSignOut(true);
   };
 
-  const unsynced = unsyncedPath(surface, role);
+  const unsynced = unsyncedRow(surface, role);
   const rowFont = { fontSize: text.body, fontFamily: nativeFonts.heading.medium };
 
   return (
-    <Modal visible={shown} transparent animationType="fade" onRequestClose={close}>
-      <View style={{ flex: 1, flexDirection: 'row-reverse' }}>
-        <View
-          style={{
-            width: 300,
-            maxWidth: '85%',
-            backgroundColor: palette.white,
-            paddingTop: insets.top + 10,
-            paddingBottom: insets.bottom + 12,
-          }}
-        >
+    <>
+      <Modal visible={shown} transparent animationType="fade" onRequestClose={close}>
+        <View style={{ flex: 1, flexDirection: 'row-reverse' }}>
           <View
             style={{
-              flexDirection: 'row-reverse',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingHorizontal: 16,
-              paddingBottom: 10,
-              borderBottomWidth: 1,
-              borderBottomColor: palette.line,
+              width: 300,
+              maxWidth: '85%',
+              backgroundColor: palette.white,
+              paddingTop: insets.top + 10,
+              paddingBottom: insets.bottom + 12,
             }}
           >
-            <Image
-              source={logo}
-              accessibilityLabel="ארגמן"
-              style={{ height: 40, width: 120, resizeMode: 'contain' }}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="סגירת התפריט"
-              onPress={close}
+            <View
               style={{
-                width: 44,
-                height: 44,
+                flexDirection: 'row-reverse',
                 alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: radii.md,
+                justifyContent: 'space-between',
+                paddingHorizontal: 16,
+                paddingBottom: 10,
+                borderBottomWidth: 1,
+                borderBottomColor: palette.line,
               }}
             >
-              <X color={palette.muted} size={22} />
-            </Pressable>
-          </View>
+              <Image
+                source={logo}
+                accessibilityLabel="ארגמן"
+                style={{ height: 40, width: 120, resizeMode: 'contain' }}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="סגירת התפריט"
+                onPress={close}
+                style={{
+                  width: 44,
+                  height: 44,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: radii.md,
+                }}
+              >
+                <X color={palette.muted} size={22} />
+              </Pressable>
+            </View>
 
-          <ScrollView contentContainerStyle={{ paddingVertical: 8 }}>
-            <MenuRow
-              label="בית"
-              icon={House}
-              emphasis
-              onPress={() => {
-                go(surfaceHome(surface));
-              }}
-            />
-
-            {surface === 'staff' && role === 'owner_admin' ? (
+            <ScrollView contentContainerStyle={{ paddingVertical: 8 }}>
               <MenuRow
-                label={OWNER_SEARCH.label}
-                icon={Search}
+                label="בית"
+                icon={House}
+                emphasis
                 onPress={() => {
-                  go(OWNER_SEARCH.href);
+                  go(surfaceHome(surface));
                 }}
               />
-            ) : null}
 
-            {sections.map((section) => {
-              const Icon = CATEGORY_ICONS[section.category.key];
-              return (
-                <View key={section.category.key} style={{ marginTop: 10 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row-reverse',
-                      alignItems: 'center',
-                      gap: 8,
-                      paddingHorizontal: 18,
-                      paddingBottom: 4,
-                    }}
-                  >
-                    <Icon color={palette.muted} size={16} />
-                    <Text
+              {surface === 'staff' && role === 'owner_admin' ? (
+                <MenuRow
+                  label={OWNER_SEARCH.label}
+                  icon={Search}
+                  onPress={() => {
+                    go(OWNER_SEARCH.href);
+                  }}
+                />
+              ) : null}
+
+              {sections.map((section) => {
+                const Icon = CATEGORY_ICONS[section.category.key];
+                return (
+                  <View key={section.category.key} style={{ marginTop: 10 }}>
+                    <View
                       style={{
-                        fontSize: text.help,
-                        fontFamily: nativeFonts.heading.bold,
-                        color: palette.muted,
-                      }}
-                    >
-                      {section.category.name}
-                    </Text>
-                  </View>
-                  {section.items.map((item) => (
-                    <Pressable
-                      key={item.href}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        go(item.href);
-                      }}
-                      style={({ pressed }) => ({
-                        minHeight: 46,
-                        justifyContent: 'center',
+                        flexDirection: 'row-reverse',
+                        alignItems: 'center',
+                        gap: 8,
                         paddingHorizontal: 18,
-                        paddingStart: 42,
-                        backgroundColor: pressed ? palette.sky : palette.white,
-                      })}
+                        paddingBottom: 4,
+                      }}
                     >
+                      <Icon color={palette.muted} size={16} />
                       <Text
                         style={{
-                          ...rowFont,
-                          textAlign: 'right',
-                          color: item.tone === 'danger' ? palette.errText : palette.body,
+                          fontSize: text.help,
+                          fontFamily: nativeFonts.heading.bold,
+                          color: palette.muted,
                         }}
                       >
-                        {item.label}
+                        {section.category.name}
                       </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              );
-            })}
-          </ScrollView>
+                    </View>
+                    {section.items.map((item) => (
+                      <Pressable
+                        key={item.href}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          go(item.href);
+                        }}
+                        style={({ pressed }) => ({
+                          minHeight: 46,
+                          justifyContent: 'center',
+                          paddingHorizontal: 18,
+                          paddingStart: 42,
+                          backgroundColor: pressed ? palette.sky : palette.white,
+                        })}
+                      >
+                        <Text
+                          style={{
+                            ...rowFont,
+                            textAlign: 'right',
+                            color: item.tone === 'danger' ? palette.errText : palette.body,
+                          }}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                );
+              })}
+            </ScrollView>
 
-          <View style={{ borderTopWidth: 1, borderTopColor: palette.line, paddingTop: 6 }}>
-            <MenuRow
-              label="פרופיל"
-              icon={UserRound}
-              onPress={() => {
-                go(`/${surface}/profile`);
-              }}
-            />
-            {unsynced === null ? null : (
+            <View style={{ borderTopWidth: 1, borderTopColor: palette.line, paddingTop: 6 }}>
               <MenuRow
-                label="עבודה שלא סונכרנה"
-                icon={Wrench}
+                label="פרופיל"
+                icon={UserRound}
                 onPress={() => {
-                  go(unsynced);
+                  go(`/${surface}/profile`);
                 }}
               />
-            )}
-            <MenuRow label="יציאה" icon={LogOut} onPress={confirmSignOut} />
+              {unsynced === null ? null : (
+                <MenuRow
+                  label={unsynced.label}
+                  icon={Wrench}
+                  onPress={() => {
+                    go(unsynced.href);
+                  }}
+                />
+              )}
+              <MenuRow label="יציאה" icon={LogOut} onPress={confirmSignOut} />
+            </View>
           </View>
-        </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="סגירת התפריט"
-          onPress={close}
-          style={{ flex: 1, backgroundColor: palette.ink, opacity: 0.35 }}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="סגירת התפריט"
+            onPress={close}
+            style={{ flex: 1, backgroundColor: palette.ink, opacity: 0.35 }}
+          />
+        </View>
+      </Modal>
+
+      {/* Outside the menu's modal: the menu closes first, and this window —
+          the app's own, never the system's Alert (round 2b item 5) — asks.
+          Each button names its act. */}
+      <ConfirmDialog
+        visible={confirmingSignOut}
+        title="יציאה"
+        message={
+          unsent > 0
+            ? `יש ${String(unsent)} פעולות שממתינות לשליחה. לצאת בכל זאת?`
+            : 'לצאת מהחשבון?'
+        }
+        confirmLabel="יציאה"
+        tone="danger"
+        onConfirm={() => {
+          setConfirmingSignOut(false);
+          void signOut();
+        }}
+        onCancel={() => {
+          setConfirmingSignOut(false);
+        }}
+      >
+        {/* The answer to a lost phone: every session the account holds ends,
+            so a device nobody can reach stops working at its next refresh. */}
+        <Button
+          label="יציאה מכל המכשירים"
+          tone="danger"
+          onPress={() => {
+            setConfirmingSignOut(false);
+            void signOutEverywhere();
+          }}
         />
-      </View>
-    </Modal>
+      </ConfirmDialog>
+    </>
   );
 }
 

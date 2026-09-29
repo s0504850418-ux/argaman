@@ -122,15 +122,17 @@ export function QuotaBlock({
   return (
     <>
       <Heading
-        title={`מכסת השעות · ${formatMonth(ledger.period_start)}`}
-        description="הזמן בפועל של כל ביקור שהסתיים נגרע מהמכסה. השעה בקטלוג היא הערכה לתכנון בלבד."
+        title={`שעות במסלול · ${formatMonth(ledger.period_start)}`}
+        description="זמן העבודה של כל ביקור שהסתיים נרשם על חשבון שעות המסלול. השעה בקטלוג היא הערכה לתכנון בלבד."
       />
       {ledger.granted_minutes === null ? (
-        <Note>לא היה מסלול בתוקף בראשון לחודש, ולכן אין מכסה לחודש הזה.</Note>
+        <Note>לא היה מסלול בתוקף בראשון לחודש, ולכן אין שעות מסלול לחודש הזה.</Note>
       ) : (
         <Card>
-          <Row label="מכסה חודשית" value={formatMinutes(ledger.granted_minutes)} />
-          <Row label="נוצל בפועל" value={formatMinutes(ledger.used_minutes)} />
+          <Row
+            label="שעות במסלול החודש"
+            value={`${formatMinutes(ledger.granted_minutes)} · נוצלו: ${formatMinutes(ledger.used_minutes)}`}
+          />
           <Row
             label="יתרה"
             value={
@@ -138,7 +140,7 @@ export function QuotaBlock({
                 ? '—'
                 : remaining >= 0
                   ? formatMinutes(remaining)
-                  : `חריגה של ${formatMinutes(-remaining)}`
+                  : `מעבר לשעות המסלול: ${formatMinutes(-remaining)}`
             }
           />
         </Card>
@@ -147,7 +149,7 @@ export function QuotaBlock({
         ? ledger.entries.map((entry) => (
             <Card key={entry.visit_id}>
               <Row label="ביקור" value={formatIsoDate(entry.scheduled_date)} />
-              <Row label="נגרע מהמכסה" value={formatMinutes(entry.minutes)} />
+              <Row label="נרשם על חשבון המסלול" value={formatMinutes(entry.minutes)} />
               <Row label="מתוכנן" value={formatMinutes(entry.planned_minutes)} />
             </Card>
           ))
@@ -555,20 +557,27 @@ export function TicketCatalogBlock({
 
   return (
     <>
-      <Heading title="לפי מחירון האחזקה" description="הדרג הוא הערכה. מהמכסה נגרע הזמן בפועל." />
+      <Heading
+        title="לפי מחירון האחזקה"
+        description="הזמן המשוער הוא הערכה לתכנון בלבד. על חשבון שעות המסלול נרשם הזמן בפועל."
+      />
       <Card>
         <Row
-          label="דרג (הערכה)"
-          value={
-            tier === null
-              ? 'לא שויך דרג'
-              : `${tier.name ?? tier.code ?? ''}${estimate === null ? '' : ` · בערך ${formatMinutes(estimate)}`}`
-          }
+          label="עבודה מהמחירון"
+          value={tier === null ? 'לא נבחר' : (tier.name ?? tier.code ?? '')}
+        />
+        <Row
+          label="זמן משוער לפי המחירון"
+          value={estimate === null ? 'לא נקבע' : formatMinutes(estimate)}
         />
         <Row
           label="זמן בפועל"
           value={
-            ticket.actual_minutes == null ? 'טרם הסתיימה' : formatMinutes(ticket.actual_minutes)
+            ticket.status === 'open' || ticket.status === 'assigned_to_visit'
+              ? 'הטיפול טרם התחיל'
+              : ticket.actual_minutes == null
+                ? 'טרם הסתיימה'
+                : formatMinutes(ticket.actual_minutes)
           }
         />
         {ticket.tier_gap_flagged === true ? (
@@ -578,13 +587,13 @@ export function TicketCatalogBlock({
         ) : null}
         {quota === null ? null : (
           <Row
-            label="מול המכסה"
+            label="מול שעות המסלול"
             value={
               quota.fits
-                ? `נכנסת במכסה שנשארה${quota.remaining_minutes === null ? '' : ` (יתרה ${formatMinutes(quota.remaining_minutes)})`}`
+                ? `נכנסת בשעות שנשארו במסלול${quota.remaining_minutes === null ? '' : ` (יתרה ${formatMinutes(quota.remaining_minutes)})`}`
                 : quota.approved_overage
-                  ? 'חורגת מהמכסה — חריגה אושרה'
-                  : `לא נכנסת במכסה שנשארה (יתרה ${formatMinutes(Math.max(0, quota.remaining_minutes ?? 0))}) — נדרש אישור חריגה לפני תחילת העבודה`
+                  ? 'מעבר לשעות המסלול — אושר זמן נוסף'
+                  : `לא נכנסת בשעות שנשארו במסלול (יתרה ${formatMinutes(Math.max(0, quota.remaining_minutes ?? 0))}) — נדרש אישור לזמן נוסף לפני תחילת העבודה`
             }
           />
         )}
@@ -592,23 +601,24 @@ export function TicketCatalogBlock({
       {catalog === null ? null : (
         <MaybeRow
           entry={entry}
-          title="שיוך לדרג במחירון"
-          explanation="הדרג קובע את הזמן המשוער לפי המחירון · הערכה לתכנון בלבד"
+          title="בחירת עבודה מהמחירון"
+          explanation="מסווג את העבודה; אינו אישור לקוח"
         >
           <FormCard
-            title="שיוך לדרג במחירון"
+            title="בחירת עבודה מהמחירון"
+            description="מסווג את העבודה; אינו אישור לקוח"
             action={save}
-            submitLabel="שמירת הדרג"
+            submitLabel="שמירת הבחירה מהמחירון"
             disabled={tierId === (tier?.id ?? null)}
             onSubmit={() => {
               save.run(async () => {
                 await setTicketTier(api, ticket.id, { maintenance_tier_id: tierId });
                 reload();
-              }, 'הדרג נשמר.');
+              }, 'הבחירה נשמרה.');
             }}
           >
             <Picker
-              label="דרג"
+              label="עבודה מהמחירון"
               options={catalog.tiers
                 .filter((row) => row.is_active)
                 .map((row) => ({
@@ -617,7 +627,7 @@ export function TicketCatalogBlock({
                 }))}
               value={tierId}
               onChange={setTierId}
-              emptyLabel="ללא דרג"
+              emptyLabel="לא נבחר"
             />
           </FormCard>
         </MaybeRow>
@@ -704,7 +714,7 @@ export function SurchargesBlock({
   return (
     <>
       <Heading
-        title="תוספות לפי המחירון"
+        title="עבודות בתשלום נוסף"
         description="תוספת מחויבת בנפרד, מע״מ מעליה, ורק אחרי שאישור הלקוח נרשם: מי, מתי ובאיזה אמצעי."
       />
       {data.items.map((item) =>

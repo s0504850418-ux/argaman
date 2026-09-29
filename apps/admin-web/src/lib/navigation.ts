@@ -144,17 +144,17 @@ export const NAV_ITEMS: readonly NavItem[] = [
    */
   {
     href: '/approvals',
-    label: 'אישורי חריגת זמן',
+    label: 'אישורי זמן נוסף',
     category: 'work',
-    description: 'חריגות זמן שממתינות להחלטת לקוח ולסקירת הנהלה.',
+    description: 'בקשות לזמן נוסף שממתינות להחלטת לקוח ולסקירת הנהלה.',
     roles: OFFICE,
     resource: 'time_overages',
   },
   {
     href: '/checklists',
-    label: 'רשימות בדיקה',
+    label: 'בדיקות תחזוקה',
     category: 'work',
-    description: 'רשימות התחזוקה המונעת שהטכנאים ממלאים בביקור.',
+    description: 'בדיקות התחזוקה המונעת שהטכנאים ממלאים בביקור.',
     roles: OFFICE_AND_SENIOR,
   },
 
@@ -246,7 +246,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     href: '/reconciliation',
-    label: 'עבודה שלא סונכרנה',
+    label: 'עבודה שלא נשלחה',
     category: 'system',
     description: 'שינויים שנשארו בטלפון של טכנאי ולא נשלחו, לבדיקה ולתיעוד.',
     roles: OFFICE,

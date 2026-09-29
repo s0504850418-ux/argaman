@@ -388,7 +388,7 @@ export class SyncEngine {
         status: 'pending',
         attempts,
         nextAttemptAt: nextAttemptAt(now, attempts, this.options.random),
-        lastError: 'שגיאה בלתי צפויה בסנכרון.',
+        lastError: 'שגיאה בלתי צפויה בשליחת העבודה.',
       });
       report.deferred += 1;
       return false;

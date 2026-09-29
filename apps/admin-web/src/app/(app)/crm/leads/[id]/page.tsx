@@ -690,7 +690,7 @@ export default async function LeadPage({
             options={LEAD_SOURCES.map((value) => ({ value, label: LEAD_SOURCE_LABELS[value] }))}
           />
           <TextAreaField name="notes" label="הערות" rows={3} defaultValue={lead.notes ?? ''} />
-          <SubmitButton label="שמירה" />
+          <SubmitButton label="שמירת הפרטים" />
         </FormCard>
       </Section>
 

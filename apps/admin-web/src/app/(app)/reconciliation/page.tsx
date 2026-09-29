@@ -85,7 +85,7 @@ export default async function ReconciliationPage({
   if (!hasRole(actor, ['owner_admin', 'office_staff'])) {
     return (
       <>
-        <PageHeader title="עבודה שלא סונכרנה" />
+        <PageHeader title="עבודה שלא נשלחה" />
         <Card>
           <p className="text-sm text-muted">המסך פתוח למשרד ולהנהלה בלבד.</p>
         </Card>
@@ -105,7 +105,7 @@ export default async function ReconciliationPage({
   return (
     <>
       <PageHeader
-        title="עבודה שלא סונכרנה"
+        title="עבודה שלא נשלחה"
         description="שינויים שנשארו בטלפון של טכנאי שכבר לא יכול לשלוח אותם. הם לא הוחלו אוטומטית: יש לבדוק, לבצע במסך הרלוונטי אם זה עדיין נכון, ולתעד."
       />
 

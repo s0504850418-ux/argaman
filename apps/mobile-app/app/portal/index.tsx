@@ -519,7 +519,7 @@ function NextVisitCard({
         <View style={{ flexDirection: 'row-reverse', gap: 10 }}>
           {options.mayConfirm ? (
             <View style={{ flex: 1 }}>
-              <Button label="אישור" onPress={() => open('confirm')} />
+              <Button label="אישור הביקור" onPress={() => open('confirm')} />
             </View>
           ) : null}
           {options.mayRequestChange ? (

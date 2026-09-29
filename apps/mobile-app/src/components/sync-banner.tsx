@@ -10,7 +10,7 @@ import { useOffline } from '@/lib/offline';
  * The offline strip (owner instruction, 2026-09-28, item 13; the indicator
  * OFFLINE_SYNC_SPEC.md §8 requires): with no network, on gold, the owner's
  * sentence (round 2a item 0, 2026-09-29) — "אין אינטרנט. העבודה נשמרת בטלפון
- * ותישלח לבד כשתחזור הרשת." — and how many actions are waiting; "מסנכרן" on sky while queued work drains, and
+ * ותישלח לבד כשתחזור הרשת." — and how many actions are waiting; "שולח" on sky while queued work drains, and
  * nothing at all once everything is on the server. Items that failed or
  * conflicted outrank both, in the error red — never silent.
  *
@@ -48,7 +48,7 @@ export function SyncBanner() {
     lines.push(OFFLINE_BANNER_TEXT);
     if (waiting > 0) lines.push(`${String(waiting)} פעולות ממתינות לשליחה`);
   } else if (waiting > 0) {
-    lines.push(`מסנכרן · ${String(waiting)} פעולות`);
+    lines.push(`שולח · ${String(waiting)} פעולות`);
   }
   if (degraded) {
     lines.push('האחסון המוצפן אינו זמין. נתונים יישמרו עד לסגירת האפליקציה בלבד.');

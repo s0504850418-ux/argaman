@@ -30,7 +30,7 @@ export async function QuotaSection({
       cell: (entry) =>
         `${formatInstant(entry.actual_start_at)} – ${formatInstant(entry.actual_end_at)}`,
     },
-    { header: 'נגרע מהמכסה', cell: (entry) => formatMinutes(entry.minutes) },
+    { header: 'נרשם על חשבון המסלול', cell: (entry) => formatMinutes(entry.minutes) },
     { header: 'מתוכנן', cell: (entry) => formatMinutes(entry.planned_minutes) },
   ];
 
@@ -38,15 +38,17 @@ export async function QuotaSection({
 
   return (
     <Section
-      title={`מכסת השעות · ${formatMonth(ledger.period_start)}`}
-      description="הזמן בפועל של כל ביקור שהסתיים נגרע מהמכסה. השעה בקטלוג היא הערכה לתכנון בלבד. שעות אינן עוברות לחודש הבא."
+      title={`שעות במסלול · ${formatMonth(ledger.period_start)}`}
+      description="זמן העבודה של כל ביקור שהסתיים נרשם על חשבון שעות המסלול. השעה בקטלוג היא הערכה לתכנון בלבד. שעות אינן עוברות לחודש הבא."
     >
       {ledger.granted_minutes === null ? (
-        <Note>לא היה מסלול בתוקף בראשון לחודש, ולכן אין מכסה לחודש הזה.</Note>
+        <Note>לא היה מסלול בתוקף בראשון לחודש, ולכן אין שעות מסלול לחודש הזה.</Note>
       ) : (
         <FieldGrid>
-          <Field label="מכסה חודשית" value={formatMinutes(ledger.granted_minutes)} />
-          <Field label="נוצל בפועל" value={formatMinutes(ledger.used_minutes)} />
+          <Field
+            label="שעות במסלול החודש"
+            value={`${formatMinutes(ledger.granted_minutes)} · נוצלו: ${formatMinutes(ledger.used_minutes)}`}
+          />
           <Field
             label="יתרה"
             value={
@@ -54,7 +56,7 @@ export async function QuotaSection({
                 ? '—'
                 : remaining >= 0
                   ? formatMinutes(remaining)
-                  : `חריגה של ${formatMinutes(-remaining)}`
+                  : `מעבר לשעות המסלול: ${formatMinutes(-remaining)}`
             }
           />
         </FieldGrid>

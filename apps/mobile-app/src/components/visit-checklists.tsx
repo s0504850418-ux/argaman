@@ -12,6 +12,7 @@ import {
   ErrorPanel,
   Field,
   Loading,
+  SavedFlash,
   SectionTitle,
   checklistEntityId,
   displayMessage,
@@ -21,6 +22,7 @@ import {
   newClientChangeId,
   openedTemplateIds,
   useAsync,
+  useSavedFlash,
   useSession,
 } from '@argaman/mobile-core';
 import type { ChecklistEntry, ChecklistRowView } from '@argaman/mobile-core';
@@ -67,6 +69,10 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
   const [actionReference, setActionReference] = useState<string | null>(null);
   // Templates opened on this screen that no write has created yet.
   const [openedLocally, setOpenedLocally] = useState<string[]>([]);
+  // "נשמר ✓" (round 2b item 3א) beside the item whose mark reached the server;
+  // a queued mark shows " · ממתין לשליחה" on its row instead.
+  const { visible: savedVisible, flash: savedFlash } = useSavedFlash();
+  const [savedKey, setSavedKey] = useState<string | null>(null);
 
   /*
    * The templates and this visit's rows, from the server with a signal and
@@ -142,7 +148,12 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
 
         const report = await syncNow();
         if (report !== null && report.conflicted + report.rejected > 0) {
-          setActionError('העדכון לא התקבל. פרטים במסך הסנכרון.');
+          setActionError('העדכון לא התקבל. פרטים ב׳עבודה שממתינה לשליחה׳.');
+        } else if (report !== null && report.applied + report.alreadyApplied > 0) {
+          // The mark is on the server: acknowledge it beside the item's chips.
+          const touched = Object.keys(results)[0] ?? null;
+          setSavedKey(touched === null ? null : `${template.id}:${touched}`);
+          savedFlash();
         }
         reload();
       } catch (thrown: unknown) {
@@ -150,14 +161,14 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
         setActionReference(errorReference(thrown));
       }
     },
-    [engine, visitId, refresh, syncNow, reload],
+    [engine, visitId, refresh, syncNow, reload, savedFlash],
   );
 
-  if (state.loading) return <Loading label="טוען רשימות בדיקה…" />;
+  if (state.loading) return <Loading label="טוען בדיקות תחזוקה…" />;
   if (state.error !== null || state.data === null) {
     return (
       <ErrorPanel
-        message={state.error ?? 'רשימות הבדיקה לא נטענו.'}
+        message={state.error ?? 'בדיקות התחזוקה לא נטענו.'}
         reference={state.errorReference}
         onRetry={state.reload}
       />
@@ -180,18 +191,18 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
 
   return (
     <View style={styles.section}>
-      <SectionTitle>רשימות בדיקה</SectionTitle>
+      <SectionTitle>בדיקות תחזוקה</SectionTitle>
 
       {actionError === null ? null : (
         <ErrorPanel message={actionError} reference={actionReference} />
       )}
 
       {engine === null ? (
-        <Text style={styles.hint}>רשימות הבדיקה זמינות לאחר שהמאגר המקומי נפתח.</Text>
+        <Text style={styles.hint}>בדיקות התחזוקה זמינות לאחר שהמאגר המקומי נפתח.</Text>
       ) : null}
 
       {available.length === 0 && opened.length === 0 ? (
-        <Text style={styles.hint}>אין רשימות בדיקה פעילות.</Text>
+        <Text style={styles.hint}>אין בדיקות תחזוקה פעילות.</Text>
       ) : null}
 
       {available.length === 0 ? null : (
@@ -220,7 +231,7 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
           // and the items cannot be rendered without their labels.
           return (
             <Card key={templateId}>
-              <Text style={styles.templateName}>{instance?.template_name ?? 'רשימת בדיקה'}</Text>
+              <Text style={styles.templateName}>{instance?.template_name ?? 'בדיקות תחזוקה'}</Text>
               <Text style={styles.hint}>פרטי התבנית אינם זמינים כרגע.</Text>
             </Card>
           );
@@ -236,6 +247,7 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
                 change.operation.kind === 'checklist_results' ? change.operation.results : {},
               )}
             disabled={engine === null}
+            savedItemKey={savedVisible ? savedKey : null}
             onChange={(results, base) => void queue(template, instance, results, false, base)}
             onComplete={() => void queue(template, instance, {}, true, {})}
           />
@@ -250,6 +262,7 @@ function ChecklistCard({
   instance,
   queued,
   disabled,
+  savedItemKey,
   onChange,
   onComplete,
 }: {
@@ -257,6 +270,8 @@ function ChecklistCard({
   instance: ChecklistInstance | undefined;
   queued: readonly Readonly<Record<string, ChecklistEntry>>[];
   disabled: boolean;
+  /** `<templateId>:<itemKey>` of the item whose save just landed, while the acknowledgement shows. */
+  savedItemKey: string | null;
   onChange: (results: ChecklistWrite, base: ChecklistBase) => void;
   onComplete: () => void;
 }) {
@@ -281,6 +296,7 @@ function ChecklistCard({
           key={row.key}
           row={row}
           disabled={disabled}
+          savedNow={savedItemKey === `${template.id}:${row.key}`}
           onResult={(result) => onChange({ [row.key]: { result, note: row.note } }, baseOf(row))}
           onNote={(note) => {
             if (row.result === null) return;
@@ -307,11 +323,14 @@ function ChecklistCard({
 function ChecklistRow({
   row,
   disabled,
+  savedNow,
   onResult,
   onNote,
 }: {
   row: ChecklistRowView;
   disabled: boolean;
+  /** True while this item's own save is being acknowledged ("נשמר ✓"). */
+  savedNow: boolean;
   onResult: (result: ChecklistItemResult) => void;
   onNote: (note: string) => void;
 }) {
@@ -329,9 +348,10 @@ function ChecklistRow({
     <View style={styles.row}>
       <View style={styles.rowHeader}>
         <Text style={styles.itemLabel}>{row.label}</Text>
+        <SavedFlash visible={savedNow} />
         <Text style={styles.itemState}>
           {row.result === null ? CHECKLIST_UNCHECKED_LABEL : CHECKLIST_RESULT_LABELS[row.result]}
-          {row.pending ? ' · ממתין לסנכרון' : ''}
+          {row.pending ? ' · ממתין לשליחה' : ''}
         </Text>
       </View>
       <View style={styles.chips}>
