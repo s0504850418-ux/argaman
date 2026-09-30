@@ -5,13 +5,16 @@ import { generateRecoveryCodes, getMyMfa, removeMyMfaFactor } from '@argaman/api
 import type { MyMfaStatus } from '@argaman/api-client';
 
 import {
+  CancelLink,
   ErrorPanel,
+  FormCard,
   FormError,
   FormSuccess,
+  HiddenField,
   LinkButton,
   PageHeader,
-  QuickAction,
   Section,
+  SubmitButton,
 } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
@@ -34,6 +37,11 @@ export const dynamic = 'force-dynamic';
  * Offered to management, the role the API holds to it. Every change here
  * needs a session that has answered the factor (`aal2`) — the API refuses it
  * otherwise — and each one is in the audit log.
+ *
+ * Round 2c: neither act submits from its first button any more. Removing the
+ * factor (`?remove=1`) and issuing new codes (`?newcodes=1`) are each a
+ * query-param second step that says what is about to happen, like every
+ * destructive act on this interface.
  */
 
 async function newCodes() {
@@ -66,9 +74,18 @@ async function removeFactor(formData: FormData) {
 export default async function SecuritySettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; done?: string; removed?: string; codes?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    done?: string;
+    removed?: string;
+    codes?: string;
+    remove?: string;
+    newcodes?: string;
+  }>;
 }) {
   const params = await searchParams;
+  const removing = params.remove === '1';
+  const issuingCodes = params.newcodes === '1';
 
   let status: MyMfaStatus;
   try {
@@ -126,12 +143,13 @@ export default async function SecuritySettingsPage({
         ) : (
           <div className="space-y-3 text-sm">
             <p>פעיל מאז {formatInstant(factor.created_at)}.</p>
-            <QuickAction
-              action={removeFactor}
-              label="הסרת האימות הדו-שלבי"
-              tone="danger"
-              values={{ factor_id: factor.id }}
-            />
+            {!removing && (
+              <LinkButton
+                href={`${SECURITY_SETTINGS_PATH}?remove=1`}
+                label="הסרת האימות הדו-שלבי"
+                tone="danger"
+              />
+            )}
             {status.required && (
               <p className="text-xs text-muted">
                 אחרי הסרה תתבקשו להגדיר אותו מחדש לפני שתוכלו להמשיך לעבוד.
@@ -140,6 +158,24 @@ export default async function SecuritySettingsPage({
           </div>
         )}
       </Section>
+
+      {factor !== undefined && removing && (
+        <Section title="הסרת האימות הדו-שלבי">
+          <FormCard
+            title="אישור ההסרה"
+            description={
+              status.required
+                ? 'האימות הדו-שלבי יוסר מהחשבון, וקודי השחזור יפסיקו לעבוד. חשבון הנהלה חייב אימות דו-שלבי, ולכן מיד אחרי ההסרה תתבקשו להגדיר אותו מחדש לפני שתוכלו להמשיך לעבוד.'
+                : 'האימות הדו-שלבי יוסר מהחשבון, וקודי השחזור יפסיקו לעבוד. הכניסה תדרוש סיסמה בלבד.'
+            }
+            action={removeFactor}
+          >
+            <HiddenField name="factor_id" value={factor.id} />
+            <SubmitButton label="הסרת האימות הדו-שלבי" tone="danger" />
+          </FormCard>
+          <CancelLink href={SECURITY_SETTINGS_PATH} />
+        </Section>
+      )}
 
       {factor !== undefined && (
         <Section
@@ -153,7 +189,24 @@ export default async function SecuritySettingsPage({
                 ? '.'
                 : ` (נוצרו ${formatInstant(status.recovery_codes.generated_at)}).`}
             </p>
-            <QuickAction action={newCodes} label="יצירת קודי שחזור חדשים" />
+            {issuingCodes ? (
+              <>
+                <FormCard
+                  title="אישור היצירה"
+                  description="ייווצרו קודי שחזור חדשים, ויוצגו פעם אחת בלבד. כל הקודים הקודמים יפסיקו לעבוד באותו רגע."
+                  action={newCodes}
+                >
+                  <SubmitButton label="יצירת קודי שחזור חדשים" />
+                </FormCard>
+                <CancelLink href={SECURITY_SETTINGS_PATH} />
+              </>
+            ) : (
+              <LinkButton
+                href={`${SECURITY_SETTINGS_PATH}?newcodes=1`}
+                label="יצירת קודי שחזור חדשים"
+                tone="secondary"
+              />
+            )}
           </div>
         </Section>
       )}

@@ -309,6 +309,20 @@ export function navigationFor(role: EmployeeRole | undefined): NavGroup[] {
 }
 
 /**
+ * A role whose entire web navigation is the one page that says the work is
+ * in the app (DECISIONS.md §19): today the technician, whose `navigationFor`
+ * offers `/in-the-app` and nothing else. Derived from the navigation rather
+ * than naming the role, so the hard lock in `app/(app)/layout.tsx` can never
+ * disagree with the menu about who works from the web: a senior technician,
+ * whose navigation offers the dashboard and the office lists, is not
+ * app-only, and stays not app-only however the items move.
+ */
+export function isAppOnlyRole(role: EmployeeRole): boolean {
+  const hrefs = navigationFor(role).flatMap((group) => group.items.map((item) => item.href));
+  return hrefs.length > 0 && hrefs.every((href) => href === '/in-the-app');
+}
+
+/**
  * The first screen after signing in.
  *
  * A customer lands in the portal (DECISIONS.md section 19). An employee lands

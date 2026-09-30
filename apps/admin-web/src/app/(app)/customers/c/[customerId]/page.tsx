@@ -4,8 +4,10 @@ import { redirect } from 'next/navigation';
 import { getCustomer, getSitePlan, updateCustomer } from '@argaman/api-client';
 import type { CustomerSiteSummary, SitePlanHistory } from '@argaman/api-client';
 import { upcomingVersionLine } from '@argaman/client-core';
+import { hebrewCount } from '@argaman/shared-types';
 
 import { PaymentTermsSection } from '@/components/payment-terms-section';
+import { NavRow, NavRows } from '@/components/entity-ui';
 import {
   ActionRow,
   CancelLink,
@@ -41,11 +43,17 @@ export const dynamic = 'force-dynamic';
  * each site's plan, visits, tickets and money.
  *
  * The list (`/customers`) finds a customer; this card is where the office
- * works on one. Each site keeps its own card, because the plan, the schedule
- * and the balance belong to the branch — this screen groups and summarises
- * them and links down, it does not duplicate them (owner decision, 2026-09-23).
- * The plan summaries are read softly: a role that may see the customer and
- * not a plan sees a dash rather than an error.
+ * works on one. With two branches or more, the sites are compact rows
+ * (principle 8) and each opens its own card. With one branch — most of the
+ * customers — the branch's card content is embedded right here (principle 9's
+ * flattening): its facts and its navigation rows, with no second click to a
+ * screen holding one row. The customer's own details never leave the card,
+ * and the moment a second branch is added the sites become a list again.
+ *
+ * Editing the details is a step (`?edit=1`) rather than an always-open form,
+ * like every second step on this interface. The plan summaries are read
+ * softly: a role that may see the customer and not a plan sees a dash rather
+ * than an error.
  */
 
 function customerHref(customerId: string): string {
@@ -67,7 +75,7 @@ async function update(formData: FormData) {
 
   revalidatePath(customerHref(customerId));
 
-  if (failure !== null) redirect(withError(customerHref(customerId), failure));
+  if (failure !== null) redirect(withError(`${customerHref(customerId)}?edit=1`, failure));
   redirect(withDone(customerHref(customerId)));
 }
 
@@ -130,7 +138,17 @@ function doneMessage(done: string | undefined, visits: string | undefined): stri
   return undefined;
 }
 
-type SiteWithPlan = CustomerSiteSummary & { plan: SitePlanHistory | null };
+/** The one plan line a summary shows: what is in force, and what is coming. */
+function planLine(plan: SitePlanHistory | null): string {
+  if (plan === null || (plan.current === null && plan.upcoming === null)) return '—';
+  const now =
+    plan.current === null
+      ? 'אין מסלול בתוקף היום'
+      : `${plan.current.plan_type === 'frozen' ? 'מוקפא' : 'רגיל'} · ${formatMoney(plan.current.monthly_price)} לחודש`;
+  return plan.upcoming === null
+    ? now
+    : `${now} · ${upcomingVersionLine(plan.upcoming, 'plan')} (${formatMoney(plan.upcoming.monthly_price)} לחודש)`;
+}
 
 export default async function CustomerPage({
   params,
@@ -143,10 +161,18 @@ export default async function CustomerPage({
     visits?: string;
     archive?: string;
     restore?: string;
+    edit?: string;
   }>;
 }) {
   const { customerId } = await params;
-  const { error, done, visits, archive: archiveStep, restore: restoreStep } = await searchParams;
+  const {
+    error,
+    done,
+    visits,
+    archive: archiveStep,
+    restore: restoreStep,
+    edit: editStep,
+  } = await searchParams;
   const client = serverApiClient();
   const actor = await currentActor();
   const mayEdit = hasRole(actor, ['owner_admin', 'office_staff']);
@@ -156,60 +182,29 @@ export default async function CustomerPage({
 
   try {
     const customer = await getCustomer(client, customerId);
-    const plans = await Promise.all(
-      customer.sites.map((site) => getSitePlan(client, site.id).catch(() => null)),
-    );
-    const sites: SiteWithPlan[] = customer.sites.map((site, index) => ({
-      ...site,
-      plan: plans[index] ?? null,
-    }));
+    // One branch: its card content is embedded below, plan included. A list
+    // of branches carries no plan column, so nothing else is read for it.
+    const onlySite = customer.sites.length === 1 ? customer.sites[0]! : null;
+    const onlyPlan =
+      onlySite === null ? null : await getSitePlan(client, onlySite.id).catch(() => null);
     const archived = customer.archived_at != null;
+    const editing = mayEdit && editStep === '1';
 
-    const columns: readonly Column<SiteWithPlan>[] = [
+    const columns: readonly Column<CustomerSiteSummary>[] = [
       {
         header: 'סניף',
         cell: (site) => <RowLink href={`/customers/${site.id}`} label={site.name} />,
       },
       {
-        header: 'סטטוס',
+        header: 'מצב',
         cell: (site) => (
           <StatusBadge status={site.status} label={labelFor(STATUS_LABELS, site.status)} />
         ),
-      },
-      { header: 'כתובת', cell: (site) => site.address },
-      {
-        header: 'מסלול בתוקף',
-        // `current` is the version in effect today and `upcoming` the next one,
-        // both decided by the server with the one rule — never the open-ended row.
-        cell: (site) => {
-          const plan = site.plan;
-          if (plan === null || (plan.current === null && plan.upcoming === null)) {
-            return orDash(null);
-          }
-          const now =
-            plan.current === null
-              ? 'אין מסלול בתוקף היום'
-              : `${plan.current.plan_type === 'frozen' ? 'מוקפא' : 'רגיל'} · ${formatMoney(plan.current.monthly_price)} לחודש`;
-          return plan.upcoming === null
-            ? now
-            : `${now} · ${upcomingVersionLine(plan.upcoming, 'plan')} (${formatMoney(plan.upcoming.monthly_price)} לחודש)`;
-        },
       },
       { header: 'קריאות פתוחות', cell: (site) => String(site.open_tickets), numeric: true },
       {
         header: 'הביקור הבא',
         cell: (site) => (site.next_visit_date === null ? '—' : formatDate(site.next_visit_date)),
-      },
-      {
-        header: 'לעבודה',
-        cell: (site) => (
-          <span className="flex flex-wrap gap-x-3 gap-y-1">
-            <RowLink href={`/scheduling?site_id=${site.id}`} label="ביקורים" />
-            <RowLink href={`/tickets?site_id=${site.id}`} label="קריאות" />
-            <RowLink href={`/plans/${site.id}`} label="מסלול והיסטוריה" />
-            {mayReadMoney && <RowLink href={`/finance/sites/${site.id}`} label="חיובים ותשלומים" />}
-          </span>
-        ),
       },
     ];
 
@@ -219,8 +214,8 @@ export default async function CustomerPage({
           title={customer.name}
           description={
             customer.legal_name === null || customer.legal_name === customer.name
-              ? `${String(customer.site_count)} סניפים`
-              : `${customer.legal_name} · ${String(customer.site_count)} סניפים`
+              ? hebrewCount(customer.site_count, 'סניף אחד', 'סניפים')
+              : `${customer.legal_name} · ${hebrewCount(customer.site_count, 'סניף אחד', 'סניפים')}`
           }
           backHref="/customers"
           backLabel="חזרה ללקוחות"
@@ -232,13 +227,6 @@ export default async function CustomerPage({
                 <LinkButton
                   href={`/customers/new?existing=1&customer_id=${customer.id}`}
                   label="הוספת סניף"
-                />
-              )}
-              {mayArchive && !archived && archiveStep !== '1' && (
-                <LinkButton
-                  href={`${customerHref(customer.id)}?archive=1`}
-                  label="ארכוב לקוח"
-                  tone="danger"
                 />
               )}
               <StatusBadge
@@ -314,21 +302,7 @@ export default async function CustomerPage({
           </FieldGrid>
         </Card>
 
-        <Section
-          title="הסניפים של הלקוח"
-          description="כל סניף הוא יחידת העבודה: המסלול, הביקורים, הקריאות והחיובים שייכים לו. הקישורים פותחים את המסכים הקיימים מסוננים לסניף."
-        >
-          <DataTable
-            columns={columns}
-            rows={sites}
-            rowKey={(site) => site.id}
-            empty="ללקוח זה אין סניפים עדיין."
-          />
-        </Section>
-
-        <PaymentTermsSection customerId={customer.id} back={customerHref(customer.id)} />
-
-        {mayEdit && (
+        {editing && (
           <Section title="עריכת פרטי הלקוח">
             <FormCard
               title="שם, שם משפטי והערות"
@@ -351,6 +325,98 @@ export default async function CustomerPage({
               />
               <SubmitButton label="שמירת הפרטים" />
             </FormCard>
+            <CancelLink href={customerHref(customer.id)} />
+          </Section>
+        )}
+
+        {onlySite === null ? (
+          <Section
+            title="הסניפים של הלקוח"
+            description="כל סניף הוא יחידת העבודה: המסלול, הביקורים, הקריאות והחיובים שייכים לו. שם הסניף פותח את הכרטיס שלו."
+          >
+            <DataTable
+              columns={columns}
+              rows={customer.sites}
+              rowKey={(site) => site.id}
+              empty="ללקוח זה אין סניפים עדיין."
+            />
+          </Section>
+        ) : (
+          /* One branch: the site card's content, right here (principle 9). */
+          <Section title={`הסניף — ${onlySite.name}`}>
+            <Card>
+              <FieldGrid>
+                <Field label="כתובת" value={onlySite.address} />
+                <Field label="אזור שירות" value={orDash(onlySite.service_area)} />
+                <Field
+                  label="מצב"
+                  value={
+                    <StatusBadge
+                      status={onlySite.status}
+                      label={labelFor(STATUS_LABELS, onlySite.status)}
+                    />
+                  }
+                />
+                <Field label="המסלול" value={planLine(onlyPlan)} />
+                <Field label="קריאות פתוחות" value={String(onlySite.open_tickets)} />
+                <Field
+                  label="הביקור הבא"
+                  value={
+                    onlySite.next_visit_date === null ? '—' : formatDate(onlySite.next_visit_date)
+                  }
+                />
+              </FieldGrid>
+            </Card>
+            <div className="mt-3">
+              <NavRows>
+                <NavRow
+                  href={`/tickets?new=1&site_id=${onlySite.id}`}
+                  title="קריאה חדשה"
+                  explanation="פתיחת קריאה על שם הלקוח, עם הסניף הזה כבר נבחר."
+                />
+                <NavRow
+                  href={`/scheduling?site_id=${onlySite.id}`}
+                  title="הביקורים של הסניף"
+                  explanation="לוח הביקורים מסונן לסניף הזה."
+                />
+                <NavRow
+                  href={`/customers/${onlySite.id}`}
+                  title="כרטיס הסניף המלא"
+                  explanation="המסלול, ההערות הפנימיות, משתמשי הלקוח וכל שאר הפרטים."
+                />
+              </NavRows>
+            </div>
+          </Section>
+        )}
+
+        <PaymentTermsSection customerId={customer.id} back={customerHref(customer.id)} />
+
+        {(mayEdit || mayArchive) && !editing && archiveStep !== '1' && restoreStep !== '1' && (
+          <Section title="עוד פעולות">
+            <NavRows>
+              {mayEdit && (
+                <NavRow
+                  href={`${customerHref(customer.id)}?edit=1`}
+                  title="עריכת פרטי הלקוח"
+                  explanation="שם, שם משפטי והערות. שינוי שם אינו נוגע בסניפים או בחיובים."
+                />
+              )}
+              {mayReadMoney && onlySite !== null && (
+                <NavRow
+                  href={`/finance/sites/${onlySite.id}`}
+                  title="כספי הסניף"
+                  explanation="החיובים, התשלומים והיתרה של הסניף."
+                />
+              )}
+              {mayArchive && !archived && (
+                <NavRow
+                  href={`${customerHref(customer.id)}?archive=1`}
+                  title="ארכוב לקוח"
+                  explanation="הביקורים העתידיים יבוטלו; דבר אינו נמחק ואפשר להחזיר."
+                  danger
+                />
+              )}
+            </NavRows>
           </Section>
         )}
       </>

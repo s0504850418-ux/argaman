@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ChevronDown } from 'lucide-react';
 
 import type { CurrentCustomerUser } from '@argaman/api-client';
 
@@ -21,9 +22,10 @@ import { portalNavigationFor } from '@/lib/portal-navigation';
  * refused. Which items a site employee is shown, and the category each sits
  * under, are in `lib/portal-navigation.ts`.
  *
- * Laid out as the staff menu is: each category heading is a link to its hub
- * with its lucide icon — never an emoji — and the item of the screen being
- * rendered is marked in sky.
+ * Laid out as the staff menu is: each category is a `<details>` closed as
+ * delivered, the current screen's category alone open; the heading text
+ * inside the summary stays a link to its hub with its lucide icon — never an
+ * emoji — and the item of the screen being rendered is marked in sky.
  *
  * Rendered twice per screen — in the sidebar and in the phone menu — and
  * defined once, here.
@@ -39,44 +41,56 @@ export async function PortalNavLinks({
 
   return (
     <>
-      {portalNavigationFor(owner).map((group) => (
-        <div key={group.key} className="mb-4">
-          <Link
-            href={group.href}
-            className="mb-1 flex items-center gap-2 px-3 font-heading text-xs font-bold text-muted hover:text-ink"
-          >
-            <CategoryIcon category={group.key} />
-            {group.title}
-          </Link>
-          <ul className="space-y-0.5">
-            {group.items.map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  aria-current={
-                    isActivePath(path, item.href) && item.href !== '/portal'
-                      ? 'page'
-                      : path === '/portal' && item.href === '/portal'
+      {portalNavigationFor(owner).map((group) => {
+        // "/portal" is the home screen alone, not every portal address; the
+        // category is also open on its own hub page.
+        const isActiveCategory =
+          group.items.some((item) =>
+            item.href === '/portal' ? path === '/portal' : isActivePath(path, item.href),
+          ) || isActivePath(path, `/portal/areas/${group.key}`);
+        return (
+          <details key={group.key} open={isActiveCategory} className="group/cat mb-2">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-1.5 font-heading text-xs font-bold text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+              <CategoryIcon category={group.key} />
+              <Link href={group.href} className="hover:underline">
+                {group.title}
+              </Link>
+              <ChevronDown
+                aria-hidden="true"
+                size={14}
+                className="ms-auto shrink-0 text-placeholder transition-transform group-open/cat:rotate-180"
+              />
+            </summary>
+            <ul className="space-y-0.5">
+              {group.items.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={
+                      isActivePath(path, item.href) && item.href !== '/portal'
                         ? 'page'
-                        : undefined
-                  }
-                  className={
-                    item.href === '/portal'
-                      ? path === '/portal'
-                        ? MENU_LINK_ACTIVE_CLASS
-                        : MENU_LINK_CLASS
-                      : isActivePath(path, item.href)
-                        ? MENU_LINK_ACTIVE_CLASS
-                        : MENU_LINK_CLASS
-                  }
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+                        : path === '/portal' && item.href === '/portal'
+                          ? 'page'
+                          : undefined
+                    }
+                    className={
+                      item.href === '/portal'
+                        ? path === '/portal'
+                          ? MENU_LINK_ACTIVE_CLASS
+                          : MENU_LINK_CLASS
+                        : isActivePath(path, item.href)
+                          ? MENU_LINK_ACTIVE_CLASS
+                          : MENU_LINK_CLASS
+                    }
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
+        );
+      })}
 
       {customer === null ? null : (
         <>

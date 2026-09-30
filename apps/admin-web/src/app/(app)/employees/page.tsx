@@ -1,6 +1,7 @@
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import Link from 'next/link';
 
 import {
   inviteEmployee,
@@ -12,15 +13,14 @@ import {
   updateEmployee,
 } from '@argaman/api-client';
 import type { EmployeeSummary } from '@argaman/api-client';
-import { EMPLOYEE_ROLES, isMfaRole } from '@argaman/shared-types';
+import { EMPLOYEE_ROLES, hebrewCount, isMfaRole } from '@argaman/shared-types';
 import type { EmployeeRole } from '@argaman/shared-types';
 
+import { NavRow, NavRows, SearchForm } from '@/components/entity-ui';
 import {
-  ActionRow,
+  Badge,
   CancelLink,
-  DataTable,
   ErrorPanel,
-  FilterTabs,
   FormCard,
   FormError,
   FormSuccess,
@@ -28,8 +28,6 @@ import {
   LinkButton,
   Note,
   PageHeader,
-  PhoneLink,
-  QuickAction,
   RadioGroupField,
   Section,
   SelectField,
@@ -38,10 +36,8 @@ import {
   TextAreaField,
   TextField,
 } from '@/components/ui';
-import type { Column, FilterOption } from '@/components/ui';
 import { asEmployee, currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { orDash } from '@/lib/format';
 import {
   optionalTextField,
   runAction,
@@ -65,21 +61,25 @@ import {
 export const dynamic = 'force-dynamic';
 
 /**
- * The staff list, and the changes management alone may make.
+ * The staff screen, action first (round 2c item 6).
+ *
+ * Management starts from what they came to do — the details, a reset link,
+ * an initial password, removing a second factor, disabling — then picks the
+ * person: first the category the roles already form (הנהלה, טכנאים בכירים,
+ * משרד, טכנאים; an empty one is not offered), or the one search box across
+ * everybody, then the employee, and then the act itself as a step that names
+ * them. Nothing on this screen submits without that step any more. The whole
+ * flow is query parameters (`?action=…&role=…&emp=…`), because nothing on
+ * this interface runs in the browser.
  *
  * Adding somebody starts from the button at the top (owner instruction 7ה,
- * 2026-09-24), which opens the form above the list rather than leaving it at
- * the bottom of a long page. Since round 2b (DECISIONS.md §8) it offers two
- * ways in: the e-mailed invitation, and a server-generated initial password
- * shown once — see `invite` below for how the password travels without ever
- * touching a URL.
+ * 2026-09-24). Since round 2b (DECISIONS.md §8) it offers two ways in: the
+ * e-mailed invitation, and a server-generated initial password shown once —
+ * see `invite` below for how the password travels without ever touching a
+ * URL. That one-time display, and its labels, are unchanged.
  *
- * Each employee has "עריכה" — name, telephone, role and service area — and
- * "השבתת עובד", a deliberate second step with a required reason (owner
- * instruction, round 2a item 4, 2026-09-29). A disabled employee is never
- * deleted: they move to "מושבתים" under the list, with "הפעלה מחדש". Both
- * steps are `?edit=` and `?disable=` states of this page, because nothing on
- * this interface runs in the browser.
+ * A disabled employee is never deleted: they are under "מושבתים", each with
+ * "הפעלה מחדש" — its own confirm step now — and their details stay editable.
  *
  * Two absences on this screen are deliberate and both are stated on it. A
  * member of staff cannot be created here, because the row references an auth
@@ -94,11 +94,55 @@ function isRole(value: string | undefined): value is EmployeeRole {
   return value !== undefined && (EMPLOYEE_ROLES as readonly string[]).includes(value);
 }
 
-function employeesHref(role: EmployeeRole | undefined, extra: Record<string, string> = {}): string {
-  const query = new URLSearchParams(role === undefined ? {} : { role });
-  for (const [key, value] of Object.entries(extra)) query.set(key, value);
+/** The staff actions, in the order they are offered; the danger one is last. */
+const ACTIONS = {
+  edit: {
+    title: 'פרטי עובד',
+    explanation: 'עריכת השם, הטלפון, התפקיד ואזור השירות של עובד.',
+  },
+  reset_link: {
+    title: 'שליחת קישור לאיפוס',
+    explanation: 'קישור להחלפת סיסמה, אל כתובת הדוא״ל שברשומה של העובד.',
+  },
+  initial_password: {
+    title: 'איפוס עם סיסמה ראשונית',
+    explanation: 'לעובד בלי תיבת דואר: סיסמה חדשה שתוצג פעם אחת בלבד.',
+  },
+  mfa_reset: {
+    title: 'איפוס אימות דו-שלבי',
+    explanation: 'לעובד הנהלה שאיבד את הטלפון עם אפליקציית האימות.',
+  },
+  disable: {
+    title: 'השבתת עובד',
+    explanation: 'ניתוק מכל המכשירים והחזרת הביקורים לשיבוץ. דבר אינו נמחק.',
+  },
+} as const;
+
+type ActionKey = keyof typeof ACTIONS | 'reactivate';
+
+function isActionKey(value: string | undefined): value is ActionKey {
+  return value !== undefined && (value === 'reactivate' || value in ACTIONS);
+}
+
+/** The four categories the roles form, in the order the owner names them. */
+const CATEGORY_ORDER: readonly EmployeeRole[] = [
+  'owner_admin',
+  'senior_technician',
+  'office_staff',
+  'technician',
+];
+
+const CATEGORY_LABELS: Readonly<Record<EmployeeRole, string>> = {
+  owner_admin: 'הנהלה',
+  senior_technician: 'טכנאים בכירים',
+  office_staff: 'משרד',
+  technician: 'טכנאים',
+};
+
+function flowHref(extra: Record<string, string>): string {
+  const query = new URLSearchParams(extra);
   const search = query.toString();
-  return search === '' ? '/employees' : `/employees?${search}`;
+  return search === '' ? EMPLOYEES_PATH : `${EMPLOYEES_PATH}?${search}`;
 }
 
 /**
@@ -161,24 +205,24 @@ async function invite(formData: FormData) {
 }
 
 /**
- * "איפוס סיסמה ראשונית" (owner only, DECISIONS.md §8): the same one-time
+ * "איפוס עם סיסמה ראשונית" (owner only, DECISIONS.md §8): the same one-time
  * display as the invitation — the password reaches the next render in the
  * short-lived httpOnly cookie and never a URL.
  */
 async function resetInitialPassword(formData: FormData) {
   'use server';
 
+  const employeeId = textField(formData, 'employee_id');
   const fullName = textField(formData, 'full_name');
   let issuedPassword: string | null = null;
   const failure = await runAction(async () => {
-    const result = await resetEmployeeInitialPassword(
-      serverApiClient(),
-      textField(formData, 'employee_id'),
-    );
+    const result = await resetEmployeeInitialPassword(serverApiClient(), employeeId);
     issuedPassword = result.initial_password ?? null;
   });
 
-  if (failure !== null) redirect(withError('/employees', failure));
+  if (failure !== null) {
+    redirect(withError(flowHref({ action: 'initial_password', emp: employeeId }), failure));
+  }
   if (issuedPassword !== null) {
     // The employee signs in with the address they always had; the list holds
     // no address column, so the card shows the name and the password alone.
@@ -203,11 +247,14 @@ async function passwordDelivered() {
 async function resetPassword(formData: FormData) {
   'use server';
 
+  const employeeId = textField(formData, 'employee_id');
   const failure = await runAction(async () => {
-    await sendEmployeePasswordReset(serverApiClient(), textField(formData, 'employee_id'));
+    await sendEmployeePasswordReset(serverApiClient(), employeeId);
   });
 
-  if (failure !== null) redirect(withError('/employees', failure));
+  if (failure !== null) {
+    redirect(withError(flowHref({ action: 'reset_link', emp: employeeId }), failure));
+  }
   redirect(withDone('/employees'));
 }
 
@@ -221,23 +268,25 @@ async function resetPassword(formData: FormData) {
 async function resetMfa(formData: FormData) {
   'use server';
 
+  const employeeId = textField(formData, 'employee_id');
   const failure = await runAction(async () => {
-    await resetEmployeeMfa(serverApiClient(), textField(formData, 'employee_id'));
+    await resetEmployeeMfa(serverApiClient(), employeeId);
   });
 
-  if (failure !== null) redirect(withError('/employees', failure));
+  if (failure !== null) {
+    redirect(withError(flowHref({ action: 'mfa_reset', emp: employeeId }), failure));
+  }
   redirect(withDone('/employees'));
 }
 
 /**
- * "עריכה": the name, the telephone, the service area and — for anyone but
+ * "פרטי עובד": the name, the telephone, the service area and — for anyone but
  * oneself — the role. An empty name stays as it was; an empty telephone and
  * "ללא אזור" clear theirs.
  */
 async function saveDetails(formData: FormData) {
   'use server';
 
-  const back = textField(formData, 'back') === '' ? '/employees' : textField(formData, 'back');
   const id = textField(formData, 'employee_id');
   const role = textField(formData, 'role');
 
@@ -254,9 +303,9 @@ async function saveDetails(formData: FormData) {
   revalidatePath('/employees');
 
   if (failure !== null) {
-    redirect(withError(employeesHrefFrom(back, { edit: id }), failure));
+    redirect(withError(flowHref({ action: 'edit', emp: id }), failure));
   }
-  redirect(withDone(back));
+  redirect(withDone('/employees'));
 }
 
 /**
@@ -267,11 +316,11 @@ async function saveDetails(formData: FormData) {
 async function disable(formData: FormData) {
   'use server';
 
-  const back = textField(formData, 'back') === '' ? '/employees' : textField(formData, 'back');
   const id = textField(formData, 'employee_id');
   const reason = textField(formData, 'status_reason');
-  if (reason === '')
-    redirect(withError(employeesHrefFrom(back, { disable: id }), 'VALIDATION_FAILED'));
+  if (reason === '') {
+    redirect(withError(flowHref({ action: 'disable', emp: id }), 'VALIDATION_FAILED'));
+  }
 
   let unassigned = 0;
   const failure = await runAction(async () => {
@@ -284,15 +333,14 @@ async function disable(formData: FormData) {
 
   revalidatePath('/employees');
 
-  if (failure !== null) redirect(withError(employeesHrefFrom(back, { disable: id }), failure));
-  redirect(employeesHrefFrom(back, { done: 'disabled', visits: String(unassigned) }));
+  if (failure !== null) redirect(withError(flowHref({ action: 'disable', emp: id }), failure));
+  redirect(flowHref({ done: 'disabled', visits: String(unassigned) }));
 }
 
 /** "הפעלה מחדש": back to active; their regular sites' open visits return to them. */
 async function reactivate(formData: FormData) {
   'use server';
 
-  const back = textField(formData, 'back') === '' ? '/employees' : textField(formData, 'back');
   const id = textField(formData, 'employee_id');
 
   let assigned = 0;
@@ -303,16 +351,8 @@ async function reactivate(formData: FormData) {
 
   revalidatePath('/employees');
 
-  if (failure !== null) redirect(withError(back, failure));
-  redirect(employeesHrefFrom(back, { done: 'enabled', visits: String(assigned) }));
-}
-
-/** `back` (a path this page made) with some query values set on it. */
-function employeesHrefFrom(back: string, extra: Record<string, string>): string {
-  const [path = '/employees', search = ''] = back.split('?');
-  const query = new URLSearchParams(search);
-  for (const [key, value] of Object.entries(extra)) query.set(key, value);
-  return `${path}?${query.toString()}`;
+  if (failure !== null) redirect(withError(flowHref({ action: 'reactivate', emp: id }), failure));
+  redirect(flowHref({ done: 'enabled', visits: String(assigned) }));
 }
 
 function doneMessage(done: string | undefined, visits: string | undefined): string | undefined {
@@ -331,25 +371,94 @@ function doneMessage(done: string | undefined, visits: string | undefined): stri
   return undefined;
 }
 
+/**
+ * One employee row: the initial in its circle, the name, the role, the tag.
+ * `contact` adds the telephone and the area for the read-only list, where
+ * this screen is what the office looks a colleague up on.
+ */
+function EmployeeRow({
+  employee,
+  href,
+  contact = false,
+}: {
+  employee: EmployeeSummary;
+  href?: string;
+  contact?: boolean;
+}) {
+  const roleLabel = EMPLOYEE_ROLE_LABELS[employee.role as EmployeeRole] ?? employee.role;
+  const body = (
+    <>
+      <span
+        aria-hidden="true"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill bg-surface font-heading font-bold text-blue-deep"
+      >
+        {employee.full_name.trim().charAt(0) || 'א'}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-heading text-sm font-bold text-ink">
+          {employee.full_name}
+        </span>
+        <span className="block text-xs text-muted">
+          {contact
+            ? [
+                roleLabel,
+                ...(employee.phone == null || employee.phone === '' ? [] : [employee.phone]),
+                ...(employee.territory == null || employee.territory === ''
+                  ? []
+                  : [employee.territory]),
+              ].join(' · ')
+            : roleLabel}
+        </span>
+      </span>
+      {employee.status === 'disabled' ? (
+        <Badge label="מושבת" tone="neutral" />
+      ) : (
+        <Badge label="פעיל" tone="positive" />
+      )}
+    </>
+  );
+  if (href === undefined) {
+    return (
+      <li className="flex items-center gap-3 rounded-md border border-line bg-white px-3.5 py-2">
+        {body}
+      </li>
+    );
+  }
+  return (
+    <li>
+      <Link
+        href={href}
+        className="flex min-h-[52px] items-center gap-3 rounded-md border border-line bg-white px-3.5 py-2 hover:bg-base"
+      >
+        {body}
+      </Link>
+    </li>
+  );
+}
+
 export default async function EmployeesPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    role?: string;
     error?: string;
     done?: string;
     visits?: string;
     new?: string;
-    edit?: string;
-    disable?: string;
+    action?: string;
+    role?: string;
+    emp?: string;
+    q?: string;
   }>;
 }) {
   const params = await searchParams;
   const adding = params.new === '1';
-  const role = isRole(params.role) ? params.role : undefined;
   const actor = await currentActor();
   const self = asEmployee(actor);
   const mayManage = hasRole(actor, ['owner_admin']);
+
+  const action = mayManage && isActionKey(params.action) ? params.action : null;
+  const role = isRole(params.role) ? params.role : undefined;
+  const query = (params.q ?? '').trim();
 
   // The initial password issued a moment ago, if its five-minute cookie is
   // still alive (lib/initial-password.ts). Shown to management alone.
@@ -364,9 +473,9 @@ export default async function EmployeesPage({
   try {
     const client = serverApiClient();
     [employees, disabledEmployees, areas] = await Promise.all([
-      listEmployees(client, { role }),
-      listEmployees(client, { role, status: 'disabled' }),
-      mayManage && params.edit !== undefined
+      listEmployees(client),
+      listEmployees(client, { status: 'disabled' }),
+      mayManage && action === 'edit' && params.emp !== undefined
         ? listServiceAreas(client).catch(() => [])
         : Promise.resolve([]),
     ]);
@@ -374,124 +483,46 @@ export default async function EmployeesPage({
     return <ErrorPanel error={error} />;
   }
 
-  const here = employeesHref(role);
-  const editing = mayManage
-    ? ([...employees, ...disabledEmployees].find((employee) => employee.id === params.edit) ?? null)
-    : null;
-  const disabling =
-    mayManage && params.disable !== self?.id
-      ? (employees.find((employee) => employee.id === params.disable) ?? null)
+  /*
+   * Who each action may land on. Disabling and the resets apply to the
+   * active; editing reaches the disabled too, and reactivation only them.
+   * The second factor applies to the roles that carry one, never oneself;
+   * disabling oneself is refused by the API and not offered.
+   */
+  const candidatesFor = (key: ActionKey): EmployeeSummary[] => {
+    if (key === 'edit') return [...employees, ...disabledEmployees];
+    if (key === 'reactivate') return disabledEmployees;
+    if (key === 'mfa_reset') {
+      return employees.filter((employee) => isMfaRole(employee.role) && employee.id !== self?.id);
+    }
+    if (key === 'disable') return employees.filter((employee) => employee.id !== self?.id);
+    return employees;
+  };
+
+  const candidates = action === null ? [] : candidatesFor(action);
+  const chosen =
+    action !== null && params.emp !== undefined
+      ? (candidates.find((employee) => employee.id === params.emp) ?? null)
+      : null;
+  const searched =
+    action !== null && query !== ''
+      ? candidates.filter(
+          (employee) =>
+            employee.full_name.includes(query) || (employee.phone ?? '').includes(query),
+        )
       : null;
 
-  const columns: readonly Column<EmployeeSummary>[] = [
-    { header: 'שם', cell: (employee) => employee.full_name },
-    {
-      header: 'תפקיד',
-      cell: (employee) => EMPLOYEE_ROLE_LABELS[employee.role as EmployeeRole] ?? employee.role,
-    },
-    { header: 'טלפון', cell: (employee) => <PhoneLink phone={employee.phone} /> },
-    { header: 'אזור שירות', cell: (employee) => orDash(employee.territory) },
-    ...(mayManage
-      ? [
-          {
-            header: 'שינוי',
-            cell: (employee: EmployeeSummary) => (
-              <ActionRow>
-                <LinkButton
-                  href={employeesHref(role, { edit: employee.id })}
-                  label="עריכה"
-                  tone="secondary"
-                  size="sm"
-                />
-                {employee.id === self?.id ? (
-                  <span className="text-xs text-muted">לא ניתן להשבית את עצמך</span>
-                ) : (
-                  <LinkButton
-                    href={employeesHref(role, { disable: employee.id })}
-                    label="השבתת עובד"
-                    tone="danger"
-                    size="sm"
-                  />
-                )}
-              </ActionRow>
-            ),
-          },
-          {
-            header: 'גישה',
-            cell: (employee: EmployeeSummary) => (
-              <div className="flex flex-wrap gap-2">
-                <QuickAction
-                  action={resetPassword}
-                  label="שליחת קישור לאיפוס"
-                  values={{ employee_id: employee.id }}
-                />
-                <QuickAction
-                  action={resetInitialPassword}
-                  label="איפוס סיסמה ראשונית"
-                  values={{ employee_id: employee.id, full_name: employee.full_name }}
-                />
-                {employee.id !== self?.id && isMfaRole(employee.role) && (
-                  <QuickAction
-                    action={resetMfa}
-                    label="איפוס אימות דו-שלבי"
-                    tone="danger"
-                    values={{ employee_id: employee.id }}
-                  />
-                )}
-              </div>
-            ),
-          },
-        ]
-      : []),
-  ];
-
-  const disabledColumns: readonly Column<EmployeeSummary>[] = [
-    { header: 'שם', cell: (employee) => employee.full_name },
-    {
-      header: 'תפקיד',
-      cell: (employee) => EMPLOYEE_ROLE_LABELS[employee.role as EmployeeRole] ?? employee.role,
-    },
-    { header: 'טלפון', cell: (employee) => <PhoneLink phone={employee.phone} /> },
-    { header: 'אזור שירות', cell: (employee) => orDash(employee.territory) },
-    ...(mayManage
-      ? [
-          {
-            header: 'שינוי',
-            cell: (employee: EmployeeSummary) => (
-              <ActionRow>
-                <QuickAction
-                  action={reactivate}
-                  label="הפעלה מחדש"
-                  tone="primary"
-                  values={{ employee_id: employee.id, back: here }}
-                />
-                <LinkButton
-                  href={employeesHref(role, { edit: employee.id })}
-                  label="עריכה"
-                  tone="secondary"
-                  size="sm"
-                />
-              </ActionRow>
-            ),
-          },
-        ]
-      : []),
-  ];
-
-  const tabs: FilterOption[] = [
-    { href: employeesHref(undefined), label: 'הכול', active: role === undefined },
-    ...EMPLOYEE_ROLES.map((value) => ({
-      href: employeesHref(value),
-      label: EMPLOYEE_ROLE_LABELS[value],
-      active: role === value,
-    })),
-  ];
+  const actionDef = action !== null && action !== 'reactivate' ? ACTIONS[action] : null;
 
   return (
     <>
       <PageHeader
         title="צוות ארגמן"
-        description="העובדים הפעילים, ומתחתם העובדים שהושבתו. עובד מושבת אינו נמחק ואפשר להפעיל אותו מחדש."
+        description={
+          mayManage
+            ? 'בוחרים פעולה, אחר כך את העובד. עובד מושבת אינו נמחק ואפשר להפעיל אותו מחדש.'
+            : 'העובדים הפעילים, ומתחתם העובדים שהושבתו. עובד מושבת אינו נמחק.'
+        }
         {...(mayManage && !adding
           ? { actions: <LinkButton href="/employees?new=1" label="הוספת עובד" /> }
           : {})}
@@ -503,7 +534,7 @@ export default async function EmployeesPage({
       {params.done === 'initial_password' && issued === null && (
         <Note>
           הסיסמה הראשונית כבר הוצגה, ומטעמי אבטחה אי אפשר להציג אותה שוב. אם היא לא נשמרה — אפשר
-          לאפס שוב עם ״איפוס סיסמה ראשונית״.
+          לאפס שוב עם ״איפוס עם סיסמה ראשונית״.
         </Note>
       )}
 
@@ -597,76 +628,240 @@ export default async function EmployeesPage({
         </Section>
       )}
 
-      {editing !== null && (
-        <Section title={`עריכת עובד — ${editing.full_name}`}>
+      {/* ------------------------------------------------ the action-first flow */}
+
+      {mayManage && action === null && !adding && (
+        <Section title="מה רוצים לעשות?">
+          <NavRows>
+            {(
+              Object.entries(ACTIONS) as [
+                keyof typeof ACTIONS,
+                (typeof ACTIONS)[keyof typeof ACTIONS],
+              ][]
+            ).map(([key, definition]) => (
+              <NavRow
+                key={key}
+                href={flowHref({ action: key })}
+                title={definition.title}
+                explanation={definition.explanation}
+                danger={key === 'disable'}
+              />
+            ))}
+          </NavRows>
+        </Section>
+      )}
+
+      {action !== null && chosen === null && (
+        <Section
+          title={action === 'reactivate' ? 'הפעלה מחדש' : (actionDef?.title ?? '')}
+          description={
+            action === 'disable'
+              ? 'רק עובדים פעילים; דבר אינו נמחק ואפשר להפעיל מחדש.'
+              : (actionDef?.explanation ?? 'עובד מושבת חוזר לעבוד דרך ההפעלה מחדש.')
+          }
+        >
+          <div className="mb-3">
+            <SearchForm
+              action={EMPLOYEES_PATH}
+              defaultValue={query}
+              placeholder="חיפוש עובד"
+              hidden={{ action }}
+            />
+          </div>
+
+          {searched !== null ? (
+            searched.length === 0 ? (
+              <Note>אין עובד שעונה על החיפוש.</Note>
+            ) : (
+              <ul className="space-y-1.5">
+                {searched.map((employee) => (
+                  <EmployeeRow
+                    key={employee.id}
+                    employee={employee}
+                    href={flowHref({ action, emp: employee.id })}
+                  />
+                ))}
+              </ul>
+            )
+          ) : role === undefined ? (
+            <NavRows>
+              {CATEGORY_ORDER.filter((candidate) =>
+                candidates.some((employee) => employee.role === candidate),
+              ).map((candidate) => (
+                <NavRow
+                  key={candidate}
+                  href={flowHref({ action, role: candidate })}
+                  title={CATEGORY_LABELS[candidate]}
+                  explanation={hebrewCount(
+                    candidates.filter((employee) => employee.role === candidate).length,
+                    'עובד אחד',
+                    'עובדים',
+                  )}
+                />
+              ))}
+            </NavRows>
+          ) : (
+            <ul className="space-y-1.5">
+              {candidates
+                .filter((employee) => employee.role === role)
+                .map((employee) => (
+                  <EmployeeRow
+                    key={employee.id}
+                    employee={employee}
+                    href={flowHref({ action, emp: employee.id })}
+                  />
+                ))}
+            </ul>
+          )}
+          <CancelLink href={role === undefined ? EMPLOYEES_PATH : flowHref({ action })} />
+        </Section>
+      )}
+
+      {action === 'edit' && chosen !== null && (
+        <Section title={`פרטי עובד — ${chosen.full_name}`}>
           <FormCard
             title="פרטי העובד"
             description="שם ריק נשאר כפי שהוא. טלפון ריק ו״ללא אזור״ מרוקנים את השדה."
             action={saveDetails}
           >
-            <HiddenField name="employee_id" value={editing.id} />
-            <HiddenField name="back" value={here} />
-            <TextField name="full_name" label="שם מלא" defaultValue={editing.full_name} />
-            <TextField name="phone" label="טלפון" defaultValue={editing.phone ?? ''} />
-            {editing.id === self?.id ? null : (
+            <HiddenField name="employee_id" value={chosen.id} />
+            <TextField name="full_name" label="שם מלא" defaultValue={chosen.full_name} />
+            <TextField name="phone" label="טלפון" defaultValue={chosen.phone ?? ''} />
+            {chosen.id === self?.id ? null : (
               <SelectField
                 name="role"
                 label="תפקיד"
-                defaultValue={editing.role}
+                defaultValue={chosen.role}
                 options={EMPLOYEE_ROLES.map((value) => ({
                   value,
                   label: EMPLOYEE_ROLE_LABELS[value],
                 }))}
               />
             )}
-            <ServiceAreaField name="territory" areas={areas} current={editing.territory} />
+            <ServiceAreaField name="territory" areas={areas} current={chosen.territory} />
             <SubmitButton label="שמירת הפרטים" />
           </FormCard>
-          {editing.id === self?.id && (
+          {chosen.id === self?.id && (
             <div className="mt-2">
               <Note>את התפקיד והמצב של עצמך אי אפשר לשנות; את הפרטים — כן.</Note>
             </div>
           )}
-          <CancelLink href={here} />
+          <CancelLink href={flowHref({ action: 'edit' })} />
         </Section>
       )}
 
-      {disabling !== null && (
-        <Section title={`השבתת עובד — ${disabling.full_name}`}>
+      {action === 'reset_link' && chosen !== null && (
+        <Section title={`שליחת קישור לאיפוס — ${chosen.full_name}`}>
+          <FormCard
+            title="אישור השליחה"
+            description={`קישור להחלפת הסיסמה יישלח לכתובת הדוא״ל שברשומה של ${chosen.full_name}, ואליה בלבד.`}
+            action={resetPassword}
+          >
+            <HiddenField name="employee_id" value={chosen.id} />
+            <SubmitButton label="שליחת הקישור" />
+          </FormCard>
+          <CancelLink href={flowHref({ action: 'reset_link' })} />
+        </Section>
+      )}
+
+      {action === 'initial_password' && chosen !== null && (
+        <Section title={`איפוס עם סיסמה ראשונית — ${chosen.full_name}`}>
+          <FormCard
+            title="אישור האיפוס"
+            description={`הסיסמה הנוכחית של ${chosen.full_name} תפסיק לעבוד. המערכת תייצר סיסמה חדשה, תציג אותה פעם אחת בלבד ולא תשמור אותה — והעובד יחליף אותה בכניסה הראשונה.`}
+            action={resetInitialPassword}
+          >
+            <HiddenField name="employee_id" value={chosen.id} />
+            <HiddenField name="full_name" value={chosen.full_name} />
+            <SubmitButton label="איפוס הסיסמה" />
+          </FormCard>
+          <CancelLink href={flowHref({ action: 'initial_password' })} />
+        </Section>
+      )}
+
+      {action === 'mfa_reset' && chosen !== null && (
+        <Section title={`איפוס אימות דו-שלבי — ${chosen.full_name}`}>
+          <FormCard
+            title="אישור האיפוס"
+            description={`המאמת הנוכחי של ${chosen.full_name} יוסר, ובכניסה הבאה המערכת תרשום אותו מחדש עם הטלפון החדש. הפעולה דורשת שהחשבון שלך ענה על האימות שלו, ונרשמת ביומן הפעולות.`}
+            action={resetMfa}
+          >
+            <HiddenField name="employee_id" value={chosen.id} />
+            <SubmitButton label="איפוס האימות" tone="danger" />
+          </FormCard>
+          <CancelLink href={flowHref({ action: 'mfa_reset' })} />
+        </Section>
+      )}
+
+      {action === 'disable' && chosen !== null && (
+        <Section title={`השבתת עובד — ${chosen.full_name}`}>
           <FormCard
             title="השבתה"
-            description="העובד ינותק מכל המכשירים ומכל החיבורים, והביקורים העתידיים ששובץ אליהם יחזרו ל״ממתין לשיבוץ״. דבר אינו נמחק: העובד יופיע תחת ״מושבתים״, ואפשר להפעיל אותו מחדש."
+            description="העובד ינותק מכל המכשירים ומכל החיבורים, והביקורים העתידיים ששובץ אליהם יחזרו ל״ממתין לשיבוץ״. דבר אינו נמחק ואפשר להפעיל מחדש: העובד יופיע תחת ״מושבתים״."
             action={disable}
           >
-            <HiddenField name="employee_id" value={disabling.id} />
-            <HiddenField name="back" value={here} />
+            <HiddenField name="employee_id" value={chosen.id} />
             <TextAreaField name="status_reason" label="סיבת ההשבתה" required rows={3} />
             <SubmitButton label="השבתת העובד" tone="danger" />
           </FormCard>
-          <CancelLink href={here} />
+          <CancelLink href={flowHref({ action: 'disable' })} />
         </Section>
       )}
 
-      <FilterTabs options={tabs} />
+      {action === 'reactivate' && chosen !== null && (
+        <Section title={`הפעלה מחדש — ${chosen.full_name}`}>
+          <FormCard
+            title="אישור ההפעלה"
+            description={`${chosen.full_name} יוכל להתחבר שוב ולהיות משובץ לביקורים, והביקורים הפתוחים בסניפים שהוא הטכנאי הקבוע שלהם יחזרו אליו.`}
+            action={reactivate}
+          >
+            <HiddenField name="employee_id" value={chosen.id} />
+            <SubmitButton label="הפעלה מחדש" />
+          </FormCard>
+          <CancelLink href={EMPLOYEES_PATH} />
+        </Section>
+      )}
 
-      <DataTable
-        columns={columns}
-        rows={employees}
-        rowKey={(employee) => employee.id}
-        empty="אין עובדים פעילים בתפקיד הזה."
-      />
+      {/* ---------------------------------------- the lists everyone can read */}
 
-      <Section
-        title="מושבתים"
-        description="עובדים שהושבתו: אינם יכולים להתחבר ואינם משובצים לביקורים. דבר מהם לא נמחק."
-      >
-        <DataTable
-          columns={disabledColumns}
-          rows={disabledEmployees}
-          rowKey={(employee) => employee.id}
-          empty="אין עובדים מושבתים."
-        />
-      </Section>
+      {!mayManage && (
+        <Section title="העובדים הפעילים">
+          <ul className="space-y-1.5">
+            {employees.map((employee) => (
+              <EmployeeRow key={employee.id} employee={employee} contact />
+            ))}
+          </ul>
+          {employees.length === 0 && <Note>אין עובדים פעילים.</Note>}
+        </Section>
+      )}
+
+      {action === null && !adding && (
+        <Section
+          title="מושבתים"
+          description="עובדים שהושבתו: אינם יכולים להתחבר ואינם משובצים לביקורים. דבר מהם לא נמחק."
+        >
+          {disabledEmployees.length === 0 ? (
+            <Note>אין עובדים מושבתים.</Note>
+          ) : (
+            <ul className="space-y-1.5">
+              {disabledEmployees.map((employee) => (
+                <EmployeeRow
+                  key={employee.id}
+                  employee={employee}
+                  {...(mayManage
+                    ? { href: flowHref({ action: 'reactivate', emp: employee.id }) }
+                    : {})}
+                />
+              ))}
+            </ul>
+          )}
+          {mayManage && disabledEmployees.length > 0 && (
+            <p className="mt-2 text-xs text-muted">
+              לחיצה על עובד מושבת פותחת את שלב ״הפעלה מחדש״; את פרטיו עורכים דרך ״פרטי עובד״.
+            </p>
+          )}
+        </Section>
+      )}
     </>
   );
 }

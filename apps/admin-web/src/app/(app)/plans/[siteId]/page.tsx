@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import {
   changeSitePlan,
   freezeSitePlan,
+  generateVisits,
   getSite,
   getSitePlan,
   listPlanTemplates,
@@ -19,7 +20,9 @@ import {
 } from '@argaman/client-core';
 import { SOS_HOURLY_RATE_OPTIONS } from '@argaman/shared-types';
 
+import { NavRow, NavRows } from '@/components/entity-ui';
 import {
+  CancelLink,
   Card,
   DataTable,
   DateField,
@@ -66,6 +69,12 @@ export const dynamic = 'force-dynamic';
  * rewrites the visits already generated for the version being replaced and
  * reports how many it withdrew and created. The screen's job is to collect the
  * figures and show the answer, including the refusal when there is one.
+ *
+ * Round 2c: the three forms — from the price list, by hand, and the freeze —
+ * are steps (`?change=template|manual|freeze`) behind navigation rows, one
+ * open at a time, rather than three cards side by side. "יצירת ביקורים"
+ * (`?generate=1`) fills this site's rolling half-year from its pattern, the
+ * same `POST /scheduling/generate` the schedule screen runs.
  *
  * Money is a decimal string from the form to the API. Nothing here multiplies,
  * halves or rounds a price: the freeze's default of half the current price is
@@ -129,7 +138,8 @@ async function change(formData: FormData) {
 
   revalidatePath(planHref(siteId));
 
-  if (failure !== null) redirect(withError(planHref(siteId), failure));
+  // A refusal reopens the form, so the reason is read beside it.
+  if (failure !== null) redirect(withError(`${planHref(siteId)}?change=manual`, failure));
   redirect(
     `${withDone(planHref(siteId))}&withdrawn=${String(withdrawn)}&created=${String(created)}`,
   );
@@ -185,8 +195,8 @@ async function fromTemplate(formData: FormData) {
 
   revalidatePath(planHref(siteId));
 
-  if (retired) redirect(withError(planHref(siteId), 'NOT_FOUND'));
-  if (failure !== null) redirect(withError(planHref(siteId), failure));
+  if (retired) redirect(withError(`${planHref(siteId)}?change=template`, 'NOT_FOUND'));
+  if (failure !== null) redirect(withError(`${planHref(siteId)}?change=template`, failure));
   redirect(
     `${withDone(planHref(siteId))}&withdrawn=${String(withdrawn)}&created=${String(created)}`,
   );
@@ -217,10 +227,34 @@ async function freeze(formData: FormData) {
 
   revalidatePath(planHref(siteId));
 
-  if (failure !== null) redirect(withError(planHref(siteId), failure));
+  if (failure !== null) redirect(withError(`${planHref(siteId)}?change=freeze`, failure));
   redirect(
     `${withDone(planHref(siteId))}&withdrawn=${String(withdrawn)}&created=${String(created)}`,
   );
+}
+
+/**
+ * "יצירת ביקורים" for this site (round 2c item 2): fills the rolling
+ * half-year from the site's own pattern. Safe to run twice (Doc 2 §11) —
+ * the generator is deterministic, so a second run creates nothing and
+ * reports zero.
+ */
+async function generateForSite(formData: FormData) {
+  'use server';
+
+  const siteId = textField(formData, 'site_id');
+  let created = 0;
+
+  const failure = await runAction(async () => {
+    const result = await generateVisits(serverApiClient(), { site_id: siteId });
+    created = result.visits_created;
+  });
+
+  revalidatePath(planHref(siteId));
+  revalidatePath('/scheduling');
+
+  if (failure !== null) redirect(withError(`${planHref(siteId)}?generate=1`, failure));
+  redirect(`${planHref(siteId)}?done=generated&created=${String(created)}`);
 }
 
 export default async function PlanPage({
@@ -228,13 +262,29 @@ export default async function PlanPage({
   searchParams,
 }: {
   params: Promise<{ siteId: string }>;
-  searchParams: Promise<{ error?: string; done?: string; withdrawn?: string; created?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    done?: string;
+    withdrawn?: string;
+    created?: string;
+    change?: string;
+    generate?: string;
+  }>;
 }) {
   const { siteId } = await params;
-  const { error, done, withdrawn, created } = await searchParams;
+  const { error, done, withdrawn, created, change: changeStep, generate } = await searchParams;
   const client = serverApiClient();
   const actor = await currentActor();
   const mayChange = hasRole(actor, ['owner_admin', 'office_staff']);
+  // One step at a time (round 2c): which of the three change forms is open,
+  // or the generation confirmation.
+  const openStep = mayChange
+    ? changeStep === 'template' || changeStep === 'manual' || changeStep === 'freeze'
+      ? changeStep
+      : generate === '1'
+        ? 'generate'
+        : null
+    : null;
 
   try {
     const [site, plan, templates] = await Promise.all([
@@ -322,7 +372,9 @@ export default async function PlanPage({
           message={
             done === '1'
               ? `המסלול עודכן. בוטלו ${withdrawn ?? '0'} ביקורים עתידיים ונוצרו ${created ?? '0'} חדשים.`
-              : undefined
+              : done === 'generated'
+                ? `יצירת הביקורים הסתיימה. נוצרו ${created ?? '0'} ביקורים לסניף.`
+                : undefined
           }
         />
 
@@ -367,118 +419,167 @@ export default async function PlanPage({
         {/* The month's balance: actual time of completed visits off the plan's hours (§40). */}
         <QuotaSection siteId={siteId} />
 
-        {mayChange && (
-          <Section title="שינוי המסלול">
-            <div className="grid gap-3 lg:grid-cols-2">
+        {mayChange && openStep === null && (
+          <Section title="עוד פעולות">
+            <NavRows>
+              <NavRow
+                href={`${planHref(siteId)}?generate=1`}
+                title="יצירת ביקורים"
+                explanation="מילוי החלון המתגלגל לסניף הזה — חצי שנה קדימה מתבנית הביקורים שלו."
+              />
               {offered.length > 0 && (
-                <FormCard
+                <NavRow
+                  href={`${planHref(siteId)}?change=template`}
                   title="מסלול מהמחירון"
-                  description="הביקורים, השעות, המחיר ותעריף החירום נלקחים מהמחירון. שדרוג בלבד, עם הודעה מראש."
-                  action={fromTemplate}
-                >
-                  <HiddenField name="site_id" value={siteId} />
-                  <SelectField
-                    name="template_id"
-                    label="מסלול"
-                    required
-                    defaultValue={latest?.based_on_template_id ?? offered[0]?.id ?? ''}
-                    options={offered.map((template) => ({
-                      value: template.id,
-                      label: `${template.name} · ${String(template.visits_per_month)} ביקורים · ${template.hours_per_visit} שעות · ${formatMoney(template.monthly_price)}`,
-                    }))}
-                  />
-                  <DateField name="valid_from" label="בתוקף מתאריך" required />
-                  {patternFields}
-                  <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
-                  <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
-                  <SubmitButton label="החלת המסלול" />
-                </FormCard>
+                  explanation="גרסה חדשה מאחד המסלולים שבמחירון. שדרוג בלבד, עם הודעה מראש."
+                />
               )}
-              <FormCard
+              <NavRow
+                href={`${planHref(siteId)}?change=manual`}
                 title="גרסת מסלול חדשה — ידנית"
-                description="אפשר רק לשדרג, ובהודעה של 30 יום מראש. מהתאריך שבחרתם ייקבעו הביקורים מחדש לפי המסלול החדש."
-                action={change}
-              >
-                <HiddenField name="site_id" value={siteId} />
-                <SelectField
-                  name="plan_type"
-                  label="סוג המסלול"
-                  defaultValue={latest?.plan_type ?? 'standard'}
-                  options={[
-                    { value: 'standard', label: 'רגיל' },
-                    { value: 'frozen', label: 'מוקפא' },
-                  ]}
-                />
-                <NumberField
-                  name="visits_per_month"
-                  label="ביקורים בחודש"
-                  kind="integer"
-                  required
-                  defaultValue={latest === null ? '' : String(latest.visits_per_month)}
-                />
-                <NumberField
-                  name="hours_per_visit"
-                  label="שעות לביקור"
-                  kind="decimal"
-                  required
-                  defaultValue={latest?.hours_per_visit ?? ''}
-                  hint="מספר עשרוני, למשל 2.00"
-                />
-                <NumberField
-                  name="monthly_price"
-                  label="מחיר חודשי"
-                  kind="decimal"
-                  required
-                  defaultValue={formatAmount(latest?.monthly_price)}
-                  hint="מספר עשרוני בשקלים, למשל 2,400"
-                />
-                <NumberField
-                  name="sos_hourly_rate"
-                  label="דמי קריאת חירום"
-                  kind="decimal"
-                  defaultValue={formatAmount(latest?.sos_hourly_rate)}
-                  hint={`תעריף קריאת החירום הוא גם דמי הקריאה, הכוללים את שעת העבודה הראשונה, וגם המחיר של כל שעה נוספת — לפי הזמן בפועל. התעריפים במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. תעריף מוסכם בתנאי החוזה של הסניף גובר על תעריף המסלול. אם אין תעריף לא כאן ולא בחוזה, קריאת חירום בסניף הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
-                />
-                <NumberField
-                  name="min_visits_guaranteed"
-                  label="מינימום ביקורים מובטח"
-                  kind="integer"
-                  defaultValue={
-                    latest?.min_visits_guaranteed == null
-                      ? ''
-                      : String(latest.min_visits_guaranteed)
-                  }
-                />
-                <DateField name="valid_from" label="בתוקף מתאריך" required />
-                {patternFields}
-                <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
-                <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
-                <SubmitButton label="החלת המסלול" />
-              </FormCard>
-
-              <FormCard
+                explanation="ביקורים, שעות ומחיר שסוכמו במיוחד. שדרוג בלבד, בהודעה של 30 יום."
+              />
+              <NavRow
+                href={`${planHref(siteId)}?change=freeze`}
                 title="הקפאת המסלול"
-                description="השאירו את המחיר ריק — יחושב חצי ממחיר המסלול האחרון שנקבע (העתידי, אם נקבע כזה). אם סוכם מחיר אחר, כתבו אותו."
-                action={freeze}
-              >
-                <HiddenField name="site_id" value={siteId} />
-                <DateField name="valid_from" label="בתוקף מתאריך" required />
-                <NumberField
-                  name="monthly_price"
-                  label="מחיר חודשי בהקפאה"
-                  kind="decimal"
-                  hint="ריק = חצי ממחיר המסלול האחרון שנקבע"
-                />
-                <NumberField
-                  name="min_visits_guaranteed"
-                  label="מינימום ביקורים בהקפאה"
-                  kind="integer"
-                  hint="ריק = 2 ביקורים בחודש"
-                />
-                <TextAreaField name="change_reason" label="סיבת ההקפאה" rows={2} />
-                <SubmitButton label="הקפאה" />
-              </FormCard>
-            </div>
+                explanation="הסניף עובר למסלול מוקפא; בלי מחיר אחר — חצי מהמחיר האחרון."
+              />
+            </NavRows>
+          </Section>
+        )}
+
+        {openStep === 'generate' && (
+          <Section title="יצירת ביקורים">
+            <FormCard
+              title="מילוי החלון המתגלגל לסניף"
+              description="הביקורים נוצרים מהיום ועד 6 חודשים קדימה, מתבנית הביקורים של המסלול בתוקף. אפשר להריץ שוב בכל עת: הרצה חוזרת אינה יוצרת כפילות ומדווחת אפס."
+              action={generateForSite}
+            >
+              <HiddenField name="site_id" value={siteId} />
+              <SubmitButton label="יצירת ביקורים" />
+            </FormCard>
+            <CancelLink href={planHref(siteId)} />
+          </Section>
+        )}
+
+        {openStep === 'template' && offered.length > 0 && (
+          <Section title="מסלול מהמחירון">
+            <FormCard
+              title="מסלול מהמחירון"
+              description="הביקורים, השעות, המחיר ותעריף החירום נלקחים מהמחירון. שדרוג בלבד, עם הודעה מראש."
+              action={fromTemplate}
+            >
+              <HiddenField name="site_id" value={siteId} />
+              <SelectField
+                name="template_id"
+                label="מסלול"
+                required
+                defaultValue={latest?.based_on_template_id ?? offered[0]?.id ?? ''}
+                options={offered.map((template) => ({
+                  value: template.id,
+                  label: `${template.name} · ${String(template.visits_per_month)} ביקורים · ${template.hours_per_visit} שעות · ${formatMoney(template.monthly_price)}`,
+                }))}
+              />
+              <DateField name="valid_from" label="בתוקף מתאריך" required />
+              {patternFields}
+              <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
+              <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
+              <SubmitButton label="החלת המסלול" />
+            </FormCard>
+            <CancelLink href={planHref(siteId)} />
+          </Section>
+        )}
+
+        {openStep === 'manual' && (
+          <Section title="גרסת מסלול חדשה — ידנית">
+            <FormCard
+              title="גרסת מסלול חדשה — ידנית"
+              description="אפשר רק לשדרג, ובהודעה של 30 יום מראש. מהתאריך שבחרתם ייקבעו הביקורים מחדש לפי המסלול החדש."
+              action={change}
+            >
+              <HiddenField name="site_id" value={siteId} />
+              <SelectField
+                name="plan_type"
+                label="סוג המסלול"
+                defaultValue={latest?.plan_type ?? 'standard'}
+                options={[
+                  { value: 'standard', label: 'רגיל' },
+                  { value: 'frozen', label: 'מוקפא' },
+                ]}
+              />
+              <NumberField
+                name="visits_per_month"
+                label="ביקורים בחודש"
+                kind="integer"
+                required
+                defaultValue={latest === null ? '' : String(latest.visits_per_month)}
+              />
+              <NumberField
+                name="hours_per_visit"
+                label="שעות לביקור"
+                kind="decimal"
+                required
+                defaultValue={latest?.hours_per_visit ?? ''}
+                hint="מספר עשרוני, למשל 2.00"
+              />
+              <NumberField
+                name="monthly_price"
+                label="מחיר חודשי"
+                kind="decimal"
+                required
+                defaultValue={formatAmount(latest?.monthly_price)}
+                hint="מספר עשרוני בשקלים, למשל 2,400"
+              />
+              <NumberField
+                name="sos_hourly_rate"
+                label="דמי קריאת חירום"
+                kind="decimal"
+                defaultValue={formatAmount(latest?.sos_hourly_rate)}
+                hint={`תעריף קריאת החירום הוא גם דמי הקריאה, הכוללים את שעת העבודה הראשונה, וגם המחיר של כל שעה נוספת — לפי הזמן בפועל. התעריפים במחירון: ${SOS_HOURLY_RATE_OPTIONS.join(' · ')}. תעריף מוסכם בתנאי החוזה של הסניף גובר על תעריף המסלול. אם אין תעריף לא כאן ולא בחוזה, קריאת חירום בסניף הזה לא תחויב, ותופיע ברשימת הבעיות של הרצת החיובים.`}
+              />
+              <NumberField
+                name="min_visits_guaranteed"
+                label="מינימום ביקורים מובטח"
+                kind="integer"
+                defaultValue={
+                  latest?.min_visits_guaranteed == null ? '' : String(latest.min_visits_guaranteed)
+                }
+              />
+              <DateField name="valid_from" label="בתוקף מתאריך" required />
+              {patternFields}
+              <TextAreaField name="discount_notes" label="הערות הנחה" rows={2} />
+              <TextAreaField name="change_reason" label="סיבת השינוי" rows={2} />
+              <SubmitButton label="החלת המסלול" />
+            </FormCard>
+            <CancelLink href={planHref(siteId)} />
+          </Section>
+        )}
+
+        {openStep === 'freeze' && (
+          <Section title="הקפאת המסלול">
+            <FormCard
+              title="הקפאת המסלול"
+              description="השאירו את המחיר ריק — יחושב חצי ממחיר המסלול האחרון שנקבע (העתידי, אם נקבע כזה). אם סוכם מחיר אחר, כתבו אותו."
+              action={freeze}
+            >
+              <HiddenField name="site_id" value={siteId} />
+              <DateField name="valid_from" label="בתוקף מתאריך" required />
+              <NumberField
+                name="monthly_price"
+                label="מחיר חודשי בהקפאה"
+                kind="decimal"
+                hint="ריק = חצי ממחיר המסלול האחרון שנקבע"
+              />
+              <NumberField
+                name="min_visits_guaranteed"
+                label="מינימום ביקורים בהקפאה"
+                kind="integer"
+                hint="ריק = 2 ביקורים בחודש"
+              />
+              <TextAreaField name="change_reason" label="סיבת ההקפאה" rows={2} />
+              <SubmitButton label="הקפאה" />
+            </FormCard>
+            <CancelLink href={planHref(siteId)} />
           </Section>
         )}
 

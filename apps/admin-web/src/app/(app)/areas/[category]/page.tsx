@@ -2,7 +2,8 @@ import { notFound, redirect } from 'next/navigation';
 
 import { isNavCategoryKey, navCategory } from '@argaman/client-core';
 
-import { Card, CardGrid, PageHeader, RowLink } from '@/components/ui';
+import { NavRow, NavRows } from '@/components/entity-ui';
+import { PageHeader } from '@/components/ui';
 import { asEmployee, currentActor } from '@/lib/actor';
 import { landingPathFor, navigationFor } from '@/lib/navigation';
 
@@ -36,14 +37,18 @@ export default async function AreaPage({ params }: { params: Promise<{ category:
         title={navCategory(key).name}
         description="המסכים שבתחום הזה, לפי מה שהתפקיד שלך מאפשר."
       />
-      <CardGrid>
+      {/* The hub's rows read as the app's entity rows: the screen's name in
+          bold, its sentence beneath, and the chevron that promises a screen. */}
+      <NavRows>
         {group.items.map((item) => (
-          <Card key={item.href}>
-            <RowLink href={item.href} label={item.label} />
-            <p className="mt-1 text-sm text-muted">{item.description}</p>
-          </Card>
+          <NavRow
+            key={item.href}
+            href={item.href}
+            title={item.label}
+            explanation={item.description}
+          />
         ))}
-      </CardGrid>
+      </NavRows>
     </>
   );
 }

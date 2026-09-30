@@ -1,24 +1,33 @@
-import { listCustomers, listSites } from '@argaman/api-client';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import { generateVisits, listCustomers, listSites } from '@argaman/api-client';
 import type { CustomerSummary, SiteSummary } from '@argaman/api-client';
-import { SITE_STATUSES } from '@argaman/shared-types';
+import { SITE_STATUSES, hebrewCount } from '@argaman/shared-types';
 import type { SiteStatus } from '@argaman/shared-types';
 
+import { CollapsedSection } from '@/components/entity-ui';
 import {
-  ActionRow,
+  CancelLink,
   DataTable,
   ErrorPanel,
   FilterTabs,
+  FormCard,
   FormError,
+  FormSuccess,
   LinkButton,
   PageHeader,
   RowLink,
+  Section,
   StatusBadge,
+  SubmitButton,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstantDate, orDash } from '@/lib/format';
 import { STATUS_LABELS, labelFor } from '@/lib/labels';
+import { runAction, withError } from '@/lib/forms';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,10 +35,11 @@ export const dynamic = 'force-dynamic';
  * Customers: a list of customers, and the same customers seen through their
  * sites.
  *
- * The first view is the customers themselves, each opening the customer card
- * with its sites — what the "לקוחות" menu category is (owner instruction,
- * 2026-09-27, evening). `GET /customers` is read under the matrix's `sites`
- * row, so the same roles reach this view as reached the site list.
+ * The first view is the customers themselves, each row carrying only what
+ * identifies one (round 2c principle 8): the name, how many branches, and
+ * whether it is active. The legal name is the invoice's business and lives on
+ * the card. `GET /customers` is read under the matrix's `sites` row, so the
+ * same roles reach this view as reached the site list.
  *
  * The second view (`?view=sites`) is the site list as it always was. The work
  * is organised by site: a plan, a schedule, a balance and a technician all
@@ -40,24 +50,22 @@ export const dynamic = 'force-dynamic';
  * before the customer view existed (`/customers?status=active`, from the
  * dashboard) still lands on the sites it filtered.
  *
- * Adding a customer, or a branch of an existing one, starts from the two
- * buttons at the top and goes through the set-up wizard (`/customers/new`,
- * owner instruction, round 2a item 9): customer and branch, the plan — which
- * it may not finish without — and the regular technician. The form that made
- * a customer with no plan is gone; `sites` (C) is the same row it always was.
+ * Adding a customer starts from the one button at the top and goes through
+ * the set-up wizard (`/customers/new`, owner instruction, round 2a item 9).
+ * Adding a branch happens in context (principle 10): on the customer's own
+ * card, which is where "הוספת סניף" now lives.
  *
  * The third view (`?view=archived`) is "בארכיון" (owner instruction, round
  * 2a item 4, 2026-09-29): the customers management archived, with when and
  * why, and the way back to each card, where "החזרה מהארכיון" is. The
  * customer view leaves them out, so the list is the customers being served.
+ *
+ * Under "עוד פעולות": filling the rolling window for every site at once
+ * (round 2c item 2) — the schedule screen's own trigger became per-day work,
+ * and the bulk run moved here, behind a second step.
  */
 
 const PAGE_SIZE = 100;
-
-/** The set-up wizard: a new customer, or (`existing`) one more branch. */
-function newHref(mode: 'customer' | 'site'): string {
-  return mode === 'customer' ? '/customers/new' : '/customers/new?existing=1';
-}
 
 function isSiteStatus(value: string | undefined): value is SiteStatus {
   return value !== undefined && (SITE_STATUSES as readonly string[]).includes(value);
@@ -85,6 +93,32 @@ function sitesHref(status: SiteStatus | undefined, cursor?: string): string {
   return `/customers?${query.toString()}`;
 }
 
+/**
+ * "יצירת ביקורים לכל הסניפים" — the same `POST /scheduling/generate` the
+ * schedule screen runs for one site, with no site named: every site with a
+ * plan in force gets its rolling half-year filled. Safe to run twice (Doc 2
+ * §11): the generator is deterministic, so a second run creates nothing and
+ * says so.
+ */
+async function generateAll() {
+  'use server';
+
+  let created = 0;
+  let sites = 0;
+
+  const failure = await runAction(async () => {
+    const result = await generateVisits(serverApiClient(), {});
+    created = result.visits_created;
+    sites = result.sites;
+  });
+
+  revalidatePath('/customers');
+  revalidatePath('/scheduling');
+
+  if (failure !== null) redirect(withError('/customers?generate=all', failure));
+  redirect(`/customers?done=generated&created=${String(created)}&sites=${String(sites)}`);
+}
+
 export default async function CustomersPage({
   searchParams,
 }: {
@@ -93,6 +127,10 @@ export default async function CustomersPage({
     status?: string;
     cursor?: string;
     error?: string;
+    done?: string;
+    created?: string;
+    sites?: string;
+    generate?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -102,8 +140,9 @@ export default async function CustomersPage({
   const status = isSiteStatus(params.status) ? params.status : undefined;
   const actor = await currentActor();
   const mayCreate = hasRole(actor, ['owner_admin', 'office_staff']);
-  // Restoring is `sites` (D), management's alone; the card does it.
-  const mayRestore = hasRole(actor, ['owner_admin']);
+  // The generation job is authorised as site_plans/create, as on the schedule.
+  const mayGenerate = hasRole(actor, ['owner_admin', 'office_staff']);
+  const generating = mayGenerate && params.generate === 'all';
 
   let sites: SiteSummary[];
   let customerRows: CustomerSummary[];
@@ -133,15 +172,23 @@ export default async function CustomersPage({
     return <ErrorPanel error={error} />;
   }
 
+  /*
+   * A customer row carries what identifies and selects (principle 8): the
+   * name, the branch count in working Hebrew, the state. The legal name is on
+   * the card.
+   */
   const customerColumns: readonly Column<CustomerSummary>[] = [
     {
       header: 'לקוח',
       cell: (customer) => <RowLink href={`/customers/c/${customer.id}`} label={customer.name} />,
     },
-    { header: 'שם משפטי', cell: (customer) => orDash(customer.legal_name) },
-    { header: 'סניפים', cell: (customer) => String(customer.site_count), numeric: true },
     {
-      header: 'סטטוס',
+      header: 'סניפים',
+      cell: (customer) => hebrewCount(customer.site_count, 'סניף אחד', 'סניפים'),
+      numeric: true,
+    },
+    {
+      header: 'מצב',
       cell: (customer) => (
         <StatusBadge status={customer.status} label={labelFor(STATUS_LABELS, customer.status)} />
       ),
@@ -153,20 +200,13 @@ export default async function CustomersPage({
       header: 'לקוח',
       cell: (customer) => <RowLink href={`/customers/c/${customer.id}`} label={customer.name} />,
     },
-    { header: 'סניפים', cell: (customer) => String(customer.site_count), numeric: true },
+    {
+      header: 'סניפים',
+      cell: (customer) => hebrewCount(customer.site_count, 'סניף אחד', 'סניפים'),
+      numeric: true,
+    },
     { header: 'בארכיון מאז', cell: (customer) => formatInstantDate(customer.archived_at) },
     { header: 'סיבה', cell: (customer) => orDash(customer.archived_reason) },
-    { header: 'הועבר על ידי', cell: (customer) => orDash(customer.archived_by_name) },
-    ...(mayRestore
-      ? [
-          {
-            header: 'החזרה',
-            cell: (customer: CustomerSummary) => (
-              <RowLink href={`/customers/c/${customer.id}?restore=1`} label="החזרה מהארכיון" />
-            ),
-          },
-        ]
-      : []),
   ];
 
   const siteColumns: readonly Column<SiteSummary>[] = [
@@ -183,7 +223,7 @@ export default async function CustomersPage({
     { header: 'כתובת', cell: (site) => site.address },
     { header: 'אזור שירות', cell: (site) => orDash(site.service_area) },
     {
-      header: 'סטטוס',
+      header: 'מצב',
       cell: (site) => (
         <StatusBadge status={site.status} label={labelFor(STATUS_LABELS, site.status)} />
       ),
@@ -214,23 +254,34 @@ export default async function CustomersPage({
             ? 'כל הסניפים בתחום האחריות, לפי שם הסניף. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
             : showArchived
               ? 'לקוחות שהועברו לארכיון: הביקורים העתידיים שלהם בוטלו, והחיובים וההיסטוריה נשמרו. ההחזרה מהארכיון נעשית בכרטיס הלקוח.'
-              : 'כל הלקוחות, לפי שם. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו.'
+              : 'כל הלקוחות, לפי שם. שם הלקוח פותח את כרטיס הלקוח עם כל הסניפים שלו; סניף חדש מוסיפים משם.'
         }
-        {...(mayCreate
-          ? {
-              actions: (
-                <ActionRow>
-                  <LinkButton href={newHref('customer')} label="לקוח חדש" />
-                  <LinkButton href={newHref('site')} label="הוספת סניף" />
-                </ActionRow>
-              ),
-            }
-          : {})}
+        {...(mayCreate ? { actions: <LinkButton href="/customers/new" label="לקוח חדש" /> } : {})}
       />
 
       <FilterTabs options={views} />
 
       <FormError code={params.error} />
+      <FormSuccess
+        message={
+          params.done === 'generated'
+            ? `יצירת הביקורים הסתיימה. נוצרו ${params.created ?? '0'} ביקורים ב-${params.sites ?? '0'} סניפים.`
+            : undefined
+        }
+      />
+
+      {generating && (
+        <Section title="יצירת ביקורים לכל הסניפים">
+          <FormCard
+            title="מילוי החלון המתגלגל לכל הסניפים"
+            description="מהיום ועד 6 חודשים קדימה, לכל הסניפים. הביקורים נוצרים מהתבניות של כל מסלול בתוקף; הרצה חוזרת אינה יוצרת כפילות ומדווחת אפס."
+            action={generateAll}
+          >
+            <SubmitButton label="יצירת ביקורים" />
+          </FormCard>
+          <CancelLink href="/customers" />
+        </Section>
+      )}
 
       {showSites ? (
         <>
@@ -290,6 +341,19 @@ export default async function CustomersPage({
               : []),
           ]}
         />
+      )}
+
+      {mayGenerate && !generating && (
+        <Section>
+          <CollapsedSection summary="עוד פעולות">
+            <p className="py-1 text-sm">
+              <RowLink href="/customers?generate=all" label="יצירת ביקורים לכל הסניפים" />
+              <span className="block text-xs text-muted">
+                מילוי החלון המתגלגל — מהיום ועד 6 חודשים קדימה, לכל הסניפים עם מסלול בתוקף.
+              </span>
+            </p>
+          </CollapsedSection>
+        </Section>
       )}
     </>
   );

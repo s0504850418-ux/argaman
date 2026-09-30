@@ -838,31 +838,41 @@ export function PasswordField({
   /** E.g. the "שכחתי סיסמה" link, on the label's other side. */
   trailing?: ReactNode;
 }) {
+  /*
+   * The `<label>` wraps the label text and the input, and nothing else, so
+   * its accessible name names the input alone: getByLabel('סיסמה') is the
+   * password box, not a group holding a link and a button. The trailing link
+   * and the eye sit OUTSIDE the label, absolutely positioned over the same
+   * spots they always drew in — the link at the head's end, the eye inside
+   * the control — inside the `[data-password-field]` wrapper the delegated
+   * script keys on (`closest`, then `querySelector('input')`, both of which
+   * still resolve).
+   */
   return (
-    <label className="block text-sm" data-password-field>
-      <span className="mb-1 flex items-center justify-between">
-        <span className="font-heading text-sm font-bold text-ink">{label}</span>
-        {trailing}
-      </span>
-      <span className="relative block">
-        <input
-          name={name}
-          type="password"
-          required={required}
-          autoComplete={autoComplete}
-          {...(minLength === undefined ? {} : { minLength })}
-          className={`${CONTROL_CLASS} pe-12`}
-        />
+    <div className="block text-sm" data-password-field>
+      <div className="relative">
+        <label className="block">
+          <span className="mb-1 block pe-28 font-heading text-sm font-bold text-ink">{label}</span>
+          <input
+            name={name}
+            type="password"
+            required={required}
+            autoComplete={autoComplete}
+            {...(minLength === undefined ? {} : { minLength })}
+            className={`${CONTROL_CLASS} pe-12`}
+          />
+        </label>
+        {trailing !== undefined && <span className="absolute end-0 top-0">{trailing}</span>}
         <button
           type="button"
           aria-label="הצג סיסמה"
           aria-pressed="false"
           data-password-toggle
-          className="absolute end-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-blue-deep"
+          className="absolute end-1 bottom-0 inline-flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-blue-deep"
         >
           <Eye aria-hidden="true" size={20} />
         </button>
-      </span>
+      </div>
       <script
         // Plain, dependency-free, and idempotent: the first field installs the
         // delegated listener, the rest see the flag and add nothing.
@@ -871,7 +881,7 @@ export function PasswordField({
         }}
       />
       {hint !== undefined && <span className="mt-1 block text-xs text-muted">{hint}</span>}
-    </label>
+    </div>
   );
 }
 

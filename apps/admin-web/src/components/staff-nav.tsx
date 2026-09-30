@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Search } from 'lucide-react';
+import { ChevronDown, Search } from 'lucide-react';
 
 import type { CurrentEmployee } from '@argaman/api-client';
 import { employeePermissionScope } from '@argaman/shared-types';
@@ -27,6 +27,14 @@ import { navigationFor } from '@/lib/navigation';
  * itself a link, to where `categoryHref` sends it, and the item of the
  * screen being rendered is marked in sky (the proxy's `x-argaman-path`;
  * rendered from a template, so the mark moves with every navigation).
+ *
+ * Round 2c: each category is a `<details>`, closed as delivered at every
+ * width, with the current screen's category alone carrying `open` — the
+ * server knows the path, so no script is needed. Inside the summary the
+ * heading text stays a link (press the name to go to the category's screen);
+ * pressing anywhere else on the row, including the chevron, folds or unfolds
+ * it. The `<details>` element is the browser's own disclosure, announced as
+ * such to a screen reader, and the link inside it keeps its own role.
  */
 export async function StaffNavLinks({ employee }: { employee: CurrentEmployee | null }) {
   // Offered only to a role the matrix lets search (F-03): a box that answers
@@ -53,32 +61,43 @@ export async function StaffNavLinks({ employee }: { employee: CurrentEmployee | 
         </form>
       )}
 
-      {navigationFor(employee?.role).map((group) => (
-        <div key={group.key} className="mb-4">
-          <Link
-            href={group.href}
-            className="mb-1 flex items-center gap-2 px-3 font-heading text-xs font-bold text-muted hover:text-ink"
-          >
-            <CategoryIcon category={group.key} />
-            {group.title}
-          </Link>
-          <ul className="space-y-0.5">
-            {group.items.map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  aria-current={isActivePath(path, item.href) ? 'page' : undefined}
-                  className={
-                    isActivePath(path, item.href) ? MENU_LINK_ACTIVE_CLASS : MENU_LINK_CLASS
-                  }
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      {navigationFor(employee?.role).map((group) => {
+        // The category holding the screen being rendered — its own hub page
+        // counts — arrives open; every other category arrives folded.
+        const isActiveCategory =
+          group.items.some((item) => isActivePath(path, item.href)) ||
+          isActivePath(path, `/areas/${group.key}`);
+        return (
+          <details key={group.key} open={isActiveCategory} className="group/cat mb-2">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-1.5 font-heading text-xs font-bold text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+              <CategoryIcon category={group.key} />
+              <Link href={group.href} className="hover:underline">
+                {group.title}
+              </Link>
+              <ChevronDown
+                aria-hidden="true"
+                size={14}
+                className="ms-auto shrink-0 text-placeholder transition-transform group-open/cat:rotate-180"
+              />
+            </summary>
+            <ul className="space-y-0.5">
+              {group.items.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={isActivePath(path, item.href) ? 'page' : undefined}
+                    className={
+                      isActivePath(path, item.href) ? MENU_LINK_ACTIVE_CLASS : MENU_LINK_CLASS
+                    }
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
+        );
+      })}
 
       {/* The second factor's settings (Doc 2 §19.2), for the roles it applies to. */}
       {employee?.mfa?.applies === true && (

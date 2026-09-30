@@ -20,7 +20,9 @@ import type {
   SitePlanHistory,
 } from '@argaman/api-client';
 import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
+import { VISIT_FREQUENCY_LABELS } from '@argaman/shared-types';
 
+import { NavRow, NavRows } from '@/components/entity-ui';
 import {
   CancelLink,
   Card,
@@ -73,9 +75,16 @@ export const dynamic = 'force-dynamic';
  * One site: its plan, its schedule pattern, the staff notes about it, and the
  * customer people who may see it.
  *
+ * Round 2c gives it the entity template (principle 7): a facts card, then
+ * navigation rows that say where they lead — a new ticket with this branch
+ * already chosen, the branch's visits, its tickets, its money — and every
+ * form behind a step (`?note=1`, `?edit=1`, `?contact=1`, `?technician=1`)
+ * rather than always open. Empty contact fields are not shown as dashes;
+ * "הוספת איש קשר" offers to fill them.
+ *
  * Changing or freezing a plan is not here. Both carry rules — upgrade-only,
  * thirty days' notice, and a rewrite of the visits already generated — that
- * belong beside the schedule they move, so the scheduling screen owns them and
+ * belong beside the schedule they move, so the plan screen owns them and
  * this one links to it.
  */
 
@@ -97,7 +106,7 @@ async function addNote(formData: FormData) {
 
   revalidatePath(siteHref(siteId));
 
-  if (failure !== null) redirect(withError(siteHref(siteId), failure));
+  if (failure !== null) redirect(withError(`${siteHref(siteId)}?note=1`, failure));
   redirect(withDone(siteHref(siteId)));
 }
 
@@ -126,7 +135,26 @@ async function edit(formData: FormData) {
 
   revalidatePath(siteHref(siteId));
 
-  if (failure !== null) redirect(withError(siteHref(siteId), failure));
+  if (failure !== null) redirect(withError(`${siteHref(siteId)}?edit=1`, failure));
+  redirect(`${siteHref(siteId)}?saved=1`);
+}
+
+/** "הוספת איש קשר" (round 2c): the two contact fields alone, as a step. */
+async function saveContact(formData: FormData) {
+  'use server';
+
+  const siteId = textField(formData, 'site_id');
+
+  const failure = await runAction(async () => {
+    await updateSite(serverApiClient(), siteId, {
+      contact_name: optionalTextField(formData, 'contact_name'),
+      contact_phone: optionalTextField(formData, 'contact_phone'),
+    });
+  });
+
+  revalidatePath(siteHref(siteId));
+
+  if (failure !== null) redirect(withError(`${siteHref(siteId)}?contact=1`, failure));
   redirect(`${siteHref(siteId)}?saved=1`);
 }
 
@@ -175,10 +203,22 @@ export default async function SitePage({
     saved?: string;
     created?: string;
     technician?: string;
+    note?: string;
+    edit?: string;
+    contact?: string;
   }>;
 }) {
   const { siteId } = await params;
-  const { error, done, saved, created, technician } = await searchParams;
+  const {
+    error,
+    done,
+    saved,
+    created,
+    technician,
+    note,
+    edit: editStep,
+    contact,
+  } = await searchParams;
   const client = serverApiClient();
   const actor = await currentActor();
   const mayEdit = hasRole(actor, ['owner_admin', 'office_staff']);
@@ -195,6 +235,9 @@ export default async function SitePage({
      * and its refusal is the one the catch below reports.
      */
     const choosingTechnician = mayEdit && technician === '1';
+    const editing = mayEdit && editStep === '1';
+    const addingNote = note === '1';
+    const addingContact = mayEdit && contact === '1';
     const [site, plan, notes, users, areas, staff] = await Promise.all([
       getSite(client, siteId),
       getSitePlan(client, siteId).catch(() => null),
@@ -209,12 +252,18 @@ export default async function SitePage({
     const technicians = staff.filter(
       (employee) => employee.role === 'technician' || employee.role === 'senior_technician',
     );
+    const hasContact =
+      (site.contact_name != null && site.contact_name !== '') ||
+      (site.contact_phone != null && site.contact_phone !== '');
 
     return (
       <>
+        {/* The branch's name once, at the head; the customer once, as the
+            fact that links up. The card no longer says the business name
+            three times over. */}
         <PageHeader
           title={site.name}
-          description={`${site.customer_name} · ${site.address}`}
+          description={site.address}
           backHref="/customers?view=sites"
           backLabel="חזרה לרשימת הסניפים"
           actions={
@@ -243,10 +292,11 @@ export default async function SitePage({
                 <RowLink href={`/customers/c/${site.customer_id}`} label={site.customer_name} />
               }
             />
-            <Field label="כתובת" value={site.address} />
             <Field label="אזור שירות" value={orDash(site.service_area)} />
-            <Field label="איש קשר בסניף" value={orDash(site.contact_name)} />
-            <Field label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone} />} />
+            {hasContact && <Field label="איש קשר בסניף" value={orDash(site.contact_name)} />}
+            {hasContact && (
+              <Field label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone} />} />
+            )}
             <Field
               label="טכנאי קבוע"
               value={
@@ -258,20 +308,57 @@ export default async function SitePage({
                 </span>
               }
             />
-            <Field
-              label="כספים"
-              value={<RowLink href={`/finance/sites/${site.id}`} label="חיובים ותשלומים לסניף" />}
-            />
-            <Field
-              label="לוח ביקורים"
-              value={<RowLink href={`/scheduling?site_id=${site.id}`} label="הביקורים של הסניף" />}
-            />
-            <Field
-              label="קריאות"
-              value={<RowLink href={`/tickets?site_id=${site.id}`} label="הקריאות של הסניף" />}
-            />
           </FieldGrid>
         </Card>
+
+        <div className="mt-3">
+          <NavRows>
+            <NavRow
+              href={`/tickets?new=1&site_id=${site.id}`}
+              title="קריאה חדשה"
+              explanation="פתיחת קריאה על שם הלקוח, עם הסניף הזה כבר נבחר."
+            />
+            <NavRow
+              href={`/scheduling?site_id=${site.id}`}
+              title="הביקורים של הסניף"
+              explanation="לוח הביקורים מסונן לסניף הזה."
+            />
+            <NavRow
+              href={`/tickets?site_id=${site.id}`}
+              title="הקריאות של הסניף"
+              explanation="כל הקריאות שנפתחו על הסניף, מהחדשה לישנה."
+            />
+            <NavRow
+              href={`/finance/sites/${site.id}`}
+              title="כספי הסניף"
+              explanation="החיובים, התשלומים והיתרה של הסניף."
+            />
+          </NavRows>
+        </div>
+
+        {addingContact && (
+          <Section title="הוספת איש קשר">
+            <FormCard
+              title="איש הקשר בסניף"
+              description="השם והטלפון של מי שפוגשים בסניף. שדה ריק מרוקן את הערך."
+              action={saveContact}
+            >
+              <HiddenField name="site_id" value={site.id} />
+              <TextField
+                name="contact_name"
+                label="איש קשר בסניף"
+                defaultValue={site.contact_name ?? ''}
+              />
+              <TextField
+                name="contact_phone"
+                label="טלפון איש הקשר"
+                defaultValue={site.contact_phone ?? ''}
+              />
+              <SubmitButton label="שמירת איש הקשר" />
+            </FormCard>
+            <CancelLink href={siteHref(site.id)} />
+          </Section>
+        )}
 
         {choosingTechnician && (
           <Section title="החלפת הטכנאי הקבוע">
@@ -305,49 +392,7 @@ export default async function SitePage({
           </Section>
         )}
 
-        <PlanSection plan={plan} siteId={site.id} />
-
-        {/* The month's quota: the plan's hours less the actual time of completed visits (§40). */}
-        {hasRole(actor, ['owner_admin', 'office_staff']) && (
-          <QuotaSection siteId={site.id} showEntries={false} />
-        )}
-
-        {/* The site's contract terms: management only (§37). */}
-        {hasRole(actor, ['owner_admin']) && (
-          <ContractTermsSection siteId={site.id} back={`/customers/${site.id}`} />
-        )}
-
-        <Section
-          title="הערות פנימיות"
-          description="הערות אלה גלויות לצוות ארגמן בלבד ואינן מגיעות לעולם אל הלקוח שהן עוסקות בו."
-        >
-          {notes === null ? (
-            <Card>
-              <p className="text-sm text-muted">אין לך הרשאה לקרוא הערות פנימיות.</p>
-            </Card>
-          ) : (
-            <div className="grid gap-3 lg:grid-cols-2">
-              <NotesTable notes={notes} />
-              <FormCard title="הוספת הערה" action={addNote}>
-                <HiddenField name="site_id" value={site.id} />
-                <TextAreaField name="body" label="תוכן ההערה" required rows={4} />
-                <SubmitButton label="שמירת ההערה" />
-              </FormCard>
-            </div>
-          )}
-        </Section>
-
-        <Section title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את הסניף הזה.">
-          {users === null ? (
-            <Card>
-              <p className="text-sm text-muted">אין לך הרשאה לראות את משתמשי הלקוח.</p>
-            </Card>
-          ) : (
-            <UsersTable users={users} />
-          )}
-        </Section>
-
-        {mayEdit && (
+        {editing && (
           <Section title="עריכת פרטי הסניף">
             <FormCard
               title="שם, כתובת, אזור שירות ואיש קשר"
@@ -370,6 +415,83 @@ export default async function SitePage({
               />
               <SubmitButton label="שמירת הפרטים" />
             </FormCard>
+            <CancelLink href={siteHref(site.id)} />
+          </Section>
+        )}
+
+        <PlanSection plan={plan} siteId={site.id} />
+
+        {/* The month's quota: the plan's hours less the actual time of completed visits (§40). */}
+        {hasRole(actor, ['owner_admin', 'office_staff']) && (
+          <QuotaSection siteId={site.id} showEntries={false} />
+        )}
+
+        {/* The site's contract terms: management only (§37). */}
+        {hasRole(actor, ['owner_admin']) && (
+          <ContractTermsSection siteId={site.id} back={`/customers/${site.id}`} />
+        )}
+
+        <Section
+          title="הערות פנימיות"
+          description="הערות אלה גלויות לצוות ארגמן בלבד ואינן מגיעות לעולם אל הלקוח שהן עוסקות בו."
+        >
+          {notes === null ? (
+            <Card>
+              <p className="text-sm text-muted">אין לך הרשאה לקרוא הערות פנימיות.</p>
+            </Card>
+          ) : (
+            <>
+              <NotesTable notes={notes} />
+              {addingNote ? (
+                <div className="mt-3">
+                  <FormCard title="הוספת הערה" action={addNote}>
+                    <HiddenField name="site_id" value={site.id} />
+                    <TextAreaField name="body" label="תוכן ההערה" required rows={4} />
+                    <SubmitButton label="שמירת ההערה" />
+                  </FormCard>
+                  <CancelLink href={siteHref(site.id)} />
+                </div>
+              ) : (
+                <div className="mt-3">
+                  <NavRows>
+                    <NavRow
+                      href={`${siteHref(site.id)}?note=1`}
+                      title="הוספת הערה"
+                      explanation="הערה פנימית לצוות על הסניף; הלקוח אינו רואה אותה."
+                    />
+                  </NavRows>
+                </div>
+              )}
+            </>
+          )}
+        </Section>
+
+        <Section title="משתמשי הלקוח" description="מי מטעם הלקוח יכול לראות את הסניף הזה.">
+          {users === null ? (
+            <Card>
+              <p className="text-sm text-muted">אין לך הרשאה לראות את משתמשי הלקוח.</p>
+            </Card>
+          ) : (
+            <UsersTable users={users} />
+          )}
+        </Section>
+
+        {mayEdit && !editing && !addingContact && (
+          <Section title="עוד פעולות">
+            <NavRows>
+              {!hasContact && (
+                <NavRow
+                  href={`${siteHref(site.id)}?contact=1`}
+                  title="הוספת איש קשר"
+                  explanation="לסניף עוד אין איש קשר רשום — שם וטלפון של מי שפוגשים שם."
+                />
+              )}
+              <NavRow
+                href={`${siteHref(site.id)}?edit=1`}
+                title="עריכת פרטי הסניף"
+                explanation="שם, כתובת, אזור שירות ואיש הקשר של הסניף."
+              />
+            </NavRows>
           </Section>
         )}
       </>
@@ -414,7 +536,8 @@ function PlanSection({ plan, siteId }: { plan: SitePlanHistory | null; siteId: s
     },
     { header: 'שעה', cell: (pattern) => formatTime(pattern.start_time_local) },
     { header: 'משך', cell: (pattern) => formatMinutes(pattern.duration_minutes) },
-    { header: 'תדירות', cell: (pattern) => pattern.frequency },
+    // The raw value is an internal identifier; the label table names it.
+    { header: 'תדירות', cell: (pattern) => labelFor(VISIT_FREQUENCY_LABELS, pattern.frequency) },
   ];
 
   return (

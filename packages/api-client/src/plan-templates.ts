@@ -20,6 +20,12 @@ export interface PlanTemplate {
   sos_hourly_rate: string | null;
   /** False: retired — kept for the plans that name it, not offered again. */
   is_active: boolean;
+  /**
+   * How many sites hold a current plan made from this package (round 2c
+   * item 3). Optional: the server does not send it yet, and every screen
+   * renders a dash until it does.
+   */
+  linked_site_count?: number;
   created_at: string;
   updated_at: string;
   /**

@@ -56,28 +56,38 @@ describe('docs/*.md has no file that nothing else points at', () => {
     expect(docFiles.length).toBeGreaterThan(5);
   });
 
-  it('every docs/*.md file is named, by filename, from at least one other tracked file', () => {
-    const orphans: string[] = [];
+  /*
+   * An IO-heavy scan — every referencing candidate is read once per doc,
+   * ~20k reads — that takes 5-25 seconds on a loaded Windows machine, over
+   * vitest's default 5s. The explicit timeout is about the scan's size, not
+   * its correctness: the invariant it proves is unchanged.
+   */
+  it(
+    'every docs/*.md file is named, by filename, from at least one other tracked file',
+    { timeout: 60_000 },
+    () => {
+      const orphans: string[] = [];
 
-    for (const doc of docFiles) {
-      const basename = doc.slice('docs/'.length); // e.g. "ERD.md"
-      const referencedFrom = referencingCandidates.filter((candidate) => {
-        if (candidate === doc) return false; // a doc doesn't count as citing itself
-        const contents = readFileSync(join(REPO_ROOT, candidate), 'utf8');
-        return contents.includes(basename);
-      });
+      for (const doc of docFiles) {
+        const basename = doc.slice('docs/'.length); // e.g. "ERD.md"
+        const referencedFrom = referencingCandidates.filter((candidate) => {
+          if (candidate === doc) return false; // a doc doesn't count as citing itself
+          const contents = readFileSync(join(REPO_ROOT, candidate), 'utf8');
+          return contents.includes(basename);
+        });
 
-      if (referencedFrom.length === 0) {
-        orphans.push(doc);
+        if (referencedFrom.length === 0) {
+          orphans.push(doc);
+        }
       }
-    }
 
-    expect(
-      orphans,
-      'These docs/*.md files are named by NOTHING else in the repo — the exact shape of the ' +
-        'three pre-freeze "(2)" files this test was written to catch. Either wire the file into ' +
-        "a live document (so a reader can tell it's current) or delete it — do not leave it " +
-        'sitting unreferenced in docs/.',
-    ).toEqual([]);
-  });
+      expect(
+        orphans,
+        'These docs/*.md files are named by NOTHING else in the repo — the exact shape of the ' +
+          'three pre-freeze "(2)" files this test was written to catch. Either wire the file into ' +
+          "a live document (so a reader can tell it's current) or delete it — do not leave it " +
+          'sitting unreferenced in docs/.',
+      ).toEqual([]);
+    },
+  );
 });

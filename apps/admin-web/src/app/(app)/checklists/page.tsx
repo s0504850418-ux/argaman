@@ -7,18 +7,23 @@ import {
   updateChecklistTemplate,
 } from '@argaman/api-client';
 import type { ChecklistTemplate } from '@argaman/api-client';
+import { hebrewCount } from '@argaman/shared-types';
 
 import {
   Badge,
   CancelLink,
+  Card,
   DataTable,
   ErrorPanel,
   FormCard,
   FormError,
   FormSuccess,
   HiddenField,
+  CheckboxField,
   LinkButton,
+  Note,
   PageHeader,
+  RowLink,
   Section,
   SubmitButton,
   TextAreaField,
@@ -28,13 +33,19 @@ import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { parseChecklistItems } from '@/lib/checklist-items';
 import { serverApiClient } from '@/lib/api';
-import { formatInstant } from '@/lib/format';
 import { booleanField, runAction, textField, withDone, withError } from '@/lib/forms';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * Preventive maintenance checklists.
+ *
+ * Round 2c gives the screen the list-then-detail shape: each list is one
+ * compact row — its name, how many items, whether it is active — and opens
+ * as a step (`?edit=<id>`) where the office edits the name, adds, removes
+ * and reorders the items inside the one form (a line per item, in the order
+ * the technician will see), and retires or restores it. Everybody else opens
+ * the same step read-only, to see what is checked.
  *
  * The office writes them and the technician fills them in — the API authorises
  * recording a result as the technician assigned to the visit, so there is no
@@ -68,28 +79,38 @@ async function create(formData: FormData) {
   redirect(withDone('/checklists'));
 }
 
+/**
+ * "שמירת הרשימה": the name, the whole item list — replaced, not merged, so
+ * the textarea's order IS the checklist's order — and the active toggle.
+ */
 async function update(formData: FormData) {
   'use server';
 
   const id = textField(formData, 'template_id');
 
+  const parsed = parseChecklistItems(textField(formData, 'items'));
+  if (parsed.error !== null) {
+    redirect(withError(`/checklists?edit=${id}`, parsed.error));
+  }
+
   const failure = await runAction(async () => {
     await updateChecklistTemplate(serverApiClient(), id, {
       name: textField(formData, 'name') === '' ? null : textField(formData, 'name'),
+      items: parsed.items,
       is_active: booleanField(formData, 'is_active'),
     });
   });
 
   revalidatePath('/checklists');
 
-  if (failure !== null) redirect(withError('/checklists', failure));
+  if (failure !== null) redirect(withError(`/checklists?edit=${id}`, failure));
   redirect(withDone('/checklists'));
 }
 
 export default async function ChecklistsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; done?: string; new?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; new?: string; edit?: string }>;
 }) {
   const params = await searchParams;
   const adding = params.new === '1';
@@ -104,12 +125,22 @@ export default async function ChecklistsPage({
     return <ErrorPanel error={error} />;
   }
 
+  const opened =
+    params.edit === undefined
+      ? null
+      : (templates.find((template) => template.id === params.edit) ?? null);
+
   const columns: readonly Column<ChecklistTemplate>[] = [
-    { header: 'שם הרשימה', cell: (template) => template.name },
-    { header: 'פריטים', cell: (template) => String(template.items.length), numeric: true },
     {
-      header: 'מה נבדק',
-      cell: (template) => template.items.map((item) => item.label).join(' · '),
+      header: 'שם הרשימה',
+      cell: (template) => (
+        <RowLink href={`/checklists?edit=${template.id}`} label={template.name} />
+      ),
+    },
+    {
+      header: 'פריטים',
+      cell: (template) => hebrewCount(template.items.length, 'פריט אחד', 'פריטים'),
+      numeric: true,
     },
     {
       header: 'מצב',
@@ -120,37 +151,13 @@ export default async function ChecklistsPage({
           <Badge label="הוצאה משימוש" tone="neutral" />
         ),
     },
-    { header: 'נוצרה', cell: (template) => formatInstant(template.created_at) },
-    ...(mayEdit
-      ? [
-          {
-            header: 'עדכון',
-            cell: (template: ChecklistTemplate) => (
-              <form action={update} className="flex flex-wrap items-end gap-2">
-                <HiddenField name="template_id" value={template.id} />
-                <TextField name="name" label="שם" defaultValue={template.name} />
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    name="is_active"
-                    value="1"
-                    defaultChecked={template.is_active}
-                  />
-                  <span>פעילה</span>
-                </label>
-                <SubmitButton label="שמירת הרשימה" />
-              </form>
-            ),
-          },
-        ]
-      : []),
   ];
 
   return (
     <>
       <PageHeader
         title="בדיקות תחזוקה"
-        description="בדיקות התחזוקה המונעת שהטכנאים ממלאים בביקור."
+        description="בדיקות התחזוקה המונעת שהטכנאים ממלאים בביקור. רשימה נפתחת לצפייה ולעריכה."
         {...(mayEdit && !adding
           ? { actions: <LinkButton href="/checklists?new=1" label="רשימה חדשה" /> }
           : {})}
@@ -180,6 +187,51 @@ export default async function ChecklistsPage({
         </Section>
       )}
 
+      {opened !== null && mayEdit && (
+        <Section title={`עריכת הרשימה — ${opened.name}`}>
+          <FormCard
+            title="שם, פריטים ומצב"
+            description="הפריטים נשמרים בסדר שבו הם כתובים כאן — מוסיפים, מוחקים ומסדרים מחדש בתוך התיבה. רשימה שהוצאה משימוש נשארת על הביקורים שכבר השתמשו בה."
+            action={update}
+          >
+            <HiddenField name="template_id" value={opened.id} />
+            <TextField name="name" label="שם הרשימה" defaultValue={opened.name} />
+            <TextAreaField
+              name="items"
+              label="פריטי הבדיקה"
+              required
+              rows={Math.max(6, opened.items.length + 2)}
+              defaultValue={opened.items.map((item) => `${item.key}: ${item.label}`).join('\n')}
+            />
+            <p className="text-xs text-muted">
+              פריט אחד בכל שורה, בתבנית <span className="font-mono">מזהה: תיאור</span>. שמרו את
+              המזהים של פריטים קיימים כפי שהם — כך תוצאות שכבר נרשמו נשארות מחוברות לפריט שלהן.
+            </p>
+            <CheckboxField
+              name="is_active"
+              value="1"
+              label="פעילה — נבחרת לביקורים חדשים"
+              defaultChecked={opened.is_active}
+            />
+            <SubmitButton label="שמירת הרשימה" />
+          </FormCard>
+          <CancelLink href="/checklists" />
+        </Section>
+      )}
+
+      {opened !== null && !mayEdit && (
+        <Section title={opened.name}>
+          <Card>
+            <ol className="list-decimal space-y-1 ps-5 text-sm">
+              {opened.items.map((item) => (
+                <li key={item.key}>{item.label}</li>
+              ))}
+            </ol>
+          </Card>
+          <CancelLink href="/checklists" />
+        </Section>
+      )}
+
       <DataTable
         columns={columns}
         rows={templates}
@@ -187,13 +239,11 @@ export default async function ChecklistsPage({
         empty="לא הוגדרו בדיקות תחזוקה."
       />
 
-      <Section title="מי ממלא">
-        <p className="text-sm text-muted">
-          מילוי בדיקות התחזוקה מתבצע באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור — הוא זה שעמד
-          מול הציוד. המשרד רואה את הבדיקות שמולאו במסך הביקור. ביקור נסגר גם אם הבדיקות לא מולאו עד
-          הסוף.
-        </p>
-      </Section>
+      <div className="mt-4">
+        <Note>
+          את הבדיקות ממלא הטכנאי המשובץ לביקור, באפליקציה; המשרד רואה את מה שמולא במסך הביקור.
+        </Note>
+      </div>
     </>
   );
 }
