@@ -7,8 +7,10 @@ import {
   createSite,
   createSiteContractTerms,
   getLead,
+  listChecklistTemplates,
   listCustomers,
   listEmployees,
+  listMaintenanceLabels,
   listPlanTemplates,
 } from '@argaman/api-client';
 import type { EmployeeSummary, LeadDetail, PlanTemplate } from '@argaman/api-client';
@@ -18,8 +20,10 @@ import {
   SETUP_STEPS,
   VISIT_DAYS,
   initialPlanFromTemplate,
+  maintenanceRowsBody,
   techniciansForArea,
 } from '@argaman/client-core';
+import type { MaintenanceRowDraft } from '@argaman/client-core';
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 import {
   Badge,
@@ -42,9 +46,11 @@ import {
 } from '@argaman/mobile-core';
 import type { ClosedSelectGroup } from '@argaman/mobile-core';
 
+import { MaintenanceRowForm } from '@/components/maintenance-row-form';
 import { ServiceAreaPicker } from '@/components/service-area-picker';
 import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { PAGE_LIMIT, optional, orDash, useAction } from '@/lib/staff';
+import { MAINTENANCE_FREQUENCY_LABELS, hebrewCount } from '@argaman/shared-types';
 
 const T = fieldProfile.text;
 
@@ -142,7 +148,7 @@ function LeadConvertGate({ leadId }: { leadId: string }) {
   );
 }
 
-type StepIndex = 0 | 1 | 2;
+type StepIndex = 0 | 1 | 2 | 3;
 
 function templateLine(template: PlanTemplate): string {
   const parts = [
@@ -236,7 +242,10 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
   const [visitTime, setVisitTime] = useState(DEFAULT_VISIT_START);
   const [agreedRate, setAgreedRate] = useState('');
   const [nightCoverage, setNightCoverage] = useState(false);
-  // Step 3: the regular technician; null is "nobody for now".
+  // Step 3: the preventive-maintenance rows (round 2d part 2) — optional,
+  // starting empty; "סיום" sends them inside the one set-up request.
+  const [maintenanceRows, setMaintenanceRows] = useState<MaintenanceRowDraft[]>([]);
+  // Step 4: the regular technician; null is "nobody for now".
   const [technicianId, setTechnicianId] = useState<string | null>(null);
 
   // A lead usually becomes a new customer, but the old conversion form also
@@ -259,6 +268,15 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
   const templates = useAsync(templatesLoad, [api]);
   const staffLoad = useCallback(() => listEmployees(api), [api]);
   const staff = useAsync(staffLoad, [api]);
+  // The maintenance step's closed type list: the active checklist templates
+  // and the free labels used before. A refusal costs the list, not the step.
+  const checklistTemplatesLoad = useCallback(
+    () => listChecklistTemplates(api).catch(() => []),
+    [api],
+  );
+  const checklistTemplates = useAsync(checklistTemplatesLoad, [api]);
+  const usedLabelsLoad = useCallback(() => listMaintenanceLabels(api).catch(() => []), [api]);
+  const usedLabels = useAsync(usedLabelsLoad, [api]);
 
   const template = (templates.data ?? []).find((item) => item.id === templateId) ?? null;
   const { sameArea, otherAreas } = techniciansForArea(staff.data ?? [], optional(serviceArea));
@@ -293,6 +311,8 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             contact_phone: optional(contactPhone),
             default_technician_id: technicianId,
             plan,
+            maintenance_rows:
+              maintenanceRows.length > 0 ? maintenanceRowsBody(maintenanceRows) : null,
           },
           { idempotencyKey: changeId },
         );
@@ -315,6 +335,8 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             contact_phone: optional(contactPhone),
             default_technician_id: technicianId,
             plan,
+            maintenance_rows:
+              maintenanceRows.length > 0 ? maintenanceRowsBody(maintenanceRows) : null,
           },
           { idempotencyKey: changeId },
         );
@@ -458,14 +480,44 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             onPress={() => setNightCoverage((on) => !on)}
           />
           <Note>חלון שירות שבועי מיוחד נקבע בכרטיס הסניף אחרי ההקמה.</Note>
-          <Button label="המשך — טכנאי קבוע" onPress={() => setStep(2)} disabled={!stepTwoReady} />
+          <Button label="המשך — תחזוקה מונעת" onPress={() => setStep(2)} disabled={!stepTwoReady} />
           <Button label="חזרה" tone="secondary" onPress={() => setStep(0)} />
         </Card>
       ) : null}
 
       {step === 2 ? (
         <Card>
-          <Text style={styles.cardTitle}>3. טכנאי קבוע</Text>
+          <Text style={styles.cardTitle}>3. תחזוקה מונעת (לא חובה)</Text>
+          <Text style={styles.hint}>
+            מה נבדק בכל ביקור, כל כמה זמן ובאיזו כמות — לפי מה שסוכם עם הלקוח. אפשר להשאיר ריק
+            ולערוך בכרטיס הסניף.
+          </Text>
+          {maintenanceRows.map((row, index) => (
+            <View key={`${row.label}-${String(index)}`} style={styles.rowLine}>
+              <Text style={styles.rowText}>
+                {`${row.label} · ${hebrewCount(row.quantity, 'פריט אחד', 'פריטים')} · ${MAINTENANCE_FREQUENCY_LABELS[row.frequencyMonths] ?? ''}${row.anchorDate === null ? '' : ` · מ-${row.anchorDate}`}`}
+              </Text>
+              <Button
+                label="הסרה"
+                tone="secondary"
+                onPress={() => setMaintenanceRows((rows) => rows.filter((_, at) => at !== index))}
+              />
+            </View>
+          ))}
+          <MaintenanceRowForm
+            templates={checklistTemplates.data ?? []}
+            usedLabels={usedLabels.data ?? []}
+            anchorHint="תחילת המסלול"
+            onAdd={(draft) => setMaintenanceRows((rows) => [...rows, draft])}
+          />
+          <Button label="המשך — טכנאי קבוע" onPress={() => setStep(3)} />
+          <Button label="חזרה" tone="secondary" onPress={() => setStep(1)} />
+        </Card>
+      ) : null}
+
+      {step === 3 ? (
+        <Card>
+          <Text style={styles.cardTitle}>4. טכנאי קבוע</Text>
           <ClosedSelect
             label="טכנאי קבוע"
             groups={technicianGroups(serviceArea, sameArea, otherAreas)}
@@ -477,6 +529,14 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
           </Note>
           <Row label="סניף" value={`${name} · ${address}`} />
           <Row label="מסלול" value={template?.name ?? '—'} />
+          <Row
+            label="תחזוקה מונעת"
+            value={
+              maintenanceRows.length === 0
+                ? 'ללא שורות'
+                : hebrewCount(maintenanceRows.length, 'שורה אחת', 'שורות')
+            }
+          />
           {action.error === null ? null : (
             <ErrorPanel message={action.error} reference={action.reference} />
           )}
@@ -487,7 +547,7 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             onPress={finish}
             disabled={action.busy || !stepOneReady || !stepTwoReady}
           />
-          <Button label="חזרה" tone="secondary" onPress={() => setStep(1)} disabled={action.busy} />
+          <Button label="חזרה" tone="secondary" onPress={() => setStep(2)} disabled={action.busy} />
         </Card>
       ) : null}
     </ScrollView>
@@ -522,6 +582,13 @@ const styles = StyleSheet.create({
   },
   options: { gap: 8 },
   steps: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
+  rowLine: { gap: 6 },
+  rowText: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.regular,
+    color: palette.ink,
+    textAlign: 'right',
+  },
   option: {
     fontSize: T.body,
     fontFamily: nativeFonts.heading.bold,

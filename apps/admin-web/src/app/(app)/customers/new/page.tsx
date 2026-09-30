@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { revalidatePath } from 'next/cache';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -7,15 +9,19 @@ import {
   createSite,
   createSiteContractTerms,
   getLead,
+  listChecklistTemplates,
   listCustomers,
   listEmployees,
+  listMaintenanceLabels,
   listPlanTemplates,
   listServiceAreas,
 } from '@argaman/api-client';
 import type {
+  ChecklistTemplate,
   CustomerSummary,
   EmployeeSummary,
   LeadDetail,
+  MaintenanceRowBody,
   PlanTemplate,
 } from '@argaman/api-client';
 import {
@@ -28,6 +34,7 @@ import {
 } from '@argaman/client-core';
 import type { SetupStep } from '@argaman/client-core';
 import { businessDate } from '@argaman/business-rules';
+import { MAINTENANCE_FREQUENCY_LABELS, hebrewCount } from '@argaman/shared-types';
 
 import { ContractTermsFields } from '@/components/contract-terms-section';
 import {
@@ -42,6 +49,7 @@ import {
   FormError,
   HiddenField,
   Note,
+  NumberField,
   PageHeader,
   RadioGroupField,
   RowLink,
@@ -64,28 +72,24 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Setting a customer up — the only way a new customer or branch is added
- * (owner instruction, round 2a item 9, 2026-09-29).
+ * (owner instruction, round 2a item 9; the maintenance step added in round
+ * 2d part 2, decision 4).
  *
- * Three steps on one screen, with the progress on top: (1) the customer and
- * the branch — name, address, the service area (required) and the branch's
- * contact; (2) the plan, required — one of the price list's packages, the
- * date it starts, the weekday and hour of its visits, and for management the
- * contract terms; (3) the regular technician, those of the branch's area
- * first. "סיום" sends it all as one `POST /sites`, which makes the customer,
- * the site, the plan and its visits in one transaction and gives the visits
- * to the regular technician. The old form, which made a customer with no
- * plan, is gone.
+ * Four steps on one screen, with the progress on top: (1) the customer and
+ * the branch; (2) the plan, required — a package, the date it starts, the
+ * weekday and hour of its visits; (3) the preventive-maintenance plan —
+ * optional, starting empty, rows of "equipment · quantity · every N months";
+ * (4) the regular technician, and for management the contract terms. "סיום"
+ * sends it all as one request — `POST /sites`, or `POST /leads/:id/convert`
+ * when a lead is being converted — which makes the customer, the site, the
+ * plan with its visits, the maintenance rows and the regular technician in
+ * one transaction.
  *
- * Nothing on this interface runs in the browser, so step 1 is a GET form: it
- * carries what was typed back to this page, which then lists the technicians
- * of the chosen area first. Steps 2 and 3 are the one form that finishes.
- *
- * Round 2b (DECISIONS.md §5 and §26, amended 2026-09-29): converting a lead
- * ("המרה ללקוח") comes through this same wizard, prefilled from the lead by
- * the entry link's GET params plus `lead_id`, which rides every step. With a
- * `lead_id`, "סיום" calls `POST /leads/:id/convert` — the same set-up, in
- * one transaction, that also stamps the lead converted — instead of `POST
- * /sites`. The old plan-less conversion form is gone.
+ * Nothing on this interface runs in the browser, so every step before the
+ * last is a GET form that carries the typed values forward in the address;
+ * the maintenance rows ride one `mrows` parameter as JSON, and "הוספת שורה"
+ * and "הסרה" are plain submits of the same form. The last step is the one
+ * POST.
  */
 
 interface StepOne {
@@ -100,23 +104,28 @@ interface StepOne {
   contactPhone: string | null;
 }
 
-type Params = Record<string, string | undefined>;
+type Params = Record<string, string | string[] | undefined>;
+
+/** The single value of a parameter Next may hand over as repeated. */
+function one(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 function stepOneFrom(params: Params): StepOne {
-  const tidy = (value: string | undefined) => {
-    const trimmed = (value ?? '').trim();
+  const tidy = (value: string | string[] | undefined) => {
+    const trimmed = (one(value) ?? '').trim();
     return trimmed === '' ? null : trimmed;
   };
   return {
-    existing: params['existing'] === '1' || tidy(params['customer_id']) !== null,
+    existing: one(params['existing']) === '1' || tidy(params['customer_id']) !== null,
     customerId: tidy(params['customer_id']),
     customerName: tidy(params['customer_name']),
     legalName: tidy(params['legal_name']),
-    name: (params['name'] ?? '').trim(),
-    address: (params['address'] ?? '').trim(),
+    name: (one(params['name']) ?? '').trim(),
+    address: (one(params['address']) ?? '').trim(),
     serviceArea: resolveServiceAreaChoice(
-      params['service_area'] ?? '',
-      params['service_area_new'] ?? '',
+      one(params['service_area']) ?? '',
+      one(params['service_area_new']) ?? '',
     ),
     contactName: tidy(params['contact_name']),
     contactPhone: tidy(params['contact_phone']),
@@ -135,27 +144,161 @@ function stepOneProblems(step: StepOne): string[] {
   return problems;
 }
 
-/** Step 1's values as a query, to return to it for editing. */
-function stepOneQuery(params: Params): string {
+/** The plan step's values, carried forward from step 2 on. */
+interface StepPlan {
+  templateId: string | null;
+  validFrom: string;
+  visitDay: string;
+  visitTime: string;
+}
+
+function stepPlanFrom(params: Params, today: string): StepPlan {
+  const templateId = (one(params['template_id']) ?? '').trim();
+  return {
+    templateId: templateId === '' ? null : templateId,
+    validFrom: (one(params['valid_from']) ?? '').trim() || today,
+    visitDay: (one(params['visit_day']) ?? '0').trim(),
+    visitTime: (one(params['visit_time']) ?? '').trim() || DEFAULT_VISIT_START,
+  };
+}
+
+/** One maintenance row as `mrows` holds it (round 2d part 2). */
+interface RowDraft {
+  /** A checklist template's id, or null for a free "other" row. */
+  t: string | null;
+  /** The shown label: the template's name, or the free text. */
+  l: string;
+  q: number;
+  f: number;
+  /** Empty means "the plan's start" — the server anchors it. */
+  a: string | null;
+}
+
+const FREQUENCIES = [1, 2, 3, 6, 12] as const;
+
+function rowsFrom(raw: string | string[] | undefined): RowDraft[] {
+  try {
+    const parsed: unknown = JSON.parse(one(raw) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (row): row is RowDraft =>
+        typeof row === 'object' &&
+        row !== null &&
+        typeof (row as { l?: unknown }).l === 'string' &&
+        typeof (row as { q?: unknown }).q === 'number' &&
+        typeof (row as { f?: unknown }).f === 'number',
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The maintenance stage's rows after this render's own act: a removal by
+ * index, or an addition from the stage's new-row fields.
+ */
+function maintenanceRowsFrom(
+  params: Params,
+  templates: readonly ChecklistTemplate[],
+): { rows: RowDraft[]; problem: string | null } {
+  let rows = rowsFrom(params['mrows']);
+
+  const remove = one(params['remove']);
+  if (remove !== undefined && remove !== '') {
+    const at = Number(remove);
+    rows = rows.filter((_, index) => index !== at);
+  }
+
+  let problem: string | null = null;
+  if (one(params['add']) === '1') {
+    const choice = (one(params['type_choice']) ?? '').trim();
+    const freeLabel = (one(params['new_label']) ?? '').trim();
+    const quantity = Number(one(params['new_quantity']) ?? '');
+    const frequency = Number(one(params['new_frequency']) ?? '');
+    const anchor = (one(params['new_anchor']) ?? '').trim();
+
+    const template = choice.startsWith('t:')
+      ? templates.find((item) => item.id === choice.slice(2))
+      : undefined;
+    const label = template?.name ?? (choice === 'other' ? freeLabel : choice.slice(2));
+
+    if (choice === '') problem = 'יש לבחור סוג ציוד או ביקורת.';
+    else if (choice === 'other' && freeLabel === '') problem = 'שורת "אחר" חייבת סוג ציוד.';
+    else if (!Number.isInteger(quantity) || quantity < 1) {
+      problem = 'הכמות חייבת להיות מספר שלם של 1 לפחות.';
+    } else if (!(FREQUENCIES as readonly number[]).includes(frequency)) {
+      problem = 'יש לבחור תדירות מהרשימה.';
+    } else {
+      rows = [
+        ...rows,
+        {
+          t: template?.id ?? null,
+          l: label,
+          q: quantity,
+          f: frequency,
+          a: anchor === '' ? null : anchor,
+        },
+      ];
+    }
+  }
+
+  return { rows, problem };
+}
+
+function rowLine(row: RowDraft): string {
+  return `${row.l} · ${hebrewCount(row.q, 'פריט אחד', 'פריטים')} · ${MAINTENANCE_FREQUENCY_LABELS[row.f] ?? ''}${row.a === null ? '' : ` · מ-${row.a}`}`;
+}
+
+/** Step 1 + 2 values (and the lead) as hidden fields / a query, carried forward. */
+const CARRIED_KEYS = [
+  'existing',
+  'customer_id',
+  'customer_name',
+  'legal_name',
+  'name',
+  'address',
+  'service_area',
+  'service_area_new',
+  'contact_name',
+  'contact_phone',
+  'lead_id',
+  'template_id',
+  'valid_from',
+  'visit_day',
+  'visit_time',
+  'mrows',
+] as const;
+
+function carriedQuery(params: Params, upTo: 'site' | 'plan' | 'maintenance'): string {
+  const until =
+    upTo === 'site'
+      ? CARRIED_KEYS.indexOf('lead_id') + 1
+      : upTo === 'plan'
+        ? CARRIED_KEYS.indexOf('visit_time') + 1
+        : CARRIED_KEYS.length;
   const query = new URLSearchParams();
-  for (const key of [
-    'existing',
-    'customer_id',
-    'customer_name',
-    'legal_name',
-    'name',
-    'address',
-    'service_area',
-    'service_area_new',
-    'contact_name',
-    'contact_phone',
-    // The lead this wizard is converting, when it is (round 2b).
-    'lead_id',
-  ]) {
-    const value = params[key];
+  for (const key of CARRIED_KEYS.slice(0, until)) {
+    const value = one(params[key]);
     if (value !== undefined && value !== '') query.set(key, value);
   }
   return query.toString();
+}
+
+function CarriedFields({
+  params,
+  upTo,
+}: {
+  params: Params;
+  upTo: 'site' | 'plan' | 'maintenance';
+}) {
+  const query = new URLSearchParams(carriedQuery(params, upTo));
+  return (
+    <>
+      {[...query.entries()].map(([key, value]) => (
+        <HiddenField key={key} name={key} value={value} />
+      ))}
+    </>
+  );
 }
 
 function templateDescription(template: PlanTemplate): string {
@@ -178,9 +321,10 @@ function technicianLabel(employee: EmployeeSummary): string {
 }
 
 /**
- * "סיום": the customer, the site, the first plan with its visits and the
- * regular technician, in one request; then, for management, the contract
- * terms, which are a separate version under their own permission.
+ * "סיום": the customer, the site, the first plan with its visits, the
+ * maintenance rows and the regular technician, in one request; then, for
+ * management, the contract terms, which are a separate version under their
+ * own permission.
  *
  * With a `lead_id`, the one request is `POST /leads/:id/convert` — the same
  * set-up through the same function, which also marks the lead converted with
@@ -194,8 +338,18 @@ async function finish(formData: FormData) {
   const validFrom = textField(formData, 'valid_from');
   const technician = textField(formData, 'default_technician_id');
   const leadId = textField(formData, 'lead_id');
-  const back = `/customers/new?${textField(formData, 'step_one')}&step=2`;
+  const back = `/customers/new?${textField(formData, 'carried')}&go=tech`;
   let siteId = '';
+
+  const maintenanceRows: MaintenanceRowBody[] = rowsFrom(textField(formData, 'mrows') || '[]').map(
+    (row) => ({
+      template_id: row.t,
+      equipment_label: row.t === null ? row.l : null,
+      quantity: row.q,
+      frequency_months: row.f,
+      anchor_date: row.a,
+    }),
+  );
 
   const failure = await runAction(async () => {
     const template = (await listPlanTemplates(client)).find(
@@ -208,22 +362,22 @@ async function finish(formData: FormData) {
       startTime: textField(formData, 'visit_time') || DEFAULT_VISIT_START,
     });
     const idempotencyKey = textField(formData, 'client_change_id');
+    const shared = {
+      customer_id: optionalTextField(formData, 'customer_id'),
+      customer_name: optionalTextField(formData, 'customer_name'),
+      legal_name: optionalTextField(formData, 'legal_name'),
+      service_area: optionalTextField(formData, 'service_area'),
+      contact_name: optionalTextField(formData, 'contact_name'),
+      contact_phone: optionalTextField(formData, 'contact_phone'),
+      default_technician_id: technician === '' || technician === 'none' ? null : technician,
+      plan,
+      maintenance_rows: maintenanceRows.length > 0 ? maintenanceRows : null,
+    };
 
     if (leadId === '') {
       const created = await createSite(
         client,
-        {
-          customer_id: optionalTextField(formData, 'customer_id'),
-          customer_name: optionalTextField(formData, 'customer_name'),
-          legal_name: optionalTextField(formData, 'legal_name'),
-          name: textField(formData, 'name'),
-          address: textField(formData, 'address'),
-          service_area: optionalTextField(formData, 'service_area'),
-          contact_name: optionalTextField(formData, 'contact_name'),
-          contact_phone: optionalTextField(formData, 'contact_phone'),
-          default_technician_id: technician === '' || technician === 'none' ? null : technician,
-          plan,
-        },
+        { ...shared, name: textField(formData, 'name'), address: textField(formData, 'address') },
         { idempotencyKey },
       );
       siteId = created.id;
@@ -232,16 +386,9 @@ async function finish(formData: FormData) {
         client,
         leadId,
         {
-          customer_id: optionalTextField(formData, 'customer_id'),
-          customer_name: optionalTextField(formData, 'customer_name'),
-          legal_name: optionalTextField(formData, 'legal_name'),
+          ...shared,
           site_name: textField(formData, 'name'),
           site_address: textField(formData, 'address'),
-          service_area: optionalTextField(formData, 'service_area'),
-          contact_name: optionalTextField(formData, 'contact_name'),
-          contact_phone: optionalTextField(formData, 'contact_phone'),
-          default_technician_id: technician === '' || technician === 'none' ? null : technician,
-          plan,
         },
         { idempotencyKey },
       );
@@ -273,11 +420,12 @@ async function finish(formData: FormData) {
   redirect(`/customers/${siteId}?created=1`);
 }
 
-function Progress({ current, done }: { current: SetupStep; done: readonly SetupStep[] }) {
+function Progress({ current }: { current: SetupStep }) {
+  const reached = SETUP_STEPS.findIndex((step) => step.key === current);
   return (
     <ol className="mb-4 flex flex-wrap gap-2" aria-label="שלבי ההקמה">
       {SETUP_STEPS.map((step, index) => {
-        const isDone = done.includes(step.key);
+        const isDone = index < reached;
         const isCurrent = step.key === current;
         const look = isDone
           ? 'bg-mint text-success-text'
@@ -298,6 +446,32 @@ function Progress({ current, done }: { current: SetupStep; done: readonly SetupS
   );
 }
 
+/** The summary of what was already chosen, with a link back to edit it. */
+function StepSummary({
+  title,
+  editHref,
+  children,
+}: {
+  title: string;
+  editHref: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="mb-4 rounded-lg border border-line bg-white p-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="font-heading text-sm font-bold text-ink">{title}</h2>
+        <Link
+          href={editHref}
+          className="font-heading text-sm font-bold text-blue-deep hover:text-blue"
+        >
+          עריכה
+        </Link>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export default async function NewCustomerPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const actor = await currentActor();
@@ -305,27 +479,49 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
     return <BlockedNotice title="הקמת לקוח" detail="הקמת לקוח וסניף היא להנהלה ולמשרד בלבד." />;
   }
   const isOwner = hasRole(actor, ['owner_admin']);
-  const leadId = (params['lead_id'] ?? '').trim();
+  const leadId = (one(params['lead_id']) ?? '').trim();
+  const today = businessDate(new Date());
   const stepOne = stepOneFrom(params);
-  const problems = params['step'] === '2' ? stepOneProblems(stepOne) : [];
-  const onStepTwo = params['step'] === '2' && problems.length === 0;
+  const stepPlan = stepPlanFrom(params, today);
+
+  const wantsPlanStage = one(params['step']) === '2';
+  const problems = wantsPlanStage ? stepOneProblems(stepOne) : [];
+  const stage: 'site' | 'plan' | 'maintenance' | 'technician' =
+    one(params['go']) === 'tech'
+      ? 'technician'
+      : one(params['step']) === '3'
+        ? 'maintenance'
+        : wantsPlanStage && problems.length === 0
+          ? 'plan'
+          : 'site';
 
   let customers: CustomerSummary[] = [];
   let areas: string[] = [];
   let templates: PlanTemplate[] = [];
   let employees: EmployeeSummary[] = [];
+  let checklistTemplates: ChecklistTemplate[] = [];
+  let usedLabels: string[] = [];
   let lead: LeadDetail | null = null;
   try {
     const client = serverApiClient();
-    [customers, areas, templates, employees, lead] = await Promise.all([
-      stepOne.existing
-        ? listCustomers(client, { status: 'active', limit: 200 }).then((page) => page.items)
-        : Promise.resolve([]),
-      listServiceAreas(client).catch(() => []),
-      onStepTwo ? listPlanTemplates(client) : Promise.resolve([]),
-      onStepTwo ? listEmployees(client) : Promise.resolve([]),
-      leadId === '' ? Promise.resolve(null) : getLead(client, leadId),
-    ]);
+    [customers, areas, templates, employees, checklistTemplates, usedLabels, lead] =
+      await Promise.all([
+        stepOne.existing
+          ? listCustomers(client, { status: 'active', limit: 200 }).then((page) => page.items)
+          : Promise.resolve([]),
+        listServiceAreas(client).catch(() => []),
+        stage === 'plan' || stage === 'technician'
+          ? listPlanTemplates(client)
+          : Promise.resolve([]),
+        stage === 'technician' ? listEmployees(client) : Promise.resolve([]),
+        stage === 'maintenance' || stage === 'technician'
+          ? listChecklistTemplates(client).catch(() => [])
+          : Promise.resolve([]),
+        stage === 'maintenance'
+          ? listMaintenanceLabels(client).catch(() => [])
+          : Promise.resolve([]),
+        leadId === '' ? Promise.resolve(null) : getLead(client, leadId),
+      ]);
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
@@ -379,11 +575,14 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
       </p>
     );
 
+  const description = 'ארבעה שלבים: לקוח וסניף, מסלול, תחזוקה מונעת (רשות), טכנאי קבוע.';
+
   // A lead usually becomes a new customer, but the old conversion form also
   // opened a branch under an existing one; this keeps that door.
   const toggleExistingHref = (() => {
     const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(params)) {
+    for (const [key, raw] of Object.entries(params)) {
+      const value = one(raw);
       if (value !== undefined && value !== '' && key !== 'step' && key !== 'error') {
         query.set(key, value);
       }
@@ -397,17 +596,13 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
     return `/customers/new?${query.toString()}`;
   })();
 
-  if (!onStepTwo) {
+  if (stage === 'site') {
     return (
       <>
-        <PageHeader
-          title={title}
-          backHref="/customers"
-          description="שלושה שלבים: לקוח וסניף, מסלול, טכנאי קבוע. אי אפשר לסיים בלי מסלול."
-        />
+        <PageHeader title={title} backHref="/customers" description={description} />
         {convertingLine}
-        <Progress current="site" done={[]} />
-        <FormError code={params['error']} />
+        <Progress current="site" />
+        <FormError code={one(params['error'])} />
         {problems.length > 0 && <ErrorBox lines={problems} />}
         <form
           method="get"
@@ -483,58 +678,259 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
     );
   }
 
-  const active = templates.filter((template) => template.is_active);
+  const siteQuery = carriedQuery(params, 'site');
+  const stepOneSummary = (
+    <StepSummary title="1. לקוח וסניף" editHref={`/customers/new?${siteQuery}`}>
+      <FieldGrid>
+        <Field
+          label="לקוח"
+          value={
+            stepOne.existing ? (chosenCustomer?.name ?? 'לקוח קיים') : (stepOne.customerName ?? '')
+          }
+        />
+        <Field label="סניף" value={stepOne.name} />
+        <Field label="כתובת" value={stepOne.address} />
+        <Field label="אזור שירות" value={stepOne.serviceArea ?? ''} />
+        <Field
+          label="איש קשר"
+          value={
+            [stepOne.contactName, stepOne.contactPhone]
+              .filter((part) => part !== null)
+              .join(' · ') || '—'
+          }
+        />
+      </FieldGrid>
+    </StepSummary>
+  );
+
+  if (stage === 'plan') {
+    const active = templates.filter((template) => template.is_active);
+    return (
+      <>
+        <PageHeader title={title} backHref="/customers" description={description} />
+        {convertingLine}
+        <Progress current="plan" />
+        <FormError code={one(params['error'])} />
+        {stepOneSummary}
+
+        <form
+          method="get"
+          action="/customers/new"
+          className="space-y-3 rounded-lg border border-line bg-white p-4"
+        >
+          <h2 className="font-heading text-sm font-bold text-ink">2. מסלול (חובה)</h2>
+          <CarriedFields params={params} upTo="site" />
+          <HiddenField name="step" value="3" />
+          {active.length === 0 ? (
+            <Note>אין מסלולים פעילים במחירון. יש להוסיף מסלול במסך המחירון לפני הקמת לקוח.</Note>
+          ) : (
+            <RadioGroupField
+              name="template_id"
+              legend="מסלול מהמחירון"
+              defaultValue={stepPlan.templateId ?? ''}
+              options={active.map((template) => ({
+                value: template.id,
+                label: template.name,
+                description: templateDescription(template),
+              }))}
+              hint="כל תנאי המסלול נלקחים מהמחירון. שינוי מאוחר יותר — במסך המסלול של הסניף."
+            />
+          )}
+          <DateField
+            name="valid_from"
+            label="בתוקף מתאריך"
+            required
+            defaultValue={stepPlan.validFrom}
+            min={today}
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField
+              name="visit_day"
+              label="יום הביקור הקבוע"
+              required
+              defaultValue={stepPlan.visitDay}
+              options={VISIT_DAYS.map((day) => ({ value: String(day.value), label: day.label }))}
+            />
+            <TimeField
+              name="visit_time"
+              label="שעת הביקור"
+              required
+              defaultValue={stepPlan.visitTime}
+            />
+          </div>
+          <Note>
+            הביקורים המתגלגלים של הסניף נקבעים מהמסלול: מספר הביקורים בחודש לפי המסלול, ביום ובשעה
+            שנבחרו.
+          </Note>
+          <button type="submit" className={buttonClass('primary', 'md')}>
+            המשך — תחזוקה מונעת
+          </button>
+        </form>
+        <CancelLink href="/customers" />
+      </>
+    );
+  }
+
+  const planTemplate = templates.find((template) => template.id === stepPlan.templateId) ?? null;
+  const planQuery = carriedQuery(params, 'plan');
+  const stepPlanSummary = (
+    <StepSummary title="2. מסלול" editHref={`/customers/new?${planQuery}&step=2`}>
+      <FieldGrid>
+        <Field label="מסלול" value={planTemplate?.name ?? stepPlan.templateId ?? '—'} />
+        <Field label="בתוקף מתאריך" value={stepPlan.validFrom} />
+        <Field
+          label="יום ושעה"
+          value={`${VISIT_DAYS.find((day) => String(day.value) === stepPlan.visitDay)?.label ?? ''} · ${stepPlan.visitTime}`}
+        />
+      </FieldGrid>
+    </StepSummary>
+  );
+
+  if (stage === 'maintenance') {
+    const { rows, problem } = maintenanceRowsFrom(params, checklistTemplates);
+    const mrows = JSON.stringify(rows);
+    const activeChecklists = checklistTemplates.filter((template) => template.is_active);
+    const known = new Set(activeChecklists.map((template) => template.name));
+    const reusable = usedLabels.filter((label) => !known.has(label));
+
+    return (
+      <>
+        <PageHeader title={title} backHref="/customers" description={description} />
+        {convertingLine}
+        <Progress current="maintenance" />
+        {stepOneSummary}
+        {stepPlanSummary}
+
+        <form
+          method="get"
+          action="/customers/new"
+          className="space-y-3 rounded-lg border border-line bg-white p-4"
+        >
+          <h2 className="font-heading text-sm font-bold text-ink">3. תחזוקה מונעת (לא חובה)</h2>
+          <p className="text-sm text-muted">
+            מה נבדק בכל ביקור, כל כמה זמן ובאיזו כמות — לפי מה שסוכם עם הלקוח. אפשר להשאיר ריק
+            ולערוך בכרטיס הסניף.
+          </p>
+          <CarriedFields params={params} upTo="plan" />
+          <HiddenField name="step" value="3" />
+          <HiddenField name="mrows" value={mrows} />
+
+          {rows.length === 0 ? (
+            <Note>התוכנית מתחילה ריקה. הוסיפו שורה למטה, או המשיכו בלי שורות.</Note>
+          ) : (
+            <ul className="space-y-2">
+              {rows.map((row, index) => (
+                <li
+                  key={`${row.l}-${String(index)}`}
+                  className="flex min-h-[44px] items-center justify-between gap-3 rounded-md border border-line bg-base px-3 py-2"
+                >
+                  <span className="text-sm text-ink">{rowLine(row)}</span>
+                  <button
+                    type="submit"
+                    name="remove"
+                    value={String(index)}
+                    className={buttonClass('secondary', 'sm')}
+                  >
+                    הסרה
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {problem !== null && <ErrorBox lines={[problem]} />}
+          <div className="space-y-3 rounded-md border border-line p-3">
+            <h3 className="font-heading text-sm font-bold text-ink">+ הוספת שורה</h3>
+            <SelectField
+              name="type_choice"
+              label="סוג ציוד או ביקורת"
+              defaultValue=""
+              options={[{ value: '', label: 'בחרו סוג' }]}
+              groups={[
+                ...(activeChecklists.length > 0
+                  ? [
+                      {
+                        label: 'בדיקות תחזוקה',
+                        options: activeChecklists.map((template) => ({
+                          value: `t:${template.id}`,
+                          label: template.name,
+                        })),
+                      },
+                    ]
+                  : []),
+                ...(reusable.length > 0
+                  ? [
+                      {
+                        label: 'שימשו בעבר',
+                        options: reusable.map((label) => ({ value: `l:${label}`, label })),
+                      },
+                    ]
+                  : []),
+                { label: 'אחר', options: [{ value: 'other', label: 'אחר — הקלדה חופשית' }] },
+              ]}
+            />
+            <TextField name="new_label" label="סוג הציוד (למי שבחר אחר)" defaultValue="" />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <NumberField name="new_quantity" label="כמות" kind="integer" defaultValue="1" />
+              <SelectField
+                name="new_frequency"
+                label="כל כמה זמן"
+                defaultValue="3"
+                options={FREQUENCIES.map((months) => ({
+                  value: String(months),
+                  label: MAINTENANCE_FREQUENCY_LABELS[months] ?? '',
+                }))}
+              />
+              <DateField
+                name="new_anchor"
+                label="תאריך התחלה (ריק = תחילת המסלול)"
+                defaultValue=""
+              />
+            </div>
+            <button type="submit" name="add" value="1" className={buttonClass('secondary', 'md')}>
+              הוספת שורה
+            </button>
+          </div>
+
+          <button type="submit" name="go" value="tech" className={buttonClass('primary', 'md')}>
+            המשך — טכנאי קבוע
+          </button>
+        </form>
+        <CancelLink href="/customers" />
+      </>
+    );
+  }
+
+  // stage === 'technician': the one POST.
+  const rows = rowsFrom(params['mrows']);
   const { sameArea, otherAreas } = techniciansForArea(employees, stepOne.serviceArea);
-  const today = businessDate(new Date());
-  const query = stepOneQuery(params);
+  const maintenanceQuery = carriedQuery(params, 'maintenance');
 
   return (
     <>
-      <PageHeader
-        title={title}
-        backHref="/customers"
-        description="שלושה שלבים: לקוח וסניף, מסלול, טכנאי קבוע. אי אפשר לסיים בלי מסלול."
-      />
+      <PageHeader title={title} backHref="/customers" description={description} />
       {convertingLine}
-      <Progress current="plan" done={['site']} />
-      <FormError code={params['error']} />
-
-      <section className="mb-4 rounded-lg border border-line bg-white p-4">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="font-heading text-sm font-bold text-ink">1. לקוח וסניף</h2>
-          <Link
-            href={`/customers/new?${query}`}
-            className="font-heading text-sm font-bold text-blue-deep hover:text-blue"
-          >
-            עריכה
-          </Link>
-        </div>
-        <FieldGrid>
-          <Field
-            label="לקוח"
-            value={
-              stepOne.existing
-                ? (chosenCustomer?.name ?? 'לקוח קיים')
-                : (stepOne.customerName ?? '')
-            }
-          />
-          <Field label="סניף" value={stepOne.name} />
-          <Field label="כתובת" value={stepOne.address} />
-          <Field label="אזור שירות" value={stepOne.serviceArea ?? ''} />
-          <Field
-            label="איש קשר"
-            value={
-              [stepOne.contactName, stepOne.contactPhone]
-                .filter((part) => part !== null)
-                .join(' · ') || '—'
-            }
-          />
-        </FieldGrid>
-      </section>
+      <Progress current="technician" />
+      <FormError code={one(params['error'])} />
+      {stepOneSummary}
+      {stepPlanSummary}
+      <StepSummary title="3. תחזוקה מונעת" editHref={`/customers/new?${maintenanceQuery}&step=3`}>
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted">ללא שורות. אפשר להוסיף גם אחרי ההקמה, בכרטיס הסניף.</p>
+        ) : (
+          <ul className="space-y-1">
+            {rows.map((row, index) => (
+              <li key={`${row.l}-${String(index)}`} className="text-sm text-ink">
+                {rowLine(row)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </StepSummary>
 
       <form action={finish} className="space-y-4 rounded-lg border border-line bg-white p-4">
         <HiddenField name="client_change_id" value={newChangeId()} />
-        <HiddenField name="step_one" value={query} />
+        <HiddenField name="carried" value={maintenanceQuery} />
         {leadId !== '' && <HiddenField name="lead_id" value={leadId} />}
         {stepOne.existing ? (
           <HiddenField name="customer_id" value={stepOne.customerId ?? ''} />
@@ -549,69 +945,14 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
         <HiddenField name="service_area" value={stepOne.serviceArea ?? ''} />
         <HiddenField name="contact_name" value={stepOne.contactName ?? ''} />
         <HiddenField name="contact_phone" value={stepOne.contactPhone ?? ''} />
+        <HiddenField name="template_id" value={stepPlan.templateId ?? ''} />
+        <HiddenField name="valid_from" value={stepPlan.validFrom} />
+        <HiddenField name="visit_day" value={stepPlan.visitDay} />
+        <HiddenField name="visit_time" value={stepPlan.visitTime} />
+        <HiddenField name="mrows" value={JSON.stringify(rows)} />
 
         <div className="space-y-3">
-          <h2 className="font-heading text-sm font-bold text-ink">2. מסלול (חובה)</h2>
-          {active.length === 0 ? (
-            <Note>אין מסלולים פעילים במחירון. יש להוסיף מסלול במסך המחירון לפני הקמת לקוח.</Note>
-          ) : (
-            <RadioGroupField
-              name="template_id"
-              legend="מסלול מהמחירון"
-              defaultValue=""
-              options={active.map((template) => ({
-                value: template.id,
-                label: template.name,
-                description: templateDescription(template),
-              }))}
-              hint="כל תנאי המסלול נלקחים מהמחירון. שינוי מאוחר יותר — במסך המסלול של הסניף."
-            />
-          )}
-          <DateField
-            name="valid_from"
-            label="בתוקף מתאריך"
-            required
-            defaultValue={today}
-            min={today}
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <SelectField
-              name="visit_day"
-              label="יום הביקור הקבוע"
-              required
-              defaultValue="0"
-              options={VISIT_DAYS.map((day) => ({ value: String(day.value), label: day.label }))}
-            />
-            <TimeField
-              name="visit_time"
-              label="שעת הביקור"
-              required
-              defaultValue={DEFAULT_VISIT_START}
-            />
-          </div>
-          <Note>
-            הביקורים המתגלגלים של הסניף נקבעים מהמסלול: מספר הביקורים בחודש לפי המסלול, ביום ובשעה
-            שנבחרו.
-          </Note>
-          {isOwner ? (
-            <div className="group space-y-3 rounded-md border border-line p-3">
-              <CheckboxField
-                name="has_contract_terms"
-                value="1"
-                label="לסניף יש תנאי חוזה מיוחדים (חלון שירות, כיסוי לילה או תעריף חירום מוסכם)"
-              />
-              <div className="hidden space-y-3 group-has-[input[name=has_contract_terms]:checked]:block">
-                <ContractTermsFields latest={null} />
-                <Note>תנאי החוזה נכנסים לתוקף באותו יום כמו המסלול.</Note>
-              </div>
-            </div>
-          ) : (
-            <Note>תנאי חוזה מיוחדים לסניף נקבעים על ידי ההנהלה, בכרטיס הסניף.</Note>
-          )}
-        </div>
-
-        <div className="space-y-3">
-          <h2 className="font-heading text-sm font-bold text-ink">3. טכנאי קבוע</h2>
+          <h2 className="font-heading text-sm font-bold text-ink">4. טכנאי קבוע</h2>
           {sameArea.length > 0 && (
             <RadioGroupField
               name="default_technician_id"
@@ -641,6 +982,22 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
             hint="הביקורים המתגלגלים של הסניף משובצים לטכנאי הקבוע אוטומטית. המשרד יכול לשנות ביקור בודד."
           />
         </div>
+
+        {isOwner ? (
+          <div className="group space-y-3 rounded-md border border-line p-3">
+            <CheckboxField
+              name="has_contract_terms"
+              value="1"
+              label="לסניף יש תנאי חוזה מיוחדים (חלון שירות, כיסוי לילה או תעריף חירום מוסכם)"
+            />
+            <div className="hidden space-y-3 group-has-[input[name=has_contract_terms]:checked]:block">
+              <ContractTermsFields latest={null} />
+              <Note>תנאי החוזה נכנסים לתוקף באותו יום כמו המסלול.</Note>
+            </div>
+          </div>
+        ) : (
+          <Note>תנאי חוזה מיוחדים לסניף נקבעים על ידי ההנהלה, בכרטיס הסניף.</Note>
+        )}
 
         <SubmitButton label={leadId === '' ? 'סיום — הקמת הלקוח' : 'סיום ההקמה והמרת הליד'} />
       </form>

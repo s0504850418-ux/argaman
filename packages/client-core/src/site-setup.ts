@@ -3,16 +3,52 @@ import { serviceAreaKey } from '@argaman/shared-validation';
 
 /**
  * Setting a customer up (owner instruction, round 2a item 9, 2026-09-29): the
- * same three steps on the web and on the owner's phone — customer and site,
- * then the plan, then the regular technician — so the rules below are the
- * two surfaces' one copy.
+ * same steps on the web and on the owner's phone — customer and site, the
+ * plan, the preventive-maintenance plan (round 2d part 2, decision 4: an
+ * optional step that starts empty), then the regular technician — so the
+ * rules below are the two surfaces' one copy.
  */
 
 export const SETUP_STEPS = [
   { key: 'site', label: 'לקוח וסניף' },
   { key: 'plan', label: 'מסלול' },
+  { key: 'maintenance', label: 'תחזוקה מונעת' },
   { key: 'technician', label: 'טכנאי קבוע' },
 ] as const;
+
+/**
+ * One drafted preventive-maintenance row, as both wizards hold it before
+ * "סיום" sends the list inside the one set-up request.
+ */
+export interface MaintenanceRowDraft {
+  /** A checklist template's id, or null for a free "other" row. */
+  templateId: string | null;
+  /** The shown label: the template's name, or the free text. */
+  label: string;
+  quantity: number;
+  frequencyMonths: number;
+  /** Empty means "the plan's start" — the server anchors it. */
+  anchorDate: string | null;
+}
+
+/** The drafts as `maintenance_rows` of `POST /sites` / the conversion. */
+export function maintenanceRowsBody(
+  drafts: readonly MaintenanceRowDraft[],
+): {
+  template_id: string | null;
+  equipment_label: string | null;
+  quantity: number;
+  frequency_months: number;
+  anchor_date: string | null;
+}[] {
+  return drafts.map((draft) => ({
+    template_id: draft.templateId,
+    equipment_label: draft.templateId === null ? draft.label : null,
+    quantity: draft.quantity,
+    frequency_months: draft.frequencyMonths,
+    anchor_date: draft.anchorDate,
+  }));
+}
 
 export type SetupStep = (typeof SETUP_STEPS)[number]['key'];
 

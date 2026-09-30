@@ -405,7 +405,10 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
         [body.plan_row_id],
       );
       const row = rows[0];
-      if (row === undefined || row.site_id !== visit.site_id) {
+      if (row === undefined) {
+        throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'שורת התחזוקה המונעת לא נמצאה.');
+      }
+      if (row.site_id !== visit.site_id) {
         throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'שורת התחזוקה המונעת לא נמצאה.');
       }
       if ((row.template_id ?? null) !== (body.template_id ?? null)) {
