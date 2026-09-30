@@ -1677,6 +1677,89 @@ commitment against the one function.
 
 ---
 
+## 43. A technician opens a ticket on the job they are standing on; unfinished work follows the site
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-30 |
+| **Source** | Owner instruction, round 2c, part ד.6 |
+
+**Decision — creation.** A technician or senior technician may open a ticket
+**only for the site of a visit assigned to them that is currently
+`in_progress`**, and the new ticket attaches to that visit. That is the whole
+of the grant: any other site, any time outside a running visit, and any
+attempt to aim the ticket at a different visit are refused exactly as before.
+The office and management are unchanged. In the matrix this is `tickets` (C on
+behalf) widened to own-scope (✔*) for both field roles, modelled on `tickets`
+(U status), whose own-scope already confines the technician to the job that is
+theirs. Enforced in the route (`createTicketRoute`) through the same ownership
+check every other own-scope grant uses; RLS is untouched, because ticket
+creation is a server write.
+
+**Decision — the carry-over.** When a visit is completed, every ticket of it
+still `incomplete` whose creator is a technician or senior technician moves
+**automatically** to the site's next scheduled visit: status back to
+`assigned_to_visit` on that visit, the technician's `incomplete_reason` kept,
+judged by the shared transition machinery as the **system** (the person
+completing the visit decided nothing), with the status history and the audit
+entry every ticket move writes. With no future scheduled visit the ticket
+stays exactly where the office-decision flow of STATE_MACHINES.md §1 has it,
+and an office- or customer-created incomplete ticket is never moved — deciding
+those remains management's. Clients see where a ticket came from through
+`carried_from_visit_id` on a visit's nested tickets ("הועבר מביקור קודם"),
+derived from the ticket's own status history. Code:
+`carryTechnicianIncompleteTickets` (routes/tickets.ts), called inside the
+completing transaction of `updateVisitStatusRoute`.
+
+## 44. Closing a ticket takes evidence: an "after" photo, or a written summary
+
+| | |
+|---|---|
+| **Type** | BUSINESS |
+| **Recorded** | 2026-09-30 |
+| **Source** | Owner instruction, round 2c, part ד.7; amends the photo rule of STATE_MACHINES.md §1 |
+
+**Decision.** A ticket moves to `done` when it carries evidence of the work:
+an `after` attachment record — not a finished upload, so offline completion
+keeps working — **or** a non-empty closing note on the very transition that
+closes it. Neither is `TICKET_PHOTO_REQUIRED`, at the route and at the
+database. The note is not a new field: it is the `note` the status route
+already writes to `ticket_status_history`, which is where the closure's line
+has always lived. The database backstop (`enforce_ticket_completion_photo`,
+replaced by migration `20260930100000`) accepts the note only from the closing
+transaction itself — the history row is written before the status update,
+inside the same transaction, and is tied to it by transaction id — so a note
+from some earlier attempt, or one inserted afterwards, excuses nothing. The
+down script restores the photo-only original. Nothing about `incomplete`
+changes: unfinished work still takes a reason, never a photo.
+
+## 45. A checklist mark says who made it and when, inside the record itself
+
+| | |
+|---|---|
+| **Type** | TECHNICAL |
+| **Recorded** | 2026-09-30 |
+| **Source** | Owner instruction, round 2c, part ד.8 |
+
+**Decision.** Every checklist item written through
+`POST /visits/:id/checklists` is signed inside the stored results JSON:
+`marked_by_employee_id`, `marked_by_name` (the employee's full name as it read
+at the moment of writing — a later rename does not rewrite history), and
+`marked_at`. The time is the device's, because the mark may have been made
+offline hours before the queue drained — but a device clock is a claim, not a
+fact, so the request's optional `client_timestamp` is used only when it is
+**plausible**: it parses as an ISO instant, is at most ten minutes ahead of
+the server, and at most thirty days old (`isPlausibleClientInstant`,
+@argaman/business-rules). Otherwise the server's clock stands. The signature
+travels with the entry through the existing per-item merge, so two technicians
+on one visit each sign their own items; entries written before this decision
+have no signature and are read back exactly as they were — readers tolerate
+absence, and nothing is backfilled. ERD.md §9's shape is unchanged: this is
+content inside the `results` JSON, not a column.
+
+---
+
 ## Standing technical decisions
 
 These predate the post-freeze list and are load-bearing. Changing one is a
