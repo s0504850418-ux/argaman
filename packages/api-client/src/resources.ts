@@ -256,11 +256,24 @@ export interface SiteSummary {
   default_technician_name?: string | null;
   /** False when the regular technician has since been disabled. */
   default_technician_active?: boolean;
+  /**
+   * Sent only when the list was filtered by `plan_template_id` (round 2c):
+   * whether the site's current plan still matches that template's terms.
+   * Null when the server cannot say; absent on an unfiltered list or an
+   * older server.
+   */
+  plan_matches_template?: boolean | null;
 }
 
 export interface ListSitesParams {
   customer_id?: string | undefined;
   status?: string | undefined;
+  /**
+   * A plan template's id, or the word `custom` for sites whose plan was
+   * written by hand (`site_plans.based_on_template_id` null). Optional —
+   * round 2c asked the server for it; an older server ignores it.
+   */
+  plan_template_id?: string | undefined;
   cursor?: string | null | undefined;
   limit?: number | undefined;
 }

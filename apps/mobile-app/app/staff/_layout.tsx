@@ -52,7 +52,21 @@ export default function StaffLayout() {
             <Stack.Screen name="finance/index" options={{ title: 'כספים' }} />
             {/* The fuller month behind the home's "פירוט" (§28, amended 2026-09-29). */}
             <Stack.Screen name="finance/month" options={{ title: 'פירוט כסף החודש' }} />
-            <Stack.Screen name="finance/sites/[siteId]/index" options={{ title: 'חיובי הסניף' }} />
+            {/* Round 2c: the counters' lists, the customer's money, the cross-customer
+                charges and the forecast, each its own screen. */}
+            <Stack.Screen name="finance/lists/[kind]" options={{ title: 'פירוט כספים' }} />
+            <Stack.Screen name="finance/customers/[customerId]" options={{ title: 'כספי הלקוח' }} />
+            <Stack.Screen name="finance/charges" options={{ title: 'כל החיובים' }} />
+            <Stack.Screen name="finance/forecast" options={{ title: 'צפי חיובים חודשי' }} />
+            <Stack.Screen name="finance/sites/[siteId]/index" options={{ title: 'כספי הסניף' }} />
+            <Stack.Screen
+              name="finance/sites/[siteId]/charges"
+              options={{ title: 'חיובי הסניף' }}
+            />
+            <Stack.Screen
+              name="finance/sites/[siteId]/receipts"
+              options={{ title: 'תקבולי הסניף' }}
+            />
             <Stack.Screen name="finance/sites/[siteId]/[chargeId]" options={{ title: 'חיוב' }} />
 
             <Stack.Screen name="expenses/index" options={{ title: 'הוצאות' }} />
@@ -80,8 +94,19 @@ export default function StaffLayout() {
             <Stack.Screen name="crm/import/[id]" options={{ title: 'קובץ ייבוא לידים' }} />
 
             <Stack.Screen name="checklists/index" options={{ title: 'בדיקות תחזוקה' }} />
+            <Stack.Screen name="checklists/[id]" options={{ title: 'עריכת הרשימה' }} />
             <Stack.Screen name="plan-templates/index" options={{ title: 'מחירון מסלולים' }} />
+            <Stack.Screen name="plan-templates/[id]/index" options={{ title: 'מסלול מהמחירון' }} />
+            <Stack.Screen name="plan-templates/[id]/sites" options={{ title: 'לקוחות במסלול' }} />
             <Stack.Screen name="maintenance-catalog/index" options={{ title: 'מחירון אחזקה' }} />
+            <Stack.Screen
+              name="maintenance-catalog/[tierId]/index"
+              options={{ title: 'תעריף אחזקה' }}
+            />
+            <Stack.Screen
+              name="maintenance-catalog/[tierId]/items"
+              options={{ title: 'פריטים בתעריף' }}
+            />
             <Stack.Screen name="audit/index" options={{ title: 'יומן פעולות' }} />
             <Stack.Screen name="reconciliation/index" options={{ title: 'עבודה שלא נשלחה' }} />
             <Stack.Screen name="search/index" options={{ title: 'חיפוש' }} />

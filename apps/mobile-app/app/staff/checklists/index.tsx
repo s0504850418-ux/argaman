@@ -1,44 +1,35 @@
 import { useCallback, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
+import { createChecklistTemplate, listChecklistTemplates } from '@argaman/api-client';
 import {
-  createChecklistTemplate,
-  listChecklistTemplates,
-  updateChecklistTemplate,
-} from '@argaman/api-client';
-import type { ChecklistTemplate } from '@argaman/api-client';
-import {
-  Badge,
+  BottomSheet,
   Button,
-  Chip,
   Empty,
+  ErrorPanel,
   Field,
-  Note,
-  Row,
-  formatInstant,
+  ListRow,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
+import { hebrewCount } from '@argaman/shared-types';
 
-import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { Loaded, OwnerOnly } from '@/components/staff-ui';
 import { parseChecklistItems } from '@/lib/checklist-templates';
-import { optional, useAction } from '@/lib/staff';
+import { useAction } from '@/lib/staff';
 
 import { fieldProfile, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * Preventive maintenance checklists, as the web's `/checklists`.
- *
- * The office writes them and the technician fills them in — the API authorises
- * recording a result as the technician assigned to the visit, so there is no
- * way to fill one in from here and no pretence of one. What the owner sees is
- * the filled form, on the visit.
+ * Preventive maintenance checklists, as the web's `/checklists`, in the
+ * round-2c language: compact rows, each opening the list's own edit screen;
+ * a new list opens from the top action into one sheet.
  *
  * A template is retired rather than deleted, because a visit that used it
- * still points at it. Retiring keeps the history readable and stops the
- * template being chosen again. The list is closed and has no cursor, so it is
- * read whole.
+ * still points at it. The technician assigned to the visit fills the list
+ * in; what the owner sees is the filled form, on the visit.
  */
 
 /** The web's `ERROR_LABELS.VALIDATION_FAILED`, shown before anything is sent. */
@@ -54,6 +45,7 @@ export default function StaffChecklistsScreen() {
 
 function Checklists() {
   const { api } = useSession();
+  const router = useRouter();
   const load = useCallback(() => listChecklistTemplates(api), [api]);
   const state = useAsync(load, [api]);
   const [adding, setAdding] = useState(false);
@@ -61,15 +53,16 @@ function Checklists() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>רשימות התחזוקה המונעת שהטכנאים ממלאים בביקור.</Text>
+      {/* The "מי ממלא" block, as the one line it needed. */}
+      <Text style={styles.hint}>
+        ממלא אותן הטכנאי המשובץ לביקור, באפליקציית הטכנאי; המשרד רואה את מה שמולא במסך הביקור.
+      </Text>
 
       {/* The new list opens from the top of the screen (owner instruction, part F). */}
-      <Button
-        label={adding ? 'ביטול' : 'רשימה חדשה'}
-        tone={adding ? 'secondary' : 'primary'}
-        onPress={() => setAdding((value) => !value)}
-      />
+      <Button label="רשימה חדשה" onPress={() => setAdding(true)} />
       {adding ? (
-        <CreateTemplateCard
+        <CreateTemplateSheet
+          onClose={() => setAdding(false)}
           onCreated={() => {
             setAdding(false);
             state.reload();
@@ -78,70 +71,34 @@ function Checklists() {
       ) : null}
 
       <Loaded state={state} notFound="בדיקות התחזוקה לא נטענו.">
-        {(templates) => (
-          <>
-            {templates.length === 0 ? (
-              <Empty label="לא הוגדרו בדיקות תחזוקה." />
-            ) : (
-              templates.map((template) => (
-                <TemplateCard key={template.id} template={template} onSaved={state.reload} />
-              ))
-            )}
-
-            <Heading title="מי ממלא" />
-            <Note>
-              מילוי בדיקות התחזוקה מתבצע באפליקציית הטכנאי, על ידי הטכנאי המשובץ לביקור — הוא זה
-              שעמד מול הציוד. המשרד רואה את הבדיקות שמולאו במסך הביקור. ביקור נסגר גם אם הבדיקות לא
-              מולאו עד הסוף.
-            </Note>
-          </>
-        )}
+        {(templates) =>
+          templates.length === 0 ? (
+            <Empty label="לא הוגדרו בדיקות תחזוקה." />
+          ) : (
+            templates.map((template) => (
+              <ListRow
+                key={template.id}
+                title={template.name}
+                badge={template.is_active ? 'פעילה' : 'הוצאה משימוש'}
+                {...(template.is_active ? { badgeTone: 'done' as const } : {})}
+                line2={hebrewCount(template.items.length, 'סעיף אחד', 'סעיפים')}
+                onPress={() => router.push(`/staff/checklists/${template.id}`)}
+              />
+            ))
+          )
+        }
       </Loaded>
     </ScrollView>
   );
 }
 
-/**
- * One template, with the web's per-row update: the name and whether it is
- * still offered. The items are not edited after creation on the web, so they
- * are not edited here.
- */
-function TemplateCard({ template, onSaved }: { template: ChecklistTemplate; onSaved: () => void }) {
-  const { api } = useSession();
-  const action = useAction();
-  const [name, setName] = useState(template.name);
-  const [isActive, setIsActive] = useState(template.is_active);
-
-  const submit = () => {
-    action.run(async () => {
-      await updateChecklistTemplate(api, template.id, {
-        name: optional(name),
-        is_active: isActive,
-      });
-      onSaved();
-    }, 'הרשימה נשמרה.');
-  };
-
-  return (
-    <FormCard title={template.name} action={action} submitLabel="שמירת הרשימה" onSubmit={submit}>
-      <Badge label={template.is_active ? 'פעילה' : 'הוצאה משימוש'} />
-      <Row label="פריטים" value={String(template.items.length)} />
-      <Row label="מה נבדק" value={template.items.map((item) => item.label).join(' · ')} />
-      <Row label="נוצרה" value={formatInstant(template.created_at)} />
-      <Field label="שם" value={name} onChangeText={setName} editable={!action.busy} />
-      <FilterRow>
-        <Chip
-          label="פעילה"
-          active={isActive}
-          disabled={action.busy}
-          onPress={() => setIsActive((value) => !value)}
-        />
-      </FilterRow>
-    </FormCard>
-  );
-}
-
-function CreateTemplateCard({ onCreated }: { onCreated: () => void }) {
+function CreateTemplateSheet({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: () => void;
+}) {
   const { api } = useSession();
   const action = useAction();
   const [name, setName] = useState('');
@@ -155,38 +112,42 @@ function CreateTemplateCard({ onCreated }: { onCreated: () => void }) {
   const submit = () => {
     action.run(async () => {
       await createChecklistTemplate(api, { name: name.trim(), items: parsed.items });
-      setName('');
-      setItems('');
       onCreated();
     }, 'הרשימה נשמרה.');
   };
 
   return (
-    <FormCard
-      title="הגדרת בדיקות תחזוקה"
-      description="רשימה שהוצאה משימוש נשארת על הביקורים שכבר השתמשו בה, ואינה נבחרת יותר לביקורים חדשים."
-      action={action}
-      submitLabel="יצירת רשימה"
+    <BottomSheet
+      visible
+      title="רשימה חדשה"
+      explanation="רשימה שהוצאה משימוש נשארת על הביקורים שכבר השתמשו בה, ואינה נבחרת יותר לביקורים חדשים."
+      submitLabel="יצירת הרשימה"
+      cancelLabel="חזרה לרשימות"
+      busy={action.busy}
+      submitDisabled={!canSubmit}
       onSubmit={submit}
-      disabled={!canSubmit}
+      onClose={onClose}
     >
       <Field label="שם הרשימה" value={name} onChangeText={setName} editable={!action.busy} />
       <Field
-        label="פריטי הבדיקה"
+        label="סעיפי הבדיקה"
         value={items}
         onChangeText={setItems}
         multiline
         editable={!action.busy}
       />
       <Text style={styles.hint}>
-        פריט אחד בכל שורה, בתבנית <Text style={styles.mono}>מזהה: תיאור</Text> — למשל{' '}
+        סעיף אחד בכל שורה, בתבנית <Text style={styles.mono}>מזהה: תיאור</Text> — למשל{' '}
         <Text style={styles.mono}>filters: ניקוי מסננים</Text>. המזהה נשאר קבוע גם אם התיאור ישתנה,
-        וכך תוצאה שנרשמה בעבר אינה מאבדת את הפריט שלה. אין לחזור על אותו מזהה פעמיים.
+        וכך תוצאה שנרשמה בעבר אינה מאבדת את הסעיף שלה. אין לחזור על אותו מזהה פעמיים.
       </Text>
       {items.trim() !== '' && parsed.error !== null ? (
         <Text style={styles.invalid}>{ITEMS_INVALID}</Text>
       ) : null}
-    </FormCard>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
   );
 }
 

@@ -22,6 +22,12 @@ export interface PlanTemplate {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  /**
+   * How many sites hold a plan based on this template
+   * (`site_plans.based_on_template_id`). Optional — round 2c asked the server
+   * for it; a screen shows the count only when the server sends it.
+   */
+  linked_site_count?: number;
 }
 
 export interface PlanTemplateTerms {

@@ -5,9 +5,12 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import { createCreditNote, getSiteCharge, recordChargePayment } from '@argaman/api-client';
 import type { ChargeDetail } from '@argaman/api-client';
 import {
+  ActionRow,
   Badge,
-  Button,
-  Card,
+  BottomSheet,
+  ClosedSelect,
+  ErrorPanel,
+  FactsCard,
   Field,
   Note,
   NumberField,
@@ -21,9 +24,15 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS, labelFor } from '@argaman/shared-types';
+import {
+  CHARGE_STATUS_LABELS,
+  CHARGE_TYPE_LABELS,
+  PAYMENT_METHOD_OPTIONS,
+  labelFor,
+  paymentMethodLabel,
+} from '@argaman/shared-types';
 
-import { FormCard, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -36,7 +45,10 @@ const T = fieldProfile.text;
  * most and the amount is prefilled with the exact total the API insists on. A
  * charge is never edited: a mistake or a goodwill gesture becomes a credit
  * note. The amount is a decimal string from the field to the API; nothing
- * here adds, subtracts or rounds money.
+ * here adds, subtracts or rounds money. Round 2c changed only the wrapping:
+ * the two forms open from rows into sheets, and the payment method is chosen
+ * from the closed Hebrew list — "אחר" opens a text box — while the column
+ * itself stays free text.
  */
 export default function StaffChargeScreen() {
   return (
@@ -60,6 +72,8 @@ function ChargeDetailScreen() {
   );
 }
 
+type Sheet = 'payment' | 'credit' | null;
+
 function ChargeBody({
   charge,
   siteId,
@@ -74,19 +88,32 @@ function ChargeBody({
 
   const pay = useAction();
   const credit = useAction();
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [amount, setAmount] = useState(formatAmount(charge.total));
-  const [method, setMethod] = useState('');
+  // The method: one of the closed list; "אחר" reveals a text box. What is
+  // submitted stays a plain string, so nothing changed at the API.
+  const [methodChoice, setMethodChoice] = useState<string | null>(null);
+  const [methodOther, setMethodOther] = useState('');
   const [payNote, setPayNote] = useState('');
   const [creditAmount, setCreditAmount] = useState('');
   const [reason, setReason] = useState('');
+
+  const chosenMethod = methodChoice === 'אחר' ? methodOther.trim() : (methodChoice ?? '');
+
+  const openSheet = (which: Exclude<Sheet, null>) => {
+    pay.clear();
+    credit.clear();
+    setSheet(which);
+  };
 
   const submitPayment = () => {
     pay.run(async () => {
       await recordChargePayment(api, charge.id, {
         amount: normaliseAmount(amount),
-        method: method.trim(),
+        method: chosenMethod,
         note: optional(payNote),
       });
+      setSheet(null);
       reload();
     }, 'התשלום נרשם.');
   };
@@ -101,6 +128,7 @@ function ChargeBody({
       });
       setCreditAmount('');
       setReason('');
+      setSheet(null);
       reload();
     }, 'הזיכוי הונפק.');
   };
@@ -110,7 +138,7 @@ function ChargeBody({
       <Text style={styles.heading}>{labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}</Text>
       <Badge label={labelFor(CHARGE_STATUS_LABELS, charge.status)} />
 
-      <Card>
+      <FactsCard>
         <Row label="לפני מע״מ" value={formatMoney(charge.amount)} />
         <Row label="מע״מ" value={formatMoney(charge.vat_amount)} />
         <Row label="סה״כ לתשלום" value={formatMoney(charge.total)} />
@@ -125,15 +153,18 @@ function ChargeBody({
         />
         <Row label="הונפק" value={formatInstant(charge.created_at)} />
         <Row label="שולם" value={formatInstant(charge.paid_at)} />
-        <Row label="אמצעי תשלום" value={orDash(charge.payment_method)} />
-        <Text style={styles.hint}>
-          תנאי החיוב הוקפאו ברגע ההנפקה. שינוי מסלול מאוחר יותר אינו משנה חיוב שכבר יצא.
-        </Text>
-      </Card>
+        <Row label="אמצעי תשלום" value={paymentMethodLabel(charge.payment_method)} />
+      </FactsCard>
+      <Text style={styles.hint}>
+        תנאי החיוב הוקפאו ברגע ההנפקה. שינוי מסלול מאוחר יותר אינו משנה חיוב שכבר יצא.
+      </Text>
 
-      <Button
-        label="כרטיס הסניף"
-        tone="secondary"
+      {pay.done === null ? null : <Text style={styles.done}>{pay.done}</Text>}
+      {credit.done === null ? null : <Text style={styles.done}>{credit.done}</Text>}
+
+      <ActionRow
+        title="כרטיס הסניף"
+        explanation="פרטי הסניף, המסלול והאנשים"
         onPress={() => router.push(`/staff/customers/${siteId}`)}
       />
 
@@ -143,12 +174,12 @@ function ChargeBody({
         <Text style={styles.hint}>טרם נרשם תשלום לחיוב הזה.</Text>
       ) : (
         charge.payments.map((payment) => (
-          <Card key={payment.paid_at}>
+          <FactsCard key={payment.paid_at}>
             <Row label="סכום" value={formatMoney(payment.amount)} />
-            <Row label="אמצעי" value={payment.method} />
+            <Row label="אמצעי" value={paymentMethodLabel(payment.method)} />
             <Row label="מתי" value={formatInstant(payment.paid_at)} />
             <Row label="הערה" value={orDash(payment.note)} />
-          </Card>
+          </FactsCard>
         ))
       )}
 
@@ -168,57 +199,83 @@ function ChargeBody({
         <Text style={styles.hint}>לא הונפקו זיכויים כנגד החיוב הזה.</Text>
       ) : (
         charge.credit_notes.map((note) => (
-          <Card key={note.issued_at}>
+          <FactsCard key={note.issued_at}>
             <Row label="סכום" value={formatMoney(note.amount)} />
             <Row label="הסיבה" value={note.reason} />
             <Row label="מתי" value={formatInstant(note.issued_at)} />
-          </Card>
+          </FactsCard>
         ))
       )}
 
-      <SectionTitle>פעולות</SectionTitle>
+      <SectionTitle>עוד פעולות</SectionTitle>
       {charge.status === 'unpaid' ? (
-        <FormCard
+        <ActionRow
           title="רישום תשלום"
-          description={`הסכום חייב להיות זהה לסכום הכולל של החיוב: ${formatMoney(charge.total)}. תשלום חלקי אינו נתמך במערכת.`}
-          action={pay}
-          submitLabel="רישום התשלום"
-          onSubmit={submitPayment}
-          disabled={amount.trim() === '' || method.trim() === ''}
-        >
-          <NumberField
-            label="סכום"
-            kind="decimal"
-            value={amount}
-            onChangeText={setAmount}
-            editable={!pay.busy}
-          />
-          <Field
-            label="אמצעי תשלום"
-            value={method}
-            onChangeText={setMethod}
-            placeholder="העברה בנקאית"
-            editable={!pay.busy}
-          />
-          <Field
-            label="הערה"
-            value={payNote}
-            onChangeText={setPayNote}
-            multiline
-            editable={!pay.busy}
-          />
-        </FormCard>
+          explanation="בסכום הכולל של החיוב בדיוק — תשלום חלקי אינו נתמך"
+          onPress={() => openSheet('payment')}
+        />
       ) : (
         <Note>החיוב שולם. תיקון נרשם כזיכוי.</Note>
       )}
-
-      <FormCard
+      <ActionRow
         title="הנפקת זיכוי"
-        description="חיוב אינו נערך ואינו נמחק. טעות או מחווה ללקוח נרשמות כזיכוי, והן מקטינות את היתרה. מספר חיובי בשקלים, למשל 250 — לא יותר ממה שנשאר מהחיוב (כולל מע״מ), ולא יותר מהיתרה הפתוחה של הלקוח."
-        action={credit}
+        explanation="חיוב אינו נערך ואינו נמחק; טעות או מחווה נרשמות כזיכוי שמקטין את היתרה"
+        onPress={() => openSheet('credit')}
+      />
+
+      <BottomSheet
+        visible={sheet === 'payment'}
+        title="רישום תשלום"
+        explanation={`הסכום חייב להיות זהה לסכום הכולל של החיוב: ${formatMoney(charge.total)}. תשלום חלקי אינו נתמך במערכת.`}
+        submitLabel="רישום התשלום"
+        cancelLabel="חזרה לחיוב"
+        busy={pay.busy}
+        submitDisabled={amount.trim() === '' || chosenMethod === ''}
+        onSubmit={submitPayment}
+        onClose={() => setSheet(null)}
+      >
+        <NumberField
+          label="סכום"
+          kind="decimal"
+          value={amount}
+          onChangeText={setAmount}
+          editable={!pay.busy}
+        />
+        <ClosedSelect
+          label="אמצעי תשלום"
+          value={methodChoice}
+          onChange={setMethodChoice}
+          options={PAYMENT_METHOD_OPTIONS.map((option) => ({ value: option, label: option }))}
+          disabled={pay.busy}
+        />
+        {methodChoice === 'אחר' ? (
+          <Field
+            label="איזה אמצעי"
+            value={methodOther}
+            onChangeText={setMethodOther}
+            editable={!pay.busy}
+          />
+        ) : null}
+        <Field
+          label="הערה"
+          value={payNote}
+          onChangeText={setPayNote}
+          multiline
+          editable={!pay.busy}
+        />
+        {pay.error === null ? null : <ErrorPanel message={pay.error} reference={pay.reference} />}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={sheet === 'credit'}
+        title="הנפקת זיכוי"
+        explanation="מספר חיובי בשקלים — לא יותר ממה שנשאר מהחיוב (כולל מע״מ), ולא יותר מהיתרה הפתוחה של הלקוח."
         submitLabel="הנפקת זיכוי"
+        cancelLabel="חזרה לחיוב"
+        busy={credit.busy}
+        submitDisabled={creditAmount.trim() === '' || reason.trim() === ''}
         onSubmit={submitCredit}
-        disabled={creditAmount.trim() === '' || reason.trim() === ''}
+        onClose={() => setSheet(null)}
       >
         <NumberField
           label="סכום הזיכוי"
@@ -234,7 +291,10 @@ function ChargeBody({
           multiline
           editable={!credit.busy}
         />
-      </FormCard>
+        {credit.error === null ? null : (
+          <ErrorPanel message={credit.error} reference={credit.reference} />
+        )}
+      </BottomSheet>
     </ScrollView>
   );
 }
@@ -243,4 +303,10 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

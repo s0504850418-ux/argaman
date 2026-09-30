@@ -12,8 +12,11 @@ import {
   hourCostOverrideHint,
 } from '@argaman/client-core';
 import {
+  ActionRow,
+  BottomSheet,
   Button,
   Card,
+  ErrorPanel,
   Field,
   Note,
   NumberField,
@@ -28,7 +31,7 @@ import {
 import { asBranded } from '@argaman/shared-types';
 import type { IsoDate } from '@argaman/shared-types';
 
-import { FormCard, Heading, Loaded, OwnerOnly, Tile, TileRow } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly, Tile, TileRow } from '@/components/staff-ui';
 import { useAction } from '@/lib/staff';
 
 import { fieldProfile, palette } from '@argaman/design-tokens';
@@ -152,6 +155,11 @@ function HourCost() {
   );
 }
 
+/**
+ * The manual figure, from its row into one sheet (round 2c). The screen's
+ * content is unchanged: what is typed stands beside the computed number,
+ * marked as typed, never in its place.
+ */
 function EnterFigure({
   month,
   monthLabel,
@@ -163,49 +171,75 @@ function EnterFigure({
 }) {
   const { api } = useSession();
   const action = useAction();
+  const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
 
+  const submit = () => {
+    action.run(async () => {
+      await createHourCostOverride(api, {
+        month,
+        // A decimal string, exactly as typed. Never parsed into a number here.
+        amount: normaliseAmount(amount),
+        reason: reason.trim(),
+      });
+      setAmount('');
+      setReason('');
+      setOpen(false);
+      onDone();
+    }, 'הנתון נשמר.');
+  };
+
   return (
-    <FormCard
-      title={`הזנה ידנית ל${monthLabel}`}
-      description="מוצג ליד המספר המחושב ומסומן כהזנה, לעולם לא במקומו. נתון חדש נוסף לרשימה; הקודמים נשמרים."
-      action={action}
-      submitLabel="שמירת הנתון"
-      disabled={amount.trim() === '' || reason.trim() === ''}
-      onSubmit={() => {
-        action.run(async () => {
-          await createHourCostOverride(api, {
-            month,
-            // A decimal string, exactly as typed. Never parsed into a number here.
-            amount: normaliseAmount(amount),
-            reason: reason.trim(),
-          });
-          setAmount('');
-          setReason('');
-          onDone();
-        }, 'הנתון נשמר.');
-      }}
-    >
-      <NumberField
-        label="סכום לשעה (מספר עשרוני בשקלים)"
-        kind="decimal"
-        value={amount}
-        onChangeText={setAmount}
-        editable={!action.busy}
+    <>
+      {action.done === null ? null : <Text style={styles.done}>{action.done}</Text>}
+      <ActionRow
+        title={`הזנה ידנית ל${monthLabel}`}
+        explanation="מוצג ליד המספר המחושב ומסומן כהזנה, לעולם לא במקומו"
+        onPress={() => {
+          action.clear();
+          setOpen(true);
+        }}
       />
-      <Field
-        label="סיבה"
-        value={reason}
-        onChangeText={setReason}
-        multiline
-        editable={!action.busy}
-      />
-    </FormCard>
+      <BottomSheet
+        visible={open}
+        title={`הזנה ידנית ל${monthLabel}`}
+        explanation="נתון חדש נוסף לרשימה; הקודמים נשמרים."
+        submitLabel="שמירת הנתון"
+        cancelLabel="חזרה לעלות השעה"
+        busy={action.busy}
+        submitDisabled={amount.trim() === '' || reason.trim() === ''}
+        onSubmit={submit}
+        onClose={() => setOpen(false)}
+      >
+        <NumberField
+          label="סכום לשעה (מספר עשרוני בשקלים)"
+          kind="decimal"
+          value={amount}
+          onChangeText={setAmount}
+          editable={!action.busy}
+        />
+        <Field
+          label="סיבה"
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          editable={!action.busy}
+        />
+        {action.error === null ? null : (
+          <ErrorPanel message={action.error} reference={action.reference} />
+        )}
+      </BottomSheet>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  done: {
+    fontSize: T.body,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });
