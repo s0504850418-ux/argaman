@@ -21,19 +21,13 @@ export interface PlanTemplate {
   /** False: retired — kept for the plans that name it, not offered again. */
   is_active: boolean;
   /**
-   * How many sites hold a current plan made from this package (round 2c
-   * item 3). Optional: the server does not send it yet, and every screen
-   * renders a dash until it does.
+   * How many sites hold a current plan made from this package
+   * (`site_plans.based_on_template_id`, round 2c). Optional: a screen shows
+   * the count only when the server sends it, and renders a dash until then.
    */
   linked_site_count?: number;
   created_at: string;
   updated_at: string;
-  /**
-   * How many sites hold a plan based on this template
-   * (`site_plans.based_on_template_id`). Optional — round 2c asked the server
-   * for it; a screen shows the count only when the server sends it.
-   */
-  linked_site_count?: number;
 }
 
 export interface PlanTemplateTerms {
