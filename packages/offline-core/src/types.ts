@@ -40,7 +40,13 @@ export type QueuedOperation =
   | { kind: 'visit_status'; status: VisitStatus }
   | {
       kind: 'checklist_results';
-      templateId: string;
+      /**
+       * Null since round 2d part 2, for exactly one case: marking an "other"
+       * preventive-maintenance row, which has no template and writes no
+       * instance — the completion row is its record. Null requires
+       * `planRowId`, and such a change carries no item results.
+       */
+      templateId: string | null;
       /** Only the items touched since the last successful send. */
       results: Record<string, { result: ChecklistItemResult; note: string | null }>;
       completed: boolean;
@@ -53,6 +59,14 @@ export type QueuedOperation =
        * which is surfaced as a conflict rather than guessed at.
        */
       baseResults?: Record<string, { result: ChecklistItemResult; note: string | null } | null>;
+      /**
+       * The preventive-maintenance row this change marks (round 2d part 2).
+       * With `completed: true` the server also records the row's cycle —
+       * `dueDate` names which — in the same transaction. The same queue
+       * action as ever: no new kind (owner condition 10).
+       */
+      planRowId?: string;
+      dueDate?: string;
     };
 
 export interface QueuedChange {

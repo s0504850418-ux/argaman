@@ -174,6 +174,11 @@ function VisitBody({
 
   const blocked = blockingLine(visit);
 
+  // תחזוקה מונעת (round 2d part 2): absent on a payload from before the
+  // fields existed, which reads as none.
+  const maintenanceDue = visit.maintenance_due ?? [];
+  const maintenanceDone = visit.maintenance_done ?? [];
+
   // Who is on the visit (round 2b item 10, staff-only additive field): the
   // contact row while the work is theirs, and "שיבוץ טכנאי" only when the
   // visit is nobody's.
@@ -302,6 +307,42 @@ function VisitBody({
             onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
           />
         ))
+      )}
+
+      {/* תחזוקה מונעת (round 2d part 2): the plan's cycles on this visit,
+          read-only — the marking is the assigned technician's, in the field. */}
+      <Heading
+        title="תחזוקה מונעת"
+        description="מה שתוכנית האתר מבקשת בביקור הזה. הסימון נעשה באפליקציית הטכנאי."
+      />
+      {maintenanceDue.length === 0 && maintenanceDone.length === 0 ? (
+        <Text style={styles.hint}>אין בדיקות תחזוקה שמועדן הגיע בביקור הזה.</Text>
+      ) : (
+        <>
+          {maintenanceDue.map((entry) => (
+            <ListRow
+              key={entry.plan_row_id}
+              title={entry.equipment_label}
+              badge={entry.overdue ? 'באיחור' : 'הגיע מועד'}
+              badgeTone={entry.overdue ? 'sos' : 'inProgress'}
+              line2={`${
+                entry.quantity > 1 ? `${String(entry.quantity)} יח׳ · ` : ''
+              }מועד ${formatIsoDateLong(entry.due_date)}`}
+            />
+          ))}
+          {maintenanceDone.map((entry) => (
+            <ListRow
+              key={entry.plan_row_id}
+              title={entry.equipment_label}
+              badge="בוצע"
+              badgeTone="done"
+              line2={`בוצע ${formatInstant(entry.completed_at)}${
+                entry.completed_by_name === null ? '' : ` · ${entry.completed_by_name}`
+              }`}
+              {...(entry.found_defect ? { line3: 'נמצא ליקוי' } : {})}
+            />
+          ))}
+        </>
       )}
 
       <Heading

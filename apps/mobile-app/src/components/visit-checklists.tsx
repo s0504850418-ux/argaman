@@ -74,8 +74,25 @@ const ADD_TO_REPAIRS_NEEDS_NETWORK = 'ההוספה לתיקונים דורשת �
  *
  * Nothing here gates the visit: a checklist is a record of the work, not a
  * condition of closing it.
+ *
+ * Round 2d part 2: when a template belongs to a preventive-maintenance row
+ * whose cycle reached this visit (`planRows`), completing its checklist also
+ * records the row's cycle — the same queued action, carrying `planRowId` and
+ * `dueDate`. And the defect documentation is now a clear gate (decision 7):
+ * a "נמצא ליקוי" is not saved until it carries a note, or the item was
+ * handed to the repairs — where photographs ride the ticket's existing
+ * camera flow.
  */
-export function VisitChecklists({ visitId, siteId }: { visitId: string; siteId?: string }) {
+export function VisitChecklists({
+  visitId,
+  siteId,
+  planRows = [],
+}: {
+  visitId: string;
+  siteId?: string;
+  /** The due preventive-maintenance rows of this visit, template-backed ones. */
+  planRows?: readonly { plan_row_id: string; template_id: string | null; due_date: string }[];
+}) {
   const { api } = useSession();
   const { engine, changes, syncNow, refresh, store, online } = useOffline();
 
@@ -135,6 +152,17 @@ export function VisitChecklists({ visitId, siteId }: { visitId: string; siteId?:
     [changes, visitId],
   );
 
+  // The plan row a template answers for on this visit (round 2d part 2).
+  const planRowByTemplate = useMemo(
+    () =>
+      new Map(
+        planRows
+          .filter((row) => row.template_id !== null)
+          .map((row) => [row.template_id!, row] as const),
+      ),
+    [planRows],
+  );
+
   const queue = useCallback(
     async (
       template: ChecklistTemplate,
@@ -147,6 +175,9 @@ export function VisitChecklists({ visitId, siteId }: { visitId: string; siteId?:
       setActionError(null);
       setActionReference(null);
       try {
+        // Completing the checklist of a due plan row marks the row's cycle
+        // too — the same queued action, nothing new (owner condition 10).
+        const planRow = completed ? planRowByTemplate.get(template.id) : undefined;
         await engine.queueChange({
           entity: 'checklist',
           entityId: checklistEntityId(visitId, template.id),
@@ -156,6 +187,9 @@ export function VisitChecklists({ visitId, siteId }: { visitId: string; siteId?:
             results,
             completed,
             baseResults,
+            ...(planRow === undefined
+              ? {}
+              : { planRowId: planRow.plan_row_id, dueDate: planRow.due_date }),
           },
           // Zero when the row does not exist yet: the first write creates it.
           localBaseVersion: instance?.version ?? 0,
@@ -178,7 +212,7 @@ export function VisitChecklists({ visitId, siteId }: { visitId: string; siteId?:
         setActionReference(errorReference(thrown));
       }
     },
-    [engine, visitId, refresh, syncNow, reload, savedFlash],
+    [engine, visitId, refresh, syncNow, reload, savedFlash, planRowByTemplate],
   );
 
   /**
@@ -230,7 +264,13 @@ export function VisitChecklists({ visitId, siteId }: { visitId: string; siteId?:
 
   const opened = openedTemplateIds({
     visitId,
-    instanceTemplateIds: [...instances.map((instance) => instance.template_id), ...openedLocally],
+    instanceTemplateIds: [
+      ...instances.map((instance) => instance.template_id),
+      // A due plan row's template needs no opening tap: the plan opened it
+      // (decision 5). Its card is on screen the moment the visit is.
+      ...[...planRowByTemplate.keys()],
+      ...openedLocally,
+    ],
     queuedEntityIds: queuedForVisit.map((change) => change.entityId),
   });
   const openedSet = new Set(opened);
@@ -256,7 +296,9 @@ export function VisitChecklists({ visitId, siteId }: { visitId: string; siteId?:
 
       {available.length === 0 ? null : (
         <View style={styles.picker}>
-          <Text style={styles.hint}>פתיחת רשימה בביקור זה:</Text>
+          {/* Decision 5: the plan decides what a visit asks for, and the
+              ability to open an extra check stays — as its own row. */}
+          <Text style={styles.hint}>בדיקה נוספת שאינה בתוכנית:</Text>
           <View style={styles.chips}>
             {available.map((template) => (
               <Chip
@@ -374,6 +416,12 @@ function ChecklistCard({
               onAddToRepairs(row);
             }}
             onResult={(result) => onChange({ [row.key]: { result, note: row.note } }, baseOf(row))}
+            onFail={(note) =>
+              onChange(
+                { [row.key]: { result: 'fail', note: note === '' ? null : note } },
+                baseOf(row),
+              )
+            }
             onNote={(note) => {
               if (row.result === null) return;
               onChange(
@@ -408,6 +456,7 @@ function ChecklistRow({
   adding,
   onAddToRepairs,
   onResult,
+  onFail,
   onNote,
 }: {
   row: ChecklistRowView;
@@ -422,15 +471,34 @@ function ChecklistRow({
   adding: boolean;
   onAddToRepairs: () => void;
   onResult: (result: ChecklistItemResult) => void;
+  /** Saves the item as a defect, with its documentation note (may be empty only after "נוסף לתיקונים"). */
+  onFail: (note: string) => void;
   onNote: (note: string) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  /*
+   * Decision 7 (round 2d): a defect is a clear gate, not a hint. Choosing
+   * "נמצא ליקוי" opens this draft and nothing is saved until it carries a
+   * note — or the item was handed to the repairs, where photographs ride the
+   * ticket's existing camera flow. Offline the note is the path, because
+   * opening a repair item needs the network.
+   */
+  const [failDraft, setFailDraft] = useState(false);
   const noteShown = draft ?? row.note ?? '';
   const noteDirty = draft !== null && draft !== (row.note ?? '');
 
   const saveNote = () => {
     if (!noteDirty || draft === null) return;
     onNote(draft.trim());
+    setDraft(null);
+  };
+
+  const failNote = (draft ?? row.note ?? '').trim();
+  const mayKeepFail = failNote !== '' || added;
+  const keepFail = () => {
+    if (!mayKeepFail) return;
+    onFail(failNote);
+    setFailDraft(false);
     setDraft(null);
   };
 
@@ -465,29 +533,54 @@ function ChecklistRow({
           <Chip
             key={result}
             label={CHECKLIST_RESULT_LABELS[result]}
-            active={row.result === result}
+            active={failDraft ? result === 'fail' : row.result === result}
             disabled={disabled}
             onPress={() => {
+              if (result === 'fail') {
+                if (row.result !== 'fail' && !failDraft) setFailDraft(true);
+                return;
+              }
+              setFailDraft(false);
+              setDraft(null);
               if (row.result !== result) onResult(result);
             }}
           />
         ))}
       </View>
-      {row.result === null ? null : (
+      {row.result === null && !failDraft ? null : (
         <>
           <Field
-            label={isDefect ? 'מה הליקוי? (חובה — הערה או הוספה לתיקונים)' : 'הערה (לא חובה)'}
+            label={
+              isDefect || failDraft
+                ? 'מה הליקוי? (חובה — הערה או הוספה לתיקונים)'
+                : 'הערה (לא חובה)'
+            }
             value={noteShown}
             onChangeText={setDraft}
             editable={!disabled}
             maxLength={500}
-            onSubmitEditing={saveNote}
+            onSubmitEditing={failDraft ? keepFail : saveNote}
           />
-          {noteDirty ? <Button label="שמירת ההערה" tone="secondary" onPress={saveNote} /> : null}
-          {defectUndocumented ? (
-            <Text style={styles.defectHint}>נדרש תיעוד לליקוי: הערה, או הוספה לתיקונים.</Text>
-          ) : null}
-          {isDefect && canAddToRepairs ? (
+          {failDraft ? (
+            <>
+              <Button label="שמירת הליקוי" onPress={keepFail} disabled={disabled || !mayKeepFail} />
+              {mayKeepFail ? null : (
+                <Text style={styles.defectHint}>
+                  ליקוי לא נשמר בלי תיעוד: הערה, או הוספה לתיקונים.
+                </Text>
+              )}
+            </>
+          ) : (
+            <>
+              {noteDirty ? (
+                <Button label="שמירת ההערה" tone="secondary" onPress={saveNote} />
+              ) : null}
+              {defectUndocumented ? (
+                <Text style={styles.defectHint}>נדרש תיעוד לליקוי: הערה, או הוספה לתיקונים.</Text>
+              ) : null}
+            </>
+          )}
+          {(isDefect || failDraft) && canAddToRepairs ? (
             added ? (
               <Text style={styles.addedLine}>נוסף לתיקונים.</Text>
             ) : online ? (

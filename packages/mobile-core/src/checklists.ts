@@ -37,12 +37,24 @@ export function checklistEntityId(visitId: string, templateId: string): string {
   return `${visitId}/${templateId}`;
 }
 
+/**
+ * The queue id of an "other" preventive-maintenance mark (round 2d part 2):
+ * a row with no template writes no instance, so its identity is the visit
+ * and the plan row — prefixed so nothing ever reads it as a template.
+ */
+export function maintenanceRowEntityId(visitId: string, planRowId: string): string {
+  return `${visitId}/row:${planRowId}`;
+}
+
 export function parseChecklistEntityId(
   entityId: string,
 ): { visitId: string; templateId: string } | null {
   const separator = entityId.indexOf('/');
   if (separator <= 0 || separator === entityId.length - 1) return null;
-  return { visitId: entityId.slice(0, separator), templateId: entityId.slice(separator + 1) };
+  const templateId = entityId.slice(separator + 1);
+  // An "other" maintenance mark is not a checklist instance.
+  if (templateId.startsWith('row:')) return null;
+  return { visitId: entityId.slice(0, separator), templateId };
 }
 
 /**

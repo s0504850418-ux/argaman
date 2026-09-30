@@ -17,12 +17,19 @@ import type {
   ChecklistTemplate,
   DayVisit,
   EmployeeSummary,
+  MaintenanceDoneEntry,
+  MaintenanceDueEntry,
 } from '@argaman/api-client';
 import { canRaiseOverage } from '@argaman/client-core';
-import { CHECKLIST_ITEM_RESULTS, VISIT_STATUSES } from '@argaman/shared-types';
+import {
+  CHECKLIST_ITEM_RESULTS,
+  MAINTENANCE_FREQUENCY_LABELS,
+  VISIT_STATUSES,
+} from '@argaman/shared-types';
 import type { ChecklistItemResult, VisitStatus } from '@argaman/shared-types';
 
 import {
+  Badge,
   CancelLink,
   Card,
   CheckboxField,
@@ -349,6 +356,19 @@ export default async function VisitPage({
           />
         </Section>
 
+        {/* תחזוקה מונעת (round 2d part 2, decision 8): the plan's cycles on
+            this visit and what was marked — read-only, the marking is the
+            technician's, in the field app. */}
+        <Section
+          title="תחזוקה מונעת"
+          description="מה שתוכנית האתר מבקשת בביקור הזה. הסימון נעשה באפליקציית הטכנאי."
+        >
+          <MaintenanceSection
+            due={visit.maintenance_due ?? []}
+            done={visit.maintenance_done ?? []}
+          />
+        </Section>
+
         <Section
           title="בדיקות תחזוקה"
           description="כל סעיף נשמר בנפרד, עם מצב משלו והערה. סעיף שלא סומן נשאר „טרם נבדק”. הבדיקות אינן תנאי לסגירת הביקור."
@@ -357,7 +377,11 @@ export default async function VisitPage({
             visitId={visit.id}
             checklists={checklists}
             templates={templates}
-            mayFill={actor?.actor_type === 'employee'}
+            // Owner condition 4 (round 2d phase B): the office reads and does
+            // not fill — the form is the technician's (and the owner's, for
+            // the rare correction). No permission changed: the server still
+            // authorises the office; the web simply does not offer the form.
+            mayFill={hasRole(actor, ['owner_admin'])}
             step={step}
           />
         </Section>
@@ -483,6 +507,79 @@ export default async function VisitPage({
   } catch (caught) {
     return <ErrorPanel error={caught} />;
   }
+}
+
+/**
+ * תחזוקה מונעת on the visit (round 2d part 2, decision 8): one table of the
+ * cycles that reached it, still-due rows first, each marked row with who and
+ * when — and "נמצא ליקוי" where the checklist found one.
+ */
+function MaintenanceSection({
+  due,
+  done,
+}: {
+  due: readonly MaintenanceDueEntry[];
+  done: readonly MaintenanceDoneEntry[];
+}) {
+  if (due.length === 0 && done.length === 0) {
+    return (
+      <Card>
+        <p className="text-sm text-muted">אין בדיקות תחזוקה שמועדן הגיע בביקור הזה.</p>
+      </Card>
+    );
+  }
+
+  interface MaintenanceRow {
+    key: string;
+    label: string;
+    quantity: number;
+    due_date: string;
+    state: 'overdue' | 'due' | 'done';
+    detail: string | null;
+  }
+
+  const rows: MaintenanceRow[] = [
+    ...due.map((entry) => ({
+      key: `due:${entry.plan_row_id}`,
+      label: entry.equipment_label,
+      quantity: entry.quantity,
+      due_date: entry.due_date,
+      state: entry.overdue ? ('overdue' as const) : ('due' as const),
+      detail:
+        MAINTENANCE_FREQUENCY_LABELS[entry.frequency_months] ??
+        `כל ${String(entry.frequency_months)} חודשים`,
+    })),
+    ...done.map((entry) => ({
+      key: `done:${entry.plan_row_id}`,
+      label: entry.equipment_label,
+      quantity: entry.quantity,
+      due_date: entry.due_date,
+      state: 'done' as const,
+      detail: `בוצע ${formatInstant(entry.completed_at)}${
+        entry.completed_by_name === null ? '' : ` · ${entry.completed_by_name}`
+      }${entry.found_defect ? ' · נמצא ליקוי' : ''}`,
+    })),
+  ];
+
+  const columns: readonly Column<MaintenanceRow>[] = [
+    { header: 'ציוד', cell: (row) => row.label },
+    { header: 'כמות', cell: (row) => String(row.quantity) },
+    { header: 'מועד', cell: (row) => formatDateLong(row.due_date) },
+    {
+      header: 'מצב',
+      cell: (row) =>
+        row.state === 'done' ? (
+          <Badge label="בוצע" tone="positive" />
+        ) : row.state === 'overdue' ? (
+          <Badge label="באיחור" tone="danger" />
+        ) : (
+          <Badge label="הגיע מועד" tone="warning" />
+        ),
+    },
+    { header: 'פרטים', cell: (row) => row.detail ?? '—' },
+  ];
+
+  return <DataTable columns={columns} rows={rows} rowKey={(row) => row.key} empty="" />;
 }
 
 interface ItemRow {

@@ -343,12 +343,29 @@ export default function DayViewScreen() {
           queuedEntityIds: checklistChanges.map((change) => change.entityId),
         });
   const openedSet = new Set(openedIds);
-  const cardTemplateIds = [
-    ...openedIds,
-    ...templates
-      .filter((template) => template.is_active && !openedSet.has(template.id))
-      .map((template) => template.id),
+
+  // The plan's cycles on this visit (round 2d part 2): the card lists what
+  // the site's plan asks for — no longer every active template (decision 5).
+  const maintenanceDue = current?.maintenance_due ?? [];
+  const maintenanceDone = current?.maintenance_done ?? [];
+  /** Plan rows a mark on this phone completed, still waiting to be sent. */
+  const queuedDoneRows = new Set(
+    checklistChanges
+      .map((change) =>
+        change.operation.kind === 'checklist_results' &&
+        change.operation.completed &&
+        change.operation.planRowId !== undefined
+          ? change.operation.planRowId
+          : null,
+      )
+      .filter((id): id is string => id !== null),
+  );
+  const dueTemplateIds = [
+    ...new Set(
+      maintenanceDue.map((entry) => entry.template_id).filter((id): id is string => id !== null),
+    ),
   ];
+  const cardTemplateIds = [...openedIds, ...dueTemplateIds.filter((id) => !openedSet.has(id))];
 
   // Each checklist item by name, checked once any result is recorded — the
   // phone's unsent answers laid over the server's (mergeChecklistRows).
@@ -375,8 +392,30 @@ export default function DayViewScreen() {
             failed: row.result === 'fail',
           }));
         });
-  const checklistDone = checklistItems.filter((item) => item.done).length;
-  const checklistFailed = checklistItems.filter((item) => item.failed === true).length;
+  // An "אחר" row has no items to list: it is one card line, checked once its
+  // completion exists — on the server, or still in this phone's queue. A done
+  // template row already counts item by item above, so only the template-less
+  // completions join here.
+  const otherRowItems: CardItem[] = [
+    ...maintenanceDue
+      .filter((entry) => entry.template_id === null)
+      .map((entry) => ({
+        key: `mrow:${entry.plan_row_id}`,
+        label: entry.equipment_label,
+        done: queuedDoneRows.has(entry.plan_row_id),
+      })),
+    ...maintenanceDone
+      .filter((entry) => entry.checklist_instance_id === null)
+      .map((entry) => ({
+        key: `mrow:${entry.plan_row_id}`,
+        label: entry.equipment_label,
+        done: true,
+        failed: entry.found_defect,
+      })),
+  ];
+  const maintenanceItems = [...checklistItems, ...otherRowItems];
+  const checklistDone = maintenanceItems.filter((item) => item.done).length;
+  const checklistFailed = maintenanceItems.filter((item) => item.failed === true).length;
 
   const ticketItems: CardItem[] =
     current === null
@@ -968,7 +1007,7 @@ export default function DayViewScreen() {
 
                 {/* What the visit holds — its tickets and its checklist
                     items, checked off as they are done (item 1). */}
-                {ticketItems.length === 0 && checklistItems.length === 0 ? null : (
+                {ticketItems.length === 0 && maintenanceItems.length === 0 ? null : (
                   <View style={{ gap: 4 }}>
                     <Text
                       style={{
@@ -983,7 +1022,7 @@ export default function DayViewScreen() {
                     {ticketItems.map((item) => (
                       <WorkItemRow key={item.key} item={item} />
                     ))}
-                    {checklistItems.map((item) => (
+                    {maintenanceItems.map((item) => (
                       <WorkItemRow key={item.key} item={item} />
                     ))}
                   </View>
@@ -1207,9 +1246,9 @@ export default function DayViewScreen() {
                 </Text>
               );
             })}
-            {checklistItems.length === 0 ? null : (
+            {maintenanceItems.length === 0 ? null : (
               <Text style={summaryLine}>
-                {`בדיקות תחזוקה: ${String(checklistDone)} מתוך ${String(checklistItems.length)} נבדקו${
+                {`בדיקות תחזוקה: ${String(checklistDone)} מתוך ${String(maintenanceItems.length)} נבדקו${
                   checklistFailed === 0
                     ? ''
                     : checklistFailed === 1

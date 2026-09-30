@@ -281,22 +281,32 @@ export class SyncEngine {
        * told nothing about a version it has not issued.
        */
       const [visitId] = item.entityId.split('/');
-      const response = await this.options.api.post<{ version: number }>(
+      const response = await this.options.api.post<{ version?: number }>(
         `/visits/${String(visitId)}/checklists`,
         {
           template_id: item.operation.templateId,
           results: item.operation.results,
           completed: item.operation.completed,
-          expected_version: item.localBaseVersion > 0 ? item.localBaseVersion : null,
+          expected_version:
+            item.operation.templateId !== null && item.localBaseVersion > 0
+              ? item.localBaseVersion
+              : null,
           client_change_id: item.clientChangeId,
           // When the marks were made on the device (round 2c part ד.8): the
           // server stamps the merged items' `marked_at` with it. Additive —
           // display only, never an input to ordering or conflict decisions.
           client_timestamp: item.clientTimestamp,
+          // The preventive-maintenance row this change marks (round 2d part
+          // 2): with `completed`, the server records the cycle too — and for
+          // an "other" row (templateId null) that record is the whole answer.
+          ...(item.operation.planRowId === undefined
+            ? {}
+            : { plan_row_id: item.operation.planRowId, due_date: item.operation.dueDate }),
         },
         options,
       );
-      return { version: response.data.version, replayed: response.meta.replayed === true };
+      // A template-less mark answers with no instance and no version.
+      return { version: response.data.version ?? 0, replayed: response.meta.replayed === true };
     }
 
     if (item.operation.kind === 'ticket_status') {

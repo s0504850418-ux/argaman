@@ -1,17 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CircleCheck, MapPin } from 'lucide-react-native';
 
-import {
-  createTicket,
-  getVisit,
-  listChecklistTemplates,
-  listVisitChecklists,
-} from '@argaman/api-client';
-import type { ChecklistInstance, ChecklistTemplate } from '@argaman/api-client';
+import { createTicket, getVisit } from '@argaman/api-client';
+import type { MaintenanceDueEntry } from '@argaman/api-client';
 import { businessDate, evaluateVisitTransition } from '@argaman/business-rules';
-import { readThrough, recordKey, visitFromDays, withQueuedVisit } from '@argaman/offline-core';
+import { recordKey, visitFromDays, withQueuedVisit } from '@argaman/offline-core';
 import type { QueuedChange } from '@argaman/offline-core';
 import type { IsoDate } from '@argaman/shared-types';
 import {
@@ -27,17 +22,14 @@ import {
   Loading,
   Note,
   SavedFlash,
-  checklistEntityId,
   displayMessage,
   errorReference,
   formatInstant,
   formatInstantTime,
   formatLocalTime,
   formatMinutes,
-  mergeChecklistRows,
+  maintenanceRowEntityId,
   newClientChangeId,
-  openedTemplateIds,
-  useAsync,
   useSavedFlash,
   useSession,
 } from '@argaman/mobile-core';
@@ -98,6 +90,12 @@ function shortDate(iso: string): string {
   return `${parts[2] ?? ''}/${parts[1] ?? ''}`;
 }
 
+/** "2 יח׳ · מועד 15/07" — the row's ask, and the cycle it answers for. */
+function dueSub(entry: MaintenanceDueEntry): string {
+  const quantity = entry.quantity > 1 ? `${String(entry.quantity)} יח׳ · ` : '';
+  return `${quantity}מועד ${shortDate(entry.due_date)}`;
+}
+
 /** "יום ג׳ 06/10" from an ISO date, on the date's own calendar day. */
 function shortVisitDate(iso: string): string {
   const weekday = WEEKDAY_LETTERS[new Date(`${iso}T00:00:00Z`).getUTCDay()] ?? '';
@@ -106,7 +104,7 @@ function shortVisitDate(iso: string): string {
 
 export default function VisitScreen() {
   const { api, actor } = useSession();
-  const { engine, syncNow, refresh, changes, online, store } = useOffline();
+  const { engine, syncNow, refresh, changes, online } = useOffline();
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const visitId = params.id;
@@ -116,6 +114,8 @@ export default function VisitScreen() {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmingEarly, setConfirmingEarly] = useState(false);
+  // An "other" plan row being marked done — the one-question dialog's subject.
+  const [markingRow, setMarkingRow] = useState<MaintenanceDueEntry | null>(null);
   const [finishingOpen, setFinishingOpen] = useState(false);
   const [checklistsOpen, setChecklistsOpen] = useState(false);
   // "+ הוספת פריט" (part ד): the sheet's fields and its one change id.
@@ -133,36 +133,6 @@ export default function VisitScreen() {
     () => getVisit(api, visitId),
     (store_) => visitFromDays(store_, visitId),
   );
-
-  /*
-   * The maintenance sections, offline-first exactly as the checklists screen
-   * reads them: the server with a signal, the phone's kept copy without one.
-   * Display only here — the checklist logic itself lives in VisitChecklists.
-   */
-  const checklistLoad = useCallback(async (): Promise<
-    readonly [ChecklistTemplate[], ChecklistInstance[]]
-  > => {
-    const now = () => new Date();
-    const [templates, instances] = await Promise.all([
-      readThrough({
-        store,
-        key: recordKey.checklistTemplates(),
-        online,
-        fetch: () => listChecklistTemplates(api),
-        now,
-      }),
-      readThrough({
-        store,
-        key: recordKey.checklists(visitId),
-        online,
-        fetch: () => listVisitChecklists(api, visitId),
-        fromDays: () => Promise.resolve([] as ChecklistInstance[]),
-        now,
-      }),
-    ]);
-    return [templates.data, instances.data] as const;
-  }, [api, visitId, store, online]);
-  const checklistState = useAsync(checklistLoad, [checklistLoad]);
 
   const queuedForVisit = useMemo(
     () =>
@@ -315,44 +285,67 @@ export default function VisitScreen() {
       : null;
   };
 
-  const templates = checklistState.data?.[0] ?? [];
-  const instances = checklistState.data?.[1] ?? [];
-  const templateById = new Map(templates.map((template) => [template.id, template]));
-  const instanceByTemplate = new Map(instances.map((instance) => [instance.template_id, instance]));
-  const openedIds = openedTemplateIds({
-    visitId: visit.id,
-    instanceTemplateIds: instances.map((instance) => instance.template_id),
-    queuedEntityIds: queuedForVisit.map((change) => change.entityId),
-  });
-  const openedSet = new Set(openedIds);
-  const sectionIds = [
-    ...openedIds,
-    ...templates
-      .filter((template) => template.is_active && !openedSet.has(template.id))
-      .map((template) => template.id),
-  ];
+  // --- תחזוקה מונעת (round 2d part 2): the plan's cycles on this visit ------
 
-  /** One maintenance section as a check row: done when its instance closed or every item is marked. */
-  const maintenanceSections = sectionIds.map((templateId) => {
-    const template = templateById.get(templateId);
-    const instance = instanceByTemplate.get(templateId);
-    const rows = mergeChecklistRows({
-      items: instance?.items ?? template?.items ?? [],
-      serverResults: instance?.results ?? null,
-      queued: queuedForVisit
-        .filter((change) => change.entityId === checklistEntityId(visit.id, templateId))
-        .map((change) =>
-          change.operation.kind === 'checklist_results' ? change.operation.results : {},
-        ),
-    });
-    const marked = rows.filter((row) => row.result !== null).length;
-    return {
-      id: templateId,
-      name: instance?.template_name ?? template?.name ?? 'בדיקות תחזוקה',
-      done: instance?.completed_at != null || (rows.length > 0 && marked === rows.length),
-      sub: rows.length === 0 ? null : `${String(marked)} מתוך ${String(rows.length)}`,
-    };
-  });
+  const maintenanceDue = visit.maintenance_due ?? [];
+  const maintenanceDone = visit.maintenance_done ?? [];
+  /** Plan rows a mark on this phone completed, still waiting to be sent. */
+  const queuedDoneRows = new Set(
+    queuedForVisit
+      .map((change) =>
+        change.operation.kind === 'checklist_results' &&
+        change.operation.completed &&
+        change.operation.planRowId !== undefined
+          ? change.operation.planRowId
+          : null,
+      )
+      .filter((id): id is string => id !== null),
+  );
+  const dueOpen = maintenanceDue.filter((entry) => !queuedDoneRows.has(entry.plan_row_id));
+  const duePending = maintenanceDue.filter((entry) => queuedDoneRows.has(entry.plan_row_id));
+
+  /**
+   * Marking an "אחר" plan row done (owner condition 2): no checklist opens and
+   * none exists — the completion row is the record. Queued like every mark, so
+   * it needs no signal; a foreign or future cycle is refused when it lands.
+   */
+  const markOtherRow = (entry: MaintenanceDueEntry) => {
+    if (busy || engine === null) return;
+    setBusy(true);
+    setActionError(null);
+    setActionReference(null);
+    void (async () => {
+      try {
+        await engine.queueChange({
+          entity: 'checklist',
+          entityId: maintenanceRowEntityId(visit.id, entry.plan_row_id),
+          operation: {
+            kind: 'checklist_results',
+            templateId: null,
+            results: {},
+            completed: true,
+            planRowId: entry.plan_row_id,
+            dueDate: entry.due_date,
+          },
+          localBaseVersion: 0,
+          clientChangeId: newClientChangeId(),
+        });
+        const report = await syncNow();
+        if (report !== null && report.conflicted + report.rejected > 0) {
+          setActionError('העדכון לא התקבל. פרטים ב׳עבודה שממתינה לשליחה׳.');
+        } else if (report !== null && report.applied + report.alreadyApplied > 0) {
+          saved.flash();
+        }
+        await refresh();
+        state.reload();
+      } catch (thrown: unknown) {
+        setActionError(displayMessage(thrown));
+        setActionReference(errorReference(thrown));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  };
 
   // --- "+ הוספת פריט" -------------------------------------------------------
 
@@ -522,28 +515,57 @@ export default function VisitScreen() {
         <Note>{ADD_ITEM_NEEDS_NETWORK}</Note>
       )}
 
-      {/* 4. תחזוקה מונעת: the same check-row pattern, display separation only —
-          the sections and their state, opened for filling from the row below. */}
+      {/* 4. תחזוקה מונעת: what the site's plan asks for on this visit — a row
+          per cycle that reached it (decision 5). A template row opens its
+          checklist; an "אחר" row is marked with one confirming tap (owner
+          condition 2: the completion row is the record). Both queue. */}
       <Text style={styles.sectionTitle} accessibilityRole="header">
-        {maintenanceSections.length === 0
+        {dueOpen.length === 0
           ? 'תחזוקה מונעת'
-          : `תחזוקה מונעת · ${String(maintenanceSections.length)}`}
+          : `תחזוקה מונעת · ${hebrewCount(dueOpen.length, 'בדיקה אחת', 'בדיקות')}`}
       </Text>
-      {maintenanceSections.length === 0 ? (
-        <Text style={styles.hint}>אין בדיקות תחזוקה פעילות.</Text>
-      ) : (
-        maintenanceSections.map((section) => (
-          <CheckRow
-            key={section.id}
-            label={section.name}
-            done={section.done}
-            sub={section.sub}
-            onPress={() => {
+      {maintenanceDue.length === 0 && maintenanceDone.length === 0 ? (
+        <Text style={styles.hint}>אין בדיקות תחזוקה שמועדן הגיע בביקור זה.</Text>
+      ) : null}
+      {dueOpen.map((entry) => (
+        <CheckRow
+          key={entry.plan_row_id}
+          label={entry.equipment_label}
+          done={false}
+          {...(entry.overdue ? { tag: 'באיחור' } : {})}
+          sub={dueSub(entry)}
+          onPress={() => {
+            if (entry.template_id !== null) {
               setChecklistsOpen(true);
-            }}
-          />
-        ))
-      )}
+            } else {
+              setMarkingRow(entry);
+            }
+          }}
+        />
+      ))}
+      {duePending.map((entry) => (
+        <CheckRow
+          key={entry.plan_row_id}
+          label={entry.equipment_label}
+          done
+          sub="ממתין לשליחה"
+          onPress={() => {
+            if (entry.template_id !== null) setChecklistsOpen(true);
+          }}
+        />
+      ))}
+      {maintenanceDone.map((entry) => (
+        <CheckRow
+          key={entry.plan_row_id}
+          label={entry.equipment_label}
+          done
+          {...(entry.found_defect ? { tag: 'נמצא ליקוי' } : {})}
+          sub={entry.completed_by_name === null ? 'בוצע' : `בוצע · ${entry.completed_by_name}`}
+          onPress={() => {
+            if (entry.checklist_instance_id !== null) setChecklistsOpen(true);
+          }}
+        />
+      ))}
 
       {/* 5. The ways deeper in, the same order for every role. */}
       <ActionRow
@@ -582,6 +604,22 @@ export default function VisitScreen() {
         }}
         onCancel={() => {
           setConfirming(false);
+        }}
+      />
+
+      {/* Marking an "אחר" row: one question, no checklist (owner condition 2). */}
+      <ConfirmDialog
+        visible={markingRow !== null}
+        title="סימון ביצוע"
+        message={markingRow === null ? '' : `לסמן שבוצע: ${markingRow.equipment_label}?`}
+        confirmLabel="בוצע"
+        cancelLabel="חזרה"
+        onConfirm={() => {
+          if (markingRow !== null) markOtherRow(markingRow);
+          setMarkingRow(null);
+        }}
+        onCancel={() => {
+          setMarkingRow(null);
         }}
       />
 
@@ -634,7 +672,7 @@ export default function VisitScreen() {
         }}
       >
         <ScrollView style={styles.modalRoot} contentContainerStyle={styles.modalContent}>
-          <VisitChecklists visitId={visit.id} siteId={visit.site_id} />
+          <VisitChecklists visitId={visit.id} siteId={visit.site_id} planRows={maintenanceDue} />
           <Button
             label="חזרה לביקור"
             tone="secondary"
