@@ -158,6 +158,33 @@ export async function createCreditNote(
   return response.data;
 }
 
+/** One credit in the owner's list, with the names a cross-site row needs. */
+export interface CreditNoteSummary extends CreditNote {
+  site_name: string;
+  customer_name: string;
+  issued_by_name: string | null;
+}
+
+/**
+ * Every credit issued, newest first — including the general ones tied to no
+ * charge (round 2d part 3, item א). Owner only.
+ */
+export async function listCreditNotes(
+  client: ApiClient,
+  params: {
+    site_id?: string | undefined;
+    cursor?: string | null | undefined;
+    limit?: number | undefined;
+  } = {},
+  options: RequestOptions = {},
+): Promise<{ items: CreditNoteSummary[]; next_cursor: string | null }> {
+  const response = await client.get<{ items: CreditNoteSummary[] }>('/credit-notes', {
+    ...options,
+    query: { ...params },
+  });
+  return { items: response.data.items, next_cursor: response.meta.next_cursor ?? null };
+}
+
 export interface BillingRunBody {
   /** Any day in the month to bill. Absent means the month in progress. */
   period_start?: string | null;

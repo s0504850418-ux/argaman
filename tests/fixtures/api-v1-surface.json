@@ -5,6 +5,7 @@
     "GET /audit-log",
     "GET /business-summary",
     "GET /checklist-templates",
+    "GET /credit-notes",
     "GET /crm/dashboard",
     "GET /customer-users",
     "GET /device-tokens",

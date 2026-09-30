@@ -753,7 +753,8 @@ export default async function FinancePage({
         <Stat
           label="זיכויים שהונפקו"
           value={formatMoney(dashboard.credit_notes.issued_total)}
-          hint={`${String(dashboard.credit_notes.issued_count)} זיכויים בתקופה · כל זיכוי מופיע על עמוד החיוב שלו`}
+          hint={`${String(dashboard.credit_notes.issued_count)} זיכויים בתקופה · לחיצה פותחת את רשימת כל הזיכויים, כולל הכלליים`}
+          href="/finance/credit-notes"
         />
         <Stat
           label="הוצאות שנרשמו"

@@ -1229,6 +1229,14 @@ const CASES: readonly RouteCase[] = [
     }),
   },
   {
+    // The owner's credits list (round 2d part 3, item א): every credit,
+    // including the general ones tied to no charge.
+    route: 'GET /credit-notes',
+    guards: [E('credit_notes', 'read')],
+    allow: OWNER,
+    build: () => ({ path: '/credit-notes' }),
+  },
+  {
     route: 'POST /credit-notes',
     guards: [E('credit_notes', 'create')],
     allow: OWNER,

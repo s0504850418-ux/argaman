@@ -15,17 +15,20 @@ import type { ChargeStatus, ChargeType, IsoDate, MoneyString, SiteId } from '@ar
 import {
   createCreditNoteSchema,
   listChargesQuerySchema,
+  listCreditNotesQuerySchema,
   recordPaymentSchema,
 } from '@argaman/shared-validation';
 import type {
   CreateCreditNoteInput,
   ListChargesQuery,
+  ListCreditNotesQuery,
   RecordPaymentInput,
 } from '@argaman/shared-validation';
 
 import { assertAuthorized } from '../authorization.ts';
 import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import type { SqlExecutor } from '../database.ts';
+import { demoFilter } from '../demo.ts';
 import { ApiError } from '../errors.ts';
 import { recordBusinessEvent } from '../events.ts';
 import { success } from '../http.ts';
@@ -443,6 +446,84 @@ async function customerOpenBalance(sql: SqlExecutor, customerId: string): Promis
 }
 
 /**
+ * Every credit the business has issued, newest first — including the general
+ * ones tied to no charge, which until round 2d part 3 (item א) appeared on no
+ * screen: a credit against a charge is readable on its charge's page, and a
+ * general one was only a number inside the dashboard's "זיכויים שהונפקו"
+ * counter. Owner only, through the matrix's existing credit_notes row.
+ */
+export const listCreditNotesRoute: RouteDefinition<never, ListCreditNotesQuery> = {
+  method: 'GET',
+  pattern: '/credit-notes',
+  querySchema: listCreditNotesQuerySchema,
+  handle: async ({ context, database, query, meta }) => {
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'credit_notes',
+      action: 'read',
+    });
+
+    const cursor = decodeInstantCursor(query.cursor);
+    const rows = await database.query<{
+      id: string;
+      site_id: string;
+      site_name: string;
+      customer_name: string;
+      related_charge_id: string | null;
+      amount: string;
+      reason: string;
+      issued_at: Date;
+      issued_by_name: string | null;
+    }>(
+      `select n.id, n.site_id, s.name as site_name, c.name as customer_name,
+              n.related_charge_id, n.amount::text as amount, n.reason, n.issued_at,
+              e.full_name as issued_by_name
+         from public.credit_notes n
+         join public.sites s on s.id = n.site_id
+         join public.customers c on c.id = s.customer_id
+         left join public.employees e on e.id = n.issued_by_employee_id
+        where ($1::uuid is null or n.site_id = $1::uuid)
+          and ($2::timestamptz is null or (n.issued_at, n.id) < ($2::timestamptz, $4::uuid))${demoFilter(context, 'n')}
+        order by n.issued_at desc, n.id desc
+        limit $3`,
+      [query.site_id ?? null, cursor?.instant ?? null, query.limit, cursor?.id ?? null],
+    );
+
+    const last = rows[rows.length - 1];
+    const nextCursor =
+      rows.length === query.limit && last !== undefined
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.credit_notes', column: 'issued_at' },
+            last.id,
+          )
+        : null;
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        data: {
+          items: rows.map((note) => ({
+            id: note.id,
+            site_id: note.site_id,
+            site_name: note.site_name,
+            customer_name: note.customer_name,
+            related_charge_id: note.related_charge_id,
+            amount: note.amount,
+            reason: note.reason,
+            issued_at: toIsoString(note.issued_at),
+            issued_by_name: note.issued_by_name,
+          })),
+        },
+        meta: { ...meta, next_cursor: nextCursor },
+      },
+    };
+  },
+};
+
+/**
  * Issues a credit.
  *
  * A positive magnitude, always applied as a deduction, never mixed into a
@@ -597,5 +678,6 @@ export const financeRoutes = [
   listSiteChargesRoute,
   getSiteChargeRoute,
   recordPaymentRoute,
+  listCreditNotesRoute,
   createCreditNoteRoute,
 ];

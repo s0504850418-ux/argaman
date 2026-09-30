@@ -270,11 +270,10 @@ function FinanceDashboard() {
               line2={`${hebrewCount(dashboard.receipts.payment_count, 'תשלום אחד שהתקבל בפועל', 'תשלומים שהתקבלו בפועל')}`}
               onPress={() => router.push(`/staff/finance/lists/receipts${periodQuery()}`)}
             />
-            {/* The credit notes have no list of their own in the payload; each
-                is shown on the charge it credits. */}
             <ListRow
               title={`זיכויים שהונפקו · ${formatMoney(dashboard.credit_notes.issued_total)}`}
-              line2={`${hebrewCount(dashboard.credit_notes.issued_count, 'זיכוי אחד בתקופה', 'זיכויים בתקופה')} · כל זיכוי מוצג על החיוב שלו`}
+              line2={`${hebrewCount(dashboard.credit_notes.issued_count, 'זיכוי אחד בתקופה', 'זיכויים בתקופה')} · לחיצה פותחת את כל הזיכויים, כולל הכלליים`}
+              onPress={() => router.push('/staff/finance/credit-notes')}
             />
             <ListRow
               title={`הוצאות שנרשמו · ${formatMoney(dashboard.expenses.total)}`}

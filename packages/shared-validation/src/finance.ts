@@ -31,6 +31,16 @@ export const listChargesQuerySchema = paginationSchema.extend({
 
 export type ListChargesQuery = z.infer<typeof listChargesQuerySchema>;
 
+/**
+ * The owner's credits list (round 2d part 3, item א): every credit issued,
+ * including the general ones tied to no charge.
+ */
+export const listCreditNotesQuerySchema = paginationSchema.extend({
+  site_id: uuidSchema.nullish(),
+});
+
+export type ListCreditNotesQuery = z.infer<typeof listCreditNotesQuerySchema>;
+
 export const recordPaymentSchema = z.object({
   /**
    * The full settlement amount, including VAT.

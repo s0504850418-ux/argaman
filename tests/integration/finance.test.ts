@@ -417,6 +417,117 @@ describe('issuing a credit note', () => {
 });
 
 /**
+ * The owner's credits list (round 2d part 3, item א): every credit issued,
+ * newest first — including the general ones tied to no charge, which until
+ * the list existed appeared on no screen at all.
+ */
+describe('the credits list', () => {
+  interface CreditListItem {
+    id: string;
+    site_id: string;
+    site_name: string;
+    customer_name: string;
+    related_charge_id: string | null;
+    amount: string;
+    reason: string;
+    issued_at: string;
+    issued_by_name: string | null;
+  }
+
+  async function issue(body: Record<string, unknown>): Promise<string> {
+    return expectData<{ id: string }>(
+      await api.post('/credit-notes', body, { as: ownerAdmin.authUserId }),
+    ).id;
+  }
+
+  /**
+   * A credit issued yesterday, inserted directly: the table is append-only,
+   * so an older row cannot be made by issuing and re-dating.
+   */
+  async function issuedYesterday(
+    ownSiteId: string,
+    relatedChargeId: string | null,
+    amount: string,
+    reason: string,
+  ): Promise<string> {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.credit_notes
+         (site_id, related_charge_id, amount, reason, issued_by_employee_id, issued_at)
+       values ($1, $2, $3::numeric, $4, $5, now() - interval '1 day')
+       returning id`,
+      [ownSiteId, relatedChargeId, amount, reason, ownerAdmin.employeeId],
+    );
+    return rows[0]!.id;
+  }
+
+  it('answers newest first, the general credits included, each row with its names', async () => {
+    const older = await issuedYesterday(siteId, chargeId, '75.00', 'ויתור על חלק מהחיוב');
+    const general = await issue({
+      site_id: siteId,
+      amount: '40.00',
+      reason: 'פיצוי כללי על איחור',
+    });
+
+    const page = expectData<{ items: CreditListItem[] }>(
+      await api.get('/credit-notes', { as: ownerAdmin.authUserId }),
+    );
+
+    expect(page.items.map((note) => note.id)).toEqual([general, older]);
+    const first = page.items[0]!;
+    expect(first.related_charge_id).toBeNull();
+    expect(first.site_name).toBe('Bakery branch');
+    expect(first.customer_name).toBe('Bakery');
+    expect(first.amount).toBe('40.00');
+    expect(first.issued_by_name).not.toBeNull();
+    expect(page.items[1]!.related_charge_id).toBe(chargeId);
+  });
+
+  it('filters to one site, and pages on the cursor without repeating a row', async () => {
+    const otherCustomer = await createCustomer(pool, 'Butcher');
+    const otherSite = await createSite(pool, otherCustomer, 'Butcher branch');
+    const otherPlan = await createSitePlan(pool, otherSite, ownerAdmin.employeeId);
+    // The other site needs a debt for its credit to fit under the ceiling.
+    await pool.query(
+      `insert into public.charges
+         (site_id, charge_type, source_id, amount, vat_amount, plan_snapshot, description, status,
+          billing_period_start, billing_period_end)
+       values ($1, 'plan_monthly', $2, 100.00, 18.00, '{}'::jsonb, 'מנוי', 'unpaid',
+               '2026-02-01'::date, '2026-02-28'::date)`,
+      [otherSite, otherPlan],
+    );
+
+    await issuedYesterday(siteId, null, '10.00', 'כאן');
+    const there = await issue({ site_id: otherSite, amount: '20.00', reason: 'שם' });
+
+    const filtered = expectData<{ items: CreditListItem[] }>(
+      await api.get(`/credit-notes?site_id=${otherSite}`, { as: ownerAdmin.authUserId }),
+    );
+    expect(filtered.items.map((note) => note.id)).toEqual([there]);
+
+    const firstPage = await api.get('/credit-notes?limit=1', { as: ownerAdmin.authUserId });
+    const firstItems = expectData<{ items: CreditListItem[] }>(firstPage);
+    expect(firstItems.items).toHaveLength(1);
+    const cursor = (firstPage.body as { meta?: { next_cursor?: string | null } }).meta?.next_cursor;
+    expect(cursor).toBeTruthy();
+
+    const secondItems = expectData<{ items: CreditListItem[] }>(
+      await api.get(`/credit-notes?limit=1&cursor=${encodeURIComponent(cursor!)}`, {
+        as: ownerAdmin.authUserId,
+      }),
+    );
+    expect(secondItems.items).toHaveLength(1);
+    expect(secondItems.items[0]!.id).not.toBe(firstItems.items[0]!.id);
+  });
+
+  it('belongs to the owner alone', async () => {
+    for (const actor of [officeStaff, technician, accountOwner]) {
+      const response = await api.get('/credit-notes', { as: actor.authUserId });
+      expect(response.status).toBe(403);
+    }
+  });
+});
+
+/**
  * The credit ceiling (DECISIONS.md section 31, as amended 2026-09-24): a
  * credit corrects money the customer owes and never creates money Argaman
  * owes. It may not exceed what is left of the charge it corrects (with VAT,

@@ -65,6 +65,8 @@ export default function StaffLayout() {
             <Stack.Screen name="finance/lists/[kind]" options={{ title: 'פירוט כספים' }} />
             <Stack.Screen name="finance/customers/[customerId]" options={{ title: 'כספי הלקוח' }} />
             <Stack.Screen name="finance/charges" options={{ title: 'כל החיובים' }} />
+            {/* Round 2d part 3 item א: every credit, incl. the general ones. */}
+            <Stack.Screen name="finance/credit-notes" options={{ title: 'כל הזיכויים' }} />
             <Stack.Screen name="finance/forecast" options={{ title: 'צפי חיובים חודשי' }} />
             <Stack.Screen name="finance/sites/[siteId]/index" options={{ title: 'כספי הסניף' }} />
             <Stack.Screen
