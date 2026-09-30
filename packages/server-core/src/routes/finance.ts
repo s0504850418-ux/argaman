@@ -14,12 +14,14 @@ import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { ChargeStatus, ChargeType, IsoDate, MoneyString, SiteId } from '@argaman/shared-types';
 import {
   createCreditNoteSchema,
+  listAllChargesQuerySchema,
   listChargesQuerySchema,
   listCreditNotesQuerySchema,
   recordPaymentSchema,
 } from '@argaman/shared-validation';
 import type {
   CreateCreditNoteInput,
+  ListAllChargesQuery,
   ListChargesQuery,
   ListCreditNotesQuery,
   RecordPaymentInput,
@@ -209,6 +211,93 @@ export const listSiteChargesRoute: RouteDefinition<never, ListChargesQuery> = {
       body: {
         success: true,
         data: { items: rows.map(serialiseCharge), outstanding_balance: balance },
+        meta: { ...meta, next_cursor: nextCursor },
+      },
+    };
+  },
+};
+
+/**
+ * Every customer's charges in one list (round 2d part 3, item ב): keyset on
+ * (created_at, id), each row carrying its site and customer names, so the
+ * cross-customer screens read one paged list instead of sweeping up to
+ * thirty per-site reads and captioning what fell off. Employee-only by
+ * construction — the portal reads its own sites' lists, never a
+ * cross-customer path — and the matrix's charges row then leaves it with
+ * the owner alone. No balance here: a balance belongs to a site or a
+ * customer, not to a page of everyone's charges.
+ */
+export const listAllChargesRoute: RouteDefinition<never, ListAllChargesQuery> = {
+  method: 'GET',
+  pattern: '/charges',
+  querySchema: listAllChargesQuerySchema,
+  handle: async ({ context, database, query, meta }) => {
+    if (context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+    }
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'charges',
+      action: 'read',
+    });
+
+    const cursor = decodeInstantCursor(query.cursor);
+    const rows = await database.query<
+      ChargeRow & { site_name: string; customer_id: string; customer_name: string }
+    >(
+      `select ch.*, s.name as site_name, s.customer_id, c.name as customer_name
+         from (select ${CHARGE_COLUMNS}, is_demo from public.charges) ch
+         join public.sites s on s.id = ch.site_id
+         join public.customers c on c.id = s.customer_id
+        where ($1::text is null or ch.status = $1::text)
+          and ($2::text is null or ch.charge_type = $2::text)
+          and ($3::uuid is null or s.customer_id = $3::uuid)
+          and ($4::uuid is null or ch.site_id = $4::uuid)
+          and ($5::timestamptz is null or ch.created_at >= $5::timestamptz)
+          and ($6::timestamptz is null or ch.created_at < $6::timestamptz)
+          and ($7::timestamptz is null or (ch.created_at, ch.id) < ($7::timestamptz, $9::uuid))${demoFilter(context, 'ch')}
+        order by ch.created_at desc, ch.id desc
+        limit $8`,
+      [
+        query.status ?? null,
+        query.charge_type ?? null,
+        query.customer_id ?? null,
+        query.site_id ?? null,
+        query.from == null
+          ? null
+          : businessLocalToInstant(asBranded<IsoDate>(query.from)).toISOString(),
+        query.to == null
+          ? null
+          : businessLocalToInstant(addDaysToIsoDate(asBranded<IsoDate>(query.to), 1)).toISOString(),
+        cursor?.instant ?? null,
+        query.limit,
+        cursor?.id ?? null,
+      ],
+    );
+
+    const last = rows[rows.length - 1];
+    const nextCursor =
+      rows.length === query.limit && last !== undefined
+        ? await nextInstantCursor(
+            database,
+            { table: 'public.charges', column: 'created_at' },
+            last.id,
+          )
+        : null;
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        data: {
+          items: rows.map((charge) => ({
+            ...serialiseCharge(charge),
+            site_name: charge.site_name,
+            customer_id: charge.customer_id,
+            customer_name: charge.customer_name,
+          })),
+        },
         meta: { ...meta, next_cursor: nextCursor },
       },
     };
@@ -676,6 +765,7 @@ export const createCreditNoteRoute: RouteDefinition<CreateCreditNoteInput, never
 
 export const financeRoutes = [
   listSiteChargesRoute,
+  listAllChargesRoute,
   getSiteChargeRoute,
   recordPaymentRoute,
   listCreditNotesRoute,

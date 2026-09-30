@@ -4,6 +4,7 @@
     "DELETE /me/mfa/factors/:id",
     "GET /audit-log",
     "GET /business-summary",
+    "GET /charges",
     "GET /checklist-templates",
     "GET /credit-notes",
     "GET /crm/dashboard",

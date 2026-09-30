@@ -528,6 +528,97 @@ describe('the credits list', () => {
 });
 
 /**
+ * The cross-customer charges list (round 2d part 3, item ב): one keyset-paged
+ * read in place of the screens' per-site sweep and its 25/30-site caps.
+ */
+describe('the cross-customer charges list', () => {
+  interface CrossChargeItem {
+    id: string;
+    site_id: string;
+    site_name: string;
+    customer_name: string;
+    status: string;
+    total: string;
+  }
+
+  /** A second customer with a charge of its own, newer than the fixture's. */
+  async function otherCustomerCharge(): Promise<{ siteId: string; chargeId: string }> {
+    const customer = await createCustomer(pool, 'Butcher');
+    const site = await createSite(pool, customer, 'Butcher branch');
+    const plan = await createSitePlan(pool, site, ownerAdmin.employeeId);
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.charges
+         (site_id, charge_type, source_id, amount, vat_amount, plan_snapshot, description, status,
+          billing_period_start, billing_period_end)
+       values ($1, 'plan_monthly', $2, 100.00, 18.00, '{}'::jsonb, 'מנוי', 'unpaid',
+               '2026-02-01'::date, '2026-02-28'::date)
+       returning id`,
+      [site, plan],
+    );
+    return { siteId: site, chargeId: rows[0]!.id };
+  }
+
+  it('answers every customer in one list, newest first, each row named', async () => {
+    const other = await otherCustomerCharge();
+
+    const page = expectData<{ items: CrossChargeItem[] }>(
+      await api.get('/charges', { as: ownerAdmin.authUserId }),
+    );
+
+    expect(page.items.map((charge) => charge.id)).toEqual([other.chargeId, chargeId]);
+    const first = page.items[0]!;
+    expect(first.site_name).toBe('Butcher branch');
+    expect(first.customer_name).toBe('Butcher');
+    expect(page.items[1]!.site_name).toBe('Bakery branch');
+    expect(page.items[1]!.customer_name).toBe('Bakery');
+  });
+
+  it('filters by status and by customer, and pages on the cursor', async () => {
+    const other = await otherCustomerCharge();
+    await createCharge({ status: 'paid', periodStart: '2026-03-01', periodEnd: '2026-03-31' });
+
+    const unpaid = expectData<{ items: CrossChargeItem[] }>(
+      await api.get('/charges?status=unpaid', { as: ownerAdmin.authUserId }),
+    );
+    expect(unpaid.items.map((charge) => charge.id).sort()).toEqual(
+      [chargeId, other.chargeId].sort(),
+    );
+
+    const bakeryCustomer = await pool.query<{ customer_id: string }>(
+      `select customer_id from public.sites where id = $1`,
+      [siteId],
+    );
+    const mine = expectData<{ items: CrossChargeItem[] }>(
+      await api.get(`/charges?customer_id=${bakeryCustomer.rows[0]!.customer_id}`, {
+        as: ownerAdmin.authUserId,
+      }),
+    );
+    expect(mine.items.every((charge) => charge.site_id === siteId)).toBe(true);
+    expect(mine.items.some((charge) => charge.id === other.chargeId)).toBe(false);
+
+    const firstPage = await api.get('/charges?limit=1', { as: ownerAdmin.authUserId });
+    const firstItems = expectData<{ items: CrossChargeItem[] }>(firstPage);
+    const cursor = (firstPage.body as { meta?: { next_cursor?: string | null } }).meta?.next_cursor;
+    expect(cursor).toBeTruthy();
+    const secondItems = expectData<{ items: CrossChargeItem[] }>(
+      await api.get(`/charges?limit=1&cursor=${encodeURIComponent(cursor!)}`, {
+        as: ownerAdmin.authUserId,
+      }),
+    );
+    expect(secondItems.items[0]!.id).not.toBe(firstItems.items[0]!.id);
+  });
+
+  it('is employee-only, and the owner alone among the employees', async () => {
+    // The account owner reads their own sites' charges; the cross-customer
+    // path is refused outright, like every cross path before it.
+    for (const actor of [officeStaff, technician, accountOwner, siteEmployee]) {
+      const response = await api.get('/charges', { as: actor.authUserId });
+      expect(response.status).toBe(403);
+    }
+  });
+});
+
+/**
  * The credit ceiling (DECISIONS.md section 31, as amended 2026-09-24): a
  * credit corrects money the customer owes and never creates money Argaman
  * owes. It may not exceed what is left of the charge it corrects (with VAT,

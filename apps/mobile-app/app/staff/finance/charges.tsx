@@ -1,10 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { getFinancialDashboard, listSiteCharges, listSites } from '@argaman/api-client';
-import type { ChargeSummary } from '@argaman/api-client';
-import { compare, isValidIsoDate } from '@argaman/business-rules';
+import { listAllCharges } from '@argaman/api-client';
+import { isValidIsoDate } from '@argaman/business-rules';
 import { chargePeriod, groupRowsBySite } from '@argaman/client-core';
 import {
   ClosedSelect,
@@ -13,9 +12,9 @@ import {
   FilterSheet,
   GroupedList,
   ListRow,
-  Note,
+  PagedList,
   formatMoney,
-  useAsync,
+  usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import {
@@ -26,19 +25,18 @@ import {
 } from '@argaman/shared-types';
 import type { ChargeType } from '@argaman/shared-types';
 
-import { Loaded, OwnerOnly } from '@/components/staff-ui';
+import { OwnerOnly } from '@/components/staff-ui';
 import { PAGE_LIMIT, orDash, useSites } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * Every charge that was not paid, across the customers (round 2c): the
- * nested list of principle 9 — customer, site, charge — with the one filter
- * button. There is no cross-site charge endpoint, so the screen reads each
- * debtor site's charges through the existing per-site list, capped to the
- * largest debts; a look at what WAS paid asks for a customer or a site
- * first, so the fan-out stays bounded.
+ * Every charge across the customers: the nested list of principle 9 —
+ * customer, site, charge — with the one filter button. Since round 2d
+ * part 3 (item ב) this is one keyset-paged read of `GET /charges`, each row
+ * carrying its own names: no per-site sweep, no 25-site cap, and the paid
+ * history needs no narrowing to stay bounded — the pages do that.
  */
 export default function StaffAllChargesScreen() {
   return (
@@ -47,9 +45,6 @@ export default function StaffAllChargesScreen() {
     </OwnerOnly>
   );
 }
-
-/** The most debtor sites read in one sweep when no customer is chosen. */
-const MAX_SITES = 25;
 
 type PaidState = 'unpaid' | 'paid' | 'all';
 
@@ -82,19 +77,6 @@ function activeCount(filters: Filters): number {
   );
 }
 
-interface ChargeRow {
-  charge: ChargeSummary;
-  siteId: string;
-}
-
-interface ChargesAnswer {
-  rows: ChargeRow[];
-  /** More debtor sites exist than the sweep read. */
-  capped: boolean;
-  /** The paid view waits for a customer or a site to be chosen. */
-  needsNarrowing: boolean;
-}
-
 function AllCharges() {
   const { api } = useSession();
   const router = useRouter();
@@ -104,51 +86,22 @@ function AllCharges() {
   const [draft, setDraft] = useState<Filters>(DEFAULT_FILTERS);
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const load = useCallback(async (): Promise<ChargesAnswer> => {
-    const status = applied.paidState === 'all' ? undefined : applied.paidState;
-    const period = {
-      from: isValidIsoDate(applied.from) ? applied.from : undefined,
-      to: isValidIsoDate(applied.to) ? applied.to : undefined,
-    };
-
-    let siteIds: string[];
-    let capped = false;
-    if (applied.siteId !== null) {
-      siteIds = [applied.siteId];
-    } else if (applied.customerId !== null) {
-      const page = await listSites(api, { customer_id: applied.customerId, limit: PAGE_LIMIT });
-      siteIds = page.items.map((site) => site.id);
-    } else if (applied.paidState !== 'unpaid') {
-      // Every site's paid history in one sweep would be unbounded work.
-      return { rows: [], capped: false, needsNarrowing: true };
-    } else {
-      const dashboard = await getFinancialDashboard(api);
-      const debtors = dashboard.receivables.by_site
-        .filter((row) => !row.in_credit)
-        .sort((left, right) => compare(right.outstanding_balance, left.outstanding_balance))
-        .map((row) => row.site_id);
-      capped = debtors.length > MAX_SITES;
-      siteIds = debtors.slice(0, MAX_SITES);
-    }
-
-    const pages = await Promise.all(
-      siteIds.map(async (siteId) => {
-        const page = await listSiteCharges(api, siteId, {
-          status,
-          ...period,
-          limit: PAGE_LIMIT,
-        });
-        return page.items.map((charge): ChargeRow => ({ charge, siteId }));
+  // One paged read; a filter change starts again from the first page.
+  const state = usePagedList(
+    (cursor) =>
+      listAllCharges(api, {
+        status: applied.paidState === 'all' ? undefined : applied.paidState,
+        charge_type: applied.type ?? undefined,
+        customer_id: applied.customerId ?? undefined,
+        site_id: applied.siteId ?? undefined,
+        from: isValidIsoDate(applied.from) ? applied.from : undefined,
+        to: isValidIsoDate(applied.to) ? applied.to : undefined,
+        cursor,
+        limit: PAGE_LIMIT,
       }),
-    );
-    return { rows: pages.flat(), capped, needsNarrowing: false };
-  }, [api, applied]);
-  const state = useAsync(load, [api, applied]);
-
-  const siteInfo = useMemo(
-    () => new Map((sites.data ?? []).map((site) => [site.id, site])),
-    [sites.data],
+    [api, applied],
   );
+
   const customerOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const site of sites.data ?? []) {
@@ -239,54 +192,33 @@ function AllCharges() {
         />
       </FilterSheet>
 
-      <Loaded state={state} notFound="החיובים לא נטענו.">
-        {(answer) => {
-          if (answer.needsNarrowing) {
-            return (
-              <Note>
-                כדי לראות גם חיובים ששולמו, בחרו קודם לקוח או סניף בסינון — כך הרשימה נשארת קריאה.
-              </Note>
-            );
-          }
-          const shown = answer.rows
-            .filter((row) => applied.type === null || row.charge.charge_type === applied.type)
-            .sort((left, right) => right.charge.created_at.localeCompare(left.charge.created_at));
-          const groups = groupRowsBySite(shown, (row) => {
-            const info = siteInfo.get(row.siteId);
-            return {
-              customerId: info?.customer_id ?? row.siteId,
-              customerName: info?.customer_name ?? '',
-              siteId: row.siteId,
-              siteName: info?.name ?? '',
-            };
-          });
-          return (
-            <>
-              {answer.capped ? (
-                <Note>
-                  {`מוצגים החיובים של ${String(MAX_SITES)} הסניפים עם החוב הגדול ביותר. לסניף אחר — בחרו אותו בסינון.`}
-                </Note>
-              ) : null}
-              <GroupedList
-                groups={groups}
-                empty="אין חיובים שעונים על הסינון הזה."
-                renderItem={(row: ChargeRow) => (
-                  <ListRow
-                    key={row.charge.id}
-                    title={labelFor(CHARGE_TYPE_LABELS, row.charge.charge_type)}
-                    badge={labelFor(CHARGE_STATUS_LABELS, row.charge.status)}
-                    badgeTone={row.charge.status === 'paid' ? 'done' : 'awaitingPayment'}
-                    line2={`${chargePeriod(row.charge) ?? orDash(row.charge.description)} · ${formatMoney(row.charge.total)} כולל מע״מ`}
-                    onPress={() =>
-                      router.push(`/staff/finance/sites/${row.siteId}/${row.charge.id}`)
-                    }
-                  />
-                )}
+      <PagedList
+        state={state}
+        empty="אין חיובים שעונים על הסינון הזה."
+        notLoaded="החיובים לא נטענו."
+      >
+        {(rows) => (
+          <GroupedList
+            groups={groupRowsBySite(rows, (charge) => ({
+              customerId: charge.customer_id,
+              customerName: charge.customer_name,
+              siteId: charge.site_id,
+              siteName: charge.site_name,
+            }))}
+            empty="אין חיובים שעונים על הסינון הזה."
+            renderItem={(charge) => (
+              <ListRow
+                key={charge.id}
+                title={labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
+                badge={labelFor(CHARGE_STATUS_LABELS, charge.status)}
+                badgeTone={charge.status === 'paid' ? 'done' : 'awaitingPayment'}
+                line2={`${chargePeriod(charge) ?? orDash(charge.description)} · ${formatMoney(charge.total)} כולל מע״מ`}
+                onPress={() => router.push(`/staff/finance/sites/${charge.site_id}/${charge.id}`)}
               />
-            </>
-          );
-        }}
-      </Loaded>
+            )}
+          />
+        )}
+      </PagedList>
     </ScrollView>
   );
 }

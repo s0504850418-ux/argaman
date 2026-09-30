@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { getFinancialDashboard, listSiteCharges, listSites, runBilling } from '@argaman/api-client';
-import type { ChargeSummary, FinancialDashboard, SiteSummary } from '@argaman/api-client';
+import { getFinancialDashboard, listAllCharges, listSites, runBilling } from '@argaman/api-client';
+import type { CrossChargeSummary, FinancialDashboard, SiteSummary } from '@argaman/api-client';
 import { balanceDisplay, groupRowsBySite } from '@argaman/client-core';
 import { CHARGE_TYPES, paymentMethodLabel } from '@argaman/shared-types';
 import type { ChargeType } from '@argaman/shared-types';
@@ -21,7 +21,6 @@ import {
   FormError,
   FormSuccess,
   LinkButton,
-  Note,
   PageHeader,
   RowLink,
   Section,
@@ -82,10 +81,7 @@ interface SiteBalance {
 
 const PAGE_PATH = '/finance';
 
-/** How many sites the cross-customer charges view reads at once. */
-const CROSS_SITES_LIMIT = 30;
-
-/** Charges fetched per site in the cross-customer view. */
+/** Charges per page of the cross-customer view (round 2d part 3, item ב). */
 const CROSS_PAGE_SIZE = 50;
 
 function financeHref(params: Readonly<Record<string, string | undefined>>): string {
@@ -173,6 +169,7 @@ export default async function FinancePage({
     customer_id?: string;
     type?: string;
     paid?: string;
+    cursor?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -421,76 +418,35 @@ export default async function FinancePage({
     const customerFilter = params.customer_id === '' ? undefined : params.customer_id;
     const siteFilter = params.site_id === '' ? undefined : params.site_id;
 
-    // Which sites to read: the chosen one, the chosen customer's, or — with
-    // nothing chosen — the sites with an open debt, largest first.
-    let targets: { id: string; name: string; customerId: string; customerName: string }[];
-    if (siteFilter !== undefined) {
-      const site = siteById.get(siteFilter);
-      targets =
-        site === undefined
-          ? []
-          : [
-              {
-                id: site.id,
-                name: site.name,
-                customerId: site.customer_id,
-                customerName: site.customer_name,
-              },
-            ];
-    } else if (customerFilter !== undefined) {
-      targets = sites
-        .filter((site) => site.customer_id === customerFilter)
-        .map((site) => ({
-          id: site.id,
-          name: site.name,
-          customerId: site.customer_id,
-          customerName: site.customer_name,
-        }));
-    } else {
-      targets = inDebt.map((row) => ({
-        id: row.siteId,
-        name: row.siteName,
-        customerId: row.customerId,
-        customerName: row.customerName,
-      }));
-    }
-    const truncatedSites = targets.length > CROSS_SITES_LIMIT;
-    targets = targets.slice(0, CROSS_SITES_LIMIT);
+    // One keyset-paged read across every customer (round 2d part 3, item ב):
+    // no per-site sweep, no 30-site cap, no caption about what fell off.
+    const page = await listAllCharges(client, {
+      status: paid === 'all' ? undefined : paid,
+      charge_type: type,
+      customer_id: customerFilter,
+      site_id: siteFilter,
+      from: params.from,
+      to: params.to,
+      cursor: params.cursor ?? null,
+      limit: CROSS_PAGE_SIZE,
+    });
+    const crossRows = page.items;
 
-    const pages = await Promise.all(
-      targets.map((target) =>
-        listSiteCharges(client, target.id, {
-          status: paid === 'all' ? undefined : paid === 'paid' ? 'paid' : 'unpaid',
-          from: params.from,
-          to: params.to,
-          limit: CROSS_PAGE_SIZE,
-        })
-          .then((page) => ({ target, page }))
-          .catch(() => null),
-      ),
-    );
-
-    interface CrossRow {
-      charge: ChargeSummary;
-      target: (typeof targets)[number];
-    }
-    const crossRows: CrossRow[] = [];
-    const overflowing: string[] = [];
-    for (const entry of pages) {
-      if (entry === null) continue;
-      if (entry.page.next_cursor !== null) overflowing.push(entry.target.name);
-      for (const charge of entry.page.items) {
-        if (type !== undefined && charge.charge_type !== type) continue;
-        crossRows.push({ charge, target: entry.target });
-      }
-    }
-
-    const grouped = groupRowsBySite(crossRows, (row) => ({
-      customerId: row.target.customerId,
-      customerName: row.target.customerName,
-      siteId: row.target.id,
-      siteName: row.target.name,
+    const grouped = groupRowsBySite(crossRows, (charge) => ({
+      customerId: charge.customer_id,
+      customerName: charge.customer_name,
+      siteId: charge.site_id,
+      siteName: charge.site_name,
     }));
+
+    const filterParams = {
+      from: params.from,
+      to: params.to,
+      type: params.type,
+      paid: params.paid,
+      customer_id: customerFilter,
+      site_id: siteFilter,
+    };
 
     const activeCount = [
       params.from ?? params.to,
@@ -508,14 +464,14 @@ export default async function FinancePage({
       siteGroups.set(site.customer_name, bucket);
     }
 
-    const chargeRow = ({ charge, target }: CrossRow) => (
+    const chargeRow = (charge: CrossChargeSummary) => (
       <div
         key={charge.id}
         className="flex min-h-[44px] items-center justify-between gap-3 rounded-md border border-line bg-white px-3.5 py-1.5"
       >
         <span className="min-w-0">
           <RowLink
-            href={`/finance/sites/${target.id}/${charge.id}`}
+            href={`/finance/sites/${charge.site_id}/${charge.id}`}
             label={labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
           />
           <span className="block text-xs text-placeholder">
@@ -535,7 +491,7 @@ export default async function FinancePage({
       <>
         <PageHeader
           title="כל החיובים שלא שולמו"
-          description="חיוב אחר חיוב, לקוח ← סניף ← חיוב. בלי סינון לקוח או סניף מוצגים הסניפים עם חוב פתוח."
+          description="חיוב אחר חיוב, לקוח ← סניף ← חיוב — רשימה אחת מדופדפת על כל הלקוחות, החדשים ראשונים."
           backHref={home}
           backLabel="חזרה לכספים"
         />
@@ -618,21 +574,21 @@ export default async function FinancePage({
           </div>
         )}
 
-        {truncatedSites && (
-          <Section>
-            <Note>
-              מוצגים {String(CROSS_SITES_LIMIT)} הסניפים עם החוב הגדול ביותר. לסניף אחר — סננו לפי
-              לקוח או סניף.
-            </Note>
-          </Section>
-        )}
-        {overflowing.length > 0 && (
-          <Section>
-            <Note>
-              בסניפים {overflowing.join(', ')} יש חיובים נוספים מעבר לעמוד הראשון — פתחו את כספי
-              הסניף לרשימה המלאה.
-            </Note>
-          </Section>
+        {(page.next_cursor !== null || params.cursor !== undefined) && (
+          <div className="mt-3 flex flex-wrap gap-4 text-sm">
+            {params.cursor !== undefined && (
+              <RowLink
+                href={financeHref({ view: 'charges', ...filterParams })}
+                label="חזרה לחדשים"
+              />
+            )}
+            {page.next_cursor !== null && (
+              <RowLink
+                href={financeHref({ view: 'charges', ...filterParams, cursor: page.next_cursor })}
+                label="לחיובים ישנים יותר"
+              />
+            )}
+          </div>
         )}
 
         <Section

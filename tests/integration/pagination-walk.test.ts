@@ -106,6 +106,12 @@ const LISTS: { name: string; path: () => string; expected: () => Promise<string[
     expected: () => idsOf(`select id from public.charges where site_id = $1`, [dataset.busySiteId]),
   },
   {
+    // Round 2d part 3, item ב: the cross-customer list.
+    name: "every customer's charges in one list, newest first",
+    path: () => '/charges',
+    expected: () => idsOf(`select id from public.charges`),
+  },
+  {
     name: 'the audit trail, newest first',
     path: () => '/audit-log',
     expected: () => idsOf(`select id from public.audit_log`),

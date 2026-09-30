@@ -1229,6 +1229,14 @@ const CASES: readonly RouteCase[] = [
     }),
   },
   {
+    // The cross-customer charges list (round 2d part 3, item ב):
+    // employee-only by construction, the owner alone by the matrix.
+    route: 'GET /charges',
+    guards: [E('charges', 'read')],
+    allow: OWNER,
+    build: () => ({ path: '/charges' }),
+  },
+  {
     // The owner's credits list (round 2d part 3, item א): every credit,
     // including the general ones tied to no charge.
     route: 'GET /credit-notes',

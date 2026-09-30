@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CHARGE_STATUSES } from '@argaman/shared-types';
+import { CHARGE_STATUSES, CHARGE_TYPES } from '@argaman/shared-types';
 
 import {
   clientChangeIdSchema,
@@ -40,6 +40,18 @@ export const listCreditNotesQuerySchema = paginationSchema.extend({
 });
 
 export type ListCreditNotesQuery = z.infer<typeof listCreditNotesQuerySchema>;
+
+/**
+ * The cross-customer charges list (round 2d part 3, item ב): one keyset-paged
+ * read in place of a sweep of per-site reads.
+ */
+export const listAllChargesQuerySchema = listChargesQuerySchema.extend({
+  customer_id: uuidSchema.nullish(),
+  site_id: uuidSchema.nullish(),
+  charge_type: z.enum(CHARGE_TYPES).nullish(),
+});
+
+export type ListAllChargesQuery = z.infer<typeof listAllChargesQuerySchema>;
 
 export const recordPaymentSchema = z.object({
   /**

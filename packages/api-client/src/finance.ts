@@ -100,6 +100,36 @@ export async function listSiteCharges(
   };
 }
 
+/** A charge in the cross-customer list, carrying the names its row shows. */
+export interface CrossChargeSummary extends ChargeSummary {
+  site_name: string;
+  customer_id: string;
+  customer_name: string;
+}
+
+export interface ListAllChargesParams extends ListChargesParams {
+  customer_id?: string | undefined;
+  site_id?: string | undefined;
+  charge_type?: ChargeType | undefined;
+}
+
+/**
+ * Every customer's charges in one keyset-paged list (round 2d part 3,
+ * item ב) — what the cross-customer screens read instead of sweeping the
+ * per-site lists. Employee-only; the matrix leaves it with the owner.
+ */
+export async function listAllCharges(
+  client: ApiClient,
+  params: ListAllChargesParams = {},
+  options: RequestOptions = {},
+): Promise<{ items: CrossChargeSummary[]; next_cursor: string | null }> {
+  const response = await client.get<{ items: CrossChargeSummary[] }>('/charges', {
+    ...options,
+    query: { ...params },
+  });
+  return { items: response.data.items, next_cursor: response.meta.next_cursor ?? null };
+}
+
 export async function getSiteCharge(
   client: ApiClient,
   siteId: string,
