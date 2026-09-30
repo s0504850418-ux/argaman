@@ -32,9 +32,7 @@ export interface MaintenanceRowDraft {
 }
 
 /** The drafts as `maintenance_rows` of `POST /sites` / the conversion. */
-export function maintenanceRowsBody(
-  drafts: readonly MaintenanceRowDraft[],
-): {
+export function maintenanceRowsBody(drafts: readonly MaintenanceRowDraft[]): {
   template_id: string | null;
   equipment_label: string | null;
   quantity: number;
