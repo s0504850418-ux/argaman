@@ -150,6 +150,11 @@ describe('every list is bounded', () => {
       // "needs me now" lists, each capped at ATTENTION_ROWS with its full
       // count beside it (owner-attention.ts). Never an unbounded list.
       '/business-summary',
+      // The operations dashboard (round 2d item 1.6): exactly six counts —
+      // technicians in the field, active customers, and planned/done for the
+      // day and the business month. count(*) over indexed columns, no list
+      // of any length in the answer.
+      '/ops-summary',
     ]);
     const CLOSED_VOCABULARY = new Set([
       '/checklist-templates',
