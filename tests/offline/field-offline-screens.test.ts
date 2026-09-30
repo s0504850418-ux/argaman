@@ -192,10 +192,25 @@ beforeEach(async () => {
     createdByEmployeeId: officeStaff.employeeId,
     title: TICKET_TITLE,
   });
-  expectData(
+  const template = expectData<{ id: string }>(
     await api.post(
       '/checklist-templates',
       { name: TEMPLATE_NAME, items: CHECKLIST_ITEMS },
+      { as: officeStaff.authUserId },
+    ),
+  );
+  // The site's plan asks for this template on today's visit (round 2d
+  // part 2, decision 5): the day card lists what the plan asks, so without
+  // a due row it would list no checklist at all.
+  expectData(
+    await api.post(
+      `/sites/${siteId}/maintenance-plan/rows`,
+      {
+        template_id: template.id,
+        quantity: 1,
+        frequency_months: 1,
+        anchor_date: todayInIsrael(),
+      },
       { as: officeStaff.authUserId },
     ),
   );
@@ -681,11 +696,8 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     await open({ name: 'visit', id: visitId });
     await waitFor('the visit from the server', () => shown().includes(SITE_NAME));
     await pressRow('בדיקות תחזוקה');
-    await waitFor(
-      'the checklist templates to be offered',
-      () => pressables(TEMPLATE_NAME).length >= 1,
-    );
-    await press(TEMPLATE_NAME);
+    // The plan opened the due template's card by itself (round 2d part 2,
+    // decision 5): no picker chip to press — the items are already on screen.
     await waitFor('the checklist to open', () => pressables('תקין').length >= 3);
     await press('תקין', 0);
     await waitFor(

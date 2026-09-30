@@ -1,9 +1,10 @@
 -- rollback-of: 20260930210000_site_maintenance_plans.sql
 -- policy: reversible
--- loses-table: visit_maintenance_completions (every recorded mark)
--- loses-table: site_maintenance_plan_rows (every plan row of every site)
+-- loses-table: public.visit_maintenance_completions
+-- loses-table: public.site_maintenance_plan_rows
 --
--- ARGAMAN - drops the preventive-maintenance plan feature whole. Nothing
+-- ARGAMAN - drops the preventive-maintenance plan feature whole: every
+-- recorded completion mark and every plan row of every site. Nothing
 -- else references the two tables: visits, checklist templates and instances
 -- stand exactly as before the migration, and no column of any existing
 -- table was touched. Applying the migration again recreates the feature

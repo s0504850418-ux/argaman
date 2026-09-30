@@ -117,6 +117,10 @@ describe('every list is bounded', () => {
      *   * `/maintenance-catalog` — tiers A/B/C and what they include (DECISIONS.md
      *     §36). About fifty rows the owner wrote by hand; read whole by the
      *     technician app, so paging it would only split one short list.
+     *   * `/maintenance-plan/labels` — the "other" equipment labels ever typed
+     *     into any site's plan (round 2d part 2, decision 3). Growth is bounded
+     *     by a person naming equipment, and the setup wizard reads the whole
+     *     set to offer "שימשו בעבר" as a closed list.
      *   * `/device-tokens` — the handsets one person is signed in on. Bounded
      *     by how many phones somebody carries, and scoped to the caller, so it
      *     cannot grow with the business at all.
@@ -161,6 +165,7 @@ describe('every list is bounded', () => {
       '/expense-categories',
       '/plan-templates',
       '/maintenance-catalog',
+      '/maintenance-plan/labels',
       '/device-tokens',
       '/service-areas',
       '/team/directory',
@@ -229,8 +234,9 @@ describe('every list is bounded', () => {
         "the customer's own sites, each with one charge read for its balance, not a list of charges",
       'src/components/catalog-work.tsx':
         'the surcharges on one ticket, visit or call: a handful per piece of work, read with the work (DECISIONS.md §40)',
-      'app/staff/finance/charges.tsx':
-        'the cross-customer unpaid sweep (round 2c): one page of charges per debtor site, fanned over the 25 largest debts with the cap said on screen — no cross-site charges endpoint exists to page through',
+      // app/staff/finance/charges.tsx left this list in round 2d part 3
+      // (item ב): GET /charges now exists and the screen pages it through
+      // usePagedList like every other phone list.
       'app/staff/finance/customers/[customerId].tsx':
         "one customer's sites with a balance line each, bounded by their contract, as the portal's finance home is",
       'app/staff/finance/sites/[siteId]/index.tsx':
