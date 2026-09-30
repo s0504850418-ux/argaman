@@ -322,6 +322,11 @@ export interface ListTicketsParams {
   site_id?: string | undefined;
   visit_id?: string | undefined;
   status?: TicketStatus | undefined;
+  /**
+   * Only tickets riding a visit this employee is assigned to (round 2d item
+   * 1.2). Staff only — the server refuses it from a customer.
+   */
+  technician_id?: string | undefined;
   cursor?: string | null | undefined;
   limit?: number | undefined;
 }
@@ -369,6 +374,11 @@ export interface ListVisitsParams {
    * them — "בקשות לשינוי מועד" (round 2a item 8).
    */
   change_requested?: boolean | undefined;
+  /**
+   * Only visits this employee is actually assigned to (round 2d item 1.2).
+   * Staff only — the server refuses it from a customer.
+   */
+  technician_id?: string | undefined;
   limit?: number | undefined;
 }
 

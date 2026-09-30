@@ -636,6 +636,33 @@ async function listAs(as: string, query = ''): Promise<ExpenseRow[]> {
 }
 
 describe('the office records expenses', () => {
+  it('searches on the server, over all the rows (round 2d item 1.3)', async () => {
+    await api.post(
+      '/expenses',
+      { category_id: fuelId, date: '2026-09-10', amount: '310.40', description: 'תדלוק ואן' },
+      { as: officeStaff.authUserId },
+    );
+    await api.post(
+      '/expenses',
+      { category_id: fuelId, date: '2026-09-11', amount: '24.00', description: 'חניה' },
+      { as: officeStaff.authUserId },
+    );
+
+    const byDescription = expectData<{ items: ExpenseRow[] }>(
+      await api.get(`/expenses?q=${encodeURIComponent('תדלוק')}`, {
+        as: officeStaff.authUserId,
+      }),
+    ).items;
+    expect(byDescription.map((row) => row.description)).toEqual(['תדלוק ואן']);
+
+    const nothing = expectData<{ items: ExpenseRow[] }>(
+      await api.get(`/expenses?q=${encodeURIComponent('גנרטור')}`, {
+        as: officeStaff.authUserId,
+      }),
+    ).items;
+    expect(nothing).toEqual([]);
+  });
+
   it('records one, and the row names who recorded it and when', async () => {
     const before = Date.now();
     const created = expectData<ExpenseRow>(
@@ -861,6 +888,18 @@ describe('payroll is closed to the office, by every way of asking', () => {
 
     // The audit trail, where the recording is written, is management's alone.
     expect((await api.get('/audit-log', { as: officeStaff.authUserId })).status).toBe(403);
+  });
+
+  it('gives the office nothing for a text search that names the salary row (round 2d item 1.3)', async () => {
+    const query = `?q=${encodeURIComponent('ישראל ישראלי')}`;
+
+    // The payroll guard applies before the search, so the office's own words
+    // for the salary row find nothing — while management's same search does.
+    const officeRows = await listAs(officeStaff.authUserId, query);
+    expect(officeRows).toEqual([]);
+
+    const ownerRows = await listAs(ownerAdmin.authUserId, query);
+    expect(ownerRows.map((row) => row.id)).toEqual([salary.id]);
   });
 
   it('is refused by the database when the office is named as its recorder, whoever connects', async () => {

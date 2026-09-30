@@ -221,6 +221,15 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
           and ($9::uuid is null or e.customer_id = $9::uuid)
           and ($10::uuid is null or e.site_id = $10::uuid)
           and ($11::uuid is null or e.visit_id = $11::uuid)
+          -- The free-text search (round 2d item 1.3), the same position()
+          -- idiom every other list uses. ANDed after the payroll guard above,
+          -- so a search never returns an office caller a payroll row.
+          and ($15::text is null
+               or position(lower($15) in lower(coalesce(e.description, ''))) > 0
+               or position(lower($15) in lower(c.name)) > 0
+               or position(lower($15) in lower(r.full_name)) > 0
+               or position(lower($15) in lower(coalesce(cu.name, ''))) > 0
+               or position(lower($15) in lower(coalesce(s.name, ''))) > 0)
           and ($12::timestamptz is null or (e.created_at, e.id) < ($12::timestamptz, $14::uuid))
         order by e.created_at desc, e.id desc
         limit $13`,
@@ -239,6 +248,7 @@ export const listExpensesRoute: RouteDefinition<never, ListExpensesQuery> = {
         cursor?.instant ?? null,
         query.limit,
         cursor?.id ?? null,
+        query.q ?? null,
       ],
     );
 

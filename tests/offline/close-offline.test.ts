@@ -161,6 +161,63 @@ describe('a job closed with no signal', () => {
     expect(stored).toEqual([expect.objectContaining({ tag: 'after', upload_status: 'uploaded' })]);
   });
 
+  it('reaches done on a closing note alone — no photo — through the queue (round 2d item 1.4)', async () => {
+    const harness = createOfflineHarness(api, { as: technician.authUserId, now: NOW });
+    const base = (await ticketState()).version;
+    harness.setOnline(false);
+
+    await harness.engine.queueChange({
+      entity: 'ticket',
+      entityId: ticketId,
+      operation: {
+        kind: 'ticket_status',
+        status: 'in_progress',
+        incomplete_reason: null,
+        note: null,
+      },
+      localBaseVersion: base,
+      clientChangeId: randomUUID(),
+    });
+    // The field closure the owner widened the rule for: a written summary,
+    // no photograph. The note rides the queued ticket_status action itself.
+    await harness.engine.queueChange({
+      entity: 'ticket',
+      entityId: ticketId,
+      operation: {
+        kind: 'ticket_status',
+        status: 'done',
+        incomplete_reason: null,
+        note: 'הוחלף מנוע המאוורר; פועל תקין',
+      },
+      localBaseVersion: base,
+      clientChangeId: randomUUID(),
+    });
+
+    harness.setOnline(true);
+    const pass = await runSyncPass(harness.engine, upload);
+
+    expect(pass.changes).toMatchObject({ applied: 2, rejected: 0, conflicted: 0 });
+    expect(await history()).toEqual(['in_progress', 'done']);
+    expect(await harness.engine.pendingSummary()).toEqual({
+      pendingChanges: 0,
+      pendingPhotos: 0,
+      failed: 0,
+      unacknowledgedConflicts: 0,
+    });
+
+    // The note is the closing transition's own history row — the evidence the
+    // database trigger accepted — and no attachment record exists at all.
+    const noteRow = await pool.query<{ note: string | null }>(
+      `select note from public.ticket_status_history where ticket_id = $1 and to_status = 'done'`,
+      [ticketId],
+    );
+    expect(noteRow.rows).toEqual([{ note: 'הוחלף מנוע המאוורר; פועל תקין' }]);
+    const attachments = expectData<{ items: unknown[] }>(
+      await api.get(`/tickets/${ticketId}/attachments`, { as: technician.authUserId }),
+    ).items;
+    expect(attachments).toEqual([]);
+  });
+
   it('waits, rather than having the close refused, when the photo’s record does not get through', async () => {
     const harness = createOfflineHarness(api, { as: technician.authUserId, now: NOW });
     await workTheJobOffline(harness);

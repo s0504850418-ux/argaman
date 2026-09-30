@@ -1,4 +1,11 @@
-import { API_ERROR_CODES, BUSINESS_TIMEZONE, asBranded } from '@argaman/shared-types';
+import {
+  API_ERROR_CODES,
+  AUDIT_ACTION_LABELS,
+  AUDIT_ENTITY_LABELS,
+  BUSINESS_TIMEZONE,
+  asBranded,
+  auditCodesMatching,
+} from '@argaman/shared-types';
 import type { ActorType, SiteId } from '@argaman/shared-types';
 import { createInternalNoteSchema, listAuditLogQuerySchema } from '@argaman/shared-validation';
 import type { CreateInternalNoteInput, ListAuditLogQuery } from '@argaman/shared-validation';
@@ -159,6 +166,19 @@ export const listAuditLogRoute: RouteDefinition<never, ListAuditLogQuery> = {
     });
 
     const cursor = decodeInstantCursor(query.cursor);
+
+    /*
+     * The free-text search (round 2d item 1.3). A person types Hebrew —
+     * "מסלול", a colleague's name — but the rows hold codes, so the shared
+     * label table answers which codes those words name and the query matches
+     * codes by list. The actor's name is the one searchable text the rows
+     * join, searched with the same `position()` idiom every other list uses.
+     * Ids match by substring so a pasted uuid (or its prefix) finds its rows.
+     */
+    const q = query.q ?? null;
+    const actionCodes = q === null ? [] : auditCodesMatching(AUDIT_ACTION_LABELS, q);
+    const entityCodes = q === null ? [] : auditCodesMatching(AUDIT_ENTITY_LABELS, q);
+
     const rows = await database.query<AuditRow>(
       `select a.id, a.actor_type::text as actor_type, a.actor_employee_id,
               a.actor_customer_user_id,
@@ -183,6 +203,12 @@ export const listAuditLogRoute: RouteDefinition<never, ListAuditLogQuery> = {
           and ($7::date is null
                or (a.occurred_at at time zone $11::text)::date <= $7::date)
           and ($8::boolean is not true or a.tenant_boundary_override_used)
+          and ($13::text is null
+               or position(lower($13) in lower(coalesce(e.full_name, cu.full_name, ''))) > 0
+               or a.action = any($14::text[])
+               or a.entity_type = any($15::text[])
+               or position(lower($13) in coalesce(a.entity_id::text, '')) > 0
+               or position(lower($13) in coalesce(a.request_id::text, '')) > 0)
           and ($9::timestamptz is null or (a.occurred_at, a.id) < ($9::timestamptz, $12::uuid))
         order by a.occurred_at desc, a.id desc
         limit $10`,
@@ -199,6 +225,9 @@ export const listAuditLogRoute: RouteDefinition<never, ListAuditLogQuery> = {
         query.limit,
         BUSINESS_TIMEZONE,
         cursor?.id ?? null,
+        q,
+        actionCodes,
+        entityCodes,
       ],
     );
 

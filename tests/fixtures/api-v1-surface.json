@@ -26,6 +26,7 @@
     "GET /notification-sink",
     "GET /notifications",
     "GET /offline-reconciliation",
+    "GET /ops-summary",
     "GET /overages",
     "GET /overages/:id",
     "GET /plan-templates",

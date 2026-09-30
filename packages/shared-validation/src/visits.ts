@@ -31,6 +31,13 @@ export const listVisitsQuerySchema = paginationSchema.extend({
    * 2026-09-29).
    */
   change_requested: queryFlag,
+  /**
+   * Only visits this employee is actually assigned to, through
+   * `visit_assignments` (owner instruction, round 2d item 1.2). Staff only:
+   * a customer sending it is refused, because assignment is hidden from
+   * customers on the single-visit read as well.
+   */
+  technician_id: uuidSchema.nullish(),
 });
 
 export type ListVisitsQuery = z.infer<typeof listVisitsQuerySchema>;

@@ -149,6 +149,14 @@ export const listExpensesQuerySchema = paginationSchema.extend({
   customer_id: uuidSchema.nullish(),
   site_id: uuidSchema.nullish(),
   visit_id: uuidSchema.nullish(),
+  /**
+   * Free-text search on the server (round 2d item 1.3): description,
+   * category name, who recorded it, and the attributed customer/site names.
+   * `GET /expenses/totals` shares this schema and ignores it, like the other
+   * filters. The payroll guard applies before it, so a search never returns
+   * an office caller a payroll row.
+   */
+  q: optionalText(200),
 });
 
 export type ListExpensesQuery = z.infer<typeof listExpensesQuerySchema>;

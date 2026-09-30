@@ -3,6 +3,7 @@ import type { RouteDefinition } from '../router.ts';
 import { attachmentRoutes } from './attachments.ts';
 import { billingRoutes } from './billing.ts';
 import { businessSummaryRoutes } from './business-summary.ts';
+import { opsSummaryRoutes } from './ops-summary.ts';
 import { catalogWorkRoutes } from './catalog-work.ts';
 import { checklistRoutes } from './checklists.ts';
 import { contractTermsRoutes } from './contract-terms.ts';
@@ -113,6 +114,7 @@ export const allRoutes = [
   ...technicianHourCostRoutes,
   ...financialDashboardRoutes,
   ...businessSummaryRoutes,
+  ...opsSummaryRoutes,
   ...ticketRoutes,
   ...visitRoutes,
   // The customer portal's own answers and documents (round 2a item 8).

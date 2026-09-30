@@ -1339,6 +1339,14 @@ const CASES: readonly RouteCase[] = [
     allow: OWNER,
     build: () => ({ path: '/business-summary' }),
   },
+  {
+    // The operations dashboard (round 2d item 1.6): the owner and the office,
+    // counts with no money in them; a technician or a customer is refused.
+    route: 'GET /ops-summary',
+    guards: [E('ops_summary', 'read')],
+    allow: OWNER_OFFICE,
+    build: () => ({ path: '/ops-summary' }),
+  },
 
   // --- tickets ------------------------------------------------------------------------------------
   {

@@ -171,3 +171,30 @@ export async function getBusinessSummary(
   const response = await client.get<BusinessSummary>('/business-summary', options);
   return response.data;
 }
+
+/**
+ * The operations dashboard (round 2d item 1.6): the top of the home screen
+ * for the owner and the office, counts with no money in them. "Done" counts a
+ * visit from the technician's arrival (`actual_start_at`), and "technicians
+ * in the field" includes the handler of an open emergency who arrived and has
+ * not departed.
+ */
+export interface OpsSummary {
+  as_of: string;
+  today: string;
+  month: { from: string; to: string };
+  technicians_in_field: number;
+  customers: { active: number };
+  visits: {
+    today: { planned: number; done: number };
+    month: { planned: number; done: number };
+  };
+}
+
+export async function getOpsSummary(
+  client: ApiClient,
+  options: RequestOptions = {},
+): Promise<OpsSummary> {
+  const response = await client.get<OpsSummary>('/ops-summary', options);
+  return response.data;
+}

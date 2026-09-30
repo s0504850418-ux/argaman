@@ -366,6 +366,152 @@ export const AUDIT_ACTOR_TYPE_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The kinds of record the audit log names, in words (owner instruction 7ז,
+ * 2026-09-24). Every `entityType` the server writes; a test holds the two
+ * lists together. One table here since round 2d (item 1.3): the web and the
+ * phone read it for display, and the server reads it so `GET /audit-log?q=`
+ * can match the Hebrew words a person actually types — the codes live only in
+ * the database. Kept as `Record<string, string>` rather than a closed union:
+ * the value is stored as free text, and an entry written by a future feature
+ * should display as its raw value rather than blank the row.
+ */
+export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
+  sites: 'סניף',
+  customers: 'לקוח',
+  site_plans: 'מסלול של סניף',
+  plan_templates: 'מסלול במחירון',
+  maintenance_rate_tiers: 'תעריף אחזקה',
+  maintenance_catalog_items: 'פריט במחירון האחזקה',
+  maintenance_surcharges: 'תוספת במחירון האחזקה',
+  sos_trigger_reasons: 'עילת חירום',
+  visits: 'ביקור',
+  tickets: 'קריאה',
+  sos_requests: 'קריאת חירום',
+  site_contract_terms: 'תנאי חוזה',
+  customer_payment_terms: 'תנאי תשלום',
+  surcharge_applications: 'תוספת לעבודה',
+  time_overages: 'בקשה לזמן נוסף',
+  quotes: 'הצעת מחיר',
+  leads: 'ליד',
+  lead_import_runs: 'ייבוא לידים',
+  charges: 'חיוב',
+  credit_notes: 'זיכוי',
+  expenses: 'הוצאה',
+  expense_categories: 'קטגוריית הוצאה',
+  excel_import_batches: 'ייבוא הוצאות',
+  technician_hour_cost_overrides: 'עלות שעת טכנאי',
+  employees: 'עובד',
+  customer_users: 'משתמש לקוח',
+  device_tokens: 'מכשיר',
+  offline_reconciliation_items: 'עבודה שלא נשלחה',
+};
+
+/** The audit actions, in the words of the thing that happened. */
+export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
+  'site.created': 'נוצר סניף',
+  'site.updated': 'עודכן סניף',
+  'site.cancelled': 'בוטל סניף',
+  'ticket.created': 'נפתחה קריאה',
+  'ticket.status_changed': 'שינוי סטטוס קריאה',
+  'ticket.cancelled': 'ביטול קריאה',
+  'visit.assigned': 'שיבוץ לביקור',
+  'visit.unassigned': 'ביטול שיבוץ לביקור',
+  'visit.status_changed': 'שינוי סטטוס ביקור',
+  'visit.cancelled': 'ביטול ביקור',
+  'plan.changed': 'שינוי מסלול',
+  'plan.frozen': 'הקפאת מסלול',
+  'plan_template.created': 'מסלול חדש במחירון',
+  'plan_template.updated': 'עדכון מסלול במחירון',
+  'maintenance_catalog.created': 'הוספה למחירון האחזקה',
+  'maintenance_catalog.updated': 'עדכון במחירון האחזקה',
+  'sos.created': 'נפתחה קריאת חירום',
+  'sos.claimed': 'לקיחת קריאת חירום',
+  'sos.status_changed': 'שינוי סטטוס קריאת חירום',
+  'sos.escalated': 'הסלמת קריאת חירום',
+  'sos.resolved': 'סגירת קריאת חירום',
+  'overage.created': 'נפתחה בקשה לזמן נוסף',
+  'overage.raised': 'בקשת זמן נוסף',
+  'overage.approved': 'אישור חריגה',
+  'overage.rejected': 'דחיית חריגה',
+  'overage.management_reviewed': 'סקירת הנהלה לחריגה',
+  'quote.created': 'נפתחה הצעת מחיר',
+  'quote.approved': 'אישור הנהלה להצעת מחיר',
+  'quote.recorded': 'רישום תוצאת הצעת מחיר',
+  'charge.created': 'הונפק חיוב',
+  'charge.paid': 'חיוב שולם',
+  'credit_note.issued': 'הונפק זיכוי',
+  'expense.recorded': 'נרשמה הוצאה',
+  'expense.imported': 'ייבוא הוצאות',
+  'technician_hour_cost.overridden': 'הוזנה ידנית עלות שעת טכנאי',
+  'role.changed': 'שינוי תפקיד',
+  'employee.status_changed': 'שינוי מצב עובד',
+  'customer_user.disabled': 'השבתת משתמש לקוח',
+  'customer_user.enabled': 'הפעלת משתמש לקוח',
+  'customer_user.access_changed': 'שינוי הרשאות סניפים',
+  'tenant_boundary.override_used': 'שימוש בגישת-על חריגה',
+  'tenant_boundary.override_changed': 'הדלקה או כיבוי של גישת-על חריגה',
+  'tenant_boundary.override_refused': 'ניסיון נדחה להדליק גישת-על חריגה',
+  'expense_category.created': 'נוספה קטגוריית הוצאה',
+  'expense_category.updated': 'עודכנה קטגוריית הוצאה',
+  'preferences.demo_data_changed': 'שינוי הצגת נתוני הדגמה',
+  'lead.created': 'נוצר ליד',
+  'lead.updated': 'עודכנו פרטי ליד',
+  'lead.assigned': 'שינוי אחראי לליד',
+  'lead.stage_changed': 'שינוי שלב בליד',
+  'lead.follow_up_changed': 'שינוי מועד מעקב',
+  'lead.won': 'ליד נסגר בהצלחה',
+  'lead.lost': 'ליד נסגר ללא עסקה',
+  'lead.converted': 'המרת ליד ללקוח',
+  'lead.deleted': 'מחיקת ליד',
+  'lead.imported': 'ייבוא לידים מה־CRM הזמני',
+  'customer.created': 'נוצר לקוח',
+  'customer.updated': 'עדכון פרטי לקוח',
+  'device_token.registered': 'רישום מכשיר להתראות',
+  'device_token.revoked': 'ביטול מכשיר להתראות',
+  'employee.invited': 'הזמנת עובד',
+  'employee.bootstrapped': 'הקמת מנהל ראשון לסביבה',
+  'offline_work.submitted': 'העברת עבודה שלא נשלחה לטיפול המשרד',
+  'offline_work.resolved': 'טיפול בעבודה שלא נשלחה',
+  'customer_user.invited': 'הזמנת משתמש לקוח',
+  'identity.password_reset_sent': 'נשלח קישור לאיפוס סיסמה',
+  'identity.initial_password_created': 'נוצר עובד עם סיסמה ראשונית',
+  'identity.initial_password_reset': 'איפוס סיסמה עם סיסמה ראשונית',
+  'mfa.recovery_codes_generated': 'הונפקו קודי שחזור לאימות הדו-שלבי',
+  'mfa.recovery_code_used': 'שימוש בקוד שחזור — האימות הדו-שלבי הוסר',
+  'mfa.recovery_code_rejected': 'ניסיון כושל בקוד שחזור',
+  'mfa.factor_removed': 'הסרת אימות דו-שלבי',
+  'mfa.reset': 'איפוס אימות דו-שלבי לעובד',
+  'sos.assigned': 'שיוך טכנאי לקריאת חירום',
+  'sos.departed': 'רישום יציאת טכנאי מקריאת חירום',
+  'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
+  'contract_terms.created': 'גרסה חדשה של תנאי חוזה',
+  'customer_payment_terms.created': 'גרסה חדשה של תנאי תשלום',
+  'ticket.tier_set': 'בחירת עבודה מהמחירון לקריאה',
+  'surcharge.requested': 'הוצעה תוספת לעבודה',
+  'surcharge.decided': 'החלטה על תוספת',
+  'import.duplicate_confirmed': 'אישור ייבוא קובץ זהה לייבוא קודם',
+  'expense.corrected': 'תיקון הוצאה (שורת תיקון)',
+  'customer.archived': 'העברת לקוח לארכיון',
+  'customer.restored': 'החזרת לקוח מהארכיון',
+  'employee.updated': 'עדכון פרטי עובד',
+  'visit.customer_responded': 'תשובת הלקוח לביקור',
+  'visit.change_request_resolved': 'סימון בקשת שינוי מועד כטופלה',
+};
+
+/**
+ * The audit codes whose Hebrew label (or raw code) contains the searched
+ * text. This is how `GET /audit-log?q=` matches what a person types: the
+ * database holds `plan.changed`, the person types "מסלול", and the server —
+ * which owns no screen — asks this shared table which codes those words name.
+ */
+export function auditCodesMatching(labels: Readonly<Record<string, string>>, q: string): string[] {
+  const needle = q.toLowerCase();
+  return Object.entries(labels)
+    .filter(([code, label]) => label.includes(q) || code.toLowerCase().includes(needle))
+    .map(([code]) => code);
+}
+
+/**
  * A count in working Hebrew (principle 13): "הוצאה אחת", not "1 הוצאות".
  * `one` is the full singular phrase; `many` is the plural noun the number
  * precedes. Zero reads as a number — a screen with a better empty sentence

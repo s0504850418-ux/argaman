@@ -105,6 +105,21 @@ describe('at the route', () => {
     expect(history.rows).toEqual([{ note: 'הוחלף קבל והמדחס חזר לעבודה' }]);
   });
 
+  it('closes on a note alone from management as well — the web path (round 2d item 1.4)', async () => {
+    // The web's closure actor: `tickets` (U status) is management's and the
+    // field roles' — the office holds no status change at all.
+    const ticketId = await workedTicket();
+
+    const response = await api.patch(
+      `/tickets/${ticketId}/status`,
+      { status: 'done', note: 'טופל בתיאום עם הסניף; אין תמונה' },
+      { as: ownerAdmin.authUserId },
+    );
+
+    expect(response.status).toBe(200);
+    expect(expectData<{ status: string }>(response).status).toBe('done');
+  });
+
   it('refuses a close with neither, naming the evidence rule', async () => {
     const ticketId = await workedTicket();
 

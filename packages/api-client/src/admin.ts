@@ -225,6 +225,8 @@ export interface ListAuditParams {
   to?: string | undefined;
   /** Only entries made with the super-admin override. Sent only when true. */
   override_used?: true | undefined;
+  /** Server-side free text: actor name, the Hebrew action/entity words, ids. */
+  q?: string | undefined;
   cursor?: string | null | undefined;
   limit?: number | undefined;
 }

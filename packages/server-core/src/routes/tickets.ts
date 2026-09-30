@@ -618,6 +618,12 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
       ownership: { isOwnRecord: true },
     });
 
+    // Staff only (round 2d item 1.2): who is assigned to a visit is staff
+    // information, so a customer must not be able to probe it by filtering.
+    if ((query.technician_id ?? null) !== null && context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+    }
+
     const cursor = decodeInstantCursor(query.cursor);
     const rows = await database.query<TicketRecord & { total_count: string }>(
       `select t.id, t.site_id, t.visit_id, t.title, t.description, t.status, t.priority,
@@ -649,6 +655,19 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
                  and va.deleted_at is null
             )
           )
+          -- The assigned-technician filter (round 2d item 1.2): only tickets
+          -- riding a visit this employee holds a live assignment on. The
+          -- technician's own scope ($6) still applies on top.
+          and (
+            $10::uuid is null
+            or exists (
+              select 1
+                from public.visit_assignments vaf
+               where vaf.visit_id = t.visit_id
+                 and vaf.employee_id = $10::uuid
+                 and vaf.deleted_at is null
+            )
+          )
           -- Descending order, so the next page is everything older than the
           -- cursor. A tie on created_at is broken by id, matching the sort.
           and ($7::timestamptz is null or (t.created_at, t.id) < ($7::timestamptz, $9::uuid))
@@ -666,6 +685,7 @@ export const listTicketsRoute: RouteDefinition<never, ListTicketsQuery> = {
         cursor?.instant ?? null,
         query.limit,
         cursor?.id ?? null,
+        query.technician_id ?? null,
       ],
     );
 

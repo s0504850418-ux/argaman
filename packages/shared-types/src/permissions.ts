@@ -35,6 +35,14 @@ export const PERMISSION_RESOURCES = [
   'expenses',
   'credit_notes',
   'financial_dashboard',
+  /**
+   * The operations dashboard (owner instruction, round 2d item 1.6): counts
+   * with no money in them — technicians in the field now, active customers,
+   * visits planned and carried out. Its own row rather than a widening of
+   * `financial_dashboard`, which stays owner-only: the office reads
+   * operations, never money.
+   */
+  'ops_summary',
   'internal_notes',
   'employees',
   /**
@@ -533,6 +541,14 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     resource: 'financial_dashboard',
     action: 'view_financials',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'ops_summary',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note:
+      'Added 2026-09-30 (round 2d item 1.6): the operations dashboard on the home screen, for ' +
+      'the owner and the office. Counts only, none of them money. No customer role holds it.',
   },
   {
     resource: 'internal_notes',

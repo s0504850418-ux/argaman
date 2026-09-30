@@ -184,6 +184,13 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
       ownership: { isOwnRecord: true },
     });
 
+    // Staff only (round 2d item 1.2), like sites' plan_template_id: the
+    // single-visit read hides assignment from customers, so the list filter
+    // must not let a customer probe who is assigned where.
+    if ((query.technician_id ?? null) !== null && context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+    }
+
     const cursor = decodeVisitCursor(query.cursor);
     const rows = await database.query<VisitListRow>(
       `select v.id, v.site_id, s.name as site_name, s.address as site_address,
@@ -211,6 +218,17 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
           and ($12::boolean is not true or (
                 v.status = 'scheduled' and v.scheduled_date >= $13::date
                 and ${latestAnswerIsChangeRequestSql('v')}))
+          -- The assigned-technician filter (round 2d item 1.2): only visits
+          -- this employee actually holds a live assignment on. A technician's
+          -- own scope ($7) still applies on top, so filtering on somebody
+          -- else returns nothing rather than someone else's board.
+          and (
+            $14::uuid is null
+            or exists (
+              select 1 from public.visit_assignments vaf
+               where vaf.visit_id = v.id and vaf.employee_id = $14::uuid and vaf.deleted_at is null
+            )
+          )
         order by v.scheduled_date, v.scheduled_start_time, v.id
         limit $8`,
       [
@@ -227,6 +245,7 @@ export const listVisitsRoute: RouteDefinition<never, ListVisitsQuery> = {
         cursor?.id ?? null,
         query.change_requested === true,
         businessDate(context.now),
+        query.technician_id ?? null,
       ],
     );
 

@@ -265,6 +265,42 @@ describe('the audit trail', () => {
     expect(flagged[0]!.tenant_boundary_override_used).toBe(true);
   });
 
+  it('searches the whole journal on the server: names, Hebrew words and ids (round 2d item 1.3)', async () => {
+    const yael = await createEmployee(pool, 'office_staff', { fullName: 'יעל כהן' });
+    const entityId = randomUUID();
+    await pool.query(
+      `insert into public.audit_log (actor_type, actor_employee_id, action, entity_type, entity_id, occurred_at)
+       values ('employee', $1, 'plan.changed', 'site_plans', $2, '2026-03-01T09:00:00Z'),
+              ('employee', $3, 'expense.recorded', 'expenses', null, '2026-03-02T09:00:00Z')`,
+      [yael.employeeId, entityId, ownerAdmin.employeeId],
+    );
+
+    // The actor's name.
+    const byName = expectData<{ items: AuditRecord[] }>(
+      await api.get(`/audit-log?q=${encodeURIComponent('יעל')}`, { as: ownerAdmin.authUserId }),
+    ).items;
+    expect(byName.map((entry) => entry.action)).toEqual(['plan.changed']);
+
+    // The Hebrew word a person actually types: the rows hold `plan.changed`,
+    // and the shared label table is what names it "שינוי מסלול".
+    const byWord = expectData<{ items: AuditRecord[] }>(
+      await api.get(`/audit-log?q=${encodeURIComponent('מסלול')}`, { as: ownerAdmin.authUserId }),
+    ).items;
+    expect(byWord.map((entry) => entry.action)).toEqual(['plan.changed']);
+
+    // A pasted record id finds its entries.
+    const byId = expectData<{ items: AuditRecord[] }>(
+      await api.get(`/audit-log?q=${entityId}`, { as: ownerAdmin.authUserId }),
+    ).items;
+    expect(byId.map((entry) => entry.action)).toEqual(['plan.changed']);
+
+    // A word naming nothing answers with nothing, from the whole journal.
+    const nothing = expectData<{ items: AuditRecord[] }>(
+      await api.get(`/audit-log?q=${encodeURIComponent('גנרטור')}`, { as: ownerAdmin.authUserId }),
+    ).items;
+    expect(nothing).toEqual([]);
+  });
+
   it('pages newest first', async () => {
     await pool.query(
       `insert into public.audit_log (actor_type, actor_employee_id, action, entity_type, occurred_at)

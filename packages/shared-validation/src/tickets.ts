@@ -109,6 +109,12 @@ export const listTicketsQuerySchema = paginationSchema.extend({
   status: z.enum(TICKET_STATUSES).nullish(),
   from: isoDateSchema.nullish(),
   to: isoDateSchema.nullish(),
+  /**
+   * Only tickets whose visit this employee is actually assigned to, through
+   * `visit_assignments` (owner instruction, round 2d item 1.2). Staff only:
+   * a customer sending it is refused — assignment is staff information.
+   */
+  technician_id: uuidSchema.nullish(),
 });
 
 export type ListTicketsQuery = z.infer<typeof listTicketsQuerySchema>;

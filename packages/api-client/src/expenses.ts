@@ -86,6 +86,8 @@ export interface ListExpensesParams {
   customer_id?: string | undefined;
   site_id?: string | undefined;
   visit_id?: string | undefined;
+  /** Server-side free text: description, category, recorder, attribution names. */
+  q?: string | undefined;
   cursor?: string | null | undefined;
   limit?: number | undefined;
 }

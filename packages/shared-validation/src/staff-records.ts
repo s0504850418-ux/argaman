@@ -4,6 +4,7 @@ import {
   clientChangeIdSchema,
   isoDateSchema,
   nonEmptyText,
+  optionalText,
   paginationSchema,
   uuidSchema,
 } from './primitives.ts';
@@ -40,6 +41,13 @@ export const listAuditLogQuerySchema = paginationSchema.extend({
    * what makes the log answer the question it was written for.
    */
   override_used: z.coerce.boolean().nullish(),
+  /**
+   * Free-text search on the server (round 2d item 1.3): the actor's name,
+   * the Hebrew words of the action and the entity (through the shared label
+   * table), the raw codes, and the entity/request ids. Same shape as the
+   * leads list's `q`.
+   */
+  q: optionalText(200),
 });
 
 export type ListAuditLogQuery = z.infer<typeof listAuditLogQuerySchema>;
