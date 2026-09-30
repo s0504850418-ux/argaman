@@ -3,8 +3,8 @@ import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { listAllCharges } from '@argaman/api-client';
-import { isValidIsoDate } from '@argaman/business-rules';
-import { chargePeriod, groupRowsBySite } from '@argaman/client-core';
+import { businessDate, isValidIsoDate } from '@argaman/business-rules';
+import { chargePeriod, groupRowsBySite, isChargeOverdue } from '@argaman/client-core';
 import {
   ClosedSelect,
   DateField,
@@ -206,16 +206,22 @@ function AllCharges() {
               siteName: charge.site_name,
             }))}
             empty="אין חיובים שעונים על הסינון הזה."
-            renderItem={(charge) => (
-              <ListRow
-                key={charge.id}
-                title={labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
-                badge={labelFor(CHARGE_STATUS_LABELS, charge.status)}
-                badgeTone={charge.status === 'paid' ? 'done' : 'awaitingPayment'}
-                line2={`${chargePeriod(charge) ?? orDash(charge.description)} · ${formatMoney(charge.total)} כולל מע״מ`}
-                onPress={() => router.push(`/staff/finance/sites/${charge.site_id}/${charge.id}`)}
-              />
-            )}
+            renderItem={(charge) => {
+              // Round 2d part 3, item ד: lateness outranks "לא שולם" on the chip.
+              const overdue = isChargeOverdue(charge, businessDate(new Date()));
+              return (
+                <ListRow
+                  key={charge.id}
+                  title={labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
+                  badge={overdue ? 'באיחור' : labelFor(CHARGE_STATUS_LABELS, charge.status)}
+                  badgeTone={
+                    overdue ? 'sos' : charge.status === 'paid' ? 'done' : 'awaitingPayment'
+                  }
+                  line2={`${chargePeriod(charge) ?? orDash(charge.description)} · ${formatMoney(charge.total)} כולל מע״מ`}
+                  onPress={() => router.push(`/staff/finance/sites/${charge.site_id}/${charge.id}`)}
+                />
+              );
+            }}
           />
         )}
       </PagedList>

@@ -13,6 +13,7 @@ import {
   Row,
   SectionTitle,
   formatInstant,
+  formatIsoDate,
   formatMoney,
   useAsync,
   useSession,
@@ -91,6 +92,11 @@ export default function ChargeDetailScreen() {
         <Row label="מע״מ" value={formatMoney(charge.vat_amount)} />
         <Row label="סך הכול" value={formatMoney(charge.total)} />
         <Row label="הונפק" value={formatInstant(charge.created_at)} />
+        {/* The date alone — the customer is never tagged late here
+            (owner ruling, round 2d part 3, item ד). */}
+        {charge.due_date == null ? null : (
+          <Row label="מועד לתשלום" value={formatIsoDate(charge.due_date)} />
+        )}
       </Card>
 
       {charge.description === null || charge.description === '' ? null : (

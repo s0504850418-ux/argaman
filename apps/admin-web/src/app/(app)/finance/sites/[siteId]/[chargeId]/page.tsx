@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 
 import { createCreditNote, getSiteCharge, recordChargePayment } from '@argaman/api-client';
 import type { ChargeCreditNote, ChargePayment } from '@argaman/api-client';
+import { businessDate } from '@argaman/business-rules';
+import { isChargeOverdue } from '@argaman/client-core';
 import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from '@argaman/shared-types';
 
 import { NavRow, NavRows } from '@/components/entity-ui';
@@ -190,6 +192,22 @@ export default async function ChargePage({
               }
             />
             <Field label="הונפק" value={formatInstant(charge.created_at)} />
+            {/* Round 2d part 3, item ד: the due date, tagged when it passed. */}
+            <Field
+              label="מועד לתשלום"
+              value={
+                charge.due_date == null ? (
+                  '—'
+                ) : (
+                  <span className="inline-flex items-center gap-2">
+                    {formatDate(charge.due_date)}
+                    {isChargeOverdue(charge, businessDate(new Date())) && (
+                      <Badge label="באיחור" tone="danger" />
+                    )}
+                  </span>
+                )
+              }
+            />
             <Field label="שולם" value={formatInstant(charge.paid_at)} />
             <Field label="אמצעי תשלום" value={paymentMethodLabel(charge.payment_method)} />
             <Field

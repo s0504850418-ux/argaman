@@ -24,7 +24,7 @@ import {
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
-import { formatInstant, formatMoney, orDash } from '@/lib/format';
+import { formatDate, formatInstant, formatMoney, orDash } from '@/lib/format';
 import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS } from '@/lib/labels';
 import { currentCustomer } from '@/lib/portal';
 
@@ -93,6 +93,12 @@ export default async function PortalSiteChargesPage({
     { header: 'תקופה', cell: (charge) => orDash(chargePeriod(charge)) },
     { header: 'סכום כולל מע״מ', cell: (charge) => formatMoney(charge.total), numeric: true },
     { header: 'הונפק', cell: (charge) => formatInstant(charge.created_at) },
+    // The date alone — the customer is never tagged late here (owner ruling,
+    // round 2d part 3, item ד).
+    {
+      header: 'מועד לתשלום',
+      cell: (charge) => (charge.due_date == null ? '—' : formatDate(charge.due_date)),
+    },
     {
       header: 'סטטוס',
       cell: (charge) => (

@@ -4,12 +4,14 @@ import { redirect } from 'next/navigation';
 
 import { getFinancialDashboard, listAllCharges, listSites, runBilling } from '@argaman/api-client';
 import type { CrossChargeSummary, FinancialDashboard, SiteSummary } from '@argaman/api-client';
-import { balanceDisplay, groupRowsBySite } from '@argaman/client-core';
+import { businessDate } from '@argaman/business-rules';
+import { balanceDisplay, groupRowsBySite, isChargeOverdue } from '@argaman/client-core';
 import { CHARGE_TYPES, paymentMethodLabel } from '@argaman/shared-types';
 import type { ChargeType } from '@argaman/shared-types';
 
 import { FilterPanel, GroupHeading, NavRow, NavRows } from '@/components/entity-ui';
 import {
+  Badge,
   CancelLink,
   Card,
   CardGrid,
@@ -481,6 +483,10 @@ export default async function FinancePage({
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-2">
+          {/* Round 2d part 3, item ד: staff sees lateness, not only unpaid. */}
+          {isChargeOverdue(charge, businessDate(new Date())) && (
+            <Badge label="באיחור" tone="danger" />
+          )}
           <StatusBadge status={charge.status} label={CHARGE_STATUS_LABELS[charge.status]} />
           <span className="text-sm font-semibold tabular-nums">{formatMoney(charge.total)}</span>
         </span>

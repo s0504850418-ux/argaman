@@ -17,7 +17,7 @@ import {
   Loading,
   Note,
   Row,
-  formatInstant,
+  formatIsoDate,
   formatMoney,
   usePagedList,
   useSession,
@@ -133,7 +133,11 @@ export default function SiteChargesScreen() {
               key={charge.id}
               title={labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
               badge={labelFor(CHARGE_STATUS_LABELS, charge.status)}
-              line2={`${formatMoney(charge.total)} כולל מע״מ · הונפק ${formatInstant(charge.created_at)}`}
+              // The due date alone — the customer is never tagged late here
+              // (owner ruling, round 2d part 3, item ד).
+              line2={`${formatMoney(charge.total)} כולל מע״מ${
+                charge.due_date == null ? '' : ` · לתשלום עד ${formatIsoDate(charge.due_date)}`
+              }`}
               {...(period === null ? {} : { line3: period })}
               onPress={() => router.push(`/portal/finance/${siteId}/${charge.id}`)}
             />

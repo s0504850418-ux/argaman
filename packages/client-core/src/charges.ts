@@ -35,6 +35,20 @@ export function unpaidCount(items: readonly ChargeSummary[]): number {
 }
 
 /**
+ * Whether a charge is late (round 2d part 3, item ד): still unpaid, and its
+ * due date behind the business day. The staff screens tag it "באיחור"; the
+ * customer portal shows the date alone, never the tag (owner ruling,
+ * 2026-09-30). A payload from before the field has no due date and is never
+ * late — absence of a fact is not a fact.
+ */
+export function isChargeOverdue(
+  charge: Pick<ChargeSummary, 'status' | 'due_date'>,
+  today: string,
+): boolean {
+  return charge.status === 'unpaid' && charge.due_date != null && charge.due_date < today;
+}
+
+/**
  * True when the site is owed money rather than owing it.
  *
  * A balance goes negative when credit notes exceed what is unpaid — a credit

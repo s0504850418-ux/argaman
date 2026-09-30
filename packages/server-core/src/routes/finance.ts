@@ -71,13 +71,15 @@ interface ChargeRow {
   status: ChargeStatus;
   payment_method: string | null;
   paid_at: Date | null;
+  /** A business date; the column default is +30 days (20260927500000). */
+  due_date: string;
   created_at: Date;
 }
 
 const CHARGE_COLUMNS = `id, site_id, charge_type::text as charge_type, source_id,
         amount::text as amount, vat_amount::text as vat_amount, plan_snapshot, description,
         billing_period_start, billing_period_end, status::text as status, payment_method,
-        paid_at, created_at`;
+        paid_at, due_date::text as due_date, created_at`;
 
 async function loadCharge(sql: SqlExecutor, chargeId: string): Promise<ChargeRow> {
   const rows = await sql.query<ChargeRow>(
@@ -113,6 +115,13 @@ function serialiseCharge(charge: ChargeRow) {
     status: charge.status,
     payment_method: charge.payment_method,
     paid_at: charge.paid_at === null ? null : toIsoString(charge.paid_at),
+    /*
+     * Held out of the wire shape until round 2d part 3 (item ד), although the
+     * column has existed — and been NOT NULL — since 20260927500000. The staff
+     * screens tag an unpaid charge past it "באיחור"; the customer portal shows
+     * the date alone, never the tag (owner ruling, 2026-09-30).
+     */
+    due_date: charge.due_date,
     created_at: toIsoString(charge.created_at),
   };
 }

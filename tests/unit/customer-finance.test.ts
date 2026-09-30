@@ -5,6 +5,7 @@ import type { ChargeSummary } from '@argaman/api-client';
 import {
   chargePeriod,
   hoursToMinutes,
+  isChargeOverdue,
   isInCredit,
   unpaidCount,
   weekdayName,
@@ -49,6 +50,27 @@ describe('counting what is still owed', () => {
 
   it('counts nothing on an empty page rather than throwing', () => {
     expect(unpaidCount([])).toBe(0);
+  });
+});
+
+/**
+ * "באיחור" (round 2d part 3, item ד): unpaid past its due date. The staff
+ * screens tag it; the portal shows the date and never the tag — the rule
+ * lives here so the tag reads the same on both staff surfaces.
+ */
+describe('a charge past its due date', () => {
+  it('is late only while unpaid and only past the date', () => {
+    const late = charge({ due_date: '2026-03-31' });
+    expect(isChargeOverdue(late, '2026-04-01')).toBe(true);
+    // On the due day itself the customer still has the day.
+    expect(isChargeOverdue(late, '2026-03-31')).toBe(false);
+    expect(isChargeOverdue(charge({ due_date: '2026-03-31', status: 'paid' }), '2026-04-01')).toBe(
+      false,
+    );
+  });
+
+  it('never calls a payload from before the field late', () => {
+    expect(isChargeOverdue(charge(), '2026-04-01')).toBe(false);
   });
 });
 

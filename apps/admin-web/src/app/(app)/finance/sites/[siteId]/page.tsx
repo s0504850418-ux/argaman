@@ -1,7 +1,7 @@
 import { getSite, getSitePlan, listSiteCharges } from '@argaman/api-client';
 import type { ChargeSummary, SiteCharges, SitePlanHistory } from '@argaman/api-client';
-import { toBusinessLocal } from '@argaman/business-rules';
-import { balanceDisplay } from '@argaman/client-core';
+import { businessDate, toBusinessLocal } from '@argaman/business-rules';
+import { balanceDisplay, isChargeOverdue } from '@argaman/client-core';
 import {
   CHARGE_STATUSES,
   CHARGE_TYPES,
@@ -12,6 +12,7 @@ import type { ChargeStatus, ChargeType } from '@argaman/shared-types';
 
 import { FilterPanel, GroupHeading, NavRow, NavRows } from '@/components/entity-ui';
 import {
+  Badge,
   Card,
   CardGrid,
   EmptyState,
@@ -185,6 +186,10 @@ export default async function SiteChargesPage({
         )}
       </span>
       <span className="flex shrink-0 items-center gap-2">
+        {/* Round 2d part 3, item ד: staff sees lateness, not only unpaid. */}
+        {isChargeOverdue(charge, businessDate(new Date())) && (
+          <Badge label="באיחור" tone="danger" />
+        )}
         <StatusBadge status={charge.status} label={CHARGE_STATUS_LABELS[charge.status]} />
         <span className="text-sm font-semibold tabular-nums">{formatMoney(charge.total)}</span>
       </span>

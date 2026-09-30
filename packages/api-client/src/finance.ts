@@ -34,6 +34,12 @@ export interface ChargeSummary {
   status: ChargeStatus;
   payment_method: string | null;
   paid_at: string | null;
+  /**
+   * The business date payment is due (round 2d part 3, item ד). Optional for
+   * a payload cached before the field; the staff screens tag an unpaid charge
+   * past it "באיחור", the portal shows the date alone.
+   */
+  due_date?: string;
   created_at: string;
 }
 

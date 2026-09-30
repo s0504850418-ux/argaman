@@ -4,6 +4,8 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { createCreditNote, getSiteCharge, recordChargePayment } from '@argaman/api-client';
 import type { ChargeDetail } from '@argaman/api-client';
+import { businessDate } from '@argaman/business-rules';
+import { isChargeOverdue } from '@argaman/client-core';
 import {
   ActionRow,
   Badge,
@@ -152,6 +154,17 @@ function ChargeBody({
           }
         />
         <Row label="הונפק" value={formatInstant(charge.created_at)} />
+        {/* Round 2d part 3, item ד: the due date, said to be late when it is. */}
+        <Row
+          label="מועד לתשלום"
+          value={
+            charge.due_date == null
+              ? '—'
+              : `${formatIsoDate(charge.due_date)}${
+                  isChargeOverdue(charge, businessDate(new Date())) ? ' · באיחור' : ''
+                }`
+          }
+        />
         <Row label="שולם" value={formatInstant(charge.paid_at)} />
         <Row label="אמצעי תשלום" value={paymentMethodLabel(charge.payment_method)} />
       </FactsCard>

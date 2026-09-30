@@ -4,8 +4,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getSite, listSiteCharges } from '@argaman/api-client';
 import type { ChargeSummary } from '@argaman/api-client';
-import { isValidIsoDate } from '@argaman/business-rules';
-import { chargePeriod } from '@argaman/client-core';
+import { businessDate, isValidIsoDate } from '@argaman/business-rules';
+import { chargePeriod, isChargeOverdue } from '@argaman/client-core';
 import {
   ClosedSelect,
   DateField,
@@ -176,13 +176,17 @@ function SiteCharges() {
                 <SectionTitle key={`month-${month}`}>{formatMonth(`${month}-01`)}</SectionTitle>
               );
             lastMonth = month;
+            // Round 2d part 3, item ד: lateness outranks "לא שולם" on the chip.
+            const overdue = isChargeOverdue(charge, businessDate(new Date()));
             return (
               <View key={charge.id}>
                 {header}
                 <ListRow
                   title={labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
-                  badge={labelFor(CHARGE_STATUS_LABELS, charge.status)}
-                  badgeTone={charge.status === 'paid' ? 'done' : 'awaitingPayment'}
+                  badge={overdue ? 'באיחור' : labelFor(CHARGE_STATUS_LABELS, charge.status)}
+                  badgeTone={
+                    overdue ? 'sos' : charge.status === 'paid' ? 'done' : 'awaitingPayment'
+                  }
                   line2={`${chargePeriod(charge) ?? orDash(charge.description)} · ${formatMoney(charge.total)} כולל מע״מ`}
                   onPress={() => router.push(`/staff/finance/sites/${siteId}/${charge.id}`)}
                 />

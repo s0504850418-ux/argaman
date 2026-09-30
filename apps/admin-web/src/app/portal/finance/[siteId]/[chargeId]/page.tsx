@@ -16,7 +16,7 @@ import {
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
-import { formatInstant, formatMoney, orDash } from '@/lib/format';
+import { formatDate, formatInstant, formatMoney, orDash } from '@/lib/format';
 import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS } from '@/lib/labels';
 import { currentCustomer } from '@/lib/portal';
 
@@ -87,6 +87,11 @@ export default async function PortalChargePage({
             <Field label="מע״מ" value={formatMoney(charge.vat_amount)} />
             <Field label="סך הכול" value={formatMoney(charge.total)} />
             <Field label="הונפק" value={formatInstant(charge.created_at)} />
+            {/* The date alone — the customer is never tagged late here
+                (owner ruling, round 2d part 3, item ד). */}
+            {charge.due_date != null && (
+              <Field label="מועד לתשלום" value={formatDate(charge.due_date)} />
+            )}
           </FieldGrid>
           {charge.description !== null && charge.description !== '' && (
             <p className="mt-4 text-sm whitespace-pre-wrap">{charge.description}</p>

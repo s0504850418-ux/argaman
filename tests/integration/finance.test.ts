@@ -137,6 +137,25 @@ describe('reading charges', () => {
     expect(data.outstanding_balance).toBe('2832.00');
   });
 
+  it('carries the due date the payment-terms trigger stamped (round 2d, item ד)', async () => {
+    const { rows } = await pool.query<{ due_date: string }>(
+      `select due_date::text as due_date from public.charges where id = $1`,
+      [chargeId],
+    );
+    const stamped = rows[0]!.due_date;
+    expect(stamped).toBeTruthy();
+
+    const list = expectData<{ items: (ChargeRecord & { due_date?: string })[] }>(
+      await api.get(`/sites/${siteId}/charges`, { as: ownerAdmin.authUserId }),
+    );
+    expect(list.items[0]?.due_date).toBe(stamped);
+
+    const detail = expectData<{ due_date?: string }>(
+      await api.get(`/sites/${siteId}/charges/${chargeId}`, { as: ownerAdmin.authUserId }),
+    );
+    expect(detail.due_date).toBe(stamped);
+  });
+
   it('reads the frozen snapshot rather than the plan as it is now', async () => {
     // The plan moves on. The charge does not.
     await pool.query(`update public.site_plans set valid_to = '2026-06-01' where id = $1`, [
