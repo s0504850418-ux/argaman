@@ -10,6 +10,7 @@ import {
 import type { ImportRowError } from '@argaman/api-client';
 
 import {
+  Badge,
   BlockedNotice,
   Card,
   DataTable,
@@ -223,31 +224,54 @@ export default async function ImportBatchPage({
 
         <Section
           title="שלבי הייבוא"
-          description="כל שלב נפרד ומחייב החלטה של אדם. אין קיצור דרך משלב אחד לאחר."
+          description="כל שלב נפרד ומחייב החלטה של אדם. אין קיצור דרך משלב אחד לאחר — מוצג רק השלב שעל הפרק, והשלבים שהושלמו נשארים כשורות."
         >
-          <div className="grid gap-3 lg:grid-cols-3">
-            <FormCard
-              title="1 · בדיקת הקובץ"
-              description="קריאת הקובץ ובדיקת כל שורה. גם אחרי שורה שגויה הבדיקה ממשיכה, כדי שתקבלו את כל הרשימה בבת אחת."
-              action={parse}
-            >
-              <HiddenField name="batch_id" value={batch.id} />
-              <SubmitButton label="בדיקה" />
-            </FormCard>
+          <div className="space-y-3">
+            {/* Stage 1 — parse. Active only while nothing has been checked. */}
+            {batch.status === 'uploaded' ? (
+              <FormCard
+                title="1 · בדיקת הקובץ"
+                description="קריאת הקובץ ובדיקת כל שורה. גם אחרי שורה שגויה הבדיקה ממשיכה, כדי שתקבלו את כל הרשימה בבת אחת."
+                action={parse}
+              >
+                <HiddenField name="batch_id" value={batch.id} />
+                <SubmitButton label="בדיקה" />
+              </FormCard>
+            ) : (
+              <DoneStage
+                title="1 · בדיקת הקובץ"
+                failed={batch.status === 'failed'}
+                detail={
+                  batch.status === 'failed'
+                    ? `נמצאו ${String(errors.length)} שגיאות — הרשימה למטה.`
+                    : `הקובץ נקרא ונמצא תקין${batch.row_count === null ? '' : ` · ${String(batch.row_count)} שורות`}.`
+                }
+              />
+            )}
 
-            <FormCard
-              title="2 · תצוגה מקדימה"
-              description="הקובץ נקרא שוב ומוצג הסכום הכולל שאתם עומדים לאשר."
-              action={preview}
-            >
-              <HiddenField name="batch_id" value={batch.id} />
-              <SubmitButton label="תצוגה מקדימה" />
-            </FormCard>
+            {/* Stage 2 — preview. Opens once the file passed its check. */}
+            {batch.status === 'validated' ? (
+              <FormCard
+                title="2 · תצוגה מקדימה"
+                description="הקובץ נקרא שוב ומוצג הסכום הכולל שאתם עומדים לאשר."
+                action={preview}
+              >
+                <HiddenField name="batch_id" value={batch.id} />
+                <SubmitButton label="תצוגה מקדימה" />
+              </FormCard>
+            ) : batch.status === 'previewed' ||
+              batch.status === 'confirmed' ||
+              batch.status === 'imported' ? (
+              <DoneStage
+                title="2 · תצוגה מקדימה"
+                detail={`הוצגו ${batch.row_count === null ? '' : `${String(batch.row_count)} `}שורות והסכום הכולל.`}
+              />
+            ) : null}
 
             {/*
-             * Offered only on a previewed batch (release gates, item 22). The
-             * API refuses every other state anyway; showing the button there
-             * invited a click that could only fail.
+             * Stage 3 — offered only on a previewed batch (release gates,
+             * item 22). The API refuses every other state anyway; showing the
+             * button there invited a click that could only fail.
              */}
             {batch.status === 'previewed' ? (
               <FormCard
@@ -279,15 +303,20 @@ export default async function ImportBatchPage({
                 )}
                 <SubmitButton label="אישור וייבוא" />
               </FormCard>
+            ) : batch.status === 'confirmed' || batch.status === 'imported' ? (
+              <DoneStage
+                title="3 · אישור וייבוא"
+                detail={`הקובץ יובא: ${batch.row_count === null ? '' : `${String(batch.row_count)} הוצאות נרשמו. `}לייבוא נוסף יש להעלות קובץ חדש.`}
+              />
             ) : (
               <Card>
-                <p className="text-sm font-medium">3 · אישור וייבוא</p>
+                <p className="text-sm font-medium">
+                  {batch.status === 'failed' ? 'מה עכשיו' : '3 · אישור וייבוא'}
+                </p>
                 <p className="mt-1 text-xs text-muted">
-                  {batch.status === 'imported'
-                    ? `הקובץ יובא: ${batch.row_count === null ? '' : `${String(batch.row_count)} הוצאות נרשמו. `}לייבוא נוסף יש להעלות קובץ חדש.`
-                    : batch.status === 'failed'
-                      ? 'קובץ עם שורה שגויה אחת אינו מיובא כלל. תקנו את השורות שלמטה והעלו קובץ מתוקן.'
-                      : 'האישור נפתח אחרי בדיקה ותצוגה מקדימה.'}
+                  {batch.status === 'failed'
+                    ? 'קובץ עם שורה שגויה אחת אינו מיובא כלל. תקנו את השורות שלמטה והעלו קובץ מתוקן.'
+                    : 'האישור נפתח אחרי בדיקה ותצוגה מקדימה.'}
                 </p>
               </Card>
             )}
@@ -310,4 +339,25 @@ export default async function ImportBatchPage({
   } catch (caught) {
     return <ErrorPanel error={caught} />;
   }
+}
+
+/** A stage that has run: one quiet row, its result in a sentence. */
+function DoneStage({
+  title,
+  detail,
+  failed = false,
+}: {
+  title: string;
+  detail: string;
+  failed?: boolean;
+}) {
+  return (
+    <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-md border border-line bg-white px-3.5 py-1.5">
+      <span className="min-w-0">
+        <span className="block font-heading text-sm font-bold text-ink">{title}</span>
+        <span className="block text-xs text-placeholder">{detail}</span>
+      </span>
+      {failed ? <Badge label="נכשל" tone="danger" /> : <Badge label="הושלם" tone="positive" />}
+    </div>
+  );
 }

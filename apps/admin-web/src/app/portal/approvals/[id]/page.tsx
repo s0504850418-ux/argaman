@@ -10,6 +10,7 @@ import type { MoneyString } from '@argaman/shared-types';
 
 import {
   Badge,
+  CancelLink,
   Card,
   DataTable,
   ErrorPanel,
@@ -19,6 +20,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   Note,
   PageHeader,
   Section,
@@ -84,7 +86,8 @@ async function decide(formData: FormData) {
 
   revalidatePath(overageHref(id));
 
-  if (failure !== null) redirect(withError(overageHref(id), failure));
+  // A refusal reopens the decision step, so the reason is read beside it.
+  if (failure !== null) redirect(withError(`${overageHref(id)}?step=decide`, failure));
   redirect(withDone(overageHref(id)));
 }
 
@@ -93,10 +96,10 @@ export default async function PortalApprovalPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; step?: string }>;
 }) {
   const { id } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, step } = await searchParams;
   const customer = await currentCustomer();
 
   if (customer === null || !isAccountOwner(customer)) {
@@ -194,7 +197,15 @@ export default async function PortalApprovalPage({
         </Section>
 
         <Section title="ההחלטה שלכם">
-          {gate.ok ? (
+          {/*
+           * The decision opens as a query-param second step (round 2c): the
+           * page states the request; committing an answer is one deliberate
+           * click further.
+           */}
+          {gate.ok && step !== 'decide' && (
+            <LinkButton href={`${overageHref(overage.id)}?step=decide`} label="רישום ההחלטה" />
+          )}
+          {gate.ok && step === 'decide' && (
             <FormCard
               title="אישור או דחייה"
               description={`לאשר תוספת של ${formatMinutes(overage.estimated_extra_minutes)} בעלות ${formatMoney(overage.estimated_extra_cost)}? דחייה פירושה שהעבודה הנוספת לא תבוצע.`}
@@ -215,10 +226,10 @@ export default async function PortalApprovalPage({
               />
               <TextAreaField name="note" label="הערה (לא חובה)" rows={2} />
               <SubmitButton label="רישום ההחלטה" />
+              <CancelLink href={overageHref(overage.id)} />
             </FormCard>
-          ) : (
-            <Note>{gate.message}</Note>
           )}
+          {!gate.ok && <Note>{gate.message}</Note>}
         </Section>
       </>
     );

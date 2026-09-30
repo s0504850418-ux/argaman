@@ -6,11 +6,13 @@ import type { ImportBatch } from '@argaman/api-client';
 import { EXPENSE_IMPORT_MIME_TYPES } from '@argaman/shared-types';
 
 import {
+  CancelLink,
   Card,
   DataTable,
   ErrorPanel,
   FormError,
   FormSuccess,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -59,7 +61,8 @@ async function startImport(formData: FormData) {
 
   const entry = formData.get('file');
   if (!(entry instanceof File) || entry.size === 0) {
-    redirect(withError('/expenses/imports', 'VALIDATION_FAILED'));
+    // A refusal reopens the upload step, so the reason is read beside it.
+    redirect(withError('/expenses/imports?new=1', 'VALIDATION_FAILED'));
   }
 
   const file = entry;
@@ -97,16 +100,17 @@ async function startImport(formData: FormData) {
 
   revalidatePath('/expenses/imports');
 
-  if (failure !== null) redirect(withError('/expenses/imports', failure));
+  if (failure !== null) redirect(withError('/expenses/imports?new=1', failure));
   redirect(`/expenses/imports/${batchId}?uploaded=${uploaded ? '1' : '0'}`);
 }
 
 export default async function ImportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; new?: string }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const actor = await currentActor();
 
   if (!hasRole(actor, ['owner_admin'])) {
@@ -159,41 +163,50 @@ export default async function ImportsPage({
         description="העלאה, בדיקה, תצוגה מקדימה, אישור, ייבוא. כל שלב נפרד, ובאמצע יושב אדם."
         backHref="/expenses"
         backLabel="חזרה להוצאות"
+        {...(!adding
+          ? {
+              actions: <LinkButton href="/expenses/imports?new=1" label="העלאת קובץ חדש" />,
+            }
+          : {})}
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'הקובץ נקלט.' : undefined} />
 
-      <Section title="העלאת קובץ חדש">
-        {/*
-          Not a FormCard: this one needs multipart encoding to carry the file
-          itself, and the kit's form helper does not set it.
-        */}
-        <form
-          action={startImport}
-          encType="multipart/form-data"
-          className="space-y-3 rounded-lg border border-line bg-white p-4"
-        >
-          <h2 className="text-sm font-semibold">קובץ הוצאות</h2>
-          <p className="text-xs text-muted">
-            הקובץ חייב לכלול עמודות של קטגוריה, תאריך וסכום. התאריך יכול להיות תאריך רגיל של אקסל,
-            או בכתב 2026-09-24. תאריך עם לוכסנים (24/09/2026) יידחה, כדי שלא יתבלבלו יום וחודש.
-          </p>
+      {/* The upload opens from the button at the top (round 2c step pattern). */}
+      {adding && (
+        <Section title="העלאת קובץ חדש">
+          {/*
+            Not a FormCard: this one needs multipart encoding to carry the file
+            itself, and the kit's form helper does not set it.
+          */}
+          <form
+            action={startImport}
+            encType="multipart/form-data"
+            className="space-y-3 rounded-lg border border-line bg-white p-4"
+          >
+            <h2 className="text-sm font-semibold">קובץ הוצאות</h2>
+            <p className="text-xs text-muted">
+              הקובץ חייב לכלול עמודות של קטגוריה, תאריך וסכום. התאריך יכול להיות תאריך רגיל של אקסל,
+              או בכתב 2026-09-24. תאריך עם לוכסנים (24/09/2026) יידחה, כדי שלא יתבלבלו יום וחודש.
+            </p>
 
-          <label className="block text-sm">
-            <span className="mb-1 block">בחירת קובץ</span>
-            <input
-              type="file"
-              name="file"
-              accept={FILE_ACCEPT}
-              required
-              className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
-            />
-          </label>
+            <label className="block text-sm">
+              <span className="mb-1 block">בחירת קובץ</span>
+              <input
+                type="file"
+                name="file"
+                accept={FILE_ACCEPT}
+                required
+                className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
+              />
+            </label>
 
-          <SubmitButton label="העלאה" />
-        </form>
-      </Section>
+            <SubmitButton label="העלאה" />
+          </form>
+          <CancelLink href="/expenses/imports" />
+        </Section>
+      )}
 
       <Section title="ייבואים קודמים">
         <DataTable

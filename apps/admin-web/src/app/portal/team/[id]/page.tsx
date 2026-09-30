@@ -11,6 +11,7 @@ import {
 
 import {
   Card,
+  CancelLink,
   CheckboxField,
   ErrorPanel,
   Field,
@@ -19,6 +20,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   Note,
   PageHeader,
   PhoneLink,
@@ -63,7 +65,8 @@ async function saveAccess(formData: FormData) {
 
   revalidatePath(memberHref(userId));
 
-  if (failure !== null) redirect(withError(memberHref(userId), failure));
+  // A refusal reopens the edit step, so the reason is read beside the boxes.
+  if (failure !== null) redirect(withError(`${memberHref(userId)}?step=access`, failure));
   redirect(withDone(memberHref(userId)));
 }
 
@@ -72,10 +75,10 @@ export default async function PortalTeamMemberPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; step?: string }>;
 }) {
   const { id } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, step } = await searchParams;
   const customer = await currentCustomer();
 
   if (!isAccountOwner(customer)) {
@@ -129,10 +132,12 @@ export default async function PortalTeamMemberPage({
               בעל חשבון ראשי נכנס לכל הסניפים של הלקוח דרך הלקוח עצמו, ולכן אין לו רשימת סניפים
               לעריכה.
             </Note>
-          ) : (
+          ) : step === 'access' ? (
+            // The permission edit is a query-param second step (round 2c):
+            // reading who sees what never puts a live form under the finger.
             <FormCard
               title="לאילו סניפים העובד נכנס"
-              description="ללא סניפים, העובד לא יראה ביקורים או קריאות כלל."
+              description="ללא סניפים, העובד לא יראה ביקורים או קריאות כלל. סניף שלא מסומן — הגישה אליו מוסרת."
               action={saveAccess}
             >
               <HiddenField name="user_id" value={user.id} />
@@ -146,7 +151,27 @@ export default async function PortalTeamMemberPage({
                 />
               ))}
               <SubmitButton label="שמירת ההרשאות" />
+              <CancelLink href={memberHref(user.id)} />
             </FormCard>
+          ) : (
+            <Card>
+              <p className="text-sm">
+                {user.site_ids.length === 0
+                  ? 'אין גישה לאף סניף.'
+                  : sites.items
+                      .filter((site) => user.site_ids.includes(site.id))
+                      .map((site) => site.name)
+                      .join(', ')}
+              </p>
+              <div className="mt-3">
+                <LinkButton
+                  href={`${memberHref(user.id)}?step=access`}
+                  label="עריכת הסניפים"
+                  tone="secondary"
+                  size="sm"
+                />
+              </div>
+            </Card>
           )}
         </Section>
 

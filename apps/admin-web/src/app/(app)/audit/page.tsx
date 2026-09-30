@@ -1,19 +1,22 @@
 import { listAuditLog, listEmployees, listSites } from '@argaman/api-client';
 import type { AuditEntry } from '@argaman/api-client';
+import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
+import { AUDIT_ACTOR_TYPE_LABELS } from '@argaman/shared-types';
 
+import { CollapsedSection, FilterPanel, SearchForm } from '@/components/entity-ui';
 import {
   Card,
-  DataTable,
   DateField,
+  EmptyState,
   ErrorPanel,
-  FilterTabs,
+  Field,
+  FieldGrid,
   HiddenField,
   PageHeader,
+  RowLink,
   Section,
   SelectField,
-  SubmitButton,
 } from '@/components/ui';
-import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
@@ -24,10 +27,11 @@ export const dynamic = 'force-dynamic';
 /**
  * The audit trail.
  *
- * Read when something has gone wrong, so the screen is built for scanning: one
- * line per entry, the actor named rather than identified by a uuid, and the
- * request id kept visible because it is what ties an entry to the server log
- * of the request that caused it.
+ * Read when something has gone wrong, so the screen is built for scanning:
+ * one compact line per entry — when, who, what was done — and the technical
+ * detail (the record, the changed fields, the request id) folded under the
+ * line rather than spread over six columns. The request id stays, because it
+ * is what ties an entry to the server log of the request that caused it.
  *
  * There is nothing to edit here and there never will be. The table refuses
  * UPDATE and DELETE at the database, so this screen has no write of any kind.
@@ -60,6 +64,96 @@ function withCurrent(
 
 const PAGE_SIZE = 100;
 
+/**
+ * The kinds of record, grouped by subject (round 2c principle 2) so the one
+ * long alphabet of entity types reads as six short lists. A type the server
+ * writes tomorrow and nobody has grouped yet falls into "מערכת" rather than
+ * out of the select.
+ */
+const ENTITY_GROUP_KEYS: readonly { label: string; keys: readonly string[] }[] = [
+  {
+    label: 'לקוחות וסניפים',
+    keys: [
+      'customers',
+      'sites',
+      'site_plans',
+      'site_contract_terms',
+      'customer_payment_terms',
+      'leads',
+      'lead_import_runs',
+    ],
+  },
+  {
+    label: 'קריאות וביקורים',
+    keys: [
+      'tickets',
+      'visits',
+      'sos_requests',
+      'sos_trigger_reasons',
+      'time_overages',
+      'surcharge_applications',
+    ],
+  },
+  {
+    label: 'כספים',
+    keys: [
+      'charges',
+      'credit_notes',
+      'quotes',
+      'expenses',
+      'expense_categories',
+      'excel_import_batches',
+      'technician_hour_cost_overrides',
+    ],
+  },
+  {
+    label: 'מחירונים',
+    keys: [
+      'plan_templates',
+      'maintenance_rate_tiers',
+      'maintenance_catalog_items',
+      'maintenance_surcharges',
+    ],
+  },
+  { label: 'צוות ומשתמשים', keys: ['employees', 'customer_users'] },
+  { label: 'מערכת', keys: ['device_tokens', 'offline_reconciliation_items'] },
+];
+
+function entityGroups(): { label: string; options: { value: string; label: string }[] }[] {
+  const grouped = new Set(ENTITY_GROUP_KEYS.flatMap((group) => group.keys));
+  const leftover = Object.keys(AUDIT_ENTITY_LABELS).filter((key) => !grouped.has(key));
+  return ENTITY_GROUP_KEYS.map((group) => ({
+    label: group.label,
+    options: [...group.keys, ...(group.label === 'מערכת' ? leftover : [])]
+      .filter((key) => key in AUDIT_ENTITY_LABELS)
+      .map((key) => ({ value: key, label: AUDIT_ENTITY_LABELS[key] ?? key })),
+  }));
+}
+
+/** The quick windows of "טווח תאריכים", resolved to business dates. */
+function rangeWindow(
+  range: string | undefined,
+  from: string | undefined,
+  to: string | undefined,
+): { from: string | undefined; to: string | undefined } {
+  const today = businessDate(new Date());
+  if (range === 'today') return { from: today, to: today };
+  if (range === 'week') {
+    // The business week opens on Sunday. A business date has no time of day,
+    // so it is read back in UTC on purpose.
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    return { from: weekday === 0 ? today : addDaysToIsoDate(today, -weekday), to: undefined };
+  }
+  if (range === 'month') return { from: `${today.slice(0, 8)}01`, to: undefined };
+  return { from, to };
+}
+
+/** Who acted: the person by name, or the actor type by its label. */
+function actorLine(entry: AuditEntry): string {
+  if (entry.actor_name !== null) return entry.actor_name;
+  return labelFor(AUDIT_ACTOR_TYPE_LABELS, entry.actor_type ?? 'system');
+}
+
 export default async function AuditPage({
   searchParams,
 }: {
@@ -71,10 +165,13 @@ export default async function AuditPage({
     actor_employee_id?: string;
     from?: string;
     to?: string;
+    range?: string;
+    q?: string;
     cursor?: string;
   }>;
 }) {
   const params = await searchParams;
+  const term = (params.q ?? '').trim();
   const actor = await currentActor();
 
   if (!hasRole(actor, ['owner_admin'])) {
@@ -88,9 +185,16 @@ export default async function AuditPage({
     );
   }
 
+  const timeWindow = rangeWindow(
+    params.range,
+    params.from === '' ? undefined : params.from,
+    params.to === '' ? undefined : params.to,
+  );
+
   let entries: AuditEntry[];
   let nextCursor: string | null;
-  let siteOptions: { value: string; label: string }[];
+  let siteGroups: { label: string; options: { value: string; label: string }[] }[];
+  let siteKnown: boolean;
   let employeeOptions: { value: string; label: string }[];
 
   try {
@@ -102,8 +206,8 @@ export default async function AuditPage({
         site_id: params.site_id === '' ? undefined : params.site_id,
         action: params.action === '' ? undefined : params.action,
         actor_employee_id: params.actor_employee_id === '' ? undefined : params.actor_employee_id,
-        from: params.from === '' ? undefined : params.from,
-        to: params.to === '' ? undefined : params.to,
+        from: timeWindow.from,
+        to: timeWindow.to,
         cursor: params.cursor ?? null,
         limit: PAGE_SIZE,
       }),
@@ -114,9 +218,22 @@ export default async function AuditPage({
     ]);
     entries = page.items;
     nextCursor = page.meta.next_cursor ?? null;
-    siteOptions = sites.items
-      .map((site) => ({ value: site.id, label: `${site.name} · ${site.customer_name}` }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'he'));
+
+    // Sites under their customer (principle 2), sorted the way people read.
+    const byCustomer = new Map<string, { value: string; label: string }[]>();
+    for (const site of [...sites.items].sort((a, b) =>
+      `${a.customer_name} ${a.name}`.localeCompare(`${b.customer_name} ${b.name}`, 'he'),
+    )) {
+      const bucket = byCustomer.get(site.customer_name) ?? [];
+      bucket.push({ value: site.id, label: site.name });
+      byCustomer.set(site.customer_name, bucket);
+    }
+    siteGroups = [...byCustomer.entries()].map(([label, options]) => ({ label, options }));
+    siteKnown =
+      params.site_id === undefined ||
+      params.site_id === '' ||
+      sites.items.some((site) => site.id === params.site_id);
+
     employeeOptions = employees
       .map((employee) => ({ value: employee.id, label: employee.full_name }))
       .sort((a, b) => a.label.localeCompare(b.label, 'he'));
@@ -124,35 +241,54 @@ export default async function AuditPage({
     return <ErrorPanel error={error} />;
   }
 
-  const columns: readonly Column<AuditEntry>[] = [
-    { header: 'מתי', cell: (entry) => formatInstant(entry.occurred_at) },
-    {
-      header: 'מי',
-      // A null actor is the system itself — a job, or a database default —
-      // rather than a person whose name is missing.
-      cell: (entry) => entry.actor_name ?? entry.actor_type ?? 'המערכת',
-    },
-    { header: 'הפעולה', cell: (entry) => labelFor(AUDIT_ACTION_LABELS, entry.action) },
-    {
-      header: 'על מה',
-      cell: (entry) =>
-        `${labelFor(AUDIT_ENTITY_LABELS, entry.entity_type)}${entry.entity_id === null ? '' : ` · ${entry.entity_id.slice(0, 8)}`}`,
-    },
-    {
-      header: 'שינוי',
-      cell: (entry) => <ValueSummary previous={entry.previous_value} next={entry.new_value} />,
-    },
-    {
-      header: 'מזהה בקשה',
-      cell: (entry) => (entry.request_id === null ? '—' : entry.request_id.slice(0, 8)),
-    },
-  ];
+  // The search narrows the loaded page on the server render: the journal
+  // endpoint has no free-text filter, and pretending otherwise would promise
+  // more than the page holds. The line under the list says exactly that.
+  const shown =
+    term === ''
+      ? entries
+      : entries.filter((entry) =>
+          [
+            formatInstant(entry.occurred_at),
+            actorLine(entry),
+            labelFor(AUDIT_ACTION_LABELS, entry.action),
+            labelFor(AUDIT_ENTITY_LABELS, entry.entity_type),
+            entry.entity_id ?? '',
+            entry.request_id ?? '',
+          ].some((field) => field.toLowerCase().includes(term.toLowerCase())),
+        );
 
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (key !== 'cursor' && value !== undefined && value !== '') query.set(key, value);
   }
   const base = query.toString() === '' ? '/audit' : `/audit?${query.toString()}`;
+
+  const activeCount = [
+    params.action,
+    params.entity_type,
+    params.site_id,
+    params.actor_employee_id,
+    params.entity_id,
+    timeWindow.from ?? timeWindow.to,
+  ].filter((value) => value !== undefined && value !== '').length;
+
+  // Searching keeps the filters, and filtering keeps the search: each form
+  // carries the other's values as hidden fields.
+  const keptFilters: Record<string, string> = {};
+  for (const key of [
+    'action',
+    'entity_type',
+    'site_id',
+    'actor_employee_id',
+    'entity_id',
+    'from',
+    'to',
+    'range',
+  ] as const) {
+    const value = params[key];
+    if (value !== undefined && value !== '') keptFilters[key] = value;
+  }
 
   return (
     <>
@@ -161,84 +297,134 @@ export default async function AuditPage({
         description="רישום של פעולות חשובות: מי עשה מה ומתי. אי אפשר לערוך או למחוק רישום."
       />
 
-      <form className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <SelectField
-          name="action"
-          label="הפעולה"
-          defaultValue={params.action ?? ''}
-          options={[
-            { value: '', label: 'כל הפעולות' },
-            ...Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label })),
-          ]}
+      <div className="mb-4 space-y-3">
+        <SearchForm
+          action="/audit"
+          defaultValue={term}
+          placeholder="חיפוש ברישומים שבעמוד"
+          hidden={keptFilters}
         />
-        <SelectField
-          name="entity_type"
-          label="סוג הרשומה"
-          defaultValue={params.entity_type ?? ''}
-          options={withCurrent(
-            [
-              { value: '', label: 'כל הסוגים' },
-              ...Object.entries(AUDIT_ENTITY_LABELS).map(([value, label]) => ({ value, label })),
-            ],
-            params.entity_type,
-            params.entity_type ?? '',
-          )}
-        />
-        <SelectField
-          name="site_id"
-          label="סניף"
-          defaultValue={params.site_id ?? ''}
-          options={withCurrent(
-            [{ value: '', label: 'כל הסניפים' }, ...siteOptions],
-            params.site_id,
-            'סניף שנבחר מקישור',
-          )}
-        />
-        <SelectField
-          name="actor_employee_id"
-          label="עובד"
-          defaultValue={params.actor_employee_id ?? ''}
-          options={withCurrent(
-            [{ value: '', label: 'כל העובדים' }, ...employeeOptions],
-            params.actor_employee_id,
-            'עובד שנבחר מקישור (לא פעיל)',
-          )}
-        />
-        {params.entity_id !== undefined && params.entity_id !== '' && (
-          // A single record, reached from a link; kept while the other filters change.
-          <HiddenField name="entity_id" value={params.entity_id} />
-        )}
-        <DateField name="from" label="מתאריך" defaultValue={params.from ?? ''} />
-        <DateField name="to" label="עד תאריך" defaultValue={params.to ?? ''} />
-        <div>
-          <SubmitButton label="סינון" />
-        </div>
-      </form>
 
-      <DataTable
-        columns={columns}
-        rows={entries}
-        rowKey={(entry) => entry.id}
-        empty="אין רישומים שעונים על הסינון הזה."
-      />
+        <FilterPanel
+          action="/audit"
+          activeCount={activeCount}
+          clearHref="/audit"
+          {...(term === '' ? {} : { hidden: { q: term } })}
+        >
+          <SelectField
+            name="actor_employee_id"
+            label="עובד"
+            defaultValue={params.actor_employee_id ?? ''}
+            options={withCurrent(
+              [{ value: '', label: 'כל העובדים' }, ...employeeOptions],
+              params.actor_employee_id,
+              'עובד שנבחר מקישור (לא פעיל)',
+            )}
+          />
+          <SelectField
+            name="entity_type"
+            label="סוג הרשומה"
+            defaultValue={params.entity_type ?? ''}
+            options={
+              // A type from a link that the label table does not know yet is
+              // kept as itself rather than silently dropped.
+              params.entity_type !== undefined &&
+              params.entity_type !== '' &&
+              !(params.entity_type in AUDIT_ENTITY_LABELS)
+                ? [
+                    { value: '', label: 'כל הסוגים' },
+                    { value: params.entity_type, label: params.entity_type },
+                  ]
+                : [{ value: '', label: 'כל הסוגים' }]
+            }
+            groups={entityGroups()}
+          />
+          <SelectField
+            name="action"
+            label="הפעולה"
+            defaultValue={params.action ?? ''}
+            options={[
+              { value: '', label: 'כל הפעולות' },
+              ...Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+          <SelectField
+            name="site_id"
+            label="סניף"
+            defaultValue={params.site_id ?? ''}
+            options={
+              siteKnown
+                ? [{ value: '', label: 'כל הסניפים' }]
+                : [
+                    { value: '', label: 'כל הסניפים' },
+                    { value: params.site_id ?? '', label: 'סניף שנבחר מקישור' },
+                  ]
+            }
+            groups={siteGroups}
+          />
+          <SelectField
+            name="range"
+            label="טווח תאריכים"
+            defaultValue={params.range ?? ''}
+            options={[
+              { value: '', label: 'כל הזמן' },
+              { value: 'today', label: 'היום' },
+              { value: 'week', label: 'השבוע' },
+              { value: 'month', label: 'החודש' },
+              { value: 'custom', label: 'מותאם — לפי התאריכים למטה' },
+            ]}
+          />
+          <DateField name="from" label="מתאריך" defaultValue={params.from ?? ''} />
+          <DateField name="to" label="עד תאריך" defaultValue={params.to ?? ''} />
+          {params.entity_id !== undefined && params.entity_id !== '' && (
+            // A single record, reached from a link; kept while the other filters change.
+            <HiddenField name="entity_id" value={params.entity_id} />
+          )}
+        </FilterPanel>
+      </div>
+
+      {shown.length === 0 ? (
+        <EmptyState label="אין רישומים שעונים על הסינון הזה." />
+      ) : (
+        <div className="space-y-2">
+          {shown.map((entry) => (
+            <CollapsedSection
+              key={entry.id}
+              summary={`${formatInstant(entry.occurred_at)} · ${actorLine(entry)} · ${labelFor(AUDIT_ACTION_LABELS, entry.action)}`}
+            >
+              <FieldGrid>
+                <Field
+                  label="על מה"
+                  value={`${labelFor(AUDIT_ENTITY_LABELS, entry.entity_type)}${entry.entity_id === null ? '' : ` · ${entry.entity_id.slice(0, 8)}`}`}
+                />
+                <Field
+                  label="שינוי"
+                  value={<ValueSummary previous={entry.previous_value} next={entry.new_value} />}
+                />
+                <Field
+                  label="מזהה בקשה"
+                  value={entry.request_id === null ? '—' : entry.request_id.slice(0, 8)}
+                />
+              </FieldGrid>
+            </CollapsedSection>
+          ))}
+        </div>
+      )}
+
+      {term !== '' && (
+        <p className="mt-2 text-xs text-muted">החיפוש מצמצם את הרישומים שבעמוד הנוכחי בלבד.</p>
+      )}
 
       {(nextCursor !== null || params.cursor !== undefined) && (
-        <FilterTabs
-          options={[
-            ...(params.cursor !== undefined
-              ? [{ href: base, label: 'חזרה לרישומים החדשים', active: false }]
-              : []),
-            ...(nextCursor !== null
-              ? [
-                  {
-                    href: `${base}${base.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(nextCursor)}`,
-                    label: 'לרישומים ישנים יותר',
-                    active: false,
-                  },
-                ]
-              : []),
-          ]}
-        />
+        <div className="mt-3 flex flex-wrap gap-4 text-sm">
+          {params.cursor !== undefined && <RowLink href={base} label="חזרה לרישומים החדשים" />}
+          {nextCursor !== null && (
+            <RowLink
+              href={`${base}${base.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(nextCursor)}`}
+              label="לרישומים ישנים יותר"
+            />
+          )}
+        </div>
       )}
 
       <Section title="על התאריכים">
@@ -254,7 +440,7 @@ export default async function AuditPage({
 /**
  * A one-line summary of a JSON change.
  *
- * The stored values are arbitrary objects, and a table cell is the wrong place
+ * The stored values are arbitrary objects, and a folded row is the wrong place
  * for a formatted document — so this names the fields that changed and leaves
  * the detail to whoever opens the record itself.
  */

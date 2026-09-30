@@ -1,6 +1,7 @@
 import { getSiteCharge } from '@argaman/api-client';
 import type { ChargeCreditNote, ChargePayment } from '@argaman/api-client';
 import { ACCOUNT_OWNER_ONLY, chargePeriod, isAccountOwner } from '@argaman/client-core';
+import { paymentMethodLabel } from '@argaman/shared-types';
 
 import {
   Card,
@@ -57,7 +58,7 @@ export default async function PortalChargePage({
 
     const paymentColumns: readonly Column<ChargePayment>[] = [
       { header: 'סכום', cell: (payment) => formatMoney(payment.amount), numeric: true },
-      { header: 'אמצעי', cell: (payment) => payment.method },
+      { header: 'אמצעי', cell: (payment) => paymentMethodLabel(payment.method) },
       { header: 'מועד', cell: (payment) => formatInstant(payment.paid_at) },
       { header: 'הערה', cell: (payment) => orDash(payment.note) },
     ];

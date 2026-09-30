@@ -6,8 +6,10 @@ import type { ExpenseSummary } from '@argaman/api-client';
 import { expenseClassificationLabel } from '@argaman/shared-types';
 import type { ExpenseCostClass, ExpenseFixedKind } from '@argaman/shared-types';
 
+import { NavRow, NavRows } from '@/components/entity-ui';
 import {
   Badge,
+  CancelLink,
   Card,
   CheckboxField,
   DataTable,
@@ -32,6 +34,7 @@ import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDate, formatInstant, formatMoney, orDash } from '@/lib/format';
 import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import { EXPENSE_SOURCE_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,8 +102,9 @@ async function correct(formData: FormData) {
   });
 
   revalidatePath('/expenses');
+  // A refusal reopens the correction step, so the reason is read beside it.
   if (failure !== null || correctedId === null)
-    redirect(withError(back, failure ?? 'INTERNAL_ERROR'));
+    redirect(withError(`${back}?step=correct`, failure ?? 'INTERNAL_ERROR'));
   redirect(withDone(expenseHref(correctedId)));
 }
 
@@ -117,10 +121,10 @@ export default async function ExpensePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; step?: string }>;
 }) {
   const { id } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, step } = await searchParams;
   const client = serverApiClient();
 
   try {
@@ -188,6 +192,19 @@ export default async function ExpensePage({
               label="נרשם על ידי"
               value={`${expense.recorded_by_name} · ${formatInstant(expense.created_at)}`}
             />
+            <Field label="מקור" value={labelFor(EXPENSE_SOURCE_LABELS, expense.source)} />
+            <Field
+              label="שיוך"
+              value={orDash(
+                [
+                  expense.customer_name,
+                  expense.site_name,
+                  expense.visit_date === null ? null : `ביקור ${formatDate(expense.visit_date)}`,
+                ]
+                  .filter((part): part is string => part !== null)
+                  .join(' · '),
+              )}
+            />
             <Field
               label="מצב"
               value={
@@ -214,7 +231,23 @@ export default async function ExpensePage({
           </Section>
         )}
 
-        {mayCorrect && (
+        {mayCorrect && step !== 'correct' && (
+          <Section title="תיקון ההוצאה">
+            {/*
+             * The correction opens as a query-param second step (round 2c):
+             * reading an expense never puts a live money form on the page.
+             */}
+            <NavRows>
+              <NavRow
+                href={`${expenseHref(expense.id)}?step=correct`}
+                title="תיקון ההוצאה"
+                explanation="שורה חדשה שמבטלת את המקורית ומחליפה אותה — או מבטלת בלבד. הסיבה חובה."
+              />
+            </NavRows>
+          </Section>
+        )}
+
+        {mayCorrect && step === 'correct' && (
           <Section title="תיקון ההוצאה">
             <FormCard
               title="שורת תיקון"
@@ -261,6 +294,7 @@ export default async function ExpensePage({
               />
               <TextAreaField name="reason" label="סיבת התיקון" required rows={2} />
               <SubmitButton label="רישום התיקון" />
+              <CancelLink href={expenseHref(expense.id)} />
             </FormCard>
           </Section>
         )}

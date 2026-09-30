@@ -1,8 +1,10 @@
 import { listTickets } from '@argaman/api-client';
 import type { TicketSummary } from '@argaman/api-client';
+import { TICKET_MACHINE, isTerminal } from '@argaman/business-rules';
 import { TICKET_STATUSES } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 
+import { FilterPanel } from '@/components/entity-ui';
 import {
   DataTable,
   ErrorPanel,
@@ -10,6 +12,7 @@ import {
   LinkButton,
   PageHeader,
   RowLink,
+  SelectField,
   StatusBadge,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
@@ -19,23 +22,30 @@ import { TICKET_STATUS_LABELS } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
 
-/** Every ticket this customer user may see, newest first, filterable by status. */
+/**
+ * Every ticket this customer user may see, newest first.
+ *
+ * Round 2c principle 6: the row of seven status tabs became the one quick
+ * pair — "פתוחות" (whatever is not finished) against "הכול" — with the exact
+ * status still reachable through the one "סינון" panel. "פתוחות" is decided
+ * by the shared ticket state machine, so this list and the office's agree on
+ * what is still open.
+ */
+
+const BASE = '/portal/tickets';
 
 function isTicketStatus(value: string | undefined): value is TicketStatus {
   return value !== undefined && (TICKET_STATUSES as readonly string[]).includes(value);
 }
 
-function ticketsHref(status: TicketStatus | undefined): string {
-  return status === undefined ? '/portal/tickets' : `/portal/tickets?status=${status}`;
-}
-
 export default async function PortalTicketsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; view?: string }>;
 }) {
   const params = await searchParams;
   const status = isTicketStatus(params.status) ? params.status : undefined;
+  const showAll = params.view === 'all' || status !== undefined;
 
   let tickets: TicketSummary[];
   try {
@@ -44,6 +54,13 @@ export default async function PortalTicketsPage({
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
+
+  // "פתוחות": every ticket the state machine has not finished with. Filtered
+  // from the fetched page rather than asked of the API, which takes exactly
+  // one status at a time.
+  const rows = showAll
+    ? tickets
+    : tickets.filter((ticket) => !isTerminal(TICKET_MACHINE, ticket.status));
 
   const columns: readonly Column<TicketSummary>[] = [
     {
@@ -66,13 +83,10 @@ export default async function PortalTicketsPage({
     { header: 'נפתחה', cell: (ticket) => formatInstant(ticket.created_at) },
   ];
 
+  // The one quick pair the round allows: open against everything.
   const tabs: FilterOption[] = [
-    { href: ticketsHref(undefined), label: 'הכל', active: status === undefined },
-    ...TICKET_STATUSES.map((value) => ({
-      href: ticketsHref(value),
-      label: TICKET_STATUS_LABELS[value],
-      active: status === value,
-    })),
+    { href: BASE, label: 'פתוחות', active: !showAll },
+    { href: `${BASE}?view=all`, label: 'הכול', active: showAll && status === undefined },
   ];
 
   return (
@@ -85,11 +99,28 @@ export default async function PortalTicketsPage({
 
       <FilterTabs options={tabs} />
 
+      <div className="mb-4">
+        <FilterPanel action={BASE} activeCount={status === undefined ? 0 : 1} clearHref={BASE}>
+          <SelectField
+            name="status"
+            label="סטטוס"
+            defaultValue={status ?? ''}
+            options={[
+              { value: '', label: 'כל הסטטוסים' },
+              ...TICKET_STATUSES.map((value) => ({
+                value,
+                label: TICKET_STATUS_LABELS[value],
+              })),
+            ]}
+          />
+        </FilterPanel>
+      </div>
+
       <DataTable
         columns={columns}
-        rows={tickets}
+        rows={rows}
         rowKey={(ticket) => ticket.id}
-        empty="אין קריאות להצגה."
+        empty={showAll ? 'אין קריאות להצגה.' : 'אין קריאות פתוחות.'}
       />
     </>
   );

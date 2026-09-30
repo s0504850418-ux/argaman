@@ -76,13 +76,11 @@ export default async function PortalSiteChargesPage({
   }
 
   const base = `/portal/finance/${siteId}`;
+  // The one quick pair (round 2c principle 6): what is still owed against
+  // everything. A `?status=paid` link from elsewhere is still honoured.
   const tabs: FilterOption[] = [
-    { href: base, label: 'הכל', active: status === undefined },
-    ...CHARGE_STATUSES.map((value) => ({
-      href: `${base}?status=${value}`,
-      label: CHARGE_STATUS_LABELS[value],
-      active: status === value,
-    })),
+    { href: `${base}?status=unpaid`, label: 'לא שולם', active: status === 'unpaid' },
+    { href: base, label: 'הכול', active: status === undefined },
   ];
 
   const columns: readonly Column<ChargeSummary>[] = [

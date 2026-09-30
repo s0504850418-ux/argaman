@@ -3,9 +3,12 @@ import { redirect } from 'next/navigation';
 
 import { createCreditNote, getSiteCharge, recordChargePayment } from '@argaman/api-client';
 import type { ChargeCreditNote, ChargePayment } from '@argaman/api-client';
+import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from '@argaman/shared-types';
 
+import { NavRow, NavRows } from '@/components/entity-ui';
 import {
   Badge,
+  CancelLink,
   Card,
   DataTable,
   ErrorPanel,
@@ -19,6 +22,7 @@ import {
   PageHeader,
   RowLink,
   Section,
+  SelectField,
   StatusBadge,
   SubmitButton,
   TextAreaField,
@@ -47,7 +51,13 @@ export const dynamic = 'force-dynamic';
  * so there is one payment row at most and the amount field is prefilled with
  * the exact total the API will insist on. And a charge is never edited: a
  * mistake or a goodwill gesture becomes a credit note, which is why the second
- * form exists and why there is no third.
+ * step exists and why there is no third.
+ *
+ * Round 2c: the two money acts are navigation rows that open as query-param
+ * second steps — reading a charge never puts a live money form on the page.
+ * The payment method is entered from the closed Hebrew list
+ * (PAYMENT_METHOD_OPTIONS); "אחר" opens a text detail. What is submitted stays
+ * one plain string, so nothing changes for the server or the column.
  *
  * The amount is a decimal string from the field to the API. Nothing on this
  * screen adds, subtracts or rounds money.
@@ -55,6 +65,17 @@ export const dynamic = 'force-dynamic';
 
 function chargeHref(siteId: string, chargeId: string): string {
   return `/finance/sites/${siteId}/${chargeId}`;
+}
+
+/**
+ * The convention every payment-method form on the web follows from round 2c:
+ * `method_choice` is one of the closed options, and `method_other` carries the
+ * wording when "אחר" was chosen. What leaves here is one plain string.
+ */
+function paymentMethodField(formData: FormData): string {
+  const choice = textField(formData, 'method_choice');
+  if (choice !== 'אחר') return choice;
+  return optionalTextField(formData, 'method_other') ?? 'אחר';
 }
 
 async function pay(formData: FormData) {
@@ -66,14 +87,15 @@ async function pay(formData: FormData) {
   const failure = await runAction(async () => {
     await recordChargePayment(serverApiClient(), chargeId, {
       amount: moneyField(formData, 'amount'),
-      method: textField(formData, 'method'),
+      method: paymentMethodField(formData),
       note: optionalTextField(formData, 'note'),
     });
   });
 
   revalidatePath(chargeHref(siteId, chargeId));
 
-  if (failure !== null) redirect(withError(chargeHref(siteId, chargeId), failure));
+  // A refusal reopens the step, so the reason is read beside the form.
+  if (failure !== null) redirect(withError(`${chargeHref(siteId, chargeId)}?step=pay`, failure));
   redirect(withDone(chargeHref(siteId, chargeId)));
 }
 
@@ -94,7 +116,9 @@ async function credit(formData: FormData) {
 
   revalidatePath(chargeHref(siteId, chargeId));
 
-  if (failure !== null) redirect(withError(chargeHref(siteId, chargeId), failure));
+  if (failure !== null) {
+    redirect(withError(`${chargeHref(siteId, chargeId)}?step=credit`, failure));
+  }
   redirect(withDone(chargeHref(siteId, chargeId)));
 }
 
@@ -103,10 +127,10 @@ export default async function ChargePage({
   searchParams,
 }: {
   params: Promise<{ siteId: string; chargeId: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; step?: string }>;
 }) {
   const { siteId, chargeId } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, step } = await searchParams;
   const actor = await currentActor();
 
   if (!hasRole(actor, ['owner_admin'])) {
@@ -122,10 +146,11 @@ export default async function ChargePage({
 
   try {
     const charge = await getSiteCharge(serverApiClient(), siteId, chargeId);
+    const here = chargeHref(siteId, charge.id);
 
     const paymentColumns: readonly Column<ChargePayment>[] = [
       { header: 'סכום', cell: (payment) => formatMoney(payment.amount), numeric: true },
-      { header: 'אמצעי', cell: (payment) => payment.method },
+      { header: 'אמצעי', cell: (payment) => paymentMethodLabel(payment.method) },
       { header: 'מתי', cell: (payment) => formatInstant(payment.paid_at) },
       { header: 'הערה', cell: (payment) => orDash(payment.note) },
     ];
@@ -166,7 +191,7 @@ export default async function ChargePage({
             />
             <Field label="הונפק" value={formatInstant(charge.created_at)} />
             <Field label="שולם" value={formatInstant(charge.paid_at)} />
-            <Field label="אמצעי תשלום" value={orDash(charge.payment_method)} />
+            <Field label="אמצעי תשלום" value={paymentMethodLabel(charge.payment_method)} />
             <Field
               label="הסניף"
               value={<RowLink href={`/customers/${siteId}`} label="כרטיס הסניף" />}
@@ -214,29 +239,61 @@ export default async function ChargePage({
         </Section>
 
         <Section title="פעולות">
-          <div className="grid gap-3 lg:grid-cols-2">
-            {charge.status === 'unpaid' && (
-              <FormCard
-                title="רישום תשלום"
-                description="הסכום חייב להיות זהה לסכום הכולל של החיוב. תשלום חלקי אינו נתמך במערכת."
-                action={pay}
-              >
-                <HiddenField name="site_id" value={siteId} />
-                <HiddenField name="charge_id" value={charge.id} />
-                <NumberField
-                  name="amount"
-                  label="סכום"
-                  kind="decimal"
-                  required
-                  defaultValue={formatAmount(charge.total)}
-                  hint={`הסכום המדויק לתשלום: ${formatAmount(charge.total)}`}
+          {step !== 'pay' && step !== 'credit' && (
+            <NavRows>
+              {charge.status === 'unpaid' && (
+                <NavRow
+                  href={`${here}?step=pay`}
+                  title="רישום תשלום"
+                  explanation="תשלום מלא בלבד, בסכום הכולל של החיוב. אמצעי התשלום נבחר מרשימה."
                 />
-                <TextField name="method" label="אמצעי תשלום" required placeholder="העברה בנקאית" />
-                <TextAreaField name="note" label="הערה" rows={2} />
-                <SubmitButton label="רישום התשלום" />
-              </FormCard>
-            )}
+              )}
+              <NavRow
+                href={`${here}?step=credit`}
+                title="הנפקת זיכוי"
+                explanation="חיוב אינו נערך ואינו נמחק. טעות או מחווה ללקוח נרשמות כזיכוי שמקטין את היתרה."
+              />
+            </NavRows>
+          )}
 
+          {step === 'pay' && charge.status === 'unpaid' && (
+            <FormCard
+              title="רישום תשלום"
+              description="הסכום חייב להיות זהה לסכום הכולל של החיוב. תשלום חלקי אינו נתמך במערכת."
+              action={pay}
+            >
+              <HiddenField name="site_id" value={siteId} />
+              <HiddenField name="charge_id" value={charge.id} />
+              <NumberField
+                name="amount"
+                label="סכום"
+                kind="decimal"
+                required
+                defaultValue={formatAmount(charge.total)}
+                hint={`הסכום המדויק לתשלום: ${formatAmount(charge.total)}`}
+              />
+              <SelectField
+                name="method_choice"
+                label="אמצעי תשלום"
+                required
+                defaultValue={PAYMENT_METHOD_OPTIONS[0]}
+                options={PAYMENT_METHOD_OPTIONS.map((option) => ({
+                  value: option,
+                  label: option,
+                }))}
+              />
+              <TextField
+                name="method_other"
+                label="פירוט האמצעי"
+                hint='רק כשנבחר "אחר" — מה שנכתב כאן יירשם כאמצעי התשלום.'
+              />
+              <TextAreaField name="note" label="הערה" rows={2} />
+              <SubmitButton label="רישום התשלום" />
+              <CancelLink href={here} />
+            </FormCard>
+          )}
+
+          {step === 'credit' && (
             <FormCard
               title="הנפקת זיכוי"
               description="חיוב אינו נערך ואינו נמחק. טעות או מחווה ללקוח נרשמות כזיכוי, והן מקטינות את היתרה."
@@ -253,8 +310,9 @@ export default async function ChargePage({
               />
               <TextAreaField name="reason" label="סיבת הזיכוי" required rows={2} />
               <SubmitButton label="הנפקת זיכוי" />
+              <CancelLink href={here} />
             </FormCard>
-          </div>
+          )}
         </Section>
       </>
     );

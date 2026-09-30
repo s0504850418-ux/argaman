@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
@@ -14,16 +15,17 @@ import {
 } from '@argaman/api-client';
 import type { ExpenseCategory, ExpenseSummary, ExpenseTotals } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
-import { expenseClassificationLabel } from '@argaman/shared-types';
+import { expenseClassificationLabel, hebrewCount } from '@argaman/shared-types';
 import type { ExpenseCostClass, ExpenseFixedKind } from '@argaman/shared-types';
 
+import { FilterPanel, NavRow, NavRows, SearchForm } from '@/components/entity-ui';
 import {
   Badge,
   CancelLink,
   Card,
   CheckboxField,
-  DataTable,
   DateField,
+  EmptyState,
   ErrorPanel,
   FormCard,
   FormError,
@@ -41,10 +43,9 @@ import {
   TextAreaField,
   TextField,
 } from '@/components/ui';
-import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDate, formatInstant, formatMoney, orDash } from '@/lib/format';
+import { formatDate, formatInstant, formatMoney } from '@/lib/format';
 import {
   booleanField,
   moneyField,
@@ -54,7 +55,6 @@ import {
   withDone,
   withError,
 } from '@/lib/forms';
-import { EXPENSE_SOURCE_LABELS, labelFor } from '@/lib/labels';
 import { softRead } from '@/lib/soft-read';
 
 export const dynamic = 'force-dynamic';
@@ -64,9 +64,16 @@ export const dynamic = 'force-dynamic';
  *
  * Open entry, closed financial view (owner instruction 2026-09-27, part D;
  * DECISIONS.md §41). Every office employee records an expense and sees the
- * rows, each with who recorded it and when. Only management sees totals,
- * manages the category list and imports a workbook, and only management ever
- * sees payroll — the API leaves it out of everything the office is handed.
+ * rows, each with who recorded it and when — the recorder stays on the row
+ * itself (D.2), which is why the compact row keeps a second line. Only
+ * management sees totals, manages the category list and imports a workbook,
+ * and only management ever sees payroll — the API leaves it out of everything
+ * the office is handed.
+ *
+ * Round 2c: one search box, one "סינון" panel (period, category,
+ * classification), the per-category totals as rows that narrow the list, and
+ * the category upkeep behind steps (`?newcat=1`, `?category=<id>`) rather
+ * than as forms standing open inside a table.
  *
  * Every expense carries a cost classification. The form preselects the
  * category's default ("כמו הקטגוריה"), and the person may change it. A direct
@@ -110,6 +117,7 @@ function expensesHref(params: {
   classification?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  q?: string | undefined;
   cursor?: string | undefined;
 }): string {
   const query = new URLSearchParams();
@@ -121,6 +129,7 @@ function expensesHref(params: {
   }
   if (params.from !== undefined && params.from !== '') query.set('from', params.from);
   if (params.to !== undefined && params.to !== '') query.set('to', params.to);
+  if (params.q !== undefined && params.q !== '') query.set('q', params.q);
   if (params.cursor !== undefined) query.set('cursor', params.cursor);
   const text = query.toString();
   return text === '' ? '/expenses' : `/expenses?${text}`;
@@ -212,7 +221,7 @@ function attributionOf(expense: ExpenseSummary): string {
     expense.site_name,
     expense.visit_date === null ? null : `ביקור ${formatDate(expense.visit_date)}`,
   ].filter((part): part is string => part !== null);
-  return parts.length === 0 ? '—' : parts.join(' · ');
+  return parts.length === 0 ? '' : parts.join(' · ');
 }
 
 export default async function ExpensesPage({
@@ -223,14 +232,18 @@ export default async function ExpensesPage({
     classification?: string;
     from?: string;
     to?: string;
+    q?: string;
     cursor?: string;
     error?: string;
     done?: string;
     new?: string;
+    newcat?: string;
+    category?: string;
   }>;
 }) {
   const params = await searchParams;
   const adding = params.new === '1';
+  const term = (params.q ?? '').trim();
   const actor = await currentActor();
 
   if (!hasRole(actor, ['owner_admin', 'office_staff'])) {
@@ -293,118 +306,49 @@ export default async function ExpensesPage({
     return <ErrorPanel error={error} />;
   }
 
-  const here = expensesHref({
+  const filters = {
     categoryId: params.category_id,
     classification: params.classification,
     from: params.from,
     to: params.to,
-  });
+    q: term === '' ? undefined : term,
+  };
+  const here = expensesHref(filters);
 
   const activeCategories = categories.filter((category) => category.is_active);
   const categoryLabel = (category: ExpenseCategory) =>
     `${category.name} · ${expenseClassificationLabel(category.default_cost_class, category.default_fixed_kind)}${category.is_payroll ? ' · שכר' : ''}`;
 
-  const columns: readonly Column<ExpenseSummary>[] = [
-    { header: 'תאריך', cell: (expense) => formatDate(expense.date) },
-    { header: 'קטגוריה', cell: (expense) => expense.category_name },
-    { header: 'סכום', cell: (expense) => formatMoney(expense.amount), numeric: true },
-    {
-      // A correction row replaces the original; both stay (DECISIONS.md §41).
-      header: 'מצב',
-      cell: (expense) => (
-        <>
-          {expense.status === 'superseded' ? (
-            <Badge label="הוחלפה בתיקון" tone="neutral" />
-          ) : expense.status === 'void' ? (
-            <Badge label="ביטול" tone="warning" />
-          ) : expense.corrects_expense_id != null ? (
-            <Badge label="תיקון" tone="positive" />
-          ) : null}{' '}
-          <RowLink href={`/expenses/${expense.id}`} label="פרטים ותיקון" />
-        </>
-      ),
-    },
-    {
-      header: 'סיווג',
-      cell: (expense) => expenseClassificationLabel(expense.cost_class, expense.fixed_kind),
-    },
-    { header: 'שיוך', cell: attributionOf },
-    { header: 'תיאור', cell: (expense) => orDash(expense.description) },
-    {
-      header: 'מקור',
-      cell: (expense) => labelFor(EXPENSE_SOURCE_LABELS, expense.source),
-    },
-    {
-      // On the row itself, not only in the audit log (owner instruction D.2).
-      header: 'נרשם על ידי',
-      cell: (expense) => `${expense.recorded_by_name} · ${formatInstant(expense.created_at)}`,
-    },
-  ];
-
-  const totalColumns: readonly Column<TotalRow>[] = [
-    { header: 'קטגוריה', cell: (row) => row.category_name },
-    { header: 'כמות', cell: (row) => String(row.expense_count), numeric: true },
-    { header: 'סכום', cell: (row) => formatMoney(row.total), numeric: true },
-  ];
-
-  const categoryColumns: readonly Column<ExpenseCategory>[] = [
-    { header: 'שם', cell: (category) => category.name },
-    {
-      header: 'סיווג ברירת מחדל',
-      cell: (category) =>
-        expenseClassificationLabel(category.default_cost_class, category.default_fixed_kind),
-    },
-    {
-      header: 'מצב',
-      cell: (category) => (
-        <>
-          {category.is_active ? (
-            <Badge label="פעילה" tone="positive" />
-          ) : (
-            <Badge label="הוצאה משימוש" tone="neutral" />
-          )}
-          {category.is_payroll && (
-            <>
-              {' '}
-              <Badge label="שכר — חסום למשרד" tone="warning" />
-            </>
-          )}
-        </>
-      ),
-    },
-    {
-      header: 'עדכון',
-      cell: (category) => (
-        <form action={editCategory} className="flex flex-wrap items-end gap-2">
-          <HiddenField name="back" value={here} />
-          <HiddenField name="category_id" value={category.id} />
-          <TextField name="name" label="שם חדש" defaultValue={category.name} />
-          <SelectField
-            name="classification"
-            label="סיווג ברירת מחדל"
-            defaultValue={categoryDefaultChoice(category)}
-            options={CLASSIFICATION_OPTIONS}
-          />
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="is_active" value="1" defaultChecked={category.is_active} />
-            <span>פעילה</span>
-          </label>
-          {category.is_payroll ? (
-            <HiddenField name="is_payroll" value="1" />
-          ) : (
-            <CheckboxField name="is_payroll" value="1" label="שכר (חסום למשרד, לצמיתות)" />
-          )}
-          <SubmitButton label="שמירת הקטגוריה" />
-        </form>
-      ),
-    },
-  ];
+  // The search narrows the loaded page on the server render: the expenses
+  // endpoint has no free-text filter. The line under the list says so.
+  const shown =
+    term === ''
+      ? expenses
+      : expenses.filter((expense) =>
+          [
+            expense.description ?? '',
+            expense.category_name,
+            attributionOf(expense),
+            expense.recorded_by_name,
+          ].some((field) => field.toLowerCase().includes(term.toLowerCase())),
+        );
 
   const customers = customersRead.value?.items ?? [];
   const sites = sitesRead.value?.items ?? [];
   const visits = [...(visitsRead.value?.items ?? [])].sort((left, right) =>
     right.scheduled_date.localeCompare(left.scheduled_date),
   );
+
+  const editingCategory =
+    isManagement && params.category !== undefined
+      ? categories.find((category) => category.id === params.category)
+      : undefined;
+
+  const activeFilterCount = [
+    params.category_id,
+    params.classification,
+    params.from ?? params.to,
+  ].filter((value) => value !== undefined && value !== '').length;
 
   return (
     <>
@@ -509,10 +453,29 @@ export default async function ExpensesPage({
         </Section>
       )}
 
-      <form className="mb-4 flex flex-wrap items-end gap-3">
-        <DateField name="from" label="מתאריך" defaultValue={params.from ?? ''} />
-        <DateField name="to" label="עד תאריך" defaultValue={params.to ?? ''} />
-        <div className="min-w-56">
+      <div className="mb-4 space-y-3">
+        <SearchForm
+          action="/expenses"
+          defaultValue={term}
+          placeholder="חיפוש בתיאור, בקטגוריה או בשיוך"
+          hidden={Object.fromEntries(
+            Object.entries({
+              category_id: params.category_id,
+              classification: params.classification,
+              from: params.from,
+              to: params.to,
+            }).filter((entry): entry is [string, string] => (entry[1] ?? '') !== ''),
+          )}
+        />
+
+        <FilterPanel
+          action="/expenses"
+          activeCount={activeFilterCount}
+          clearHref={expensesHref({ q: term === '' ? undefined : term })}
+          {...(term === '' ? {} : { hidden: { q: term } })}
+        >
+          <DateField name="from" label="מתאריך" defaultValue={params.from ?? ''} />
+          <DateField name="to" label="עד תאריך" defaultValue={params.to ?? ''} />
           <SelectField
             name="category_id"
             label="קטגוריה"
@@ -522,17 +485,14 @@ export default async function ExpensesPage({
               ...categories.map((category) => ({ value: category.id, label: category.name })),
             ]}
           />
-        </div>
-        <div className="min-w-56">
           <SelectField
             name="classification"
             label="סיווג"
             defaultValue={params.classification ?? ''}
             options={[{ value: '', label: 'כל הסיווגים' }, ...CLASSIFICATION_OPTIONS]}
           />
-        </div>
-        <SubmitButton label="סינון" />
-      </form>
+        </FilterPanel>
+      </div>
 
       {totals !== null && (
         <>
@@ -548,53 +508,104 @@ export default async function ExpensesPage({
 
           <Section
             title="סיכום לפי קטגוריה"
-            actions={<RowLink href="/expenses/hour-cost" label="עלות שעת טכנאי" />}
+            description="לחיצה על קטגוריה מציגה את ההוצאות שלה בלבד."
           >
-            <DataTable
-              columns={totalColumns}
-              rows={totals.by_category}
-              rowKey={(row) => row.category_id}
-              empty="אין הוצאות בתקופה הזו."
-            />
+            {totals.by_category.length === 0 ? (
+              <EmptyState label="אין הוצאות בתקופה הזו." />
+            ) : (
+              <div className="space-y-2">
+                {totals.by_category.map((row: TotalRow) => (
+                  <Link
+                    key={row.category_id}
+                    href={expensesHref({ ...filters, categoryId: row.category_id })}
+                    className="flex min-h-[44px] items-center justify-between gap-3 rounded-md border border-line bg-white px-3.5 py-1.5 hover:bg-base"
+                  >
+                    <span className="font-heading text-sm font-bold text-ink">
+                      {row.category_name}
+                    </span>
+                    <span className="text-sm tabular-nums">
+                      {formatMoney(row.total)}
+                      <span className="ms-2 text-xs text-muted">
+                        {hebrewCount(row.expense_count, 'הוצאה אחת', 'הוצאות')}
+                      </span>
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
           </Section>
         </>
       )}
 
-      <Section
-        title="ההוצאות"
-        actions={
-          isManagement ? <RowLink href="/expenses/imports" label="ייבוא מאקסל" /> : undefined
-        }
-      >
-        <DataTable
-          columns={columns}
-          rows={expenses}
-          rowKey={(expense) => expense.id}
-          empty="אין הוצאות שעונות על הסינון הזה."
-        />
+      {isManagement && (
+        <Section>
+          <NavRows>
+            <NavRow
+              href="/expenses/hour-cost"
+              title="עלות שעת טכנאי"
+              explanation="החישוב מהוצאות צוות השטח ושעות העבודה בפועל, וההזנה הידנית."
+            />
+            <NavRow
+              href="/expenses/imports"
+              title="ייבוא הוצאות מאקסל"
+              explanation="העלאה, בדיקה, תצוגה מקדימה, אישור — וכל הייבואים הקודמים."
+            />
+          </NavRows>
+        </Section>
+      )}
+
+      <Section title="ההוצאות">
+        {shown.length === 0 ? (
+          <EmptyState label="אין הוצאות שעונות על הסינון הזה." />
+        ) : (
+          <div className="space-y-2">
+            {shown.map((expense) => (
+              <Link
+                key={expense.id}
+                href={`/expenses/${expense.id}`}
+                className="flex min-h-[52px] items-center justify-between gap-3 rounded-md border border-line bg-white px-3.5 py-2 hover:bg-base"
+              >
+                <span className="min-w-0">
+                  <span className="block font-heading text-sm font-bold text-ink">
+                    {(expense.description ?? '') === ''
+                      ? expense.category_name
+                      : expense.description}{' '}
+                    · {formatDate(expense.date)}
+                  </span>
+                  {/* The recorder stays on the row itself (DECISIONS.md §41, D.2). */}
+                  <span className="block text-xs text-placeholder">
+                    {`נרשם על ידי ${expense.recorded_by_name} · ${formatInstant(expense.created_at)}`}
+                    {attributionOf(expense) === '' ? '' : ` · ${attributionOf(expense)}`}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {expense.status === 'superseded' ? (
+                    <Badge label="הוחלפה בתיקון" tone="neutral" />
+                  ) : expense.status === 'void' ? (
+                    <Badge label="ביטול" tone="warning" />
+                  ) : expense.corrects_expense_id != null ? (
+                    <Badge label="תיקון" tone="positive" />
+                  ) : null}
+                  <Badge label={expense.category_name} tone="info" />
+                  <span className="text-sm font-semibold tabular-nums">
+                    {formatMoney(expense.amount)}
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {term !== '' && (
+          <p className="mt-2 text-xs text-muted">החיפוש מצמצם את ההוצאות שבעמוד הנוכחי בלבד.</p>
+        )}
 
         {(nextCursor !== null || params.cursor !== undefined) && (
           <div className="mt-3 flex gap-3 text-sm">
-            {params.cursor !== undefined && (
-              <RowLink
-                href={expensesHref({
-                  categoryId: params.category_id,
-                  classification: params.classification,
-                  from: params.from,
-                  to: params.to,
-                })}
-                label="חזרה לחדשות"
-              />
-            )}
+            {params.cursor !== undefined && <RowLink href={here} label="חזרה לחדשות" />}
             {nextCursor !== null && (
               <RowLink
-                href={expensesHref({
-                  categoryId: params.category_id,
-                  classification: params.classification,
-                  from: params.from,
-                  to: params.to,
-                  cursor: nextCursor,
-                })}
+                href={expensesHref({ ...filters, cursor: nextCursor })}
                 label="להוצאות ישנות יותר"
               />
             )}
@@ -602,37 +613,107 @@ export default async function ExpensesPage({
         )}
       </Section>
 
-      <Section>
-        <div className="grid gap-3 lg:grid-cols-2">
-          {isManagement && (
-            <FormCard
-              title="קטגוריה חדשה"
-              description="קטגוריה שהוצאה משימוש נשארת על ההוצאות הישנות ואינה מקבלת חדשות. קטגוריית שכר חסומה למשרד ונשארת כזו."
-              action={addCategory}
-            >
-              <HiddenField name="back" value={here} />
-              <TextField name="name" label="שם הקטגוריה" required />
-              <SelectField
-                name="classification"
-                label="סיווג ברירת מחדל"
-                defaultValue="overhead"
-                options={CLASSIFICATION_OPTIONS}
-              />
-              <CheckboxField name="is_payroll" value="1" label="שכר (חסום למשרד, לצמיתות)" />
-              <SubmitButton label="הוספה" />
-            </FormCard>
-          )}
-        </div>
-      </Section>
-
       {isManagement && (
-        <Section title="קטגוריות">
-          <DataTable
-            columns={categoryColumns}
-            rows={categories}
-            rowKey={(category) => category.id}
-            empty="לא הוגדרו קטגוריות הוצאה."
-          />
+        <Section
+          title="קטגוריות"
+          description="קטגוריה שהוצאה משימוש נשארת על ההוצאות הישנות ואינה מקבלת חדשות."
+          {...(params.newcat === '1'
+            ? {}
+            : {
+                actions: (
+                  <LinkButton
+                    href={`${here}${here.includes('?') ? '&' : '?'}newcat=1`}
+                    label="קטגוריה חדשה"
+                    tone="secondary"
+                    size="sm"
+                  />
+                ),
+              })}
+        >
+          {params.newcat === '1' && (
+            <div className="mb-3">
+              <FormCard
+                title="קטגוריה חדשה"
+                description="קטגוריית שכר חסומה למשרד ונשארת כזו."
+                action={addCategory}
+              >
+                <HiddenField name="back" value={here} />
+                <TextField name="name" label="שם הקטגוריה" required />
+                <SelectField
+                  name="classification"
+                  label="סיווג ברירת מחדל"
+                  defaultValue="overhead"
+                  options={CLASSIFICATION_OPTIONS}
+                />
+                <CheckboxField name="is_payroll" value="1" label="שכר (חסום למשרד, לצמיתות)" />
+                <SubmitButton label="הוספה" />
+              </FormCard>
+              <CancelLink href={here} />
+            </div>
+          )}
+
+          {editingCategory !== undefined && (
+            <div className="mb-3">
+              <FormCard
+                title={`עדכון הקטגוריה — ${editingCategory.name}`}
+                description="שינוי השם או הסיווג אינו משנה הוצאות שכבר נרשמו."
+                action={editCategory}
+              >
+                <HiddenField name="back" value={here} />
+                <HiddenField name="category_id" value={editingCategory.id} />
+                <TextField name="name" label="שם חדש" defaultValue={editingCategory.name} />
+                <SelectField
+                  name="classification"
+                  label="סיווג ברירת מחדל"
+                  defaultValue={categoryDefaultChoice(editingCategory)}
+                  options={CLASSIFICATION_OPTIONS}
+                />
+                <CheckboxField
+                  name="is_active"
+                  value="1"
+                  label="פעילה"
+                  defaultChecked={editingCategory.is_active}
+                />
+                {editingCategory.is_payroll ? (
+                  <HiddenField name="is_payroll" value="1" />
+                ) : (
+                  <CheckboxField name="is_payroll" value="1" label="שכר (חסום למשרד, לצמיתות)" />
+                )}
+                <SubmitButton label="שמירת הקטגוריה" />
+              </FormCard>
+              <CancelLink href={here} />
+            </div>
+          )}
+
+          <div className="space-y-2">
+            {categories.map((category) => (
+              <Link
+                key={category.id}
+                href={`${here}${here.includes('?') ? '&' : '?'}category=${category.id}`}
+                className="flex min-h-[44px] items-center justify-between gap-3 rounded-md border border-line bg-white px-3.5 py-1.5 hover:bg-base"
+              >
+                <span className="min-w-0">
+                  <span className="block font-heading text-sm font-bold text-ink">
+                    {category.name}
+                  </span>
+                  <span className="block text-xs text-placeholder">
+                    {expenseClassificationLabel(
+                      category.default_cost_class,
+                      category.default_fixed_kind,
+                    )}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {category.is_payroll && <Badge label="שכר — חסום למשרד" tone="warning" />}
+                  {category.is_active ? (
+                    <Badge label="פעילה" tone="positive" />
+                  ) : (
+                    <Badge label="הוצאה משימוש" tone="neutral" />
+                  )}
+                </span>
+              </Link>
+            ))}
+          </div>
         </Section>
       )}
     </>

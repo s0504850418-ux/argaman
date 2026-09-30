@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { search } from '@argaman/api-client';
 import type { SearchResults } from '@argaman/api-client';
 import {
@@ -6,17 +8,17 @@ import {
   employeePermissionScope,
 } from '@argaman/shared-types';
 
+import { SearchForm } from '@/components/entity-ui';
 import {
   Card,
-  DataTable,
-  ErrorPanel,
+  EmptyState,
   PageHeader,
+  ErrorPanel,
   PhoneLink,
   RowLink,
   Section,
   StatusBadge,
 } from '@/components/ui';
-import type { Column } from '@/components/ui';
 import { currentActor } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDate, formatInstant, formatTime, orDash } from '@/lib/format';
@@ -47,6 +49,10 @@ export const dynamic = 'force-dynamic';
  * also the only group narrower than the search itself: a senior technician may
  * search and may not read leads, so for them it is present and empty rather
  * than absent.
+ *
+ * Round 2c: the search box itself sits on top (icon, no heading), and the
+ * answers are compact rows grouped by kind — press a row to open the record.
+ * A group with nothing in it says nothing; one empty sentence covers them all.
  */
 
 type CustomerHit = SearchResults['customers'][number];
@@ -56,6 +62,23 @@ type VisitHit = SearchResults['visits'][number];
 type LeadHit = SearchResults['leads'][number];
 
 const MINIMUM_TERM = 2;
+
+/** One answer: what it is (the link), its state, and the line that places it. */
+function HitRow({ title, badge, meta }: { title: ReactNode; badge?: ReactNode; meta?: ReactNode }) {
+  return (
+    <li className="rounded-md border border-line bg-white px-3.5 py-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-heading text-sm font-bold">{title}</span>
+        {badge}
+      </div>
+      {meta !== undefined && <div className="mt-0.5 text-xs text-muted">{meta}</div>}
+    </li>
+  );
+}
+
+function HitList({ children }: { children: ReactNode }) {
+  return <ul className="space-y-2">{children}</ul>;
+}
 
 export default async function SearchPage({
   searchParams,
@@ -86,11 +109,14 @@ export default async function SearchPage({
     return (
       <>
         <PageHeader title="חיפוש" />
-        <Card>
-          <p className="text-sm text-muted">
-            יש להזין לפחות שני תווים. תו בודד מתאים כמעט לכל דבר, ותוצאה כזו אינה אומרת דבר.
-          </p>
-        </Card>
+        <SearchForm action="/search" defaultValue={term} />
+        <Section>
+          <Card>
+            <p className="text-sm text-muted">
+              יש להזין לפחות שני תווים. תו בודד מתאים כמעט לכל דבר, ותוצאה כזו אינה אומרת דבר.
+            </p>
+          </Card>
+        </Section>
       </>
     );
   }
@@ -110,139 +136,126 @@ export default async function SearchPage({
     results.tickets.length +
     results.visits.length;
 
-  const customerColumns: readonly Column<CustomerHit>[] = [
-    { header: 'לקוח', cell: (row) => row.name },
-    { header: 'שם רשמי', cell: (row) => orDash(row.legal_name) },
-    { header: 'סניפים', cell: (row) => String(row.site_count), numeric: true },
-    {
-      header: 'סטטוס',
-      cell: (row) => (
-        <StatusBadge status={row.status} label={labelFor(STATUS_LABELS, row.status)} />
-      ),
-    },
-  ];
-
-  const siteColumns: readonly Column<SiteHit>[] = [
-    { header: 'סניף', cell: (row) => <RowLink href={`/customers/${row.id}`} label={row.name} /> },
-    { header: 'לקוח', cell: (row) => row.customer_name },
-    { header: 'כתובת', cell: (row) => row.address },
-    {
-      header: 'סטטוס',
-      cell: (row) => (
-        <StatusBadge status={row.status} label={labelFor(STATUS_LABELS, row.status)} />
-      ),
-    },
-  ];
-
-  const leadColumns: readonly Column<LeadHit>[] = [
-    {
-      header: 'העסק',
-      cell: (row) => <RowLink href={`/crm/leads/${row.id}`} label={row.business_name} />,
-    },
-    { header: 'איש קשר', cell: (row) => orDash(row.contact_name) },
-    { header: 'טלפון', cell: (row) => <PhoneLink phone={row.phone} /> },
-    { header: 'שלב', cell: (row) => labelFor(LEAD_STAGE_LABELS, row.stage) },
-    { header: 'מקור', cell: (row) => labelFor(LEAD_SOURCE_LABELS, row.source) },
-    {
-      // A lead that became a customer is usually what somebody searching an
-      // old company name is actually looking for.
-      header: 'הומר',
-      cell: (row) =>
-        row.converted_site_id === null ? (
-          '—'
-        ) : (
-          <RowLink href={`/customers/${row.converted_site_id}`} label="כרטיס הסניף" />
-        ),
-    },
-  ];
-
-  const ticketColumns: readonly Column<TicketHit>[] = [
-    { header: 'קריאה', cell: (row) => <RowLink href={`/tickets/${row.id}`} label={row.title} /> },
-    { header: 'סניף', cell: (row) => row.site_name },
-    {
-      header: 'סטטוס',
-      cell: (row) => (
-        <StatusBadge status={row.status} label={labelFor(TICKET_STATUS_LABELS, row.status)} />
-      ),
-    },
-    { header: 'דחיפות', cell: (row) => labelFor(TICKET_PRIORITY_LABELS, row.priority) },
-    { header: 'נפתחה', cell: (row) => formatInstant(row.created_at) },
-  ];
-
-  const visitColumns: readonly Column<VisitHit>[] = [
-    {
-      header: 'ביקור',
-      cell: (row) => (
-        <RowLink
-          href={`/scheduling/${row.id}`}
-          label={`${formatDate(row.scheduled_date)} ${formatTime(row.scheduled_start_time)}`}
-        />
-      ),
-    },
-    { header: 'סניף', cell: (row) => row.site_name },
-    {
-      header: 'סטטוס',
-      cell: (row) => (
-        <StatusBadge status={row.status} label={labelFor(VISIT_STATUS_LABELS, row.status)} />
-      ),
-    },
-  ];
-
   return (
     <>
       <PageHeader
-        title={`חיפוש · ${term}`}
+        title="חיפוש"
         description={`${String(total)} תוצאות. ההתאמה היא הכלה מדויקת של הטקסט, ללא תווים כלליים.`}
       />
 
-      <Section title="לקוחות">
-        {/*
-          A customer has no screen of its own — the work is organised by site —
-          so the row is not a link. The sites below are the way in.
-        */}
-        <DataTable
-          columns={customerColumns}
-          rows={results.customers}
-          rowKey={(row) => row.id}
-          empty="אין לקוחות שמתאימים לחיפוש."
-        />
-      </Section>
+      <SearchForm action="/search" defaultValue={term} />
 
-      <Section title="סניפים">
-        <DataTable
-          columns={siteColumns}
-          rows={results.sites}
-          rowKey={(row) => row.id}
-          empty="אין סניפים שמתאימים לחיפוש."
-        />
-      </Section>
+      {total === 0 && (
+        <Section>
+          <EmptyState label="לא נמצאו לקוחות, סניפים, לידים, קריאות או ביקורים שמתאימים לחיפוש." />
+        </Section>
+      )}
 
-      <Section title="לידים">
-        <DataTable
-          columns={leadColumns}
-          rows={results.leads}
-          rowKey={(lead) => lead.id}
-          empty="אין לידים שתואמים."
-        />
-      </Section>
+      {results.customers.length > 0 && (
+        <Section title={`לקוחות · ${String(results.customers.length)}`}>
+          <HitList>
+            {results.customers.map((row: CustomerHit) => (
+              <HitRow
+                key={row.id}
+                title={<RowLink href={`/customers/c/${row.id}`} label={row.name} />}
+                badge={
+                  <StatusBadge status={row.status} label={labelFor(STATUS_LABELS, row.status)} />
+                }
+                meta={`${orDash(row.legal_name)} · ${String(row.site_count)} סניפים`}
+              />
+            ))}
+          </HitList>
+        </Section>
+      )}
 
-      <Section title="קריאות">
-        <DataTable
-          columns={ticketColumns}
-          rows={results.tickets}
-          rowKey={(row) => row.id}
-          empty="אין קריאות שמתאימות לחיפוש."
-        />
-      </Section>
+      {results.sites.length > 0 && (
+        <Section title={`סניפים · ${String(results.sites.length)}`}>
+          <HitList>
+            {results.sites.map((row: SiteHit) => (
+              <HitRow
+                key={row.id}
+                title={<RowLink href={`/customers/${row.id}`} label={row.name} />}
+                badge={
+                  <StatusBadge status={row.status} label={labelFor(STATUS_LABELS, row.status)} />
+                }
+                meta={`${row.customer_name} · ${row.address}`}
+              />
+            ))}
+          </HitList>
+        </Section>
+      )}
 
-      <Section title="ביקורים">
-        <DataTable
-          columns={visitColumns}
-          rows={results.visits}
-          rowKey={(row) => row.id}
-          empty="אין ביקורים שמתאימים לחיפוש."
-        />
-      </Section>
+      {results.leads.length > 0 && (
+        <Section title={`לידים · ${String(results.leads.length)}`}>
+          <HitList>
+            {results.leads.map((row: LeadHit) => (
+              <HitRow
+                key={row.id}
+                title={<RowLink href={`/crm/leads/${row.id}`} label={row.business_name} />}
+                meta={
+                  <>
+                    {orDash(row.contact_name)} · {labelFor(LEAD_STAGE_LABELS, row.stage)} ·{' '}
+                    {labelFor(LEAD_SOURCE_LABELS, row.source)} · <PhoneLink phone={row.phone} />
+                    {row.converted_site_id !== null && (
+                      <>
+                        {' · '}
+                        {/* A lead that became a customer is usually what somebody
+                            searching an old company name is actually looking for. */}
+                        <RowLink href={`/customers/${row.converted_site_id}`} label="כרטיס הסניף" />
+                      </>
+                    )}
+                  </>
+                }
+              />
+            ))}
+          </HitList>
+        </Section>
+      )}
+
+      {results.tickets.length > 0 && (
+        <Section title={`קריאות · ${String(results.tickets.length)}`}>
+          <HitList>
+            {results.tickets.map((row: TicketHit) => (
+              <HitRow
+                key={row.id}
+                title={<RowLink href={`/tickets/${row.id}`} label={row.title} />}
+                badge={
+                  <StatusBadge
+                    status={row.status}
+                    label={labelFor(TICKET_STATUS_LABELS, row.status)}
+                  />
+                }
+                meta={`${row.site_name} · ${labelFor(TICKET_PRIORITY_LABELS, row.priority)} · ${formatInstant(row.created_at)}`}
+              />
+            ))}
+          </HitList>
+        </Section>
+      )}
+
+      {results.visits.length > 0 && (
+        <Section title={`ביקורים · ${String(results.visits.length)}`}>
+          <HitList>
+            {results.visits.map((row: VisitHit) => (
+              <HitRow
+                key={row.id}
+                title={
+                  <RowLink
+                    href={`/scheduling/${row.id}`}
+                    label={`${formatDate(row.scheduled_date)} ${formatTime(row.scheduled_start_time)}`}
+                  />
+                }
+                badge={
+                  <StatusBadge
+                    status={row.status}
+                    label={labelFor(VISIT_STATUS_LABELS, row.status)}
+                  />
+                }
+                meta={row.site_name}
+              />
+            ))}
+          </HitList>
+        </Section>
+      )}
     </>
   );
 }

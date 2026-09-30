@@ -13,6 +13,7 @@ import type { IsoDate } from '@argaman/shared-types';
 
 import {
   Card,
+  CancelLink,
   ErrorPanel,
   Field,
   FieldGrid,
@@ -20,6 +21,7 @@ import {
   FormError,
   FormSuccess,
   HiddenField,
+  LinkButton,
   Note,
   PageHeader,
   PhotoGrid,
@@ -83,10 +85,10 @@ export default async function PortalTicketPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; step?: string }>;
 }) {
   const { id } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, step } = await searchParams;
   const client = serverApiClient();
 
   try {
@@ -189,7 +191,18 @@ export default async function PortalTicketPage({
         </Section>
 
         <Section title="ביטול">
-          {canCancel ? (
+          {/*
+           * The confirmation pattern of round 2c: the danger act opens as a
+           * query-param second step, never as a form already armed on the page.
+           */}
+          {canCancel && step !== 'cancel' && (
+            <LinkButton
+              href={`${ticketHref(ticket.id)}?step=cancel`}
+              label="ביטול הקריאה"
+              tone="danger"
+            />
+          )}
+          {canCancel && step === 'cancel' && (
             <FormCard
               title="ביטול הקריאה"
               description="הביטול נרשם מיד ואינו ניתן לשחזור. קריאה חדשה אפשר לפתוח בכל עת."
@@ -198,14 +211,17 @@ export default async function PortalTicketPage({
               <HiddenField name="ticket_id" value={ticket.id} />
               <HiddenField name="client_change_id" value={newChangeId()} />
               <SubmitButton label="ביטול הקריאה" tone="danger" />
+              <CancelLink href={ticketHref(ticket.id)} />
             </FormCard>
-          ) : isTerminal ? (
-            <Note>הקריאה הסתיימה ואינה ניתנת לביטול.</Note>
-          ) : cancellationWindow.ok ? null : (
-            // The window has closed. Saying so, with the reason, is more useful
-            // than a button that refuses.
-            <Note>{cancellationWindow.message}</Note>
           )}
+          {!canCancel &&
+            (isTerminal ? (
+              <Note>הקריאה הסתיימה ואינה ניתנת לביטול.</Note>
+            ) : cancellationWindow.ok ? null : (
+              // The window has closed. Saying so, with the reason, is more
+              // useful than a button that refuses.
+              <Note>{cancellationWindow.message}</Note>
+            ))}
         </Section>
       </>
     );
