@@ -785,7 +785,7 @@ safety net.
 | | |
 |---|---|
 | **Type** | BUSINESS |
-| **Recorded** | 2026-09-23; amended 2026-09-29 (owner) |
+| **Recorded** | 2026-09-23; amended 2026-09-29 and 2026-09-30 (owner) |
 | **Source** | Owner instruction, 2026-09-23; `PERMISSION_MATRIX.md` row "Financial Dashboard (R, VF)"; §18 (the phone mirrors the web) |
 
 **Decision.** After signing in, `owner_admin` lands on a summary that answers
@@ -847,6 +847,24 @@ money is `GET /financial-dashboard` bounded to the month by the client — its
 `GET /technician-hour-cost` (§41). No permission is added and none is widened.
 The office and a senior technician keep the attention board ("what needs a
 person now").
+
+**Amended 2026-09-30 (owner, round 2d item 1.6).** Operations come first
+and the money moved down, on both surfaces. The home opens with an
+operations dashboard that holds no money — the period's visits as
+*planned / carried out* behind a "היום / החודש" pair, technicians in the
+field now, and active customers — read from `GET /ops-summary`, a new
+matrix row (`ops_summary` R: owner and office; never a technician or a
+customer), because the office reads operations and never money. A visit
+counts as carried out from the technician's **arrival**
+(`visits.actual_start_at`, the check-in that moves it to in-progress), and
+"in the field" includes the handler of an open emergency whose arrival is
+recorded and departure is not — the owner's definition: a visit is an
+arrival at a site, for any reason. The money — the open balance, the
+month, the cash flow and the hour cost — keeps every rule above and every
+reader it had, lower on the screen. On the phone the dashboard shows the
+last loaded numbers with their hour when there is no signal; the field
+offline layer is untouched. The office's **web** board carries the same
+operations dashboard on top; its phone surface stays §18's minimal one.
 
 ---
 
@@ -1757,6 +1775,73 @@ on one visit each sign their own items; entries written before this decision
 have no signature and are read back exactly as they were — readers tolerate
 absence, and nothing is backfilled. ERD.md §9's shape is unchanged: this is
 content inside the `results` JSON, not a column.
+
+## 46. Preventive maintenance is the site's plan: anchored cycles, marked once
+
+| | |
+|---|---|
+| **Type** | BUSINESS and TECHNICAL |
+| **Recorded** | 2026-09-30 |
+| **Source** | Owner instruction, round 2d part 2 (ten decisions) and the phase-B approval of 2026-09-30 with its conditions; migration `20260930210000_site_maintenance_plans` |
+
+**Decision.** Every site carries a preventive-maintenance plan: rows on the
+site card (`site_maintenance_plan_rows`, ERD.md §9), written at setup — a
+wizard step on both surfaces — and edited on the site card later; an empty
+plan changes nothing. The owner's ten rulings, fixed as given:
+
+1. A row is a type of equipment, a quantity, a frequency from the closed
+   list — every 1, 2, 3, 6 or 12 months — and an anchor date, defaulting to
+   the site plan's start.
+2. The plan is per site (branch), never per customer.
+3. The type list is closed but self-feeding: the active checklist templates
+   plus every label already used on any site's rows ("שימשו בעבר"); "אחר"
+   takes free text that becomes reusable by existing. No separate types
+   table.
+4. Removal is deactivation with a way back — nothing is deleted, and a
+   disabled row stays readable under its own heading.
+5. **The plan decides what a visit asks for.** The old behaviour — every
+   active template offered on every visit, the technician choosing — is
+   replaced: a visit lists the plan rows whose cycle has reached it. Opening
+   an extra check not in the plan remains possible, as its own row.
+6. Cycles are anchored: due dates are `anchor + k × frequency_months`
+   (`addMonthsToIsoDate`, clamped month-ends, no drift). A visit shows the
+   **latest** elapsed due date not yet marked — missed cycles are absorbed,
+   never stacked.
+7. Marking is a check. A row behind a template opens its checklist as ever;
+   a defect is a **blocking gate** — "נמצא ליקוי" is not saved until it
+   carries a note or the item was handed to the repairs, where photographs
+   ride the ticket's existing camera flow; offline the note is the path.
+   `found_defect` is recorded at row level.
+8. The owner and the office see, on the visit, which rows were included and
+   what state each is in — read-only on the web and the staff phone.
+9. The quantity is information for the technician; marks are per row, never
+   per unit.
+10. Offline marks ride the existing `checklist_results` queue action —
+    `templateId` gains null and `planRowId`/`dueDate` ride along; **no new
+    operation kind**.
+
+**The completion record** (`visit_maintenance_completions`, append-only)
+holds the cycle's target `due_date`, who and when, `found_defect`, and the
+checklist instance where one exists. `UNIQUE (plan_row_id, due_date)` makes a
+cycle markable once: a second visit the same day is answered "already done",
+never a duplicate — offline replays included.
+
+**Condition 1 (owner, phase-B approval).** Editing a live row's frequency or
+anchor never resurrects marked cycles: a due date at or before the row's last
+completed due date **is history** and is never served as due again, whatever
+the new arithmetic says. A focused test holds this.
+
+**Condition 2 (owner, phase-B approval) — the sanctioned deviation.** An
+"other" row (no template) opens **no checklist instance**; the completion row
+is its entire record. The mark is one confirming tap carrying no item
+results, on the same endpoint and the same queue action as every other mark.
+
+The technician reads the day's due rows inside the visit payload
+(`maintenance_due[]` / `maintenance_done[]` on `GET /technicians/:id/day` and
+the staff `GET /visits/:id`), not through the plan screen; the plan screen
+itself (matrix resource `site_maintenance_plans`: owner and office) lives on
+the site card, web and phone. The customer has no access: the plan is an
+internal work instruction; what the customer agreed to lives in the contract.
 
 ---
 

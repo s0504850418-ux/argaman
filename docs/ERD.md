@@ -332,6 +332,31 @@ General conventions:
 - `template_id` FK
 - `results` JSONB (per-item pass/fail/note, filled by technician)
 
+### `site_maintenance_plan_rows` (added 2026-09-30, `DECISIONS.md` §46 — the site's preventive-maintenance plan)
+- `id` PK
+- `site_id` FK → sites (RESTRICT) — the plan is per branch
+- `template_id` FK NULL → maintenance_checklist_templates (RESTRICT) — NULL for a free "other" row
+- `equipment_label` TEXT NOT NULL, non-empty — the type in Hebrew; the closed list in the UI is the active templates plus the labels already used, with no separate types table
+- `quantity` INTEGER NOT NULL >= 1 — information for the technician, never per-unit marks
+- `frequency_months` INTEGER NOT NULL IN (1, 2, 3, 6, 12)
+- `anchor_date` DATE NOT NULL — due dates are anchor + k×frequency, clamped month arithmetic, no drift
+- `active` BOOLEAN NOT NULL DEFAULT true; `disabled_at` / `disabled_by_employee_id` NULL (CHECK: active OR disabled_at IS NOT NULL) — removal is deactivation; nothing is deleted
+- `created_by_employee_id` FK; `client_change_id` UUID NULL with a partial UNIQUE (creation idempotency); `version` + bump trigger; `is_demo` inherited from sites (§42)
+- RLS: SELECT for staff via `auth_can_read_site(site_id)`; no customer access; carries `live_session_required` itself; writes only through the server
+- Indexes: (site_id) WHERE active, and (site_id)
+
+### `visit_maintenance_completions` (added 2026-09-30, `DECISIONS.md` §46 — append-only)
+- `id` PK
+- `plan_row_id` FK → site_maintenance_plan_rows (RESTRICT)
+- `visit_id` FK → visits (RESTRICT); `site_id` FK → sites (RESTRICT) — deliberate denormalisation for RLS and demo filtering
+- `due_date` DATE NOT NULL — the cycle's target date that was marked, not the day of the work
+- `completed_by_employee_id` FK; `completed_at` TIMESTAMPTZ NOT NULL
+- `checklist_instance_id` FK NULL → visit_checklist_instances (RESTRICT) — set when a template row was filled as a checklist; NULL for an "other" row, whose completion row is its whole record
+- `found_defect` BOOLEAN NOT NULL DEFAULT false
+- `client_change_id` UUID NULL with a partial UNIQUE (offline replay); `is_demo`
+- **UNIQUE (plan_row_id, due_date)** — a cycle is marked once; a second same-day visit is answered "already done", never a duplicate
+- Append-only by trigger (no UPDATE/DELETE), like `credit_notes`
+
 ---
 
 ## 10. Assets (Phase 2 — schema ready, feature not built in MVP)

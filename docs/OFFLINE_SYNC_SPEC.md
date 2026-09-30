@@ -14,6 +14,17 @@ A technician, with zero connectivity, must be able to:
 - Take photos (mandatory photo requirement on "done" status must still be enforceable locally).
 - Mark a checklist item (preventive maintenance) complete.
 
+Round 2d (2026-09-30, `DECISIONS.md` §46): the preventive-maintenance marks of
+the site's plan ride this same scope. A due row behind a template is its
+checklist, filled as above; completing it also records the row's cycle on the
+same queued `checklist_results` action (`templateId` may now be null, and
+`planRowId`/`dueDate` ride along — no new operation kind). An "other" row is
+one queued confirming tap with no item results and no instance. The visit
+payload the rolling window caches (§2) carries each visit's
+`maintenance_due[]`/`maintenance_done[]`, so the day's rows are known with no
+signal, and the server's `UNIQUE (plan_row_id, due_date)` answers an offline
+replay or a second same-day visit with "already done", never a duplicate.
+
 Explicitly OUT of offline scope (require connectivity, queue for later or block):
 - Creating an SOS escalation (requires live notification fan-out).
 - Requesting a customer overage approval (requires live customer notification).
