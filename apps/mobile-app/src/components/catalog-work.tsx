@@ -1,6 +1,15 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import {
   cancelSurcharge,
@@ -36,14 +45,17 @@ import { TIER_QUOTA_FALLBACK_MINUTES } from '@argaman/shared-types';
 import {
   ActionRow,
   Badge,
+  Button,
   Card,
   Chip,
+  ClosedSelect,
   DateField,
   Field,
   Note,
   NumberField,
   Row,
   TimeField,
+  entityUiStyles,
   formatInstant,
   formatIsoDate,
   formatMinutes,
@@ -51,6 +63,7 @@ import {
   formatMonth,
   useAsync,
   useSession,
+  useUiProfile,
 } from '@argaman/mobile-core';
 import {
   SOS_BILLING_STATUS_LABELS,
@@ -61,7 +74,7 @@ import {
 } from '@argaman/shared-types';
 import type { IsoDate } from '@argaman/shared-types';
 
-import { FilterRow, FormCard, Heading, Picker } from '@/components/staff-ui';
+import { FilterRow, FormCard, Heading } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette, radii } from '@argaman/design-tokens';
@@ -69,14 +82,15 @@ import { fieldProfile, nativeFonts, palette, radii } from '@argaman/design-token
 const T = fieldProfile.text;
 
 /**
- * How a block's form presents its entry (round 2b item 10): 'open', the
- * always-open FormCard the field screens keep, or 'row' — the entity
- * template's ActionRow, whose press opens the same form beneath it. One
- * form per entry either way; nothing about the submit changes.
+ * How a block's form presents its entry (round 2b item 10, reshaped in round
+ * 2c): 'open', the always-open FormCard the field screens keep, or 'row' —
+ * the entity template's ActionRow, whose press opens the same form in a
+ * bottom sheet. One form per entry either way; nothing about the submit
+ * changes, and the form keeps its own submit button, which names the act.
  */
 export type BlockEntry = 'open' | 'row';
 
-/** An ActionRow whose press opens the given form right below it. */
+/** An ActionRow whose press opens the given form in a bottom sheet. */
 function RowEntry({
   title,
   explanation,
@@ -87,10 +101,31 @@ function RowEntry({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  return open ? (
-    <>{children}</>
-  ) : (
-    <ActionRow title={title} explanation={explanation} onPress={() => setOpen(true)} />
+  const profile = useUiProfile();
+  const s = useMemo(() => entityUiStyles(profile), [profile]);
+  return (
+    <>
+      <ActionRow title={title} explanation={explanation} onPress={() => setOpen(true)} />
+      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={s.sheet.root}
+        >
+          <Pressable
+            accessibilityLabel="סגירה"
+            style={s.sheet.backdrop}
+            onPress={() => setOpen(false)}
+          />
+          <View style={s.sheet.card} accessibilityViewIsModal>
+            <View style={s.sheet.handle} />
+            <ScrollView style={styles.sheetBody} keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+            <Button label="סגירה" tone="secondary" onPress={() => setOpen(false)} />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </>
   );
 }
 /**
@@ -414,12 +449,15 @@ export function SosReasonPicker({
   const reasons = preview?.reasons ?? [];
   if (reasons.length === 0) return null;
   return (
-    <Picker
+    <ClosedSelect
       label="סיבת הקריאה (לא חובה)"
-      options={reasons.map((reason) => ({ value: reason.id, label: reason.name }))}
-      value={value}
-      onChange={onChange}
-      emptyLabel="לא צוינה"
+      options={[
+        { value: '', label: 'לא צוינה' },
+        ...reasons.map((reason) => ({ value: reason.id, label: reason.name })),
+      ]}
+      value={value ?? ''}
+      onChange={(next) => onChange(next === '' ? null : next)}
+      placeholder="לא צוינה"
     />
   );
 }
@@ -428,7 +466,15 @@ export function SosReasonPicker({
 // Management's decision on a call closed without a departure (§39).
 // ---------------------------------------------------------------------------
 
-export function SosBillingBlock({ call, reload }: { call: SosSummary; reload: () => void }) {
+export function SosBillingBlock({
+  call,
+  reload,
+  entry = 'open',
+}: {
+  call: SosSummary;
+  reload: () => void;
+  entry?: BlockEntry;
+}) {
   const { api, actor } = useSession();
   const bill = useAction();
   const waive = useAction();
@@ -454,60 +500,77 @@ export function SosBillingBlock({ call, reload }: { call: SosSummary; reload: ()
           </Note>
           {isOwner ? (
             <>
-              <FormCard
+              <MaybeRow
+                entry={entry}
                 title="חיוב עד מועד יציאה"
-                description="המועד שממנו מחושב החיוב: בין ההגעה לסגירה, שעון ישראל. החיוב מופק מיד."
-                action={bill}
-                submitLabel="חיוב עד המועד הזה"
-                disabled={
-                  !/^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ||
-                  !/^([01]\d|2[0-3]):[0-5]\d$/.test(time.trim()) ||
-                  reason.trim() === ''
-                }
-                onSubmit={() => {
-                  const [hour, minute] = time.trim().split(':').map(Number) as [number, number];
-                  bill.run(async () => {
-                    await decideSosBilling(api, call.id, {
-                      decision: 'bill',
-                      departed_at: businessLocalToInstant(
-                        date.trim() as IsoDate,
-                        hour,
-                        minute,
-                      ).toISOString(),
-                      reason: reason.trim(),
-                    });
-                    reload();
-                  }, 'החיוב הופק.');
-                }}
+                explanation="המועד שממנו מחושב החיוב · החיוב מופק מיד"
               >
-                <DateField label="תאריך היציאה" value={date} onChange={setDate} />
-                <TimeField label="שעת היציאה" value={time} onChange={setTime} />
-                <Field
-                  label="על מה ההחלטה מבוססת"
-                  value={reason}
-                  onChangeText={setReason}
-                  multiline
-                />
-              </FormCard>
-              <FormCard
+                <FormCard
+                  title="חיוב עד מועד יציאה"
+                  description="המועד שממנו מחושב החיוב: בין ההגעה לסגירה, שעון ישראל. החיוב מופק מיד."
+                  action={bill}
+                  submitLabel="חיוב עד המועד הזה"
+                  disabled={
+                    !/^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ||
+                    !/^([01]\d|2[0-3]):[0-5]\d$/.test(time.trim()) ||
+                    reason.trim() === ''
+                  }
+                  onSubmit={() => {
+                    const [hour, minute] = time.trim().split(':').map(Number) as [number, number];
+                    bill.run(async () => {
+                      await decideSosBilling(api, call.id, {
+                        decision: 'bill',
+                        departed_at: businessLocalToInstant(
+                          date.trim() as IsoDate,
+                          hour,
+                          minute,
+                        ).toISOString(),
+                        reason: reason.trim(),
+                      });
+                      reload();
+                    }, 'החיוב הופק.');
+                  }}
+                >
+                  <DateField label="תאריך היציאה" value={date} onChange={setDate} />
+                  <TimeField label="שעת היציאה" value={time} onChange={setTime} />
+                  <Field
+                    label="על מה ההחלטה מבוססת"
+                    value={reason}
+                    onChangeText={setReason}
+                    multiline
+                  />
+                </FormCard>
+              </MaybeRow>
+              <MaybeRow
+                entry={entry}
                 title="ללא חיוב"
-                description="הקריאה לא תחויב. הסיבה נרשמת ביומן הקריאה."
-                action={waive}
-                submitLabel="החלטה: ללא חיוב"
-                tone="danger"
-                disabled={waiveReason.trim() === ''}
-                onSubmit={() => {
-                  waive.run(async () => {
-                    await decideSosBilling(api, call.id, {
-                      decision: 'waive',
-                      reason: waiveReason.trim(),
-                    });
-                    reload();
-                  }, 'ההחלטה נרשמה.');
-                }}
+                explanation="הקריאה לא תחויב · הסיבה נרשמת ביומן"
               >
-                <Field label="הסיבה" value={waiveReason} onChangeText={setWaiveReason} multiline />
-              </FormCard>
+                <FormCard
+                  title="ללא חיוב"
+                  description="הקריאה לא תחויב. הסיבה נרשמת ביומן הקריאה."
+                  action={waive}
+                  submitLabel="החלטה: ללא חיוב"
+                  tone="danger"
+                  disabled={waiveReason.trim() === ''}
+                  onSubmit={() => {
+                    waive.run(async () => {
+                      await decideSosBilling(api, call.id, {
+                        decision: 'waive',
+                        reason: waiveReason.trim(),
+                      });
+                      reload();
+                    }, 'ההחלטה נרשמה.');
+                  }}
+                >
+                  <Field
+                    label="הסיבה"
+                    value={waiveReason}
+                    onChangeText={setWaiveReason}
+                    multiline
+                  />
+                </FormCard>
+              </MaybeRow>
             </>
           ) : null}
         </>
@@ -617,17 +680,21 @@ export function TicketCatalogBlock({
               }, 'הבחירה נשמרה.');
             }}
           >
-            <Picker
+            <ClosedSelect
               label="עבודה מהמחירון"
-              options={catalog.tiers
-                .filter((row) => row.is_active)
-                .map((row) => ({
-                  value: row.id,
-                  label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? TIER_QUOTA_FALLBACK_MINUTES)}`,
-                }))}
-              value={tierId}
-              onChange={setTierId}
-              emptyLabel="לא נבחר"
+              options={[
+                { value: '', label: 'לא נבחר' },
+                ...catalog.tiers
+                  .filter((row) => row.is_active)
+                  .map((row) => ({
+                    value: row.id,
+                    label: row.name,
+                    detail: `בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? TIER_QUOTA_FALLBACK_MINUTES)}`,
+                  })),
+              ]}
+              value={tierId ?? ''}
+              onChange={(next) => setTierId(next === '' ? null : next)}
+              placeholder="לא נבחר"
             />
           </FormCard>
         </MaybeRow>
@@ -766,14 +833,16 @@ export function SurchargesBlock({
               }, 'התוספת נשלחה לאישור.');
             }}
           >
-            <Picker
+            <ClosedSelect
               label="התוספת"
               options={data.surcharges.map((line) => ({
                 value: line.id,
-                label: `${line.name} · ${formatMoney(line.amount)}`,
+                label: line.name,
+                detail: formatMoney(line.amount),
               }))}
               value={surchargeId}
               onChange={setSurchargeId}
+              placeholder="בחירת תוספת מהמחירון"
             />
             <Field label="הערה" value={note} onChangeText={setNote} multiline />
           </FormCard>
@@ -781,11 +850,25 @@ export function SurchargesBlock({
       ) : null}
       {pending.map((item) =>
         mayRecord ? (
-          <RecordDecision key={item.id} item={item} onDone={state.reload} />
+          <MaybeRow
+            key={item.id}
+            entry={entry}
+            title={`רישום החלטת הלקוח · ${item.name}`}
+            explanation="לאישור שהתקבל בטלפון, בוואטסאפ, בדוא״ל או פנים אל פנים"
+          >
+            <RecordDecision item={item} onDone={state.reload} />
+          </MaybeRow>
         ) : customerOwner ? (
           <CustomerDecision key={item.id} item={item} onDone={state.reload} />
         ) : mayRequest ? (
-          <CancelSurcharge key={item.id} item={item} onDone={state.reload} />
+          <MaybeRow
+            key={item.id}
+            entry={entry}
+            title={`ביטול ההצעה · ${item.name}`}
+            explanation="ההצעה שנשלחה לאישור הלקוח תבוטל"
+          >
+            <CancelSurcharge item={item} onDone={state.reload} />
+          </MaybeRow>
         ) : null,
       )}
     </>
@@ -816,28 +899,27 @@ function RecordDecision({ item, onDone }: { item: SurchargeApplication; onDone: 
         }, 'ההחלטה נרשמה.');
       }}
     >
-      <FilterRow>
-        <Chip
-          label="אושרה"
-          active={decision === 'approved'}
-          onPress={() => setDecision('approved')}
-        />
-        <Chip
-          label="נדחתה"
-          active={decision === 'declined'}
-          onPress={() => setDecision('declined')}
-        />
-      </FilterRow>
-      <FilterRow>
-        {(['phone', 'whatsapp', 'email', 'in_person'] as const).map((value) => (
-          <Chip
-            key={value}
-            label={labelFor(SURCHARGE_CHANNEL_LABELS, value)}
-            active={channel === value}
-            onPress={() => setChannel(value)}
-          />
-        ))}
-      </FilterRow>
+      <ClosedSelect
+        label="ההחלטה"
+        options={[
+          { value: 'approved', label: 'אושרה' },
+          { value: 'declined', label: 'נדחתה' },
+        ]}
+        value={decision}
+        onChange={(next) => setDecision(next === 'declined' ? 'declined' : 'approved')}
+      />
+      <ClosedSelect
+        label="באיזה אמצעי"
+        options={(['phone', 'whatsapp', 'email', 'in_person'] as const).map((value) => ({
+          value,
+          label: labelFor(SURCHARGE_CHANNEL_LABELS, value),
+        }))}
+        value={channel}
+        onChange={(next) => {
+          if (next === 'phone' || next === 'whatsapp' || next === 'email' || next === 'in_person')
+            setChannel(next);
+        }}
+      />
       <Field label="מי החליט (שם)" value={approver} onChangeText={setApprover} />
     </FormCard>
   );
@@ -899,6 +981,8 @@ function CancelSurcharge({ item, onDone }: { item: SurchargeApplication; onDone:
 const styles = StyleSheet.create({
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
   dayRow: { gap: 6 },
+  // The row-entry sheet's scrolling body: bounded like the closed select's list.
+  sheetBody: { maxHeight: 480 },
   // The one highlighted line a pending approval request is (round 2b item 10).
   pendingRow: {
     minHeight: 52,

@@ -1,25 +1,38 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { createSos, listEmployees } from '@argaman/api-client';
 import type { EmployeeSummary } from '@argaman/api-client';
-import { Field, newClientChangeId, useAsync, useSession } from '@argaman/mobile-core';
+import {
+  Button,
+  ClosedSelect,
+  ErrorPanel,
+  Field,
+  newClientChangeId,
+  useAsync,
+  useSession,
+} from '@argaman/mobile-core';
 import { SOS_TEST_CALL_LABEL } from '@argaman/shared-types';
 
 import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/components/catalog-work';
 import { SosFeeNoticeCard } from '@/components/sos-fee-notice';
-import { FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
-import { siteLabel, useAction, useSites } from '@/lib/staff';
+import { OwnerOnly } from '@/components/staff-ui';
+import { siteSelectGroups } from '@/lib/filters';
+import { useAction, useSites } from '@/lib/staff';
 
-import { palette } from '@argaman/design-tokens';
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
- * Opening an emergency on a customer's behalf.
+ * Opening an emergency on a customer's behalf, in the guided shape (round 2c
+ * principle 5): the branch first, and only then the commitment, the fee, the
+ * fault and who goes.
  *
  * Left empty, the technician is the site's regular one, derived from who has
  * been there before. At a site nobody has visited there is no regular
- * technician to infer: the call opens as usual, the clock starts, and it waits
- * for manual assignment on the board.
+ * technician to infer: the call opens as usual, the clock starts, and it
+ * waits for manual assignment on the board.
  */
 export default function NewSosScreen() {
   return (
@@ -74,61 +87,81 @@ function NewSosForm() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <FormCard
-        title="קריאת חירום חדשה"
-        description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של הסניף. בסניף שטרם היה בו ביקור הקריאה תיפתח ללא טכנאי, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני."
-        action={action}
-        submitLabel="פתיחת קריאת חירום"
-        onSubmit={submit}
-        tone="danger"
-        disabled={siteId === null || description.trim() === ''}
-      >
-        <Picker
-          label="סניף"
-          options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
-          value={siteId}
-          onChange={setSiteId}
-          disabled={action.busy}
-        />
-        {siteId === null ? null : <SosCommitmentNotice preview={preview} />}
-        <SosFeeNoticeCard siteId={siteId} />
-        <SosReasonPicker preview={preview} value={reasonId} onChange={setReasonId} />
-        <Field
-          label="תיאור התקלה"
-          value={description}
-          onChangeText={setDescription}
-          multiline
-          editable={!action.busy}
-        />
-        <Picker
-          label="טכנאי"
-          emptyLabel="הטכנאי הקבוע של הסניף"
-          options={(technicians.data ?? []).map((technician) => ({
-            value: technician.id,
-            label: technician.full_name,
-          }))}
-          value={technicianId}
-          onChange={setTechnicianId}
-          disabled={action.busy}
-        />
-        <Picker
-          label="סוג הקריאה"
-          emptyLabel="קריאה אמיתית"
-          options={[
-            {
-              value: 'test',
-              label: `${SOS_TEST_CALL_LABEL} — ההתראות נרשמות ביעד הבדיקה ולא נשלחות לאף אדם`,
-            },
-          ]}
-          value={kind}
-          onChange={setKind}
-          disabled={action.busy}
-        />
-      </FormCard>
+      <Text style={styles.heading}>קריאת חירום חדשה</Text>
+      <Text style={styles.hint}>
+        טכנאי שלא נבחר הוא הטכנאי הקבוע של הסניף; בסניף שטרם היה בו ביקור הקריאה תיפתח ללא טכנאי
+        ותמתין לשיוך ידני.
+      </Text>
+
+      <ClosedSelect
+        label="סניף"
+        groups={siteSelectGroups(sites.data ?? [])}
+        value={siteId}
+        onChange={setSiteId}
+        placeholder="בחירת סניף"
+        searchable
+        disabled={action.busy}
+      />
+
+      {siteId === null ? null : (
+        <>
+          <SosCommitmentNotice preview={preview} />
+          <SosFeeNoticeCard siteId={siteId} />
+          <SosReasonPicker preview={preview} value={reasonId} onChange={setReasonId} />
+          <Field
+            label="תיאור התקלה"
+            value={description}
+            onChangeText={setDescription}
+            multiline
+            editable={!action.busy}
+          />
+          <ClosedSelect
+            label="טכנאי"
+            options={[
+              { value: '', label: 'הטכנאי הקבוע של הסניף' },
+              ...(technicians.data ?? []).map((technician) => ({
+                value: technician.id,
+                label: technician.full_name,
+              })),
+            ]}
+            value={technicianId ?? ''}
+            onChange={(next) => setTechnicianId(next === '' ? null : next)}
+            placeholder="הטכנאי הקבוע של הסניף"
+            disabled={action.busy}
+          />
+          <ClosedSelect
+            label="סוג הקריאה"
+            options={[
+              { value: '', label: 'קריאה אמיתית' },
+              {
+                value: 'test',
+                label: SOS_TEST_CALL_LABEL,
+                detail: 'ההתראות נרשמות ביעד הבדיקה ולא נשלחות לאף אדם',
+              },
+            ]}
+            value={kind ?? ''}
+            onChange={(next) => setKind(next === '' ? null : next)}
+            placeholder="קריאה אמיתית"
+            disabled={action.busy}
+          />
+
+          {action.error === null ? null : (
+            <ErrorPanel message={action.error} reference={action.reference} />
+          )}
+          <Button
+            label={action.busy ? 'שולח…' : 'פתיחת קריאת חירום'}
+            tone="danger"
+            onPress={submit}
+            disabled={action.busy || description.trim() === ''}
+          />
+        </>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

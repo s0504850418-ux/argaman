@@ -5,19 +5,23 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import { confirmLeadImport, getLeadImport } from '@argaman/api-client';
 import type { LeadImportRowResult, LeadImportRunDetail } from '@argaman/api-client';
 import {
+  ActionRow,
   Badge,
+  BottomSheet,
   Button,
   Card,
   Chip,
+  ErrorPanel,
+  ListRow,
   Note,
   Row,
   formatInstant,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { labelFor } from '@argaman/shared-types';
+import { IMPORT_SOURCE_LABELS, labelFor } from '@argaman/shared-types';
 
-import { FormCard, Heading, Loaded, OwnerOnly, Tile, TileRow } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly, Tile, TileRow } from '@/components/staff-ui';
 import { orDash, useAction } from '@/lib/staff';
 
 import { IMPORT_STATUS_LABELS } from '@/lib/crm-labels';
@@ -87,6 +91,7 @@ function RunBody({ run, reload }: { run: LeadImportRunDetail; reload: () => void
   const { api } = useSession();
   const router = useRouter();
   const confirm = useAction();
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmDuplicate, setConfirmDuplicate] = useState(false);
   const { summary } = run;
   const errors = run.results.filter((row) => row.action === 'error');
@@ -101,6 +106,7 @@ function RunBody({ run, reload }: { run: LeadImportRunDetail; reload: () => void
         // Only when the person chose to, after reading the warning (§40).
         confirm_duplicate: confirmDuplicate,
       });
+      setConfirmOpen(false);
       reload();
     }, 'הייבוא בוצע.');
   };
@@ -115,7 +121,7 @@ function RunBody({ run, reload }: { run: LeadImportRunDetail; reload: () => void
       <Card>
         <Row label="קובץ הלידים" value={orDash(run.leads_file_name)} />
         <Row label="קובץ הפעילויות" value={orDash(run.activities_file_name)} />
-        <Row label="מקור" value={run.external_source} />
+        <Row label="מקור" value={labelFor(IMPORT_SOURCE_LABELS, run.external_source)} />
         <Row label="הורץ" value={formatInstant(run.created_at)} />
         <Row label="יובא" value={formatInstant(run.imported_at)} />
       </Card>
@@ -162,29 +168,46 @@ function RunBody({ run, reload }: { run: LeadImportRunDetail; reload: () => void
       )}
 
       <Heading title="אישור" />
+      {confirm.done === null ? null : <Note>{confirm.done}</Note>}
       {run.status === 'previewed' && summary.can_import ? (
-        <FormCard
-          title="ייבוא הקבצים שנבדקו"
-          description={`ייווצרו ${String(summary.leads.would_create)} לידים, יעודכנו ${String(summary.leads.would_update)}, ו־${String(summary.leads.would_skip)} יישארו כפי שהם; ${String(summary.activities.would_create)} פעילויות יתווספו. הקבצים נבדקים שוב בתוך העסקה, ואם משהו השתנה — לא נכתב דבר.`}
-          action={confirm}
-          submitLabel="ייבוא"
-          onSubmit={submit}
-          disabled={(run.duplicate_warning ?? null) !== null && !confirmDuplicate}
-        >
-          {(run.duplicate_warning ?? null) === null ? null : (
-            <>
-              <Note>
-                {run.duplicate_warning} אפשר להמשיך — לידים שכבר יובאו לא ייווצרו שוב — אבל ההחלטה
-                נרשמת.
-              </Note>
-              <Chip
-                label="קראתי, ואני מייבא את הקבצים האלה שוב"
-                active={confirmDuplicate}
-                onPress={() => setConfirmDuplicate((value) => !value)}
-              />
-            </>
-          )}
-        </FormCard>
+        <>
+          <ActionRow
+            title="ייבוא הקבצים שנבדקו"
+            explanation="הקבצים נבדקים שוב בתוך העסקה; אם משהו השתנה — לא נכתב דבר"
+            onPress={() => {
+              confirm.clear();
+              setConfirmOpen(true);
+            }}
+          />
+          <BottomSheet
+            visible={confirmOpen}
+            title="ייבוא הקבצים שנבדקו"
+            explanation={`ייווצרו ${String(summary.leads.would_create)} לידים, יעודכנו ${String(summary.leads.would_update)}, ו־${String(summary.leads.would_skip)} יישארו כפי שהם; ${String(summary.activities.would_create)} פעילויות יתווספו.`}
+            submitLabel="ייבוא"
+            cancelLabel="חזרה לתצוגה"
+            busy={confirm.busy}
+            submitDisabled={(run.duplicate_warning ?? null) !== null && !confirmDuplicate}
+            onSubmit={submit}
+            onClose={() => setConfirmOpen(false)}
+          >
+            {(run.duplicate_warning ?? null) === null ? null : (
+              <>
+                <Note>
+                  {run.duplicate_warning} אפשר להמשיך — לידים שכבר יובאו לא ייווצרו שוב — אבל ההחלטה
+                  נרשמת.
+                </Note>
+                <Chip
+                  label="קראתי, ואני מייבא את הקבצים האלה שוב"
+                  active={confirmDuplicate}
+                  onPress={() => setConfirmDuplicate((value) => !value)}
+                />
+              </>
+            )}
+            {confirm.error === null ? null : (
+              <ErrorPanel message={confirm.error} reference={confirm.reference} />
+            )}
+          </BottomSheet>
+        </>
       ) : run.status === 'imported' ? (
         <Card>
           <Text style={styles.body}>
@@ -210,14 +233,16 @@ function RunBody({ run, reload }: { run: LeadImportRunDetail; reload: () => void
       {planned.length === 0 ? (
         <Text style={styles.hint}>אין שורות תקינות.</Text>
       ) : (
-        planned.slice(0, MAX_LISTED).map((row) => (
-          <Card key={`${row.file}-${String(row.row)}`}>
-            <Row label="קובץ" value={labelFor(FILE_LABELS, row.file)} />
-            <Row label="שורה" value={String(row.row)} />
-            <Row label="מזהה חיצוני" value={orDash(row.external_id)} />
-            <Row label="פעולה" value={labelFor(ACTION_LABELS, row.action)} />
-          </Card>
-        ))
+        planned
+          .slice(0, MAX_LISTED)
+          .map((row) => (
+            <ListRow
+              key={`${row.file}-${String(row.row)}`}
+              title={`${labelFor(FILE_LABELS, row.file)} · שורה ${String(row.row)}`}
+              badge={labelFor(ACTION_LABELS, row.action)}
+              line2={`מזהה חיצוני: ${orDash(row.external_id)}`}
+            />
+          ))
       )}
 
       <Button

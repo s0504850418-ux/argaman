@@ -12,6 +12,7 @@ import {
 import type { OverageSourceRef } from '@argaman/client-core';
 import {
   ActionRow,
+  BottomSheet,
   Button,
   Chip,
   ErrorPanel,
@@ -114,6 +115,45 @@ export function RaiseOverage({
       });
   };
 
+  const fields = (
+    <>
+      <NumberField
+        label="זמן נוסף (דקות)"
+        kind="integer"
+        value={minutes}
+        onChangeText={setMinutes}
+        editable={!busy}
+        maxLength={4}
+      />
+      <NumberField
+        label="עלות מוערכת (₪, לפני מע״מ)"
+        kind="decimal"
+        value={cost}
+        onChangeText={setCost}
+        editable={!busy}
+        placeholder="300.00"
+        maxLength={13}
+      />
+      <Field
+        label="סיבת הבקשה"
+        value={reason}
+        onChangeText={setReason}
+        multiline
+        editable={!busy}
+        maxLength={2000}
+      />
+      <Chip
+        role="button"
+        label="העבודה נמשכה לפני אישור כי לא היה בטוח לעצור"
+        active={emergencyProceed}
+        onPress={() => setEmergencyProceed((current) => !current)}
+        disabled={busy}
+      />
+      {problem === null ? null : <ErrorPanel message={problem} />}
+      {error === null ? null : <ErrorPanel message={error} reference={reference} />}
+    </>
+  );
+
   return (
     <View style={styles.section}>
       {entry === 'row' ? null : <SectionTitle>בקשה לזמן נוסף</SectionTitle>}
@@ -121,53 +161,34 @@ export function RaiseOverage({
 
       {!online ? (
         <Note>{OVERAGE_NEEDS_CONNECTION}</Note>
-      ) : !open ? (
-        entry === 'row' ? (
+      ) : entry === 'row' ? (
+        /* The entity template's shape (round 2c): the row opens the one form
+           in a bottom sheet, and the sheet's submit names the act. */
+        <>
           <ActionRow
             title="בקשה לזמן נוסף"
             explanation="מעבר לשעות המסלול · הלקוח מאשר לפני"
             onPress={() => setOpen(true)}
           />
-        ) : (
-          <Button label="בקשת זמן נוסף" tone="secondary" onPress={() => setOpen(true)} />
-        )
+          <BottomSheet
+            visible={open}
+            title="בקשה לזמן נוסף"
+            explanation={OVERAGE_FORM_EXPLANATION}
+            submitLabel="שליחת הבקשה"
+            cancelLabel="חזרה למסך"
+            busy={busy}
+            onSubmit={submit}
+            onClose={() => setOpen(false)}
+          >
+            {fields}
+          </BottomSheet>
+        </>
+      ) : !open ? (
+        <Button label="בקשת זמן נוסף" tone="secondary" onPress={() => setOpen(true)} />
       ) : (
         <>
           <Note>{OVERAGE_FORM_EXPLANATION}</Note>
-          <NumberField
-            label="זמן נוסף (דקות)"
-            kind="integer"
-            value={minutes}
-            onChangeText={setMinutes}
-            editable={!busy}
-            maxLength={4}
-          />
-          <NumberField
-            label="עלות מוערכת (₪, לפני מע״מ)"
-            kind="decimal"
-            value={cost}
-            onChangeText={setCost}
-            editable={!busy}
-            placeholder="300.00"
-            maxLength={13}
-          />
-          <Field
-            label="סיבת הבקשה"
-            value={reason}
-            onChangeText={setReason}
-            multiline
-            editable={!busy}
-            maxLength={2000}
-          />
-          <Chip
-            role="button"
-            label="העבודה נמשכה לפני אישור כי לא היה בטוח לעצור"
-            active={emergencyProceed}
-            onPress={() => setEmergencyProceed((current) => !current)}
-            disabled={busy}
-          />
-          {problem === null ? null : <ErrorPanel message={problem} />}
-          {error === null ? null : <ErrorPanel message={error} reference={reference} />}
+          {fields}
           <Button label={busy ? 'שולח…' : 'שליחת הבקשה'} onPress={submit} disabled={busy} />
           <Button label="ביטול" tone="secondary" onPress={() => setOpen(false)} disabled={busy} />
         </>

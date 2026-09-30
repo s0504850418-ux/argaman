@@ -1,10 +1,22 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { createLead, listEmployees, listLeads } from '@argaman/api-client';
-import type { EmployeeSummary } from '@argaman/api-client';
-import { Badge, Button, Card, Chip, Field, Row, useAsync, useSession } from '@argaman/mobile-core';
+import type { EmployeeSummary, ListLeadsParams } from '@argaman/api-client';
+import {
+  BottomSheet,
+  Button,
+  ClosedSelect,
+  ErrorPanel,
+  Field,
+  FilterButton,
+  FilterSheet,
+  ListRow,
+  SearchField,
+  useAsync,
+  useSession,
+} from '@argaman/mobile-core';
 import {
   LEAD_SOURCES,
   LEAD_SOURCE_LABELS,
@@ -13,33 +25,26 @@ import {
 } from '@argaman/shared-types';
 import type { LeadSource, LeadStage } from '@argaman/shared-types';
 
-import { FilterRow, FormCard, OwnerOnly, PagedList, Picker } from '@/components/staff-ui';
+import { OwnerOnly, PagedList } from '@/components/staff-ui';
 import { PAGE_LIMIT, optional, useAction, usePagedList } from '@/lib/staff';
 
 import { followUpLabel } from '@/lib/crm-helpers';
 
-import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = fieldProfile.text;
 /**
- * Every lead, filtered the way somebody actually asks for them — the web's
- * `/crm/leads` on the owner's phone (DECISIONS.md section 18).
+ * Every lead, in compact three-line rows (round 2c principle 8): who and
+ * where they stand, how to reach them, and whose move it is. One search box
+ * over name, contact, telephone, address and e-mail; one filter button with
+ * the stage, the owner and the urgency. The filters may arrive in the route:
+ * the dashboard's tiles open the list already narrowed.
  *
- * The chips are the questions the office puts to this list — which stage,
- * whose, what needs chasing — and each is one tap. The search box is one
- * field over name, contact, telephone, address and e-mail, because a person
- * searching for a lead knows one of those and rarely knows which. The filters
- * may arrive in the route: the dashboard's tiles open the list already
- * filtered, by the same rule that builds the web's links.
- *
- * Creating one asks for a business name and nothing else. A lead forwarded
- * from WhatsApp may carry nothing more for a day, and a form that demanded a
- * telephone number would produce either a lost lead or an invented number.
- * It opens from the "ליד חדש" button at the top of the list (owner
- * instruction, part F, 2026-09-27); `new=1` in the route opens it already.
+ * Creating one asks for a business name and nothing else, in a sheet the
+ * "ליד חדש" button opens (`new=1` in the route opens it already). A lead
+ * forwarded from WhatsApp may carry nothing more for a day, and a form that
+ * demanded a telephone number would produce either a lost lead or an
+ * invented number.
  */
-
-type FollowUp = 'today' | 'overdue' | 'scheduled';
 
 function isStage(value: string | undefined): value is LeadStage {
   return value !== undefined && (LEAD_STAGES as readonly string[]).includes(value);
@@ -49,8 +54,22 @@ function isSource(value: string | undefined): value is LeadSource {
   return value !== undefined && (LEAD_SOURCES as readonly string[]).includes(value);
 }
 
-function isFollowUp(value: string | undefined): value is FollowUp {
-  return value === 'today' || value === 'overdue' || value === 'scheduled';
+/** The urgency choice: whose move the list is narrowed to. */
+type Urgency = '' | 'overdue' | 'today' | 'unassigned';
+
+interface LeadFilters {
+  stage: string;
+  assigneeId: string;
+  urgency: Urgency;
+  source: string;
+}
+
+const NO_FILTERS: LeadFilters = { stage: '', assigneeId: '', urgency: '', source: '' };
+
+function countActive(filters: LeadFilters): number {
+  return [filters.stage, filters.assigneeId, filters.urgency, filters.source].filter(
+    (value) => value !== '',
+  ).length;
 }
 
 export default function StaffLeadsScreen() {
@@ -75,49 +94,49 @@ function LeadsList() {
   }>();
   const [adding, setAdding] = useState(params.new === '1');
 
-  const [stage, setStage] = useState<LeadStage | null>(isStage(params.stage) ? params.stage : null);
-  const [source, setSource] = useState<LeadSource | null>(
-    isSource(params.source) ? params.source : null,
-  );
-  const [followUp, setFollowUp] = useState<FollowUp | null>(
-    isFollowUp(params.follow_up) ? params.follow_up : null,
-  );
-  const [unassigned, setUnassigned] = useState(params.unassigned === '1');
-  // The list follows the link rather than assuming: "no owner" always arrives
-  // with open_only, and the tile for it is built by the same helper.
-  const [openOnly, setOpenOnly] = useState(params.open_only === '1');
-  const [q, setQ] = useState(params.q ?? '');
-  const [applied, setApplied] = useState(params.q ?? '');
-
-  // Every tab on the web is a link carrying the search and one filter, so
-  // choosing one drops the others; the same here.
-  const choose = (next: {
-    stage?: LeadStage;
-    followUp?: FollowUp;
-    unassigned?: boolean;
-    q?: string;
-  }) => {
-    setStage(next.stage ?? null);
-    setSource(null);
-    setFollowUp(next.followUp ?? null);
-    setUnassigned(next.unassigned === true);
-    setOpenOnly(next.unassigned === true);
-    if (next.q !== undefined) setApplied(next.q);
+  const fromRoute: LeadFilters = {
+    stage: isStage(params.stage) ? params.stage : '',
+    assigneeId: '',
+    urgency:
+      params.unassigned === '1'
+        ? 'unassigned'
+        : params.follow_up === 'overdue' || params.follow_up === 'today'
+          ? params.follow_up
+          : '',
+    source: isSource(params.source) ? params.source : '',
   };
+  const [applied, setApplied] = useState<LeadFilters>(fromRoute);
+  const [draft, setDraft] = useState<LeadFilters>(fromRoute);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [q, setQ] = useState(params.q ?? '');
+  const [appliedQ, setAppliedQ] = useState(params.q ?? '');
+
+  // The box filters as typed (principle 6); the request follows a breath later.
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedQ(q.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [q]);
 
   const leads = usePagedList(
-    (cursor) =>
-      listLeads(api, {
-        stage: stage ?? undefined,
-        source: source ?? undefined,
-        follow_up: followUp ?? undefined,
-        unassigned: unassigned ? true : undefined,
-        open_only: openOnly ? true : undefined,
-        q: applied === '' ? undefined : applied,
+    (cursor) => {
+      const filterParams: ListLeadsParams = {
+        stage: isStage(applied.stage) ? applied.stage : undefined,
+        source: isSource(applied.source) ? applied.source : undefined,
+        assigned_employee_id: applied.assigneeId === '' ? undefined : applied.assigneeId,
+        follow_up:
+          applied.urgency === 'overdue' || applied.urgency === 'today'
+            ? applied.urgency
+            : undefined,
+        // "No owner" always means "no owner and still open" (the dashboard's rule).
+        unassigned: applied.urgency === 'unassigned' ? true : undefined,
+        open_only: applied.urgency === 'unassigned' ? true : undefined,
+        q: appliedQ === '' ? undefined : appliedQ,
         cursor,
         limit: PAGE_LIMIT,
-      }),
-    [api, stage, source, followUp, unassigned, openOnly, applied],
+      };
+      return listLeads(api, filterParams);
+    },
+    [api, applied, appliedQ],
   );
 
   // The picker is the poorer for a refused staff list; the leads are not.
@@ -127,86 +146,107 @@ function LeadsList() {
   );
   const employees = useAsync(employeesLoad, [api]);
 
-  const nothingChosen = stage === null && followUp === null && !unassigned && !openOnly;
+  const edit = (change: Partial<LeadFilters>) => setDraft((current) => ({ ...current, ...change }));
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.hint}>
-        חיפוש אחד על שם העסק, איש הקשר, הטלפון, הכתובת והדוא״ל — כי מי שמחפש ליד יודע אחד מהם ולא
-        תמיד יודע איזה.
-      </Text>
-
-      <Button
-        label={adding ? 'ביטול' : 'ליד חדש'}
-        tone={adding ? 'secondary' : 'primary'}
-        onPress={() => setAdding((value) => !value)}
+      <Button label="ליד חדש" onPress={() => setAdding(true)} />
+      <CreateLeadSheet
+        visible={adding}
+        employees={employees.data ?? []}
+        onClose={() => setAdding(false)}
+        onCreated={(id) => {
+          setAdding(false);
+          leads.reload();
+          // Straight to the lead that was just opened, because the next act —
+          // a call, a note, a follow-up — is always on that screen.
+          router.push(`/staff/crm/leads/${id}`);
+        }}
       />
-      {adding ? (
-        <CreateLeadCard
-          employees={employees.data ?? []}
-          onCreated={(id) => {
-            setAdding(false);
-            leads.reload();
-            // Straight to the lead that was just opened, because the next act —
-            // a call, a note, a follow-up — is always on that screen.
-            router.push(`/staff/crm/leads/${id}`);
+
+      <View style={styles.topRow}>
+        <View style={styles.search}>
+          <SearchField value={q} onChangeText={setQ} placeholder="שם, איש קשר, טלפון או כתובת" />
+        </View>
+        <FilterButton activeCount={countActive(applied)} onPress={() => setSheetOpen(true)} />
+      </View>
+
+      <FilterSheet
+        visible={sheetOpen}
+        activeCount={countActive(applied)}
+        onApply={() => {
+          setApplied(draft);
+          setSheetOpen(false);
+        }}
+        onClear={() => {
+          setDraft(NO_FILTERS);
+          setApplied(NO_FILTERS);
+          setSheetOpen(false);
+        }}
+        onClose={() => setSheetOpen(false)}
+      >
+        <ClosedSelect
+          label="שלב"
+          options={[
+            { value: '', label: 'כל השלבים' },
+            ...LEAD_STAGES.map((value) => ({ value, label: LEAD_STAGE_LABELS[value] })),
+          ]}
+          value={draft.stage}
+          onChange={(next) => edit({ stage: next })}
+          placeholder="כל השלבים"
+        />
+        <ClosedSelect
+          label="אחראי"
+          options={[
+            { value: '', label: 'כל האחראים' },
+            ...(employees.data ?? []).map((employee) => ({
+              value: employee.id,
+              label: employee.full_name,
+            })),
+          ]}
+          value={draft.assigneeId}
+          onChange={(next) => edit({ assigneeId: next })}
+          placeholder="כל האחראים"
+        />
+        <ClosedSelect
+          label="דחיפות"
+          options={[
+            { value: '', label: 'הכול' },
+            { value: 'overdue', label: 'באיחור' },
+            { value: 'today', label: 'להיום' },
+            { value: 'unassigned', label: 'ללא אחראי' },
+          ]}
+          value={draft.urgency}
+          onChange={(next) => {
+            if (next === '' || next === 'overdue' || next === 'today' || next === 'unassigned') {
+              edit({ urgency: next });
+            }
           }}
+          placeholder="הכול"
         />
-      ) : null}
-
-      <Button
-        label="מה דורש טיפול היום"
-        tone="secondary"
-        onPress={() => router.push('/staff/crm')}
-      />
-
-      <Field
-        label="חיפוש"
-        value={q}
-        onChangeText={setQ}
-        placeholder="שם, איש קשר, טלפון או כתובת"
-        onSubmitEditing={() => choose({ q: q.trim() })}
-      />
-      <Button label="חיפוש" tone="secondary" onPress={() => choose({ q: q.trim() })} />
-
-      <FilterRow>
-        <Chip label="הכול" active={nothingChosen} onPress={() => choose({})} />
-        <Chip
-          label="באיחור"
-          active={followUp === 'overdue'}
-          onPress={() => choose({ followUp: 'overdue' })}
+        <ClosedSelect
+          label="מקור"
+          options={[
+            { value: '', label: 'כל המקורות' },
+            ...LEAD_SOURCES.map((value) => ({ value, label: LEAD_SOURCE_LABELS[value] })),
+          ]}
+          value={draft.source}
+          onChange={(next) => edit({ source: next })}
+          placeholder="כל המקורות"
         />
-        <Chip
-          label="להיום"
-          active={followUp === 'today'}
-          onPress={() => choose({ followUp: 'today' })}
-        />
-        <Chip label="ללא אחראי" active={unassigned} onPress={() => choose({ unassigned: true })} />
-      </FilterRow>
-
-      <FilterRow>
-        {LEAD_STAGES.map((value) => (
-          <Chip
-            key={value}
-            label={LEAD_STAGE_LABELS[value]}
-            active={stage === value}
-            onPress={() => choose({ stage: value })}
-          />
-        ))}
-      </FilterRow>
+      </FilterSheet>
 
       <PagedList state={leads} empty="אין לידים שעונים על הסינון הזה." notLoaded="הלידים לא נטענו.">
         {(items) =>
           items.map((lead) => (
-            <Card key={lead.id} onPress={() => router.push(`/staff/crm/leads/${lead.id}`)}>
-              <Text style={styles.title}>{lead.business_name}</Text>
-              <Row label="איש קשר" value={lead.contact_name ?? '—'} />
-              <Row label="טלפון" value={lead.phone ?? '—'} />
-              <Row label="מקור" value={LEAD_SOURCE_LABELS[lead.source]} />
-              <Row label="שלב" value={LEAD_STAGE_LABELS[lead.stage]} />
-              <Row label="אחראי" value={lead.assigned_employee_name ?? 'ללא אחראי'} />
-              <Badge label={followUpLabel(lead)} />
-            </Card>
+            <ListRow
+              key={lead.id}
+              title={lead.business_name}
+              badge={LEAD_STAGE_LABELS[lead.stage]}
+              line2={`${lead.contact_name ?? '—'} · ${lead.phone ?? '—'}`}
+              line3={`${lead.assigned_employee_name ?? 'ללא אחראי'} · ${followUpLabel(lead)}`}
+              onPress={() => router.push(`/staff/crm/leads/${lead.id}`)}
+            />
           ))
         }
       </PagedList>
@@ -215,11 +255,15 @@ function LeadsList() {
 }
 
 /** Opening a lead: a business name, and whatever else the first conversation gave. */
-function CreateLeadCard({
+function CreateLeadSheet({
+  visible,
   employees,
+  onClose,
   onCreated,
 }: {
+  visible: boolean;
   employees: EmployeeSummary[];
+  onClose: () => void;
   onCreated: (id: string) => void;
 }) {
   const { api } = useSession();
@@ -252,13 +296,16 @@ function CreateLeadCard({
   };
 
   return (
-    <FormCard
+    <BottomSheet
+      visible={visible}
       title="פתיחת ליד"
-      description="שם העסק הוא השדה היחיד שחובה למלא. אפשר להשלים את השאר אחרי השיחה הראשונה."
-      action={action}
+      explanation="שם העסק הוא השדה היחיד שחובה למלא; את השאר אפשר להשלים אחרי השיחה הראשונה."
       submitLabel="פתיחת ליד"
+      cancelLabel="חזרה לרשימה"
+      busy={action.busy}
+      submitDisabled={businessName.trim() === ''}
       onSubmit={submit}
-      disabled={businessName.trim() === ''}
+      onClose={onClose}
     >
       <Field
         label="שם העסק"
@@ -291,24 +338,25 @@ function CreateLeadCard({
         onChangeText={setAddress}
         editable={!action.busy}
       />
-      <Text style={styles.label}>מקור</Text>
-      <FilterRow>
-        {LEAD_SOURCES.map((value) => (
-          <Chip
-            key={value}
-            label={LEAD_SOURCE_LABELS[value]}
-            active={source === value}
-            disabled={action.busy}
-            onPress={() => setSource(value)}
-          />
-        ))}
-      </FilterRow>
-      <Picker
+      <ClosedSelect
+        label="מקור"
+        options={LEAD_SOURCES.map((value) => ({ value, label: LEAD_SOURCE_LABELS[value] }))}
+        value={source}
+        onChange={(next) => {
+          const found = LEAD_SOURCES.find((value) => value === next);
+          if (found !== undefined) setSource(found);
+        }}
+        disabled={action.busy}
+      />
+      <ClosedSelect
         label="אחראי"
-        emptyLabel="ללא אחראי — אפשר לשייך אחר כך"
-        options={employees.map((employee) => ({ value: employee.id, label: employee.full_name }))}
-        value={assignee}
-        onChange={setAssignee}
+        options={[
+          { value: '', label: 'ללא אחראי — אפשר לשייך אחר כך' },
+          ...employees.map((employee) => ({ value: employee.id, label: employee.full_name })),
+        ]}
+        value={assignee ?? ''}
+        onChange={(next) => setAssignee(next === '' ? null : next)}
+        placeholder="ללא אחראי — אפשר לשייך אחר כך"
         disabled={action.busy}
       />
       <Field
@@ -318,13 +366,15 @@ function CreateLeadCard({
         multiline
         editable={!action.busy}
       />
-    </FormCard>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  label: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  topRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
+  search: { flexGrow: 1, flexShrink: 1 },
 });

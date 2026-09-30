@@ -5,10 +5,13 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import { approveQuote, getQuote, recordQuoteOutcome } from '@argaman/api-client';
 import type { QuoteSummary } from '@argaman/api-client';
 import {
+  ActionRow,
   Badge,
+  BottomSheet,
   Button,
-  Card,
-  Chip,
+  ClosedSelect,
+  ErrorPanel,
+  FactsCard,
   Field,
   Note,
   NumberField,
@@ -22,7 +25,7 @@ import {
 } from '@argaman/mobile-core';
 import { labelFor } from '@argaman/shared-types';
 
-import { FilterRow, FormCard, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { Loaded, OwnerOnly } from '@/components/staff-ui';
 import { QUOTE_OUTCOME_LABELS, QUOTE_SOURCE_LABELS } from '@/lib/quote-labels';
 import { optional, useAction } from '@/lib/staff';
 
@@ -30,7 +33,8 @@ import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * One quote: the price, who sanctioned it, and what the customer said.
+ * One quote, in the entity template (round 2c): the price, who sanctioned
+ * it, and what the customer said — each act a row opening one sheet.
  *
  * The two acts are kept apart because the people are different: the office
  * writes a price that is not on the price list and may not sanction it;
@@ -58,16 +62,25 @@ function QuoteDetail() {
   );
 }
 
+type Sheet = 'approve' | 'outcome' | null;
+
 function QuoteBody({ quote, reload }: { quote: QuoteSummary; reload: () => void }) {
   const { api } = useSession();
   const router = useRouter();
 
   const approve = useAction();
   const record = useAction();
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [approveNote, setApproveNote] = useState('');
   const [outcome, setOutcome] = useState<'accepted' | 'declined'>('accepted');
   const [agreedPrice, setAgreedPrice] = useState(quote.agreed_price ?? '');
   const [outcomeNote, setOutcomeNote] = useState('');
+
+  const openSheet = (which: Exclude<Sheet, null>) => {
+    approve.clear();
+    record.clear();
+    setSheet(which);
+  };
 
   const needsApproval = !quote.is_standard && quote.management_approved_at === null;
   const stillOpen = quote.outcome === 'pending';
@@ -79,7 +92,7 @@ function QuoteBody({ quote, reload }: { quote: QuoteSummary; reload: () => void 
       </Text>
       <Badge label={labelFor(QUOTE_OUTCOME_LABELS, quote.outcome)} />
 
-      <Card>
+      <FactsCard>
         <Row label="מקור" value={labelFor(QUOTE_SOURCE_LABELS, quote.source)} />
         <Row label="תמחור" value={quote.is_standard ? 'לפי מחירון' : 'מחיר מיוחד'} />
         <Row label="הסכום שסוכם" value={formatMoney(quote.agreed_price)} />
@@ -87,98 +100,43 @@ function QuoteBody({ quote, reload }: { quote: QuoteSummary; reload: () => void 
         <Row label="נסגרה" value={formatInstant(quote.closed_at)} />
         <Row label="נפתחה" value={formatInstant(quote.created_at)} />
         <Text style={styles.body}>{quote.description}</Text>
-        <Text style={styles.hint}>
-          העסקה נסגרת מחוץ למערכת. אין כאן שליחה ללקוח ואין קישור אישור — רק רישום של מה שסוכם, ומי
-          רשם אותו.
-        </Text>
-      </Card>
+      </FactsCard>
+      <Text style={styles.hint}>
+        העסקה נסגרת מחוץ למערכת: אין שליחה ללקוח ואין קישור אישור — רק רישום של מה שסוכם.
+      </Text>
 
-      {quote.site_id === null ? (
-        quote.lead_id === null ? null : (
-          <Note>
-            ההצעה שייכת לליד ({quote.lead_business_name ?? ''}). כרטיס הליד נמצא ב-CRM במחשב.
-          </Note>
-        )
-      ) : (
-        <Button
-          label="כרטיס הסניף"
-          tone="secondary"
+      {quote.site_id === null ? null : (
+        <ActionRow
+          title="כרטיס הסניף"
+          explanation="הסניף שההצעה שייכת לו"
           onPress={() => router.push(`/staff/customers/${quote.site_id ?? ''}`)}
         />
       )}
-
-      <SectionTitle>פעולות</SectionTitle>
-
-      {needsApproval && stillOpen ? (
-        <FormCard
-          title="אישור הנהלה למחיר מיוחד"
-          description="המשרד רושם את המחיר; ההנהלה מאשרת אותו. בלי האישור לא ניתן לרשום את תוצאת ההצעה."
-          action={approve}
-          submitLabel="אישור המחיר"
-          onSubmit={() => {
-            approve.run(async () => {
-              await approveQuote(api, quote.id, { note: optional(approveNote) });
-              reload();
-            }, 'המחיר אושר.');
-          }}
-        >
-          <Field
-            label="הערה"
-            value={approveNote}
-            onChangeText={setApproveNote}
-            multiline
-            editable={!approve.busy}
-          />
-        </FormCard>
+      {quote.site_id === null && quote.lead_id !== null ? (
+        <ActionRow
+          title="כרטיס הליד"
+          explanation="הליד שההצעה נפתחה עליו · ניתן לחיוב אחרי המרה ללקוח"
+          onPress={() => router.push(`/staff/crm/leads/${quote.lead_id ?? ''}`)}
+        />
       ) : null}
 
+      <SectionTitle>עוד פעולות</SectionTitle>
+      {approve.done === null ? null : <Text style={styles.done}>{approve.done}</Text>}
+      {record.done === null ? null : <Text style={styles.done}>{record.done}</Text>}
+
+      {needsApproval && stillOpen ? (
+        <ActionRow
+          title="אישור הנהלה למחיר מיוחד"
+          explanation="בלי האישור לא ניתן לרשום את תוצאת ההצעה"
+          onPress={() => openSheet('approve')}
+        />
+      ) : null}
       {stillOpen ? (
-        <FormCard
+        <ActionRow
           title="רישום תוצאת ההצעה"
-          description="מה השיב הלקוח בטלפון או בוואטסאפ. הצעה שהתקבלה חייבת סכום, אחרת לא ניתן יהיה להנפיק ממנה חיוב."
-          action={record}
-          submitLabel="רישום התוצאה"
-          onSubmit={() => {
-            record.run(async () => {
-              await recordQuoteOutcome(api, quote.id, {
-                outcome,
-                // Left empty, the price already on the quote stands.
-                agreed_price: agreedPrice.trim() === '' ? null : normaliseAmount(agreedPrice),
-                note: optional(outcomeNote),
-              });
-              reload();
-            }, 'התוצאה נרשמה.');
-          }}
-        >
-          <FilterRow>
-            <Chip
-              label="הלקוח אישר"
-              active={outcome === 'accepted'}
-              disabled={record.busy}
-              onPress={() => setOutcome('accepted')}
-            />
-            <Chip
-              label="הלקוח דחה"
-              active={outcome === 'declined'}
-              disabled={record.busy}
-              onPress={() => setOutcome('declined')}
-            />
-          </FilterRow>
-          <NumberField
-            label="הסכום שסוכם (ריק = הסכום שכבר רשום על ההצעה)"
-            kind="decimal"
-            value={agreedPrice}
-            onChangeText={setAgreedPrice}
-            editable={!record.busy}
-          />
-          <Field
-            label="הערה"
-            value={outcomeNote}
-            onChangeText={setOutcomeNote}
-            multiline
-            editable={!record.busy}
-          />
-        </FormCard>
+          explanation="מה השיב הלקוח בטלפון או בוואטסאפ"
+          onPress={() => openSheet('outcome')}
+        />
       ) : (
         <Note>
           תוצאת ההצעה כבר נרשמה ואינה ניתנת לשינוי. הצעה שהתקבלה תיהפך לחיוב בהרצת החיובים הבאה.
@@ -186,6 +144,84 @@ function QuoteBody({ quote, reload }: { quote: QuoteSummary; reload: () => void 
       )}
 
       <Button label="חזרה לרשימה" tone="secondary" onPress={() => router.push('/staff/quotes')} />
+
+      <BottomSheet
+        visible={sheet === 'approve'}
+        title="אישור הנהלה למחיר מיוחד"
+        explanation="המשרד רושם את המחיר; ההנהלה מאשרת אותו."
+        submitLabel="אישור המחיר"
+        cancelLabel="חזרה להצעה"
+        busy={approve.busy}
+        onSubmit={() => {
+          approve.run(async () => {
+            await approveQuote(api, quote.id, { note: optional(approveNote) });
+            setSheet(null);
+            reload();
+          }, 'המחיר אושר.');
+        }}
+        onClose={() => setSheet(null)}
+      >
+        <Field
+          label="הערה"
+          value={approveNote}
+          onChangeText={setApproveNote}
+          multiline
+          editable={!approve.busy}
+        />
+        {approve.error === null ? null : (
+          <ErrorPanel message={approve.error} reference={approve.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={sheet === 'outcome'}
+        title="רישום תוצאת ההצעה"
+        explanation="הצעה שהתקבלה חייבת סכום, אחרת לא ניתן יהיה להנפיק ממנה חיוב."
+        submitLabel="רישום התוצאה"
+        cancelLabel="חזרה להצעה"
+        busy={record.busy}
+        onSubmit={() => {
+          record.run(async () => {
+            await recordQuoteOutcome(api, quote.id, {
+              outcome,
+              // Left empty, the price already on the quote stands.
+              agreed_price: agreedPrice.trim() === '' ? null : normaliseAmount(agreedPrice),
+              note: optional(outcomeNote),
+            });
+            setSheet(null);
+            reload();
+          }, 'התוצאה נרשמה.');
+        }}
+        onClose={() => setSheet(null)}
+      >
+        <ClosedSelect
+          label="מה השיב הלקוח"
+          options={[
+            { value: 'accepted', label: 'הלקוח אישר' },
+            { value: 'declined', label: 'הלקוח דחה' },
+          ]}
+          value={outcome}
+          onChange={(next) => setOutcome(next === 'declined' ? 'declined' : 'accepted')}
+          disabled={record.busy}
+        />
+        <NumberField
+          label="הסכום שסוכם (ריק = הסכום שכבר רשום על ההצעה)"
+          kind="decimal"
+          value={agreedPrice}
+          onChangeText={setAgreedPrice}
+          editable={!record.busy}
+        />
+        <Field
+          label="הערה"
+          value={outcomeNote}
+          onChangeText={setOutcomeNote}
+          multiline
+          editable={!record.busy}
+        />
+        {record.error === null ? null : (
+          <ErrorPanel message={record.error} reference={record.reference} />
+        )}
+      </BottomSheet>
     </ScrollView>
   );
 }
@@ -195,4 +231,10 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

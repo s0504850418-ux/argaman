@@ -1,18 +1,22 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { generateVisits, listVisits } from '@argaman/api-client';
-import type { VisitSummary } from '@argaman/api-client';
+import { listEmployees, listVisits } from '@argaman/api-client';
+import type { EmployeeSummary, VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate, isValidIsoDate } from '@argaman/business-rules';
+import { groupRowsBySite } from '@argaman/client-core';
 import {
-  Button,
-  Chip,
+  ClosedSelect,
   DateField,
   Empty,
   ErrorPanel,
+  FilterButton,
+  FilterSheet,
+  GroupedList,
   ListRow,
   Loading,
+  SectionTitle,
   formatIsoDateLong,
   formatLocalTime,
   formatMinutes,
@@ -20,23 +24,118 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 import { VISIT_STATUSES, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
-import type { VisitStatus } from '@argaman/shared-types';
+import type { IsoDate, VisitStatus } from '@argaman/shared-types';
+import type { ChipTone } from '@argaman/design-tokens';
 
-import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
-import { PAGE_LIMIT, siteLabel, useAction, useSites } from '@/lib/staff';
+import { OwnerOnly } from '@/components/staff-ui';
+import {
+  customerOptions,
+  serviceAreaOptions,
+  siteRowRefFrom,
+  siteSelectGroups,
+  technicianOptions,
+} from '@/lib/filters';
+import { PAGE_LIMIT, useSites } from '@/lib/staff';
 
 import { palette } from '@argaman/design-tokens';
 
 /**
- * The visit board: a window of days, the work in each, and the job that
- * keeps the window full.
+ * The visit board, by day (round 2c): a heading per day, and inside it the
+ * nested business←site←visits list, so no row repeats its date. One filter
+ * button holds everything that narrows it; the default window is today plus
+ * two weeks, without the cancelled visits.
  *
- * Two weeks is the default because that is the horizon the office works to.
- * `GET /visits` returns everything inside the window in one response, so there
- * is no paging here. Generating visits is safe to run twice: a second run
- * creates nothing and says so.
+ * `GET /visits` returns everything inside the window in one response, so
+ * there is no paging here. Creating visits moved to the site's plan screen.
  */
 const DEFAULT_WINDOW_DAYS = 13;
+
+/** The date-range choices of the filter sheet. */
+type RangeKey = 'coming' | 'today' | 'this_week' | 'next_week' | 'custom';
+
+const RANGE_OPTIONS: readonly { value: RangeKey; label: string }[] = [
+  { value: 'coming', label: 'השבועיים הקרובים' },
+  { value: 'today', label: 'היום' },
+  { value: 'this_week', label: 'השבוע' },
+  { value: 'next_week', label: 'השבוע הבא' },
+  { value: 'custom', label: 'מותאם' },
+];
+
+function isRangeKey(value: string): value is RangeKey {
+  return RANGE_OPTIONS.some((option) => option.value === value);
+}
+
+/** 0 = Sunday, for a `YYYY-MM-DD` business date. */
+function dayOfWeek(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+/** The `from`/`to` window a range choice means, on the given business day. */
+function rangeWindow(
+  range: RangeKey,
+  today: IsoDate,
+  custom: { from: string; to: string },
+): { from: string; to: string } {
+  switch (range) {
+    case 'today':
+      return { from: today, to: today };
+    case 'this_week':
+      return { from: today, to: addDaysToIsoDate(today, 6 - dayOfWeek(today)) };
+    case 'next_week': {
+      const sunday = addDaysToIsoDate(today, 7 - dayOfWeek(today));
+      return { from: sunday, to: addDaysToIsoDate(sunday, 6) };
+    }
+    case 'custom':
+      if (isValidIsoDate(custom.from) && isValidIsoDate(custom.to)) return custom;
+      return { from: today, to: addDaysToIsoDate(today, DEFAULT_WINDOW_DAYS) };
+    case 'coming':
+      return { from: today, to: addDaysToIsoDate(today, DEFAULT_WINDOW_DAYS) };
+  }
+}
+
+interface VisitFilters {
+  serviceArea: string;
+  customerId: string;
+  siteId: string;
+  status: string;
+  technicianId: string;
+  range: RangeKey;
+  from: string;
+  to: string;
+}
+
+const NO_FILTERS: VisitFilters = {
+  serviceArea: '',
+  customerId: '',
+  siteId: '',
+  status: '',
+  technicianId: '',
+  range: 'coming',
+  from: '',
+  to: '',
+};
+
+function countActive(filters: VisitFilters): number {
+  const fields = [
+    filters.serviceArea,
+    filters.customerId,
+    filters.siteId,
+    filters.status,
+    filters.technicianId,
+  ].filter((value) => value !== '').length;
+  return fields + (filters.range === 'coming' ? 0 : 1);
+}
+
+function isVisitStatus(value: string): value is VisitStatus {
+  return (VISIT_STATUSES as readonly string[]).includes(value);
+}
+
+const STATUS_TONE: Readonly<Record<VisitStatus, ChipTone>> = {
+  scheduled: 'planned',
+  in_progress: 'inProgress',
+  completed: 'done',
+  cancelled: 'cancelled',
+};
 
 export default function StaffVisitsScreen() {
   return (
@@ -52,159 +151,192 @@ function VisitsBoard() {
   const params = useLocalSearchParams<{ site_id?: string; status?: string }>();
   const today = businessDate(new Date());
 
-  const [from, setFrom] = useState<string>(today);
-  const [to, setTo] = useState<string>(addDaysToIsoDate(today, DEFAULT_WINDOW_DAYS));
-  // The home's "טכנאים בשטח עכשיו" opens the board already narrowed to the
-  // visits in progress (§28, amended 2026-09-29); the chips clear it as ever.
-  const [status, setStatus] = useState<VisitStatus | null>(
-    (VISIT_STATUSES as readonly string[]).includes(params.status ?? '')
-      ? (params.status as VisitStatus)
-      : null,
-  );
-  const [siteId, setSiteId] = useState<string | null>(
-    params.site_id === undefined || params.site_id === '' ? null : params.site_id,
-  );
-  const [generateSite, setGenerateSite] = useState<string | null>(null);
-  const [generating, setGenerating] = useState(false);
-  const generate = useAction();
+  const fromRoute: VisitFilters = {
+    ...NO_FILTERS,
+    status: params.status !== undefined && isVisitStatus(params.status) ? params.status : '',
+    siteId: params.site_id ?? '',
+  };
+  const [applied, setApplied] = useState<VisitFilters>(fromRoute);
+  const [draft, setDraft] = useState<VisitFilters>(fromRoute);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
-  const windowValid = isValidIsoDate(from) && isValidIsoDate(to);
   const sites = useSites(api);
+  const employeesLoad = useCallback(
+    () => listEmployees(api).catch(() => [] as EmployeeSummary[]),
+    [api],
+  );
+  const employees = useAsync(employeesLoad, [api]);
 
-  const load = useCallback(async () => {
-    if (!windowValid) return { items: [] as VisitSummary[], meta: { request_id: '' } };
-    return listVisits(api, {
-      from,
-      to,
-      status: status ?? undefined,
-      site_id: siteId ?? undefined,
-      limit: PAGE_LIMIT,
-    });
-  }, [api, from, to, status, siteId, windowValid]);
-  const state = useAsync(load, [api, from, to, status, siteId, windowValid]);
+  const window = rangeWindow(applied.range, today, { from: applied.from, to: applied.to });
+  const status =
+    applied.status !== '' && isVisitStatus(applied.status) ? applied.status : undefined;
+  const siteId = applied.siteId === '' ? undefined : applied.siteId;
 
-  const ordered = [...(state.data?.items ?? [])].sort((left, right) => {
-    const byDate = left.scheduled_date.localeCompare(right.scheduled_date);
-    return byDate !== 0
-      ? byDate
-      : left.scheduled_start_time.localeCompare(right.scheduled_start_time);
-  });
+  const load = useCallback(
+    () =>
+      listVisits(api, {
+        from: window.from,
+        to: window.to,
+        status,
+        site_id: siteId,
+        limit: PAGE_LIMIT,
+      }),
+    [api, window.from, window.to, status, siteId],
+  );
+  const state = useAsync(load, [api, window.from, window.to, status, siteId]);
 
-  const runGeneration = () => {
-    generate.run(async () => {
-      const result = await generateVisits(api, { site_id: generateSite });
-      state.reload();
-      return `יצירת הביקורים הסתיימה. נוצרו ${String(result.visits_created)} ביקורים ב-${String(result.sites)} סניפים.`;
-    });
+  const edit = (change: Partial<VisitFilters>) =>
+    setDraft((current) => ({ ...current, ...change }));
+  const apply = () => {
+    setApplied(draft);
+    setSheetOpen(false);
+  };
+  const clear = () => {
+    setDraft(NO_FILTERS);
+    setApplied(NO_FILTERS);
+    setSheetOpen(false);
   };
 
-  const siteOptions = (sites.data ?? []).map((site) => ({
-    value: site.id,
-    label: siteLabel(site),
-  }));
+  // The board's default hides what was cancelled; asking for a status —
+  // "בוטל" included — shows exactly that status.
+  const shown = (state.data?.items ?? [])
+    .filter((visit) => {
+      if (applied.status === '' && visit.status === 'cancelled') return false;
+      const site = (sites.data ?? []).find((candidate) => candidate.id === visit.site_id);
+      if (applied.customerId !== '' && site?.customer_id !== applied.customerId) return false;
+      if (applied.serviceArea !== '' && site?.service_area !== applied.serviceArea) return false;
+      if (applied.technicianId !== '' && site?.default_technician_id !== applied.technicianId) {
+        return false;
+      }
+      return true;
+    })
+    .sort((left, right) => {
+      const byDate = left.scheduled_date.localeCompare(right.scheduled_date);
+      return byDate !== 0
+        ? byDate
+        : left.scheduled_start_time.localeCompare(right.scheduled_start_time);
+    });
+
+  // One section per day, in date order, each nested business←site←visits.
+  const days: { date: string; visits: VisitSummary[] }[] = [];
+  for (const visit of shown) {
+    const last = days[days.length - 1];
+    if (last?.date === visit.scheduled_date) last.visits.push(visit);
+    else days.push({ date: visit.scheduled_date, visits: [visit] });
+  }
+
+  const siteList = sites.data ?? [];
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      {/* Opens at the top of the screen (owner instruction, part F); the result stays in it. */}
-      <Button
-        label={generating ? 'סגירה' : 'יצירת ביקורים'}
-        tone={generating ? 'secondary' : 'primary'}
-        onPress={() => setGenerating((value) => !value)}
-      />
-      {generating ? (
-        <GenerationCard
-          action={generate}
-          siteOptions={siteOptions}
-          site={generateSite}
-          onSite={setGenerateSite}
-          onRun={runGeneration}
+      <View style={styles.topRow}>
+        <FilterButton activeCount={countActive(applied)} onPress={() => setSheetOpen(true)} />
+      </View>
+
+      <FilterSheet
+        visible={sheetOpen}
+        activeCount={countActive(applied)}
+        onApply={apply}
+        onClear={clear}
+        onClose={() => setSheetOpen(false)}
+      >
+        <ClosedSelect
+          label="אזור שירות"
+          options={[{ value: '', label: 'כל האזורים' }, ...serviceAreaOptions(siteList)]}
+          value={draft.serviceArea}
+          onChange={(next) => edit({ serviceArea: next })}
+          placeholder="כל האזורים"
         />
-      ) : null}
-
-      {/* Picked from the calendar, never typed (owner instruction, round 2a item 5,
-          2026-09-29): the window is always a valid pair of dates, so the old
-          "write it as YYYY-MM-DD" note has nothing left to explain. */}
-      <DateField label="מתאריך" value={from} onChange={setFrom} />
-      <DateField label="עד תאריך" value={to} onChange={setTo} />
-
-      <FilterRow>
-        <Chip label="הכול" active={status === null} onPress={() => setStatus(null)} />
-        {VISIT_STATUSES.map((value) => (
-          <Chip
-            key={value}
-            label={VISIT_STATUS_LABELS[value]}
-            active={status === value}
-            onPress={() => setStatus(value)}
-          />
-        ))}
-      </FilterRow>
-
-      <Picker
-        label="סניף"
-        emptyLabel="כל הסניפים"
-        options={siteOptions}
-        value={siteId}
-        onChange={setSiteId}
-      />
+        <ClosedSelect
+          label="לקוח"
+          options={[{ value: '', label: 'כל הלקוחות' }, ...customerOptions(siteList)]}
+          value={draft.customerId}
+          onChange={(next) => edit({ customerId: next })}
+          placeholder="כל הלקוחות"
+        />
+        <ClosedSelect
+          label="סניף"
+          groups={[
+            { label: '', options: [{ value: '', label: 'כל הסניפים' }] },
+            ...siteSelectGroups(siteList),
+          ]}
+          value={draft.siteId}
+          onChange={(next) => edit({ siteId: next })}
+          placeholder="כל הסניפים"
+          searchable
+        />
+        <ClosedSelect
+          label="סטטוס"
+          options={[
+            { value: '', label: 'הכול חוץ ממבוטלים' },
+            ...VISIT_STATUSES.map((value) => ({ value, label: VISIT_STATUS_LABELS[value] })),
+          ]}
+          value={draft.status}
+          onChange={(next) => edit({ status: next })}
+          placeholder="הכול חוץ ממבוטלים"
+        />
+        <ClosedSelect
+          label="טכנאי"
+          options={[{ value: '', label: 'כל הטכנאים' }, ...technicianOptions(employees.data ?? [])]}
+          value={draft.technicianId}
+          onChange={(next) => edit({ technicianId: next })}
+          placeholder="כל הטכנאים"
+        />
+        <ClosedSelect
+          label="טווח תאריכים"
+          options={[...RANGE_OPTIONS]}
+          value={draft.range}
+          onChange={(next) => {
+            if (isRangeKey(next)) edit({ range: next });
+          }}
+        />
+        {draft.range === 'custom' ? (
+          <>
+            <DateField
+              label="מתאריך"
+              value={draft.from}
+              onChange={(next) => edit({ from: next })}
+            />
+            <DateField label="עד תאריך" value={draft.to} onChange={(next) => edit({ to: next })} />
+          </>
+        ) : null}
+      </FilterSheet>
 
       {state.loading ? (
         <Loading />
       ) : state.error !== null ? (
         <ErrorPanel message={state.error} reference={state.errorReference} onRetry={state.reload} />
-      ) : ordered.length === 0 ? (
+      ) : days.length === 0 ? (
         <Empty label="אין ביקורים בטווח התאריכים הזה." />
       ) : (
-        /* The fixed three-line row (round 2b item 10ה): the site and its
-           state, when and how long, and where. The details wait on the
-           visit screen. */
-        ordered.map((visit) => (
-          <ListRow
-            key={visit.id}
-            title={visit.site_name}
-            badge={labelFor(VISIT_STATUS_LABELS, visit.status)}
-            line2={`${formatIsoDateLong(visit.scheduled_date)} · ${formatLocalTime(visit.scheduled_start_time)} · ${formatMinutes(visit.planned_duration_minutes)}`}
-            line3={visit.site_address}
-            onPress={() => router.push(`/staff/visits/${visit.id}`)}
-          />
+        days.map((day) => (
+          <View key={day.date} style={styles.day}>
+            <SectionTitle>{formatIsoDateLong(day.date)}</SectionTitle>
+            <GroupedList
+              groups={groupRowsBySite(day.visits, (visit) =>
+                siteRowRefFrom(sites.data, visit.site_id, visit.site_name),
+              )}
+              empty="אין ביקורים ביום הזה."
+              renderItem={(visit) => (
+                <ListRow
+                  key={visit.id}
+                  title={`${formatLocalTime(visit.scheduled_start_time)} · ${formatMinutes(visit.planned_duration_minutes)}`}
+                  badge={labelFor(VISIT_STATUS_LABELS, visit.status)}
+                  badgeTone={STATUS_TONE[visit.status]}
+                  line2={visit.site_address}
+                  onPress={() => router.push(`/staff/visits/${visit.id}`)}
+                />
+              )}
+            />
+          </View>
         ))
       )}
     </ScrollView>
   );
 }
 
-function GenerationCard({
-  action,
-  siteOptions,
-  site,
-  onSite,
-  onRun,
-}: {
-  action: ReturnType<typeof useAction>;
-  siteOptions: { value: string; label: string }[];
-  site: string | null;
-  onSite: (next: string | null) => void;
-  onRun: () => void;
-}) {
-  return (
-    <FormCard
-      title="יצירת ביקורים קדימה"
-      description="הביקורים נוצרים חצי שנה קדימה מהתבניות של כל מסלול בתוקף. אפשר להריץ שוב בכל עת: הרצה חוזרת אינה יוצרת כפילות ומדווחת אפס."
-      action={action}
-      submitLabel="יצירת ביקורים"
-      onSubmit={onRun}
-    >
-      <Picker
-        label="סניף"
-        emptyLabel="כל הסניפים"
-        options={siteOptions}
-        value={site}
-        onChange={onSite}
-        disabled={action.busy}
-      />
-    </FormCard>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  topRow: { flexDirection: 'row-reverse', alignItems: 'center' },
+  day: { gap: 4 },
 });

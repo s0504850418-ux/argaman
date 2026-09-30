@@ -17,8 +17,7 @@ import {
   Badge,
   BottomSheet,
   Button,
-  Card,
-  Chip,
+  ClosedSelect,
   ErrorPanel,
   FactsCard,
   Field,
@@ -38,13 +37,14 @@ import {
   TICKET_STATUS_LABELS,
   VISIT_STATUSES,
   VISIT_STATUS_LABELS,
+  hebrewCount,
   labelFor,
 } from '@argaman/shared-types';
 import type { VisitStatus } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock } from '@/components/catalog-work';
-import { FilterRow, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { telephoneHref } from '@/lib/crm-helpers';
 import { openNavigation } from '@/lib/maps';
 import { VisitCustomerResponseBlock } from '@/components/visit-customer-response';
@@ -314,15 +314,16 @@ function VisitBody({
         <Text style={styles.hint}>לא נפתחו בדיקות תחזוקה בביקור הזה.</Text>
       ) : (
         checklists.map((instance) => (
-          <Card key={instance.id}>
-            <Text style={styles.title}>{instance.template_name}</Text>
-            <Row label="פריטים שנרשמו" value={String(Object.keys(instance.results).length)} />
-            <Row
-              label="הושלמה"
-              value={instance.completed_at === null ? 'טרם' : formatInstant(instance.completed_at)}
-            />
-            <Row label="נפתחה" value={formatInstant(instance.created_at)} />
-          </Card>
+          <ListRow
+            key={instance.id}
+            title={instance.template_name}
+            badge={instance.completed_at === null ? 'טרם הושלמה' : 'הושלמה'}
+            badgeTone={instance.completed_at === null ? 'inProgress' : 'done'}
+            line2={`${hebrewCount(Object.keys(instance.results).length, 'פריט אחד נרשם', 'פריטים נרשמו')} · נפתחה ${formatInstant(instance.created_at)}`}
+            {...(instance.completed_at === null
+              ? {}
+              : { line3: `הושלמה ${formatInstant(instance.completed_at)}` })}
+          />
         ))
       )}
 
@@ -373,23 +374,37 @@ function VisitBody({
         onSubmit={submitAssign}
         onClose={() => setSheet(null)}
       >
-        <FilterRow>
-          {technicians.map((technician) => (
-            <Chip
-              key={technician.id}
-              label={technician.full_name}
-              active={chosen.includes(technician.id)}
-              disabled={assign.busy}
-              onPress={() =>
-                setChosen((current) =>
-                  current.includes(technician.id)
-                    ? current.filter((value) => value !== technician.id)
-                    : [...current, technician.id],
-                )
-              }
-            />
-          ))}
-        </FilterRow>
+        {chosen.length === 0 ? (
+          <Note>טרם נבחרו טכנאים לשיבוץ הזה.</Note>
+        ) : (
+          chosen.map((employeeId) => {
+            const technician = technicians.find((candidate) => candidate.id === employeeId);
+            return (
+              <View key={employeeId} style={styles.chosenRow}>
+                <Text style={styles.title}>{technician?.full_name ?? '—'}</Text>
+                <Button
+                  label="הסרה"
+                  tone="ghost"
+                  size="sm"
+                  disabled={assign.busy}
+                  onPress={() =>
+                    setChosen((current) => current.filter((value) => value !== employeeId))
+                  }
+                />
+              </View>
+            );
+          })
+        )}
+        <ClosedSelect
+          label="הוספת טכנאי"
+          options={technicians
+            .filter((technician) => !chosen.includes(technician.id))
+            .map((technician) => ({ value: technician.id, label: technician.full_name }))}
+          value={null}
+          onChange={(next) => setChosen((current) => [...current, next])}
+          placeholder="בחירת טכנאי לביקור"
+          disabled={assign.busy}
+        />
         {assign.error === null ? null : (
           <ErrorPanel message={assign.error} reference={assign.reference} />
         )}
@@ -406,17 +421,19 @@ function VisitBody({
         onSubmit={submitStatus}
         onClose={() => setSheet(null)}
       >
-        <FilterRow>
-          {VISIT_STATUSES.map((value) => (
-            <Chip
-              key={value}
-              label={VISIT_STATUS_LABELS[value]}
-              active={nextStatus === value}
-              disabled={status.busy}
-              onPress={() => setNextStatus(value)}
-            />
-          ))}
-        </FilterRow>
+        <ClosedSelect
+          label="המצב החדש"
+          options={VISIT_STATUSES.map((value) => ({
+            value,
+            label: VISIT_STATUS_LABELS[value],
+          }))}
+          value={nextStatus}
+          onChange={(next) => {
+            const found = VISIT_STATUSES.find((value) => value === next);
+            if (found !== undefined) setNextStatus(found);
+          }}
+          disabled={status.busy}
+        />
         {status.error === null ? null : (
           <ErrorPanel message={status.error} reference={status.reference} />
         )}
@@ -456,6 +473,12 @@ const styles = StyleSheet.create({
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
   callRow: { flexDirection: 'row-reverse', gap: 10 },
   callItem: { flexGrow: 1, flexBasis: 0, justifyContent: 'center' },
+  chosenRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   done: {
     fontSize: T.body,
     fontFamily: nativeFonts.body.semibold,

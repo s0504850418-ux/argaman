@@ -22,7 +22,7 @@ import {
   BottomSheet,
   Button,
   Card,
-  Chip,
+  ClosedSelect,
   ErrorPanel,
   FactsCard,
   Field,
@@ -45,13 +45,14 @@ import {
   TICKET_STATUSES,
   TICKET_STATUS_LABELS,
   UPLOAD_STATUS_LABELS,
+  fileTypeLabel,
   labelFor,
 } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 
 import { RaiseOverage } from '@/components/raise-overage';
 import { SurchargesBlock, TicketCatalogBlock, hoursToMinutes } from '@/components/catalog-work';
-import { FilterRow, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { Loaded, OwnerOnly } from '@/components/staff-ui';
 import { telephoneHref } from '@/lib/crm-helpers';
 import { openNavigation } from '@/lib/maps';
 import { capturePhoto, preparePhoto, uploadPhoto } from '@/lib/photos';
@@ -295,7 +296,7 @@ function TicketBody({
       {attachments.map((attachment) => (
         <Card key={attachment.id}>
           <Row label="סוג" value={labelFor(ATTACHMENT_TAG_LABELS, attachment.tag)} />
-          <Row label="קובץ" value={attachment.file_type} />
+          <Row label="קובץ" value={fileTypeLabel(attachment.file_type)} />
           <Row label="מצב העלאה" value={labelFor(UPLOAD_STATUS_LABELS, attachment.upload_status)} />
           <Row label="נוצר" value={formatInstant(attachment.created_at)} />
         </Card>
@@ -391,17 +392,19 @@ function TicketBody({
         onSubmit={submitStatus}
         onClose={() => setSheet(null)}
       >
-        <FilterRow>
-          {TICKET_STATUSES.map((value) => (
-            <Chip
-              key={value}
-              label={TICKET_STATUS_LABELS[value]}
-              active={nextStatus === value}
-              disabled={status.busy}
-              onPress={() => setNextStatus(value)}
-            />
-          ))}
-        </FilterRow>
+        <ClosedSelect
+          label="המצב החדש"
+          options={TICKET_STATUSES.map((value) => ({
+            value,
+            label: TICKET_STATUS_LABELS[value],
+          }))}
+          value={nextStatus}
+          onChange={(next) => {
+            const found = TICKET_STATUSES.find((value) => value === next);
+            if (found !== undefined) setNextStatus(found);
+          }}
+          disabled={status.busy}
+        />
         <Field
           label="סיבת אי-השלמה (נדרשת רק כאשר הקריאה לא הושלמה)"
           value={incompleteReason}
@@ -433,18 +436,16 @@ function TicketBody({
         onSubmit={submitDecision}
         onClose={() => setSheet(null)}
       >
-        <FilterRow>
-          <Chip
-            label="לביקור הבא"
-            active={decision === 'next_visit'}
-            onPress={() => setDecision('next_visit')}
-          />
-          <Chip
-            label="ביטול הקריאה"
-            active={decision === 'cancel'}
-            onPress={() => setDecision('cancel')}
-          />
-        </FilterRow>
+        <ClosedSelect
+          label="ההחלטה"
+          options={[
+            { value: 'next_visit', label: 'לביקור הבא' },
+            { value: 'cancel', label: 'ביטול הקריאה' },
+          ]}
+          value={decision}
+          onChange={(next) => setDecision(next === 'cancel' ? 'cancel' : 'next_visit')}
+          disabled={status.busy || cancel.busy}
+        />
         {decision === 'cancel' ? (
           <Field
             label="סיבת הביטול"

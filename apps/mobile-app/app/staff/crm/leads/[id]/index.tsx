@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Linking, ScrollView, StyleSheet, Text } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   addLeadNote,
@@ -18,17 +18,22 @@ import type { EmployeeSummary, LeadActivity, LeadDetail } from '@argaman/api-cli
 import { nextStagesFrom } from '@argaman/business-rules';
 import { leadWizardParams } from '@argaman/client-core';
 import {
+  ActionRow,
   Badge,
+  BottomSheet,
   Button,
   Card,
-  Chip,
+  ClosedSelect,
+  CollapsedRow,
   ConfirmDialog,
   DateField,
   ErrorPanel,
   Field,
+  ListRow,
   Note,
   NumberField,
   Row,
+  SectionTitle,
   TimeField,
   formatInstant,
   formatMoney,
@@ -38,7 +43,6 @@ import {
 } from '@argaman/mobile-core';
 import {
   LEAD_ACTIVITY_LABELS,
-  LEAD_CALL_OUTCOMES,
   LEAD_CALL_OUTCOME_LABELS,
   LEAD_SOURCES,
   LEAD_SOURCE_LABELS,
@@ -49,7 +53,7 @@ import type { LeadCallOutcome, LeadSource, LeadStage } from '@argaman/shared-typ
 
 import { PhoneLink } from '@/components/phone-link';
 import { ServiceAreaPicker } from '@/components/service-area-picker';
-import { FilterRow, FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { QUOTE_OUTCOME_LABELS, pricingLabel } from '@/lib/quote-labels';
 import { optional, useAction } from '@/lib/staff';
 import type { ActionState } from '@/lib/staff';
@@ -67,26 +71,30 @@ import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * One lead, and everything anybody does to it — the web's `/crm/leads/[id]`
- * on the owner's phone (DECISIONS.md section 18).
+ * One lead, in the entity template (round 2c): who they are and how to reach
+ * them, the call flow that documents a conversation and sets the next step
+ * in one guided sequence, and every other act a row opening one sheet.
  *
- * Built around the web's measurement: how many taps the common acts cost.
- * Moving a stage is one — a row of chips, one per stage the lead may move to,
- * so nothing is selected and then confirmed. Setting a follow-up is one for
- * the three dates it usually is, and a typed box for the times it is not.
- * Ringing and messaging are one, handed to the operating system. The stages
- * offered come from the shared rule (section 4: forward only; `won` and
- * `lost` from anywhere), and the server judges the move again.
- *
- * The order down the screen is the order of the work: who they are and how
- * to reach them, what to do next, what was said, what was quoted, what
- * happened. A lead that has been won ends with the one act that is not
- * reversible, kept on its own screen (section 5) so nobody performs it by
+ * The call flow is the screen's centre: "נענה" opens the documentation and
+ * then the next step; "לא נענה" and "ביקש לחזור אליו" ask when to try again.
+ * Either way the lead ends the flow with a dated follow-up, so it does not
+ * vanish from "דורש טיפול". A lead that has been won ends with the one act
+ * that is not reversible, kept on its own screen so nobody performs it by
  * reflex.
  */
 
 /** The line the web shows after every act on this page. */
 const DONE = 'הפעולה נרשמה.';
+
+/** The one-tap choices for "מתי", shared by every follow-up question. */
+type FollowChoice = 'tomorrow' | 'today' | 'next_week' | 'other';
+
+const FOLLOW_CHOICES: readonly { value: FollowChoice; label: string }[] = [
+  { value: 'tomorrow', label: 'מחר בבוקר' },
+  { value: 'today', label: 'היום אחר הצהריים' },
+  { value: 'next_week', label: 'בעוד שבוע' },
+  { value: 'other', label: 'תאריך אחר' },
+];
 
 interface LeadPage {
   lead: LeadDetail;
@@ -122,21 +130,102 @@ function LeadLoader() {
   );
 }
 
+/** What a sheet has to say afterwards: the refusal, or the line the web shows. */
+function Outcome({ action }: { action: ActionState }) {
+  return (
+    <>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+      {action.done === null ? null : <Text style={styles.done}>{action.done}</Text>}
+    </>
+  );
+}
+
+type Sheet = 'stage' | 'follow' | 'assign' | 'note' | 'quote' | 'edit' | 'lose' | null;
+
+type CallFlow =
+  | { outcome: 'answered'; step: 'log' | 'next' }
+  | { outcome: 'no_answer' }
+  | { outcome: 'call_back' }
+  | null;
+
 function LeadBody({ page, reload }: { page: LeadPage; reload: () => void }) {
+  const { api } = useSession();
   const router = useRouter();
   const { lead, employees } = page;
   const closed = lead.stage === 'won' || lead.stage === 'lost';
 
+  const call = useAction();
+  const move = useAction();
+  const follow = useAction();
+  const assign = useAction();
+  const note = useAction();
+  const quote = useAction();
+  const edit = useAction();
+  const lose = useAction();
+  const remove = useAction();
+
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [flow, setFlow] = useState<CallFlow>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const openSheet = (which: Exclude<Sheet, null>) => {
+    for (const action of [move, follow, assign, note, quote, edit, lose]) action.clear();
+    setSheet(which);
+  };
+
+  const startFlow = (outcome: LeadCallOutcome) => {
+    call.clear();
+    follow.clear();
+    setFlow(
+      outcome === 'answered'
+        ? { outcome: 'answered', step: 'log' }
+        : outcome === 'no_answer'
+          ? { outcome: 'no_answer' }
+          : { outcome: 'call_back' },
+    );
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>{lead.business_name}</Text>
-      <FilterRow>
+      <View style={styles.badges}>
         <Badge label={LEAD_STAGE_LABELS[lead.stage]} />
         <Badge label={followUpLabel(lead)} />
-      </FilterRow>
+      </View>
 
       <ContactCard lead={lead} />
-      <CallLogCard lead={lead} reload={reload} />
+
+      {/* The call flow (round 2c): one tap on how the call went opens the
+          documentation and the next step, in one sheet sequence. */}
+      <SectionTitle>תיעוד שיחה</SectionTitle>
+      <Text style={styles.hint}>
+        לחיצה על תוצאת השיחה פותחת את התיעוד וקובעת מתי חוזרים אל הליד.
+      </Text>
+      <View style={styles.callRow}>
+        <View style={styles.callItem}>
+          <Button label="נענה" onPress={() => startFlow('answered')} disabled={call.busy} />
+        </View>
+        <View style={styles.callItem}>
+          <Button
+            label="לא נענה"
+            tone="secondary"
+            onPress={() => startFlow('no_answer')}
+            disabled={call.busy}
+          />
+        </View>
+        <View style={styles.callItem}>
+          <Button
+            label="ביקש לחזור אליו"
+            tone="secondary"
+            onPress={() => startFlow('call_back')}
+            disabled={call.busy}
+          />
+        </View>
+      </View>
+      <Outcome action={call} />
+      <Outcome action={follow} />
 
       {lead.converted_at === null ? null : (
         <>
@@ -155,12 +244,24 @@ function LeadBody({ page, reload }: { page: LeadPage; reload: () => void }) {
         </>
       )}
 
-      {closed ? null : <NextStep lead={lead} employees={employees} reload={reload} />}
-      {closed ? null : <LoseCard lead={lead} reload={reload} />}
-
-      <NoteCard lead={lead} reload={reload} />
-
-      <QuotesSection lead={lead} closed={closed} reload={reload} />
+      <Heading
+        title="הצעות מחיר"
+        description="העסקה נסגרת בטלפון או בוואטסאפ ונרשמת במערכת. הצעה לליד תהיה ניתנת לחיוב רק אחרי ההמרה ללקוח."
+      />
+      {lead.quotes.length === 0 ? (
+        <Text style={styles.hint}>לא נפתחו הצעות מחיר לליד הזה.</Text>
+      ) : (
+        lead.quotes.map((leadQuote) => (
+          <ListRow
+            key={leadQuote.id}
+            title={leadQuote.description}
+            badge={labelFor(QUOTE_OUTCOME_LABELS, leadQuote.outcome)}
+            line2={`${pricingLabel(leadQuote)} · ${formatMoney(leadQuote.agreed_price)}`}
+            line3={leadQuote.site_id === null ? 'חיוב לאחר המרה ללקוח' : 'ניתן לחיוב'}
+            onPress={() => router.push(`/staff/quotes/${leadQuote.id}`)}
+          />
+        ))
+      )}
 
       {lead.stage === 'won' && lead.converted_at === null ? (
         <>
@@ -177,41 +278,163 @@ function LeadBody({ page, reload }: { page: LeadPage; reload: () => void }) {
         </>
       ) : null}
 
-      <Heading title="פרטי הליד" />
-      <EditCard lead={lead} reload={reload} />
+      <SectionTitle>עוד פעולות</SectionTitle>
+      <Outcome action={move} />
+      <Outcome action={assign} />
+      <Outcome action={note} />
+      <Outcome action={quote} />
+      <Outcome action={edit} />
+      <Outcome action={lose} />
+      <Outcome action={remove} />
+
+      {closed ? null : (
+        <ActionRow
+          title="קידום בצנרת"
+          explanation="מעבר לשלב הבא · קדימה בלבד"
+          onPress={() => openSheet('stage')}
+        />
+      )}
+      {closed ? null : (
+        <ActionRow
+          title="קביעת מעקב"
+          explanation="מתי חוזרים אל הליד · נרשם בהיסטוריה"
+          onPress={() => openSheet('follow')}
+        />
+      )}
+      <ActionRow
+        title="שיוך אחראי"
+        explanation="מי מטפל בליד · המערכת אינה משייכת לבד"
+        onPress={() => openSheet('assign')}
+      />
+      <ActionRow
+        title="הערה מהירה"
+        explanation="שתי שורות על מה שנאמר · ישר להיסטוריה"
+        onPress={() => openSheet('note')}
+      />
+      {lead.converted_at === null && !closed ? (
+        <ActionRow
+          title="פתיחת הצעת מחיר"
+          explanation="נרשמת על הליד · ניתנת לחיוב אחרי המרה"
+          onPress={() => openSheet('quote')}
+        />
+      ) : null}
+      <ActionRow
+        title="עריכת פרטי הליד"
+        explanation="הטופס שומר את כל השדות יחד · שדה שנמחק נמחק"
+        onPress={() => openSheet('edit')}
+      />
+      {closed ? null : (
+        <ActionRow
+          title="סגירה ללא עסקה"
+          explanation="סיבה חובה · הליד יוצא מהצנרת"
+          danger
+          onPress={() => openSheet('lose')}
+        />
+      )}
+      {lead.converted_at === null ? (
+        <ActionRow
+          title="מחיקת הליד"
+          explanation="מסירה את הליד ואת ההיסטוריה שלו · ליד שהומר אינו נמחק"
+          danger
+          onPress={() => setConfirming(true)}
+        />
+      ) : null}
 
       <Heading title="היסטוריה" />
       <History activities={lead.activities} />
-
-      {lead.converted_at === null ? <DeleteSection lead={lead} /> : null}
 
       <Button
         label="חזרה ללידים"
         tone="secondary"
         onPress={() => router.push('/staff/crm/leads')}
       />
-    </ScrollView>
-  );
-}
 
-/** What a row of one-tap chips has to say afterwards: the refusal, or the line the web shows. */
-function Outcome({ action }: { action: ActionState }) {
-  return (
-    <>
-      {action.error === null ? null : (
-        <ErrorPanel message={action.error} reference={action.reference} />
-      )}
-      {action.done === null ? null : <Text style={styles.done}>{action.done}</Text>}
-    </>
+      <CallFlowSheets
+        lead={lead}
+        flow={flow}
+        setFlow={setFlow}
+        call={call}
+        follow={follow}
+        reload={reload}
+      />
+      <StageSheet
+        lead={lead}
+        visible={sheet === 'stage'}
+        action={move}
+        onClose={() => setSheet(null)}
+        reload={reload}
+      />
+      <FollowUpSheet
+        visible={sheet === 'follow'}
+        title="קביעת מעקב"
+        explanation="מתי לחזור אל הליד; מעקב שנקבע מחזיק את הליד ברשימת מה שדורש טיפול."
+        lead={lead}
+        action={follow}
+        onClose={() => setSheet(null)}
+        reload={reload}
+      />
+      <AssignSheet
+        lead={lead}
+        employees={employees}
+        visible={sheet === 'assign'}
+        action={assign}
+        onClose={() => setSheet(null)}
+        reload={reload}
+      />
+      <NoteSheet
+        lead={lead}
+        visible={sheet === 'note'}
+        action={note}
+        onClose={() => setSheet(null)}
+        reload={reload}
+      />
+      <QuoteSheet
+        lead={lead}
+        visible={sheet === 'quote'}
+        action={quote}
+        onClose={() => setSheet(null)}
+        reload={reload}
+      />
+      <EditSheet
+        lead={lead}
+        visible={sheet === 'edit'}
+        action={edit}
+        onClose={() => setSheet(null)}
+        reload={reload}
+      />
+      <LoseSheet
+        lead={lead}
+        visible={sheet === 'lose'}
+        action={lose}
+        onClose={() => setSheet(null)}
+        reload={reload}
+      />
+      <ConfirmDialog
+        visible={confirming}
+        title="מחיקת הליד"
+        message="למחוק את הליד ואת ההיסטוריה שלו?"
+        confirmLabel="מחיקת הליד"
+        tone="danger"
+        onConfirm={() => {
+          setConfirming(false);
+          remove.run(async () => {
+            await deleteLead(api, lead.id);
+            router.replace('/staff/crm/leads');
+          }, 'הליד נמחק.');
+        }}
+        onCancel={() => {
+          setConfirming(false);
+        }}
+      />
+    </ScrollView>
   );
 }
 
 /** Who they are and how to reach them. A link with nothing behind it is not shown. */
 function ContactCard({ lead }: { lead: LeadDetail }) {
   // A `tel:`, `wa.me` or `mailto:` link, handed to whatever the phone has for
-  // it. The web's `ContactAction` is a plain anchor for the same reason. A
-  // device with nothing to open it says so inline (round 2b item 5: the app's
-  // own notice, never the system's Alert) rather than doing nothing.
+  // it. A device with nothing to open it says so inline (round 2b item 5)
+  // rather than doing nothing.
   const [linkError, setLinkError] = useState<string | null>(null);
   const openLink = (href: string) => {
     Linking.openURL(href).catch(() => {
@@ -228,17 +451,18 @@ function ContactCard({ lead }: { lead: LeadDetail }) {
   return (
     <Card>
       {links.length === 0 ? null : (
-        <FilterRow>
+        <View style={styles.callRow}>
           {links.map((link) => (
-            <Chip
-              key={link.label}
-              label={link.label}
-              active={false}
-              role="button"
-              onPress={() => openLink(link.href)}
-            />
+            <View key={link.label} style={styles.callItem}>
+              <Button
+                label={link.label}
+                tone="secondary"
+                size="sm"
+                onPress={() => openLink(link.href)}
+              />
+            </View>
           ))}
-        </FilterRow>
+        </View>
       )}
       {linkError === null ? null : <Note>{linkError}</Note>}
       <Row label="איש קשר" value={lead.contact_name ?? '—'} />
@@ -255,260 +479,489 @@ function ContactCard({ lead }: { lead: LeadDetail }) {
   );
 }
 
+/** The "מתי" question's fields, shared by the flow sheets and "קביעת מעקב". */
+function FollowChoiceFields({
+  choice,
+  setChoice,
+  typedDate,
+  setTypedDate,
+  typedTime,
+  setTypedTime,
+  invalid,
+  busy,
+  extraOptions = [],
+}: {
+  choice: string;
+  setChoice: (next: string) => void;
+  typedDate: string;
+  setTypedDate: (next: string) => void;
+  typedTime: string;
+  setTypedTime: (next: string) => void;
+  invalid: boolean;
+  busy: boolean;
+  extraOptions?: { value: string; label: string }[];
+}) {
+  return (
+    <>
+      <ClosedSelect
+        label="מתי"
+        options={[...FOLLOW_CHOICES, ...extraOptions]}
+        value={choice}
+        onChange={setChoice}
+        disabled={busy}
+      />
+      {choice === 'other' ? (
+        <>
+          <DateField label="תאריך" value={typedDate} onChange={setTypedDate} editable={!busy} />
+          <TimeField
+            label="שעה (שעון ישראל)"
+            value={typedTime}
+            onChange={setTypedTime}
+            editable={!busy}
+          />
+        </>
+      ) : null}
+      {invalid ? <Note>בחרו תאריך ושעה למועד המותאם.</Note> : null}
+    </>
+  );
+}
+
+/** The follow-up instant a choice means, or null when the typed pair is not ready. */
+function followInstant(choice: string, typedDate: string, typedTime: string): string | null {
+  if (choice === 'other') return typedFollowUpInstant(`${typedDate} ${typedTime}`);
+  const preset = followUpPresets(new Date()).find((candidate) => candidate.key === choice);
+  return preset?.at ?? null;
+}
+
 /**
- * The stage moves, the follow-up and the owner: the acts that cost one tap on
- * the web, in one card. Each group reports its own outcome underneath it.
+ * The call flow: "נענה" documents the call and then asks for the next step;
+ * "לא נענה" and "ביקש לחזור אליו" ask when to try again. Every path ends
+ * with a dated follow-up.
  */
-function NextStep({
+function CallFlowSheets({
+  lead,
+  flow,
+  setFlow,
+  call,
+  follow,
+  reload,
+}: {
+  lead: LeadDetail;
+  flow: CallFlow;
+  setFlow: (next: CallFlow) => void;
+  call: ActionState;
+  follow: ActionState;
+  reload: () => void;
+}) {
+  const { api } = useSession();
+  const [callNote, setCallNote] = useState('');
+  const [stageChoice, setStageChoice] = useState('');
+  const [choice, setChoice] = useState('tomorrow');
+  const [typedDate, setTypedDate] = useState('');
+  const [typedTime, setTypedTime] = useState('');
+  const [invalid, setInvalid] = useState(false);
+
+  const closeFlow = () => {
+    setFlow(null);
+    setCallNote('');
+    setStageChoice('');
+    setChoice('tomorrow');
+    setInvalid(false);
+  };
+
+  const nextStages = nextStagesFrom(lead.stage).filter((stage) => stage !== 'lost');
+
+  // Step 1 of "נענה": the documentation, saved on its own, then the next
+  // question in the same sequence — no reload in between, so nothing closes.
+  const submitLog = () => {
+    call.run(async () => {
+      await logLeadCall(api, lead.id, { outcome: 'answered', note: optional(callNote) });
+      setFlow({ outcome: 'answered', step: 'next' });
+    }, 'השיחה תועדה.');
+  };
+
+  // Step 2 of "נענה": the stage (optional) and the follow-up, together.
+  const submitNext = () => {
+    const at = followInstant(choice, typedDate, typedTime);
+    if (at === null) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    const stage = nextStages.find((candidate) => candidate === stageChoice);
+    follow.run(async () => {
+      if (stage !== undefined) await changeLeadStage(api, lead.id, { stage });
+      await scheduleLeadFollowUp(api, lead.id, { at });
+      closeFlow();
+      reload();
+    }, DONE);
+  };
+
+  // "לא נענה" and "ביקש לחזור אליו": the documentation and the retry time in one act.
+  const submitRetry = (outcome: 'no_answer' | 'call_back') => {
+    const at = followInstant(choice, typedDate, typedTime);
+    if (at === null) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    call.run(async () => {
+      await logLeadCall(api, lead.id, { outcome, note: optional(callNote) });
+      await scheduleLeadFollowUp(api, lead.id, { at });
+      closeFlow();
+      reload();
+    }, DONE);
+  };
+
+  return (
+    <>
+      <BottomSheet
+        visible={flow?.outcome === 'answered' && flow.step === 'log'}
+        title="תיעוד שיחה — נענה"
+        explanation="מה דובר ומה סוכם, במילים שלכם; השעה נרשמת מעצמה."
+        submitLabel="שמירת התיעוד"
+        cancelLabel="חזרה לליד"
+        busy={call.busy}
+        onSubmit={submitLog}
+        onClose={closeFlow}
+      >
+        <Field
+          label="מה דובר ומה סוכם"
+          value={callNote}
+          onChangeText={setCallNote}
+          multiline
+          editable={!call.busy}
+        />
+        {call.error === null ? null : (
+          <ErrorPanel message={call.error} reference={call.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={flow?.outcome === 'answered' && flow.step === 'next'}
+        title="הצעד הבא"
+        explanation="השלב בצנרת אם השתנה, ומתי חוזרים אל הליד."
+        submitLabel="שמירת הצעד הבא"
+        cancelLabel="חזרה לליד"
+        busy={follow.busy}
+        onSubmit={submitNext}
+        onClose={() => {
+          closeFlow();
+          reload();
+        }}
+      >
+        <ClosedSelect
+          label="שלב"
+          options={[
+            { value: '', label: 'ללא שינוי שלב' },
+            ...nextStages.map((stage) => ({ value: stage, label: LEAD_STAGE_LABELS[stage] })),
+          ]}
+          value={stageChoice}
+          onChange={setStageChoice}
+          placeholder="ללא שינוי שלב"
+          disabled={follow.busy}
+        />
+        <FollowChoiceFields
+          choice={choice}
+          setChoice={setChoice}
+          typedDate={typedDate}
+          setTypedDate={setTypedDate}
+          typedTime={typedTime}
+          setTypedTime={setTypedTime}
+          invalid={invalid}
+          busy={follow.busy}
+        />
+        {follow.error === null ? null : (
+          <ErrorPanel message={follow.error} reference={follow.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={flow?.outcome === 'no_answer'}
+        title="לא נענה — מתי לנסות שוב?"
+        explanation="השיחה נרשמת בהיסטוריה, והליד מקבל מעקב עם תאריך."
+        submitLabel="שמירה"
+        cancelLabel="חזרה לליד"
+        busy={call.busy}
+        onSubmit={() => submitRetry('no_answer')}
+        onClose={closeFlow}
+      >
+        <FollowChoiceFields
+          choice={choice}
+          setChoice={setChoice}
+          typedDate={typedDate}
+          setTypedDate={setTypedDate}
+          typedTime={typedTime}
+          setTypedTime={setTypedTime}
+          invalid={invalid}
+          busy={call.busy}
+        />
+        <Field
+          label="הערה (לא חובה)"
+          value={callNote}
+          onChangeText={setCallNote}
+          multiline
+          editable={!call.busy}
+        />
+        {call.error === null ? null : (
+          <ErrorPanel message={call.error} reference={call.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={flow?.outcome === 'call_back'}
+        title="ביקש לחזור אליו — מתי?"
+        explanation="השיחה נרשמת בהיסטוריה, והליד מקבל מעקב עם תאריך."
+        submitLabel="שמירה"
+        cancelLabel="חזרה לליד"
+        busy={call.busy}
+        onSubmit={() => submitRetry('call_back')}
+        onClose={closeFlow}
+      >
+        <FollowChoiceFields
+          choice={choice}
+          setChoice={setChoice}
+          typedDate={typedDate}
+          setTypedDate={setTypedDate}
+          typedTime={typedTime}
+          setTypedTime={setTypedTime}
+          invalid={invalid}
+          busy={call.busy}
+        />
+        <Field
+          label="הערה (לא חובה)"
+          value={callNote}
+          onChangeText={setCallNote}
+          multiline
+          editable={!call.busy}
+        />
+        {call.error === null ? null : (
+          <ErrorPanel message={call.error} reference={call.reference} />
+        )}
+      </BottomSheet>
+    </>
+  );
+}
+
+/** Moving the lead forward: the shared rule offers forward stages only. */
+function StageSheet({
+  lead,
+  visible,
+  action,
+  onClose,
+  reload,
+}: {
+  lead: LeadDetail;
+  visible: boolean;
+  action: ActionState;
+  onClose: () => void;
+  reload: () => void;
+}) {
+  const { api } = useSession();
+  const [stageChoice, setStageChoice] = useState('');
+  const nextStages = nextStagesFrom(lead.stage).filter((stage) => stage !== 'lost');
+
+  return (
+    <BottomSheet
+      visible={visible}
+      title="קידום בצנרת"
+      explanation="קדימה בלבד; סגירה ללא עסקה היא פעולה נפרדת עם סיבה."
+      submitLabel="שמירת השלב"
+      cancelLabel="חזרה לליד"
+      busy={action.busy}
+      submitDisabled={stageChoice === ''}
+      onSubmit={() => {
+        const stage = nextStages.find((candidate) => candidate === stageChoice);
+        if (stage === undefined) return;
+        action.run(async () => {
+          await changeLeadStage(api, lead.id, { stage });
+          onClose();
+          reload();
+        }, DONE);
+      }}
+      onClose={onClose}
+    >
+      <ClosedSelect
+        label="השלב החדש"
+        options={nextStages.map((stage) => ({ value: stage, label: LEAD_STAGE_LABELS[stage] }))}
+        value={stageChoice === '' ? null : stageChoice}
+        onChange={setStageChoice}
+        placeholder="בחירת שלב"
+        disabled={action.busy}
+      />
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
+  );
+}
+
+/** Scheduling (or completing) the follow-up outside a call. */
+function FollowUpSheet({
+  visible,
+  title,
+  explanation,
+  lead,
+  action,
+  onClose,
+  reload,
+}: {
+  visible: boolean;
+  title: string;
+  explanation: string;
+  lead: LeadDetail;
+  action: ActionState;
+  onClose: () => void;
+  reload: () => void;
+}) {
+  const { api } = useSession();
+  const [choice, setChoice] = useState('tomorrow');
+  const [typedDate, setTypedDate] = useState('');
+  const [typedTime, setTypedTime] = useState('');
+  const [invalid, setInvalid] = useState(false);
+
+  const submit = () => {
+    // "המעקב בוצע" tells the API the follow-up was done (`at: null`).
+    if (choice === 'done') {
+      action.run(async () => {
+        await scheduleLeadFollowUp(api, lead.id, { at: null });
+        onClose();
+        reload();
+      }, DONE);
+      return;
+    }
+    const at = followInstant(choice, typedDate, typedTime);
+    if (at === null) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    action.run(async () => {
+      await scheduleLeadFollowUp(api, lead.id, { at });
+      onClose();
+      reload();
+    }, DONE);
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      title={title}
+      explanation={explanation}
+      submitLabel="שמירת המעקב"
+      cancelLabel="חזרה לליד"
+      busy={action.busy}
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      <FollowChoiceFields
+        choice={choice}
+        setChoice={setChoice}
+        typedDate={typedDate}
+        setTypedDate={setTypedDate}
+        typedTime={typedTime}
+        setTypedTime={setTypedTime}
+        invalid={invalid}
+        busy={action.busy}
+        extraOptions={
+          lead.next_follow_up_at === null ? [] : [{ value: 'done', label: 'המעקב בוצע' }]
+        }
+      />
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
+  );
+}
+
+function AssignSheet({
   lead,
   employees,
+  visible,
+  action,
+  onClose,
   reload,
 }: {
   lead: LeadDetail;
   employees: EmployeeSummary[];
+  visible: boolean;
+  action: ActionState;
+  onClose: () => void;
   reload: () => void;
 }) {
   const { api } = useSession();
-  const move = useAction();
-  const follow = useAction();
-  const assign = useAction();
-
-  // The "other time" is picked, never typed (owner instruction, round 2a item 5,
-  // 2026-09-29): a day from the calendar and an hour from the clock, joined
-  // back into the `YYYY-MM-DD HH:MM` that `typedFollowUpInstant` reads.
-  const [typedDate, setTypedDate] = useState('');
-  const [typedTime, setTypedTime] = useState('');
-  const [typedInvalid, setTypedInvalid] = useState(false);
   const [assignee, setAssignee] = useState<string | null>(lead.assigned_employee_id);
 
-  // `lost` has a form of its own below, because it requires a reason.
-  const nextStages = nextStagesFrom(lead.stage).filter((stage) => stage !== 'lost');
-  // The device's clock read through the business timezone, as the web reads the server's.
-  const presets = followUpPresets(new Date());
-
-  const moveTo = (stage: LeadStage) => {
-    move.run(async () => {
-      await changeLeadStage(api, lead.id, { stage });
-      reload();
-    }, DONE);
-  };
-
-  /** `at: null` completes the follow-up; any other value schedules or moves it. */
-  const scheduleAt = (at: string | null) => {
-    follow.run(async () => {
-      await scheduleLeadFollowUp(api, lead.id, { at });
-      reload();
-    }, DONE);
-  };
-
-  const scheduleTyped = () => {
-    const at = typedFollowUpInstant(`${typedDate} ${typedTime}`);
-    /*
-     * An empty or half-typed box is somebody changing their mind, not a
-     * completed follow-up. `at: null` is how the API is told a follow-up was
-     * done, and "המעקב בוצע" has its own chip beside it; this one refuses, as
-     * the web's `followUpInstantFrom` does, with the web's own words.
-     */
-    if (at === null) {
-      setTypedInvalid(true);
-      return;
-    }
-    setTypedInvalid(false);
-    scheduleAt(at);
-  };
-
-  const submitAssign = () => {
-    assign.run(async () => {
-      await assignLead(api, lead.id, { assigned_employee_id: assignee });
-      reload();
-    }, DONE);
-  };
-
   return (
-    <>
-      <Heading
-        title="הצעד הבא"
-        description="כל פעולה כאן היא לחיצה אחת. מה שדורש הקלדה — הערה, סיבת סגירה, מועד לא שגרתי — יש לו שדה משלו."
+    <BottomSheet
+      visible={visible}
+      title="שיוך אחראי"
+      explanation="מי מטפל בליד מעכשיו; המערכת אינה משייכת לבד."
+      submitLabel="שיוך"
+      cancelLabel="חזרה לליד"
+      busy={action.busy}
+      onSubmit={() => {
+        action.run(async () => {
+          await assignLead(api, lead.id, { assigned_employee_id: assignee });
+          onClose();
+          reload();
+        }, DONE);
+      }}
+      onClose={onClose}
+    >
+      <ClosedSelect
+        label="אחראי"
+        options={[
+          { value: '', label: 'ללא אחראי' },
+          ...employees.map((employee) => ({ value: employee.id, label: employee.full_name })),
+        ]}
+        value={assignee ?? ''}
+        onChange={(next) => setAssignee(next === '' ? null : next)}
+        placeholder="ללא אחראי"
+        disabled={action.busy}
       />
-      <Card>
-        <Text style={styles.label}>קידום בצנרת</Text>
-        {/* `won` is highlighted, as the web gives it the primary tone. */}
-        <FilterRow>
-          {nextStages.map((stage) => (
-            <Chip
-              key={stage}
-              label={LEAD_STAGE_LABELS[stage]}
-              active={stage === 'won'}
-              role="button"
-              disabled={move.busy}
-              onPress={() => moveTo(stage)}
-            />
-          ))}
-        </FilterRow>
-        <Outcome action={move} />
-
-        <Text style={styles.label}>מעקב</Text>
-        <FilterRow>
-          {presets.map((preset) => (
-            <Chip
-              key={preset.key}
-              label={preset.label}
-              active={false}
-              role="button"
-              disabled={follow.busy}
-              onPress={() => scheduleAt(preset.at)}
-            />
-          ))}
-          {lead.next_follow_up_at === null ? null : (
-            <Chip
-              label="המעקב בוצע"
-              active={false}
-              role="button"
-              disabled={follow.busy}
-              onPress={() => scheduleAt(null)}
-            />
-          )}
-        </FilterRow>
-        <DateField
-          label="מועד אחר — תאריך"
-          value={typedDate}
-          onChange={setTypedDate}
-          editable={!follow.busy}
-        />
-        <TimeField
-          label="מועד אחר — שעה (שעון ישראל)"
-          value={typedTime}
-          onChange={setTypedTime}
-          editable={!follow.busy}
-        />
-        {typedInvalid ? <Note>אחד השדות אינו תקין.</Note> : null}
-        <Button
-          label="קביעת מעקב"
-          tone="secondary"
-          onPress={scheduleTyped}
-          disabled={follow.busy}
-        />
-        <Outcome action={follow} />
-
-        <Text style={styles.label}>שיוך אחראי</Text>
-        <Picker
-          label="אחראי"
-          emptyLabel="ללא אחראי"
-          options={employees.map((employee) => ({
-            value: employee.id,
-            label: employee.full_name,
-          }))}
-          value={assignee}
-          onChange={setAssignee}
-          disabled={assign.busy}
-        />
-        <Button label="שיוך" tone="secondary" onPress={submitAssign} disabled={assign.busy} />
-        <Outcome action={assign} />
-      </Card>
-    </>
-  );
-}
-
-/** Closing without a deal. The reason is required, and the server holds it to that. */
-function LoseCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
-  const { api } = useSession();
-  const action = useAction();
-  const [reason, setReason] = useState('');
-
-  const submit = () => {
-    action.run(async () => {
-      await changeLeadStage(api, lead.id, { stage: 'lost', lost_reason: reason.trim() });
-      reload();
-    }, DONE);
-  };
-
-  return (
-    <>
-      <Heading title="סגירה ללא עסקה" />
-      <FormCard
-        title="הליד לא נסגר"
-        description="חובה לציין סיבה. צנרת מלאה בלידים שהתקררו בלי שאיש רשם למה היא הדבר היחיד ש-CRM לא יכול להרשות לעצמו."
-        action={action}
-        submitLabel="סגירה ללא עסקה"
-        onSubmit={submit}
-        disabled={reason.trim() === ''}
-        tone="danger"
-      >
-        <Field label="הסיבה" value={reason} onChangeText={setReason} editable={!action.busy} />
-      </FormCard>
-    </>
-  );
-}
-
-/**
- * "תיעוד שיחה" (owner instruction 8, 2026-09-24): after ringing from the
- * phone, one tap says how it went; the note is optional and the time is the
- * server's. Nothing is dialled or recorded by the app.
- */
-function CallLogCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
-  const { api } = useSession();
-  const action = useAction();
-  const [note, setNote] = useState('');
-
-  const log = (outcome: LeadCallOutcome) => {
-    action.run(async () => {
-      await logLeadCall(api, lead.id, { outcome, note: optional(note) });
-      setNote('');
-      reload();
-    }, `נרשם: ${LEAD_CALL_OUTCOME_LABELS[outcome]}.`);
-  };
-
-  return (
-    <Card>
-      <Text style={styles.title}>תיעוד שיחה</Text>
-      <Field
-        label="הערה (לא חובה)"
-        value={note}
-        onChangeText={setNote}
-        multiline
-        editable={!action.busy}
-      />
-      <FilterRow>
-        {LEAD_CALL_OUTCOMES.map((outcome) => (
-          <Chip
-            key={outcome}
-            label={LEAD_CALL_OUTCOME_LABELS[outcome]}
-            active={false}
-            role="button"
-            disabled={action.busy}
-            onPress={() => log(outcome)}
-          />
-        ))}
-      </FilterRow>
       {action.error === null ? null : (
         <ErrorPanel message={action.error} reference={action.reference} />
       )}
-      {action.done === null ? null : <Text style={styles.hint}>{action.done}</Text>}
-    </Card>
+    </BottomSheet>
   );
 }
 
 /** Two lines about what was said, straight into the timeline. */
-function NoteCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
+function NoteSheet({
+  lead,
+  visible,
+  action,
+  onClose,
+  reload,
+}: {
+  lead: LeadDetail;
+  visible: boolean;
+  action: ActionState;
+  onClose: () => void;
+  reload: () => void;
+}) {
   const { api } = useSession();
-  const action = useAction();
   const [body, setBody] = useState('');
 
-  const submit = () => {
-    action.run(async () => {
-      await addLeadNote(api, lead.id, { body: body.trim() });
-      setBody('');
-      reload();
-    }, DONE);
-  };
-
   return (
-    <FormCard
+    <BottomSheet
+      visible={visible}
       title="הערה מהירה"
-      action={action}
+      explanation="נרשמת בהיסטוריה של הליד, עם השעה ומי כתב."
       submitLabel="שמירת הערה"
-      onSubmit={submit}
-      disabled={body.trim() === ''}
+      cancelLabel="חזרה לליד"
+      busy={action.busy}
+      submitDisabled={body.trim() === ''}
+      onSubmit={() => {
+        action.run(async () => {
+          await addLeadNote(api, lead.id, { body: body.trim() });
+          setBody('');
+          onClose();
+          reload();
+        }, DONE);
+      }}
+      onClose={onClose}
     >
       <Field
         label="מה נאמר"
@@ -517,80 +970,60 @@ function NoteCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
         multiline
         editable={!action.busy}
       />
-    </FormCard>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
   );
 }
 
 /**
- * The quotes on this lead (section 6): the same quote rules as a site's, and
- * billable only once the lead has a site, which happens at conversion.
+ * A quote on the lead: the same quote rules as a site's, and billable only
+ * once the lead has a site, which happens at conversion.
  */
-function QuotesSection({
+function QuoteSheet({
   lead,
-  closed,
+  visible,
+  action,
+  onClose,
   reload,
 }: {
   lead: LeadDetail;
-  closed: boolean;
+  visible: boolean;
+  action: ActionState;
+  onClose: () => void;
   reload: () => void;
 }) {
-  const router = useRouter();
-
-  return (
-    <>
-      <Heading
-        title="הצעות מחיר"
-        description="העסקה נסגרת בטלפון או בוואטסאפ ונרשמת במערכת. הצעה לליד תהיה ניתנת לחיוב רק אחרי ההמרה ללקוח."
-      />
-      {lead.quotes.length === 0 ? (
-        <Text style={styles.hint}>לא נפתחו הצעות מחיר לליד הזה.</Text>
-      ) : (
-        lead.quotes.map((quote) => (
-          <Card key={quote.id} onPress={() => router.push(`/staff/quotes/${quote.id}`)}>
-            <Text style={styles.title}>{quote.description}</Text>
-            <Row label="תמחור" value={pricingLabel(quote)} />
-            <Row label="סכום" value={formatMoney(quote.agreed_price)} />
-            <Row label="תוצאה" value={labelFor(QUOTE_OUTCOME_LABELS, quote.outcome)} />
-            <Row label="חיוב" value={quote.site_id === null ? 'לאחר המרה ללקוח' : 'ניתן לחיוב'} />
-          </Card>
-        ))
-      )}
-      {lead.converted_at === null && !closed ? (
-        <CreateQuoteCard lead={lead} reload={reload} />
-      ) : null}
-    </>
-  );
-}
-
-function CreateQuoteCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
   const { api } = useSession();
-  const action = useAction();
   const [description, setDescription] = useState('');
   const [agreedPrice, setAgreedPrice] = useState('');
   const [isStandard, setIsStandard] = useState(true);
 
-  const submit = () => {
-    action.run(async () => {
-      await createQuote(api, {
-        lead_id: lead.id,
-        // A lead's quote is what the customer asked for, as the web opens it.
-        source: 'customer_requested',
-        description: description.trim(),
-        is_standard: isStandard,
-        // A decimal string submitted as typed; nothing here parses it.
-        agreed_price: agreedPrice.trim() === '' ? null : normaliseAmount(agreedPrice),
-      });
-      reload();
-    }, DONE);
-  };
-
   return (
-    <FormCard
+    <BottomSheet
+      visible={visible}
       title="פתיחת הצעת מחיר"
-      action={action}
+      explanation="נרשמת על הליד; ניתנת לחיוב רק אחרי ההמרה ללקוח."
       submitLabel="פתיחת הצעה"
-      onSubmit={submit}
-      disabled={description.trim() === ''}
+      cancelLabel="חזרה לליד"
+      busy={action.busy}
+      submitDisabled={description.trim() === ''}
+      onSubmit={() => {
+        action.run(async () => {
+          await createQuote(api, {
+            lead_id: lead.id,
+            // A lead's quote is what the customer asked for, as the web opens it.
+            source: 'customer_requested',
+            description: description.trim(),
+            is_standard: isStandard,
+            // A decimal string submitted as typed; nothing here parses it.
+            agreed_price: agreedPrice.trim() === '' ? null : normaliseAmount(agreedPrice),
+          });
+          onClose();
+          reload();
+        }, DONE);
+      }}
+      onClose={onClose}
     >
       <Field
         label="תיאור העבודה"
@@ -606,29 +1039,38 @@ function CreateQuoteCard({ lead, reload }: { lead: LeadDetail; reload: () => voi
         onChangeText={setAgreedPrice}
         editable={!action.busy}
       />
-      <FilterRow>
-        <Chip
-          label="מחיר לפי מחירון"
-          active={isStandard}
-          disabled={action.busy}
-          onPress={() => setIsStandard(true)}
-        />
-        <Chip
-          label="מחיר מיוחד"
-          active={!isStandard}
-          disabled={action.busy}
-          onPress={() => setIsStandard(false)}
-        />
-      </FilterRow>
-    </FormCard>
+      <ClosedSelect
+        label="תמחור"
+        options={[
+          { value: 'standard', label: 'מחיר לפי מחירון' },
+          { value: 'special', label: 'מחיר מיוחד' },
+        ]}
+        value={isStandard ? 'standard' : 'special'}
+        onChange={(next) => setIsStandard(next !== 'special')}
+        disabled={action.busy}
+      />
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
   );
 }
 
 /** The editable details, all of them, saved together against the version the screen was read from. */
-function EditCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
+function EditSheet({
+  lead,
+  visible,
+  action,
+  onClose,
+  reload,
+}: {
+  lead: LeadDetail;
+  visible: boolean;
+  action: ActionState;
+  onClose: () => void;
+  reload: () => void;
+}) {
   const { api } = useSession();
-  const action = useAction();
-
   const [businessName, setBusinessName] = useState(lead.business_name);
   const [contactName, setContactName] = useState(lead.contact_name ?? '');
   const [phone, setPhone] = useState(lead.phone ?? '');
@@ -638,33 +1080,35 @@ function EditCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
   const [source, setSource] = useState<LeadSource>(lead.source);
   const [notes, setNotes] = useState(lead.notes ?? '');
 
-  const submit = () => {
-    action.run(async () => {
-      await updateLead(api, lead.id, {
-        business_name: businessName.trim(),
-        contact_name: optional(contactName),
-        phone: optional(phone),
-        email: optional(email),
-        address: optional(address),
-        service_area: optional(serviceArea),
-        source,
-        notes: optional(notes),
-        // The version the screen was rendered from: a lead that changed while
-        // it was open is refused rather than overwritten.
-        expected_version: lead.version,
-      });
-      reload();
-    }, DONE);
-  };
-
   return (
-    <FormCard
-      title="עריכה"
-      description="הטופס שומר את כל השדות יחד. שדה שנמחק — נמחק."
-      action={action}
+    <BottomSheet
+      visible={visible}
+      title="עריכת פרטי הליד"
+      explanation="הטופס שומר את כל השדות יחד; שדה שנמחק — נמחק."
       submitLabel="שמירת הפרטים"
-      onSubmit={submit}
-      disabled={businessName.trim() === ''}
+      cancelLabel="חזרה לליד"
+      busy={action.busy}
+      submitDisabled={businessName.trim() === ''}
+      onSubmit={() => {
+        action.run(async () => {
+          await updateLead(api, lead.id, {
+            business_name: businessName.trim(),
+            contact_name: optional(contactName),
+            phone: optional(phone),
+            email: optional(email),
+            address: optional(address),
+            service_area: optional(serviceArea),
+            source,
+            notes: optional(notes),
+            // The version the screen was rendered from: a lead that changed
+            // while it was open is refused rather than overwritten.
+            expected_version: lead.version,
+          });
+          onClose();
+          reload();
+        }, DONE);
+      }}
+      onClose={onClose}
     >
       <Field
         label="שם העסק"
@@ -693,18 +1137,16 @@ function EditCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
         onChange={setServiceArea}
         disabled={action.busy}
       />
-      <Text style={styles.label}>מקור</Text>
-      <FilterRow>
-        {LEAD_SOURCES.map((value) => (
-          <Chip
-            key={value}
-            label={LEAD_SOURCE_LABELS[value]}
-            active={source === value}
-            disabled={action.busy}
-            onPress={() => setSource(value)}
-          />
-        ))}
-      </FilterRow>
+      <ClosedSelect
+        label="מקור"
+        options={LEAD_SOURCES.map((value) => ({ value, label: LEAD_SOURCE_LABELS[value] }))}
+        value={source}
+        onChange={(next) => {
+          const found = LEAD_SOURCES.find((value) => value === next);
+          if (found !== undefined) setSource(found);
+        }}
+        disabled={action.busy}
+      />
       <Field
         label="הערות"
         value={notes}
@@ -712,21 +1154,68 @@ function EditCard({ lead, reload }: { lead: LeadDetail; reload: () => void }) {
         multiline
         editable={!action.busy}
       />
-    </FormCard>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
   );
 }
 
-/** The activity timeline, as the API orders it, in the web's words. */
+/** Closing without a deal. The reason is required, and the server holds it to that. */
+function LoseSheet({
+  lead,
+  visible,
+  action,
+  onClose,
+  reload,
+}: {
+  lead: LeadDetail;
+  visible: boolean;
+  action: ActionState;
+  onClose: () => void;
+  reload: () => void;
+}) {
+  const { api } = useSession();
+  const [reason, setReason] = useState('');
+
+  return (
+    <BottomSheet
+      visible={visible}
+      title="סגירה ללא עסקה"
+      explanation="חובה לציין סיבה: צנרת מלאה בלידים שהתקררו בלי שאיש רשם למה היא הדבר היחיד ש-CRM לא יכול להרשות לעצמו."
+      tone="danger"
+      submitLabel="סגירה ללא עסקה"
+      cancelLabel="חזרה לליד"
+      busy={action.busy}
+      submitDisabled={reason.trim() === ''}
+      onSubmit={() => {
+        action.run(async () => {
+          await changeLeadStage(api, lead.id, { stage: 'lost', lost_reason: reason.trim() });
+          onClose();
+          reload();
+        }, DONE);
+      }}
+      onClose={onClose}
+    >
+      <Field label="הסיבה" value={reason} onChangeText={setReason} editable={!action.busy} />
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
+  );
+}
+
+/** The activity timeline, folded into one row that says how much it holds. */
 function History({ activities }: { activities: LeadActivity[] }) {
   if (activities.length === 0) return <Text style={styles.hint}>אין עדיין היסטוריה.</Text>;
 
   return (
-    <>
+    <CollapsedRow title={`היסטוריה (${String(activities.length)})`}>
       {activities.map((activity) => {
         const detail = describeChange(activity.previous_value, activity.new_value);
         return (
-          <Card key={activity.id}>
-            <Text style={styles.title}>
+          <View key={activity.id} style={styles.historyItem}>
+            <Text style={styles.historyTitle}>
               {activity.activity_type === 'call_logged'
                 ? `שיחה · ${callOutcomeLabel(activity.new_value)}`
                 : LEAD_ACTIVITY_LABELS[activity.activity_type]}
@@ -734,13 +1223,13 @@ function History({ activities }: { activities: LeadActivity[] }) {
             <Text style={styles.hint}>
               {formatInstant(activity.occurred_at)}
               {activity.actor_name === null ? '' : ` · ${activity.actor_name}`}
+              {detail === null ? '' : ` · ${detail}`}
             </Text>
-            {detail === null ? null : <Text style={styles.hint}>{detail}</Text>}
             {activity.body === null ? null : <Text style={styles.body}>{activity.body}</Text>}
-          </Card>
+          </View>
         );
       })}
-    </>
+    </CollapsedRow>
   );
 }
 
@@ -771,56 +1260,6 @@ function describeChange(previous: unknown, next: unknown): string | null {
   return fields.map((field) => FIELD_LABELS[field] ?? field).join(', ');
 }
 
-/**
- * Deleting the lead. The web offers this to `owner_admin` alone; every
- * screen here is the owner's, so the only condition left is the web's other
- * one — a converted lead stays.
- *
- * A lead holds no money and no history anyone else relies on, so it is the one record that may be deleted (owner's answer, round 2a, 2026-09-29): "no deletion anywhere" covers employees, customers and branches, which are disabled or archived instead.
- * The question is asked in the app's own dialog, not a system alert (round 2a).
- */
-function DeleteSection({ lead }: { lead: LeadDetail }) {
-  const { api } = useSession();
-  const router = useRouter();
-  const remove = useAction();
-  const [confirming, setConfirming] = useState(false);
-
-  return (
-    <>
-      <Heading
-        title="מחיקה"
-        description="מסירה את הליד ואת ההיסטוריה שלו מהמסכים. ליד שכבר הומר ללקוח אינו ניתן למחיקה — מחיקתו הייתה משאירה סניף שאיש אינו יודע מאיפה הגיע."
-      />
-      <Button
-        label="מחיקת הליד"
-        tone="danger"
-        onPress={() => {
-          setConfirming(true);
-        }}
-        disabled={remove.busy}
-      />
-      <Outcome action={remove} />
-      <ConfirmDialog
-        visible={confirming}
-        title="מחיקת הליד"
-        message="למחוק את הליד ואת ההיסטוריה שלו?"
-        confirmLabel="מחיקת הליד"
-        tone="danger"
-        onConfirm={() => {
-          setConfirming(false);
-          remove.run(async () => {
-            await deleteLead(api, lead.id);
-            router.replace('/staff/crm/leads');
-          }, 'הליד נמחק.');
-        }}
-        onCancel={() => {
-          setConfirming(false);
-        }}
-      />
-    </>
-  );
-}
-
 /** The web page's own field names for the timeline, copied from the same file. */
 const FIELD_LABELS: Readonly<Record<string, string>> = {
   business_name: 'שם העסק',
@@ -842,11 +1281,14 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  label: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
   done: { fontSize: T.help, textAlign: 'right', color: palette.successText },
+  badges: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
+  callRow: { flexDirection: 'row-reverse', gap: 8 },
+  callItem: { flexGrow: 1, flexBasis: 0, justifyContent: 'center' },
+  historyItem: { gap: 2, paddingVertical: 6 },
+  historyTitle: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
 });
 
 /** The outcome a call entry carries, in words. */

@@ -13,17 +13,22 @@ import {
   markSosDeparted,
   updateSosStatus,
 } from '@argaman/api-client';
-import type { EmployeeSummary, SosDetail } from '@argaman/api-client';
+import type { EmployeeSummary, SosDetail, SosEvent } from '@argaman/api-client';
 import {
+  ActionRow,
   Badge,
+  BottomSheet,
   Button,
   Card,
-  Chip,
+  ClosedSelect,
+  CollapsedRow,
+  ErrorPanel,
   Field,
   Note,
   Row,
   SectionTitle,
   formatInstant,
+  formatInstantTime,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
@@ -32,6 +37,7 @@ import {
   SOS_STATUS_LABELS,
   SOS_TEST_CALL_EXPLANATION,
   SOS_TEST_CALL_LABEL,
+  hebrewCount,
   isSosClosed,
   labelFor,
 } from '@argaman/shared-types';
@@ -39,19 +45,19 @@ import type { SosStatus } from '@argaman/shared-types';
 
 import { SosBillingBlock, SurchargesBlock } from '@/components/catalog-work';
 import { RaiseOverage } from '@/components/raise-overage';
-import { FilterRow, FormCard, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
+import type { ActionState } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * One emergency call, with everything that happened to it.
- *
- * The escalation journal is the point of the screen: raised, reminded,
- * escalated, claimed, resolved, line by line. Arrival is stamped separately
- * from status because it is not a state, and yet the three-hour commitment is
- * measured against it.
+ * One emergency call, in the entity template (round 2c): the facts on the
+ * screen, every act a row opening one sheet, and the journal folded into one
+ * row that says how much it holds. Arrival is stamped separately from status
+ * because it is not a state, and yet the three-hour commitment is measured
+ * against it.
  */
 const SOS_EVENT_LABELS: Readonly<Record<string, string>> = {
   created: 'הקריאה נפתחה',
@@ -96,6 +102,44 @@ function SosDetailScreen() {
   );
 }
 
+/** The refusal or the confirmation an action ended with, under its row. */
+function Outcome({ action }: { action: ActionState }) {
+  return (
+    <>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+      {action.done === null ? null : <Text style={styles.done}>{action.done}</Text>}
+    </>
+  );
+}
+
+/**
+ * The journal, one line per event — except the reminders, which collapse to
+ * one line counting them, kept at the place of the last one. Nothing is
+ * deleted: every event stays in the data, and every substantial event keeps
+ * its own line.
+ */
+function journalLines(events: readonly SosEvent[]): string[] {
+  const reminders = events.filter((event) => event.event_type === 'reminder_sent');
+  const last = reminders[reminders.length - 1];
+  return events.flatMap((event) => {
+    if (event.event_type === 'reminder_sent') {
+      if (event !== last) return [];
+      return [
+        reminders.length === 1
+          ? `${formatInstant(event.occurred_at)} · נשלחה תזכורת אחת`
+          : `נשלחו ${hebrewCount(reminders.length, 'תזכורת אחת', 'תזכורות')}, האחרונה ${formatInstantTime(event.occurred_at)}`,
+      ];
+    }
+    const label = labelFor(SOS_EVENT_LABELS, event.event_type);
+    const detail = event.detail === null || event.detail === '' ? '' : ` — ${event.detail}`;
+    return [`${formatInstant(event.occurred_at)} · ${label}${detail}`];
+  });
+}
+
+type Sheet = 'assign' | 'claim' | 'arrived' | 'departed' | 'status' | 'escalate' | 'close' | null;
+
 function SosBody({
   call,
   employees,
@@ -116,6 +160,7 @@ function SosBody({
   const status = useAction();
   const close = useAction();
 
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [technicianId, setTechnicianId] = useState<string | null>(null);
   const [assignNote, setAssignNote] = useState('');
   const [escalateReason, setEscalateReason] = useState('');
@@ -123,8 +168,16 @@ function SosBody({
   const [statusNote, setStatusNote] = useState('');
   const [closeReason, setCloseReason] = useState('');
   const manual = isSosClosed(call.status) ? null : (call.manual_handling_required_at ?? null);
+  const closed = isSosClosed(call.status);
 
-  const late = !isSosClosed(call.status) && new Date(call.arrival_target_at).getTime() < Date.now();
+  const openSheet = (which: Exclude<Sheet, null>) => {
+    for (const action of [assign, claim, arrived, departed, escalate, status, close]) {
+      action.clear();
+    }
+    setSheet(which);
+  };
+
+  const late = !closed && new Date(call.arrival_target_at).getTime() < Date.now();
   const technicians = employees.filter(
     (employee) => employee.role === 'technician' || employee.role === 'senior_technician',
   );
@@ -136,6 +189,9 @@ function SosBody({
       call.claimed_by_employee_id,
       call.escalated_to_employee_id,
     ].includes(actor.id);
+
+  const mayDepart =
+    call.technician_arrived_at !== null && call.technician_departed_at == null && !closed;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -208,160 +264,255 @@ function SosBody({
         </Note>
       ) : null}
 
-      <SosBillingBlock call={call} reload={reload} />
+      <SosBillingBlock call={call} reload={reload} entry="row" />
+
+      <SectionTitle>פעולות</SectionTitle>
+      <Outcome action={assign} />
+      <Outcome action={claim} />
+      <Outcome action={arrived} />
+      <Outcome action={departed} />
+      <Outcome action={status} />
+      <Outcome action={escalate} />
+      <Outcome action={close} />
+
+      {closed ? null : (
+        <ActionRow
+          title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
+          explanation="בחירת מי יוצא לקריאה · נרשם ביומן"
+          onPress={() => openSheet('assign')}
+        />
+      )}
+      <ActionRow
+        title="לקיחת הקריאה"
+        explanation="מי שלוקח הופך לאחראי על הקריאה"
+        onPress={() => openSheet('claim')}
+      />
+      <ActionRow
+        title="רישום הגעה"
+        explanation="שעת ההגעה נרשמת ברגע הלחיצה"
+        onPress={() => openSheet('arrived')}
+      />
+      {mayDepart ? (
+        <ActionRow
+          title="רישום יציאה"
+          explanation="החיוב נמדד מההגעה עד היציאה"
+          onPress={() => openSheet('departed')}
+        />
+      ) : null}
+      <ActionRow
+        title="שינוי סטטוס"
+        explanation="כל מצב מוצע; מעבר לא אפשרי יוסבר"
+        onPress={() => openSheet('status')}
+      />
+      <ActionRow
+        title="הסלמה"
+        explanation="העברת הקריאה לטכנאי בכיר"
+        onPress={() => openSheet('escalate')}
+      />
+      <RaiseOverage
+        source={{ kind: 'sos_request', id: call.id }}
+        isOwnWork={isOwnWork}
+        entry="row"
+      />
+      {closed ? null : (
+        <ActionRow
+          title="סגירה מנהלית ללא ביצוע"
+          explanation="לקריאה שלא תטופל בשטח · סיבה חובה"
+          danger
+          onPress={() => openSheet('close')}
+        />
+      )}
+
+      <SurchargesBlock kind="sos" sourceId={call.id} isOwnWork={isOwnWork} entry="row" />
 
       <Heading title="יומן הקריאה" description="מה קרה, ומתי. היומן אינו ניתן לעריכה." />
       {call.events.length === 0 ? (
         <Text style={styles.hint}>אין רישומים ליומן הזה.</Text>
       ) : (
-        call.events.map((event) => (
-          <Card key={`${event.occurred_at}-${event.event_type}`}>
-            <Row label="מתי" value={formatInstant(event.occurred_at)} />
-            <Row label="האירוע" value={labelFor(SOS_EVENT_LABELS, event.event_type)} />
-            <Row
-              label="מסטטוס"
-              value={
-                event.previous_state === null
-                  ? '—'
-                  : labelFor(SOS_STATUS_LABELS, event.previous_state)
-              }
-            />
-            <Row
-              label="לסטטוס"
-              value={event.new_state === null ? '—' : labelFor(SOS_STATUS_LABELS, event.new_state)}
-            />
-            <Row label="פירוט" value={orDash(event.detail)} />
-          </Card>
-        ))
+        <CollapsedRow title={`יומן אירועים (${String(call.events.length)})`}>
+          {journalLines(call.events).map((line, index) => (
+            <Text key={`${String(index)}-${line}`} style={styles.journalLine}>
+              {line}
+            </Text>
+          ))}
+        </CollapsedRow>
       )}
 
-      <SectionTitle>פעולות</SectionTitle>
+      <Button label="חזרה ללוח" tone="secondary" onPress={() => router.push('/staff/sos')} />
 
-      {isSosClosed(call.status) ? null : (
-        <FormCard
-          title="סגירה מנהלית ללא ביצוע"
-          description="לקריאה שלא תטופל בשטח — כפילות, בוטלה על ידי הלקוח, טופלה בטלפון. הסיבה חובה ונרשמת ביומן. הקריאה לא תחויב, ואם יעד ההגעה כבר עבר — זה יישאר רשום."
-          action={close}
-          submitLabel="סגירה מנהלית"
-          tone="danger"
-          onSubmit={() => {
-            close.run(async () => {
-              await closeSos(api, call.id, {
-                reason: closeReason.trim(),
-                expected_version: call.version,
-              });
-              reload();
-            }, 'הקריאה נסגרה.');
-          }}
-          disabled={closeReason.trim() === ''}
-        >
-          <Field
-            label="סיבת הסגירה (חובה)"
-            value={closeReason}
-            onChangeText={setCloseReason}
-            multiline
-            editable={!close.busy}
-          />
-        </FormCard>
-      )}
+      <BottomSheet
+        visible={sheet === 'assign'}
+        title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
+        explanation={
+          call.assigned_employee_id === null
+            ? 'הקריאה נפתחה בלי טכנאי, כי בסניף עוד לא היה ביקור — בחרו מי יוצא.'
+            : 'העברת הקריאה לטכנאי אחר; אינה מחליפה לקיחה או הסלמה.'
+        }
+        submitLabel="שיוך"
+        cancelLabel="חזרה לקריאה"
+        busy={assign.busy}
+        submitDisabled={technicianId === null}
+        onSubmit={() => {
+          if (technicianId === null) return;
+          assign.run(async () => {
+            await assignSos(api, call.id, {
+              assigned_employee_id: technicianId,
+              note: optional(assignNote),
+            });
+            setSheet(null);
+            reload();
+          }, 'השיוך נרשם.');
+        }}
+        onClose={() => setSheet(null)}
+      >
+        <ClosedSelect
+          label="טכנאי"
+          options={technicians.map((employee) => ({
+            value: employee.id,
+            label: employee.full_name,
+          }))}
+          value={technicianId}
+          onChange={setTechnicianId}
+          placeholder="בחירת טכנאי"
+          searchable
+          disabled={assign.busy}
+        />
+        <Field
+          label="הערה ליומן"
+          value={assignNote}
+          onChangeText={setAssignNote}
+          multiline
+          editable={!assign.busy}
+        />
+        {assign.error === null ? null : (
+          <ErrorPanel message={assign.error} reference={assign.reference} />
+        )}
+      </BottomSheet>
 
-      {isSosClosed(call.status) ? null : (
-        <FormCard
-          title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
-          description={
-            call.assigned_employee_id === null
-              ? 'הקריאה נפתחה בלי טכנאי, כי בסניף עוד לא היה ביקור. בחרו מי יוצא.'
-              : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
-          }
-          action={assign}
-          submitLabel="שיוך"
-          onSubmit={() => {
-            if (technicianId === null) return;
-            assign.run(async () => {
-              await assignSos(api, call.id, {
-                assigned_employee_id: technicianId,
-                note: optional(assignNote),
-              });
-              reload();
-            }, 'השיוך נרשם.');
-          }}
-          disabled={technicianId === null}
-        >
-          <Picker
-            label="טכנאי"
-            options={technicians.map((employee) => ({
-              value: employee.id,
-              label: employee.full_name,
-            }))}
-            value={technicianId}
-            onChange={setTechnicianId}
-            disabled={assign.busy}
-          />
-          <Field
-            label="הערה ליומן"
-            value={assignNote}
-            onChangeText={setAssignNote}
-            multiline
-            editable={!assign.busy}
-          />
-        </FormCard>
-      )}
-
-      <FormCard
+      <BottomSheet
+        visible={sheet === 'claim'}
         title="לקיחת הקריאה"
-        description="הטכנאי שלוקח את הקריאה הופך לאחראי עליה."
-        action={claim}
-        submitLabel="לקיחה"
+        explanation="הטכנאי שלוקח את הקריאה הופך לאחראי עליה."
+        submitLabel="לקיחת הקריאה"
+        cancelLabel="חזרה לקריאה"
+        busy={claim.busy}
         onSubmit={() => {
           claim.run(async () => {
             await claimSos(api, call.id);
+            setSheet(null);
             reload();
           }, 'הקריאה נלקחה.');
         }}
-      />
+        onClose={() => setSheet(null)}
+      >
+        {claim.error === null ? null : (
+          <ErrorPanel message={claim.error} reference={claim.reference} />
+        )}
+      </BottomSheet>
 
-      <FormCard
+      <BottomSheet
+        visible={sheet === 'arrived'}
         title="רישום הגעה"
-        description="שעת ההגעה נרשמת אוטומטית ברגע הלחיצה, ונמדדת מול יעד שלוש השעות."
-        action={arrived}
+        explanation="שעת ההגעה נרשמת ברגע הלחיצה, ונמדדת מול יעד שלוש השעות."
         submitLabel="הגעתי לסניף"
+        cancelLabel="חזרה לקריאה"
+        busy={arrived.busy}
         onSubmit={() => {
           arrived.run(async () => {
             await markSosArrived(api, call.id);
+            setSheet(null);
             reload();
           }, 'ההגעה נרשמה.');
         }}
-      />
+        onClose={() => setSheet(null)}
+      >
+        {arrived.error === null ? null : (
+          <ErrorPanel message={arrived.error} reference={arrived.reference} />
+        )}
+      </BottomSheet>
 
-      {call.technician_arrived_at !== null &&
-      call.technician_departed_at == null &&
-      !isSosClosed(call.status) ? (
-        <FormCard
-          title="רישום יציאה"
-          description="שעת היציאה נרשמת ברגע הלחיצה. החיוב נמדד מההגעה עד היציאה; סגירת הקריאה אינה מחייבת."
-          action={departed}
-          submitLabel="יצאתי מהסניף"
-          onSubmit={() => {
-            departed.run(async () => {
-              await markSosDeparted(api, call.id);
-              reload();
-            }, 'היציאה נרשמה.');
+      <BottomSheet
+        visible={sheet === 'departed'}
+        title="רישום יציאה"
+        explanation="שעת היציאה נרשמת ברגע הלחיצה; החיוב נמדד מההגעה עד היציאה."
+        submitLabel="יצאתי מהסניף"
+        cancelLabel="חזרה לקריאה"
+        busy={departed.busy}
+        onSubmit={() => {
+          departed.run(async () => {
+            await markSosDeparted(api, call.id);
+            setSheet(null);
+            reload();
+          }, 'היציאה נרשמה.');
+        }}
+        onClose={() => setSheet(null)}
+      >
+        {departed.error === null ? null : (
+          <ErrorPanel message={departed.error} reference={departed.reference} />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={sheet === 'status'}
+        title="שינוי סטטוס"
+        explanation="אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
+        submitLabel="שמירת המצב"
+        cancelLabel="חזרה לקריאה"
+        busy={status.busy}
+        submitDisabled={nextStatus === call.status}
+        onSubmit={() => {
+          status.run(async () => {
+            await updateSosStatus(api, call.id, {
+              status: nextStatus,
+              note: optional(statusNote),
+              expected_version: call.version,
+            });
+            setSheet(null);
+            reload();
+          });
+        }}
+        onClose={() => setSheet(null)}
+      >
+        <ClosedSelect
+          label="המצב החדש"
+          options={SOS_STATUSES.filter((value) => value !== 'closed_without_service').map(
+            (value) => ({ value, label: SOS_STATUS_LABELS[value] }),
+          )}
+          value={nextStatus}
+          onChange={(next) => {
+            const found = SOS_STATUSES.find((value) => value === next);
+            if (found !== undefined) setNextStatus(found);
           }}
+          disabled={status.busy}
         />
-      ) : null}
+        <Field
+          label="הערה ליומן"
+          value={statusNote}
+          onChangeText={setStatusNote}
+          multiline
+          editable={!status.busy}
+        />
+        {status.error === null ? null : (
+          <ErrorPanel message={status.error} reference={status.reference} />
+        )}
+      </BottomSheet>
 
-      <FormCard
+      <BottomSheet
+        visible={sheet === 'escalate'}
         title="הסלמה"
-        description="העברת הקריאה לטכנאי בכיר."
-        action={escalate}
-        submitLabel="הסלמה"
+        explanation="העברת הקריאה לטכנאי בכיר."
         tone="danger"
+        submitLabel="הסלמה"
+        cancelLabel="חזרה לקריאה"
+        busy={escalate.busy}
         onSubmit={() => {
           escalate.run(async () => {
             await escalateSos(api, call.id, { reason: optional(escalateReason) });
+            setSheet(null);
             reload();
           }, 'הקריאה הוסלמה.');
         }}
+        onClose={() => setSheet(null)}
       >
         <Field
           label="סיבת ההסלמה"
@@ -370,50 +521,43 @@ function SosBody({
           multiline
           editable={!escalate.busy}
         />
-      </FormCard>
+        {escalate.error === null ? null : (
+          <ErrorPanel message={escalate.error} reference={escalate.reference} />
+        )}
+      </BottomSheet>
 
-      <FormCard
-        title="שינוי סטטוס"
-        description="אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
-        action={status}
-        submitLabel="עדכון"
+      <BottomSheet
+        visible={sheet === 'close'}
+        title="סגירה מנהלית ללא ביצוע"
+        explanation="לקריאה שלא תטופל בשטח — הסיבה חובה, נרשמת ביומן, והקריאה לא תחויב."
+        tone="danger"
+        submitLabel="סגירה מנהלית"
+        cancelLabel="חזרה לקריאה"
+        busy={close.busy}
+        submitDisabled={closeReason.trim() === ''}
         onSubmit={() => {
-          status.run(async () => {
-            await updateSosStatus(api, call.id, {
-              status: nextStatus,
-              note: optional(statusNote),
+          close.run(async () => {
+            await closeSos(api, call.id, {
+              reason: closeReason.trim(),
               expected_version: call.version,
             });
+            setSheet(null);
             reload();
-          });
+          }, 'הקריאה נסגרה.');
         }}
-        disabled={nextStatus === call.status}
+        onClose={() => setSheet(null)}
       >
-        <FilterRow>
-          {SOS_STATUSES.filter((value) => value !== 'closed_without_service').map((value) => (
-            <Chip
-              key={value}
-              label={SOS_STATUS_LABELS[value]}
-              active={nextStatus === value}
-              disabled={status.busy}
-              onPress={() => setNextStatus(value)}
-            />
-          ))}
-        </FilterRow>
         <Field
-          label="הערה ליומן"
-          value={statusNote}
-          onChangeText={setStatusNote}
+          label="סיבת הסגירה (חובה)"
+          value={closeReason}
+          onChangeText={setCloseReason}
           multiline
-          editable={!status.busy}
+          editable={!close.busy}
         />
-      </FormCard>
-
-      <RaiseOverage source={{ kind: 'sos_request', id: call.id }} isOwnWork={isOwnWork} />
-
-      <SurchargesBlock kind="sos" sourceId={call.id} isOwnWork={isOwnWork} />
-
-      <Button label="חזרה ללוח" tone="secondary" onPress={() => router.push('/staff/sos')} />
+        {close.error === null ? null : (
+          <ErrorPanel message={close.error} reference={close.reference} />
+        )}
+      </BottomSheet>
     </ScrollView>
   );
 }
@@ -423,5 +567,12 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
+  journalLine: { fontSize: T.help, textAlign: 'right', opacity: 0.8, lineHeight: 19 },
   testNote: { fontSize: T.help, textAlign: 'right', color: palette.warnText, lineHeight: 20 },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

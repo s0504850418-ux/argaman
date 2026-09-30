@@ -1,36 +1,104 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { listTickets } from '@argaman/api-client';
+import { listEmployees, listTickets } from '@argaman/api-client';
+import type { EmployeeSummary, SiteSummary, TicketSummary } from '@argaman/api-client';
+import { groupRowsBySite } from '@argaman/client-core';
 import {
-  Button,
-  Chip,
+  ClosedSelect,
+  DateField,
+  FilterButton,
+  FilterSheet,
+  GroupedList,
   ListRow,
   PagedList,
-  formatIsoDate,
-  formatLocalTime,
+  SearchField,
+  formatInstant,
+  useAsync,
   usePagedList,
   useSession,
 } from '@argaman/mobile-core';
 import { TICKET_STATUSES, TICKET_STATUS_LABELS, labelFor } from '@argaman/shared-types';
-import type { TicketStatus } from '@argaman/shared-types';
+import type { TicketPriority, TicketStatus } from '@argaman/shared-types';
+import type { ChipTone } from '@argaman/design-tokens';
 
-import { FilterRow, OwnerOnly, Picker } from '@/components/staff-ui';
-import { PAGE_LIMIT, siteLabel, siteNameFrom, useSites } from '@/lib/staff';
+import { OwnerOnly } from '@/components/staff-ui';
+import {
+  customerOptions,
+  serviceAreaOptions,
+  siteRowRefFrom,
+  siteSelectGroups,
+  technicianOptions,
+} from '@/lib/filters';
+import { PAGE_LIMIT, useSites } from '@/lib/staff';
 
 import { palette } from '@argaman/design-tokens';
 
 /**
- * Every ticket in the tenant, filtered the way the office thinks about them.
+ * Every ticket in the tenant, as one grouped board (round 2c principle 9):
+ * business, then site, then the tickets — open and urgent first. One search
+ * box, one filter button (principle 6); the sheet's fields narrow the same
+ * list the server filters where it can (status, site) and the screen filters
+ * the rest from the site list it already reads.
  *
- * A ticket carries `site_id` and no site name, so the sites are read once and
- * joined here, as the web does. The status may arrive in the route — the home
- * screen's cards open the list already filtered.
+ * Opening a ticket for a customer moved to the site card; the form screen
+ * (`/staff/tickets/new`) stays reachable from there.
  */
 function isTicketStatus(value: string | undefined): value is TicketStatus {
   return value !== undefined && (TICKET_STATUSES as readonly string[]).includes(value);
 }
+
+/** The filter sheet's fields; '' means "not narrowing". */
+interface TicketFilters {
+  status: string;
+  customerId: string;
+  siteId: string;
+  serviceArea: string;
+  technicianId: string;
+  from: string;
+  to: string;
+}
+
+const NO_FILTERS: TicketFilters = {
+  status: '',
+  customerId: '',
+  siteId: '',
+  serviceArea: '',
+  technicianId: '',
+  from: '',
+  to: '',
+};
+
+function countActive(filters: TicketFilters): number {
+  return Object.values(filters).filter((value) => value !== '').length;
+}
+
+/** Open before closed; the urgent first within the open; newest first after. */
+const STATUS_RANK: Readonly<Record<TicketStatus, number>> = {
+  open: 0,
+  assigned_to_visit: 0,
+  in_progress: 0,
+  incomplete: 0,
+  done: 1,
+  cancelled: 1,
+};
+
+const PRIORITY_RANK: Readonly<Record<TicketPriority, number>> = {
+  sos: 0,
+  high: 1,
+  normal: 2,
+  low: 3,
+};
+
+const STATUS_TONE: Readonly<Record<TicketStatus, ChipTone>> = {
+  open: 'planned',
+  assigned_to_visit: 'planned',
+  in_progress: 'inProgress',
+  incomplete: 'inProgress',
+  done: 'done',
+  cancelled: 'cancelled',
+};
 
 export default function StaffTicketsScreen() {
   return (
@@ -45,74 +113,175 @@ function TicketsList() {
   const router = useRouter();
   const params = useLocalSearchParams<{ status?: string; site_id?: string }>();
 
-  const [status, setStatus] = useState<TicketStatus | null>(
-    isTicketStatus(params.status) ? params.status : null,
-  );
-  const [siteId, setSiteId] = useState<string | null>(
-    params.site_id === undefined || params.site_id === '' ? null : params.site_id,
-  );
+  const fromRoute: TicketFilters = {
+    ...NO_FILTERS,
+    status: isTicketStatus(params.status) ? params.status : '',
+    siteId: params.site_id ?? '',
+  };
+  const [q, setQ] = useState('');
+  const [applied, setApplied] = useState<TicketFilters>(fromRoute);
+  const [draft, setDraft] = useState<TicketFilters>(fromRoute);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const sites = useSites(api);
+  const employeesLoad = useCallback(
+    () => listEmployees(api).catch(() => [] as EmployeeSummary[]),
+    [api],
+  );
+  const employees = useAsync(employeesLoad, [api]);
+
+  const status = isTicketStatus(applied.status) ? applied.status : undefined;
+  const siteId = applied.siteId === '' ? undefined : applied.siteId;
   const load = useCallback(
     (cursor: string | null) =>
-      listTickets(api, {
-        status: status ?? undefined,
-        site_id: siteId ?? undefined,
-        cursor,
-        limit: PAGE_LIMIT,
-      }),
+      listTickets(api, { status, site_id: siteId, cursor, limit: PAGE_LIMIT }),
     [api, status, siteId],
   );
   const state = usePagedList(load, [api, status, siteId]);
 
+  const edit = (change: Partial<TicketFilters>) =>
+    setDraft((current) => ({ ...current, ...change }));
+
+  const apply = () => {
+    setApplied(draft);
+    setSheetOpen(false);
+  };
+  const clear = () => {
+    setDraft(NO_FILTERS);
+    setApplied(NO_FILTERS);
+    setSheetOpen(false);
+  };
+
+  const shown = (tickets: TicketSummary[]): TicketSummary[] => {
+    const needle = q.trim();
+    return tickets
+      .filter((ticket) => {
+        const site = (sites.data ?? []).find((candidate) => candidate.id === ticket.site_id);
+        if (applied.customerId !== '' && site?.customer_id !== applied.customerId) return false;
+        if (applied.serviceArea !== '' && site?.service_area !== applied.serviceArea) return false;
+        if (applied.technicianId !== '' && site?.default_technician_id !== applied.technicianId) {
+          return false;
+        }
+        const opened = ticket.created_at.slice(0, 10);
+        if (applied.from !== '' && opened < applied.from) return false;
+        if (applied.to !== '' && opened > applied.to) return false;
+        if (needle === '') return true;
+        return (
+          ticket.title.includes(needle) ||
+          (ticket.description ?? '').includes(needle) ||
+          (site !== undefined &&
+            (site.name.includes(needle) || site.customer_name.includes(needle)))
+        );
+      })
+      .sort((left, right) => {
+        const byOpen = STATUS_RANK[left.status] - STATUS_RANK[right.status];
+        if (byOpen !== 0) return byOpen;
+        const byPriority = PRIORITY_RANK[left.priority] - PRIORITY_RANK[right.priority];
+        if (byPriority !== 0) return byPriority;
+        return right.created_at.localeCompare(left.created_at);
+      });
+  };
+
+  const siteList: SiteSummary[] = sites.data ?? [];
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Button label="פתיחת קריאה על שם לקוח" onPress={() => router.push('/staff/tickets/new')} />
+      <View style={styles.topRow}>
+        <View style={styles.search}>
+          <SearchField value={q} onChangeText={setQ} placeholder="חיפוש קריאה, סניף או לקוח" />
+        </View>
+        <FilterButton activeCount={countActive(applied)} onPress={() => setSheetOpen(true)} />
+      </View>
 
-      <FilterRow>
-        <Chip label="הכול" active={status === null} onPress={() => setStatus(null)} />
-        {TICKET_STATUSES.map((value) => (
-          <Chip
-            key={value}
-            label={TICKET_STATUS_LABELS[value]}
-            active={status === value}
-            onPress={() => setStatus(value)}
-          />
-        ))}
-      </FilterRow>
-
-      <Picker
-        label="סינון לפי סניף"
-        emptyLabel="כל הסניפים"
-        options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
-        value={siteId}
-        onChange={setSiteId}
-      />
+      <FilterSheet
+        visible={sheetOpen}
+        activeCount={countActive(applied)}
+        onApply={apply}
+        onClear={clear}
+        onClose={() => setSheetOpen(false)}
+      >
+        <ClosedSelect
+          label="סטטוס"
+          options={[
+            { value: '', label: 'הכול' },
+            ...TICKET_STATUSES.map((value) => ({
+              value,
+              label: TICKET_STATUS_LABELS[value],
+            })),
+          ]}
+          value={draft.status}
+          onChange={(next) => edit({ status: next })}
+          placeholder="הכול"
+        />
+        <ClosedSelect
+          label="לקוח"
+          options={[{ value: '', label: 'כל הלקוחות' }, ...customerOptions(siteList)]}
+          value={draft.customerId}
+          onChange={(next) => edit({ customerId: next })}
+          placeholder="כל הלקוחות"
+        />
+        <ClosedSelect
+          label="סניף"
+          groups={[
+            { label: '', options: [{ value: '', label: 'כל הסניפים' }] },
+            ...siteSelectGroups(siteList),
+          ]}
+          value={draft.siteId}
+          onChange={(next) => edit({ siteId: next })}
+          placeholder="כל הסניפים"
+          searchable
+        />
+        <ClosedSelect
+          label="אזור שירות"
+          options={[{ value: '', label: 'כל האזורים' }, ...serviceAreaOptions(siteList)]}
+          value={draft.serviceArea}
+          onChange={(next) => edit({ serviceArea: next })}
+          placeholder="כל האזורים"
+        />
+        <ClosedSelect
+          label="טכנאי"
+          options={[{ value: '', label: 'כל הטכנאים' }, ...technicianOptions(employees.data ?? [])]}
+          value={draft.technicianId}
+          onChange={(next) => edit({ technicianId: next })}
+          placeholder="כל הטכנאים"
+        />
+        <DateField
+          label="נפתחה מתאריך"
+          value={draft.from}
+          onChange={(next) => edit({ from: next })}
+          clearable
+        />
+        <DateField
+          label="נפתחה עד תאריך"
+          value={draft.to}
+          onChange={(next) => edit({ to: next })}
+          clearable
+        />
+      </FilterSheet>
 
       <PagedList
         state={state}
         empty="אין קריאות שעונות על הסינון הזה."
         notLoaded="הקריאות לא נטענו."
       >
-        {/* The fixed three-line row (round 2b item 10ה): what broke and where
-            it stands, whose branch, and when its visit is. The details wait
-            on the ticket screen. */}
-        {(tickets) =>
-          tickets.map((ticket) => (
-            <ListRow
-              key={ticket.id}
-              title={ticket.title}
-              badge={labelFor(TICKET_STATUS_LABELS, ticket.status)}
-              line2={siteNameFrom(sites.data, ticket.site_id)}
-              line3={
-                ticket.visit_scheduled_date === null
-                  ? 'לא שויכה לביקור'
-                  : `ביקור ${formatIsoDate(ticket.visit_scheduled_date)} · ${formatLocalTime(ticket.visit_scheduled_start_time ?? '')}`
-              }
-              onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
-            />
-          ))
-        }
+        {(tickets) => (
+          <GroupedList
+            groups={groupRowsBySite(shown(tickets), (ticket) =>
+              siteRowRefFrom(sites.data, ticket.site_id),
+            )}
+            empty="אין קריאות שעונות על הסינון הזה."
+            renderItem={(ticket) => (
+              <ListRow
+                key={ticket.id}
+                title={ticket.title}
+                badge={labelFor(TICKET_STATUS_LABELS, ticket.status)}
+                badgeTone={STATUS_TONE[ticket.status]}
+                line2={`נפתחה ${formatInstant(ticket.created_at)}`}
+                onPress={() => router.push(`/staff/tickets/${ticket.id}`)}
+              />
+            )}
+          />
+        )}
       </PagedList>
     </ScrollView>
   );
@@ -120,4 +289,6 @@ function TicketsList() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  topRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
+  search: { flexGrow: 1, flexShrink: 1 },
 });

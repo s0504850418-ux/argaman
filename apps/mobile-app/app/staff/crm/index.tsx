@@ -5,12 +5,10 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import { getCrmDashboard, listLeads } from '@argaman/api-client';
 import type { CrmDashboard, LeadSummary } from '@argaman/api-client';
 import {
-  Badge,
   Button,
-  Card,
   ErrorPanel,
+  ListRow,
   Loading,
-  Row,
   formatInstant,
   useAsync,
   useSession,
@@ -24,7 +22,7 @@ import type { PagedState } from '@/lib/staff';
 import { leadsRoute } from '@/lib/crm-helpers';
 import { FOLLOW_UP_BUCKET_LABELS } from '@/lib/crm-labels';
 
-import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+import { fieldProfile, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
@@ -194,7 +192,7 @@ function Summary({ dashboard }: { dashboard: CrmDashboard }) {
   );
 }
 
-/** One queue of leads, page by page, or the reason it did not come. */
+/** One queue of leads, page by page, or the reason it did not come — compact rows (principle 8). */
 function LeadQueue({ state, empty }: { state: PagedState<LeadSummary>; empty: string }) {
   const router = useRouter();
 
@@ -202,20 +200,18 @@ function LeadQueue({ state, empty }: { state: PagedState<LeadSummary>; empty: st
     <PagedList state={state} empty={empty} notLoaded="הלידים לא נטענו.">
       {(leads) =>
         leads.map((lead) => (
-          <Card key={lead.id} onPress={() => router.push(`/staff/crm/leads/${lead.id}`)}>
-            <Text style={styles.title}>{lead.business_name}</Text>
-            <Row label="איש קשר" value={lead.contact_name ?? '—'} />
-            <Row label="טלפון" value={lead.phone ?? '—'} />
-            <Row label="שלב" value={LEAD_STAGE_LABELS[lead.stage]} />
-            <Row label="אחראי" value={lead.assigned_employee_name ?? 'ללא אחראי'} />
-            <Badge
-              label={
-                lead.next_follow_up_at === null
-                  ? FOLLOW_UP_BUCKET_LABELS.none
-                  : formatInstant(lead.next_follow_up_at)
-              }
-            />
-          </Card>
+          <ListRow
+            key={lead.id}
+            title={lead.business_name}
+            badge={LEAD_STAGE_LABELS[lead.stage]}
+            line2={`${lead.contact_name ?? '—'} · ${lead.phone ?? '—'}`}
+            line3={`${lead.assigned_employee_name ?? 'ללא אחראי'} · ${
+              lead.next_follow_up_at === null
+                ? FOLLOW_UP_BUCKET_LABELS.none
+                : formatInstant(lead.next_follow_up_at)
+            }`}
+            onPress={() => router.push(`/staff/crm/leads/${lead.id}`)}
+          />
         ))
       }
     </PagedList>
@@ -224,6 +220,5 @@ function LeadQueue({ state, empty }: { state: PagedState<LeadSummary>; empty: st
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

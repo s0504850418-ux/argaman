@@ -1,31 +1,45 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { createTicket } from '@argaman/api-client';
-import { Chip, Field, Note, newClientChangeId, useSession } from '@argaman/mobile-core';
+import {
+  Button,
+  ClosedSelect,
+  ErrorPanel,
+  Field,
+  Note,
+  newClientChangeId,
+  useSession,
+} from '@argaman/mobile-core';
 import { TICKET_PRIORITIES, TICKET_PRIORITY_LABELS } from '@argaman/shared-types';
 import type { TicketPriority } from '@argaman/shared-types';
 import { createTicketSchema } from '@argaman/shared-validation';
-import { DEFAULT_TICKET_WHEN, sosDescriptionFromTicket } from '@argaman/client-core';
+import {
+  DEFAULT_TICKET_WHEN,
+  TICKET_WHEN_EXPLANATION,
+  TICKET_WHEN_OPTIONS,
+  sosDescriptionFromTicket,
+} from '@argaman/client-core';
 import type { TicketWhen } from '@argaman/client-core';
 
-import { FilterRow, FormCard, OwnerOnly, Picker } from '@/components/staff-ui';
-import { TicketWhenPicker } from '@/components/ticket-when';
-import { optional, siteLabel, useAction, useSites } from '@/lib/staff';
+import { OwnerOnly } from '@/components/staff-ui';
+import { siteSelectGroups } from '@/lib/filters';
+import { optional, useAction, useSites } from '@/lib/staff';
 
-import { palette } from '@argaman/design-tokens';
+import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+
+const T = fieldProfile.text;
 /**
- * Opening a ticket on behalf of a customer who telephoned.
+ * Opening a ticket on behalf of a customer who telephoned — reached from the
+ * site card (round 2c principle 10) and by its route.
  *
- * The same schema the server validates with, the same endpoint the portal
- * posts to, and one change id for the life of the form, so a retry after a
- * lost response is the same ticket rather than a second one. The visit is not
- * chosen: the server attaches the ticket to the site's next scheduled visit,
- * or leaves it open for the office to place.
- *
- * "מתי" (round 2a item 2): "היום — קריאת חירום" opens no ticket; it goes on to
- * the emergency form with the site and what was typed.
+ * The guided shape (principle 5): the branch first, and the rest of the form
+ * appears once there is one. The same schema the server validates with, the
+ * same endpoint the portal posts to, and one change id for the life of the
+ * form, so a retry after a lost response is the same ticket rather than a
+ * second one. "היום — קריאת חירום" opens no ticket; it goes on to the
+ * emergency form with the site and what was typed.
  */
 export default function NewTicketScreen() {
   return (
@@ -89,48 +103,81 @@ function NewTicketForm() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <FormCard
-        title="קריאה חדשה"
-        description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה."
-        action={action}
-        submitLabel={when === 'emergency' ? 'המשך לקריאת חירום' : 'פתיחת קריאה'}
-        tone={when === 'emergency' ? 'danger' : 'primary'}
-        onSubmit={submit}
-        disabled={siteId === null || title.trim() === ''}
-      >
-        <Picker
-          label="סניף"
-          options={(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) }))}
-          value={siteId}
-          onChange={setSiteId}
-          disabled={action.busy}
-        />
-        <Field label="נושא הקריאה" value={title} onChangeText={setTitle} editable={!action.busy} />
-        <Field
-          label="תיאור (לא חובה)"
-          value={description}
-          onChangeText={setDescription}
-          multiline
-          editable={!action.busy}
-        />
-        <FilterRow>
-          {TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => (
-            <Chip
-              key={value}
-              label={TICKET_PRIORITY_LABELS[value]}
-              active={priority === value}
-              disabled={action.busy}
-              onPress={() => setPriority(value)}
-            />
-          ))}
-        </FilterRow>
-        <TicketWhenPicker value={when} onChange={setWhen} disabled={action.busy} />
-        {invalid === null ? null : <Note>{invalid}</Note>}
-      </FormCard>
+      <Text style={styles.heading}>קריאה חדשה</Text>
+      <Text style={styles.hint}>
+        ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה.
+      </Text>
+
+      <ClosedSelect
+        label="סניף"
+        groups={siteSelectGroups(sites.data ?? [])}
+        value={siteId}
+        onChange={setSiteId}
+        placeholder="בחירת סניף"
+        searchable
+        disabled={action.busy}
+      />
+
+      {siteId === null ? null : (
+        <>
+          <Field
+            label="נושא הקריאה"
+            value={title}
+            onChangeText={setTitle}
+            editable={!action.busy}
+          />
+          <Field
+            label="תיאור (לא חובה)"
+            value={description}
+            onChangeText={setDescription}
+            multiline
+            editable={!action.busy}
+          />
+          <ClosedSelect
+            label="דחיפות"
+            options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
+              value,
+              label: TICKET_PRIORITY_LABELS[value],
+            }))}
+            value={priority}
+            onChange={(next) => {
+              const found = TICKET_PRIORITIES.find((value) => value === next);
+              if (found !== undefined) setPriority(found);
+            }}
+            disabled={action.busy}
+          />
+          <ClosedSelect
+            label="מתי"
+            options={TICKET_WHEN_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+            }))}
+            value={when}
+            onChange={(next) => setWhen(next === 'emergency' ? 'emergency' : 'next_visit')}
+            disabled={action.busy}
+          />
+          <Note>{TICKET_WHEN_EXPLANATION}</Note>
+
+          {invalid === null ? null : <Note>{invalid}</Note>}
+          {action.error === null ? null : (
+            <ErrorPanel message={action.error} reference={action.reference} />
+          )}
+          <Button
+            label={
+              action.busy ? 'שולח…' : when === 'emergency' ? 'המשך לקריאת חירום' : 'פתיחת קריאה'
+            }
+            tone={when === 'emergency' ? 'danger' : 'primary'}
+            onPress={submit}
+            disabled={action.busy || title.trim() === ''}
+          />
+        </>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

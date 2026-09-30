@@ -1,15 +1,15 @@
 import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { listOverages } from '@argaman/api-client';
 import {
-  Badge,
-  Card,
   Chip,
+  ClosedSelect,
+  FilterButton,
+  FilterSheet,
+  ListRow,
   PagedList,
-  Row,
-  formatInstant,
   formatMinutes,
   formatMoney,
   usePagedList,
@@ -17,21 +17,34 @@ import {
 } from '@argaman/mobile-core';
 import { OVERAGE_STATUSES, OVERAGE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 import type { OverageStatus } from '@argaman/shared-types';
+import type { ChipTone } from '@argaman/design-tokens';
 
-import { FilterRow, OwnerOnly } from '@/components/staff-ui';
-import { PAGE_LIMIT, orDash, siteNameFrom, useSites } from '@/lib/staff';
+import { OwnerOnly } from '@/components/staff-ui';
+import { PAGE_LIMIT, siteNameFrom, useSites } from '@/lib/staff';
 
-import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+import { fieldProfile, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * The overage queue: extra time on a job, and who has agreed to pay for it.
- *
- * The cost is the technician's estimate and is never recomputed. No hourly
- * rate exists anywhere in the schema, and the figure the customer approved is
- * the figure that appears everywhere afterwards.
+ * The overage queue, in compact rows (round 2c principle 8): whose work, what
+ * was asked, and where the request stands. Two quick tabs — the ones still
+ * waiting, or everything — and one status filter. The cost is the
+ * technician's estimate and is never recomputed; the details wait on the
+ * request's own screen.
  */
-type Filter = { kind: 'all' } | { kind: 'pending' } | { kind: 'status'; status: OverageStatus };
+type Tab = 'pending' | 'all';
+
+function isOverageStatus(value: string): value is OverageStatus {
+  return (OVERAGE_STATUSES as readonly string[]).includes(value);
+}
+
+const STATUS_TONE: Readonly<Record<OverageStatus, ChipTone>> = {
+  pending_customer_approval: 'inProgress',
+  pending_manual_approval: 'inProgress',
+  approved: 'done',
+  rejected: 'cancelled',
+  management_reviewed: 'done',
+};
 
 export default function StaffApprovalsScreen() {
   return (
@@ -44,7 +57,10 @@ export default function StaffApprovalsScreen() {
 function ApprovalsQueue() {
   const { api } = useSession();
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>({ kind: 'pending' });
+  const [tab, setTab] = useState<Tab>('pending');
+  const [draftStatus, setDraftStatus] = useState('');
+  const [appliedStatus, setAppliedStatus] = useState('');
+  const [sheetOpen, setSheetOpen] = useState(false);
   const sites = useSites(api);
 
   const load = useCallback(
@@ -52,12 +68,16 @@ function ApprovalsQueue() {
       listOverages(api, {
         cursor,
         limit: PAGE_LIMIT,
-        ...(filter.kind === 'pending' ? { pending_only: true as const } : {}),
-        ...(filter.kind === 'status' ? { status: filter.status } : {}),
+        // A chosen status narrows exactly to it; otherwise the tab decides.
+        ...(isOverageStatus(appliedStatus)
+          ? { status: appliedStatus }
+          : tab === 'pending'
+            ? { pending_only: true as const }
+            : {}),
       }),
-    [api, filter],
+    [api, appliedStatus, tab],
   );
-  const state = usePagedList(load, [api, filter]);
+  const state = usePagedList(load, [api, appliedStatus, tab]);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -65,26 +85,45 @@ function ApprovalsQueue() {
         חריגה אינה הופכת לחיוב מעצמה: היא זקוקה להחלטת לקוח ולסקירת הנהלה.
       </Text>
 
-      <FilterRow>
-        <Chip
-          label="הכול"
-          active={filter.kind === 'all'}
-          onPress={() => setFilter({ kind: 'all' })}
+      <View style={styles.topRow}>
+        <View style={styles.tabs}>
+          <Chip label="ממתינות" active={tab === 'pending'} onPress={() => setTab('pending')} />
+          <Chip label="הכול" active={tab === 'all'} onPress={() => setTab('all')} />
+        </View>
+        <FilterButton
+          activeCount={appliedStatus === '' ? 0 : 1}
+          onPress={() => setSheetOpen(true)}
         />
-        <Chip
-          label="ממתינות"
-          active={filter.kind === 'pending'}
-          onPress={() => setFilter({ kind: 'pending' })}
+      </View>
+
+      <FilterSheet
+        visible={sheetOpen}
+        activeCount={appliedStatus === '' ? 0 : 1}
+        onApply={() => {
+          setAppliedStatus(draftStatus);
+          setSheetOpen(false);
+        }}
+        onClear={() => {
+          setDraftStatus('');
+          setAppliedStatus('');
+          setSheetOpen(false);
+        }}
+        onClose={() => setSheetOpen(false)}
+      >
+        <ClosedSelect
+          label="סטטוס"
+          options={[
+            { value: '', label: 'לפי הלשונית' },
+            ...OVERAGE_STATUSES.map((value) => ({
+              value,
+              label: OVERAGE_STATUS_LABELS[value],
+            })),
+          ]}
+          value={draftStatus}
+          onChange={setDraftStatus}
+          placeholder="לפי הלשונית"
         />
-        {OVERAGE_STATUSES.map((value) => (
-          <Chip
-            key={value}
-            label={OVERAGE_STATUS_LABELS[value]}
-            active={filter.kind === 'status' && filter.status === value}
-            onPress={() => setFilter({ kind: 'status', status: value })}
-          />
-        ))}
-      </FilterRow>
+      </FilterSheet>
 
       <PagedList
         state={state}
@@ -93,24 +132,14 @@ function ApprovalsQueue() {
       >
         {(overages) =>
           overages.map((overage) => (
-            <Card key={overage.id} onPress={() => router.push(`/staff/approvals/${overage.id}`)}>
-              <Text style={styles.title}>{siteNameFrom(sites.data, overage.site_id)}</Text>
-              <Row label="זמן נוסף" value={formatMinutes(overage.estimated_extra_minutes)} />
-              <Row label="עלות מוערכת" value={formatMoney(overage.estimated_extra_cost)} />
-              <Row
-                label="אושר על ידי"
-                value={
-                  (overage.decided_by_name ?? null) === null
-                    ? '—'
-                    : `${overage.decided_by_name ?? ''}${overage.decided_by_customer === true ? ' (הלקוח, בפורטל)' : ''}${(overage.management_reviewed_by_name ?? null) === null ? '' : ` · נבדק: ${overage.management_reviewed_by_name ?? ''}`}`
-                }
-              />
-              <Row label="הסיבה" value={orDash(overage.reason)} />
-              <Row label="דווחה" value={formatInstant(overage.created_at)} />
-              {overage.tolerance_applied ? <Badge label="בתוך הסבילות" /> : null}
-              {overage.emergency_proceed ? <Badge label="המשך חירום" /> : null}
-              <Badge label={labelFor(OVERAGE_STATUS_LABELS, overage.status)} />
-            </Card>
+            <ListRow
+              key={overage.id}
+              title={siteNameFrom(sites.data, overage.site_id)}
+              badge={labelFor(OVERAGE_STATUS_LABELS, overage.status)}
+              badgeTone={STATUS_TONE[overage.status]}
+              line2={`${formatMinutes(overage.estimated_extra_minutes)} · ${formatMoney(overage.estimated_extra_cost)}`}
+              onPress={() => router.push(`/staff/approvals/${overage.id}`)}
+            />
           ))
         }
       </PagedList>
@@ -120,6 +149,12 @@ function ApprovalsQueue() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  topRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  tabs: { flexDirection: 'row-reverse', gap: 8 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });
