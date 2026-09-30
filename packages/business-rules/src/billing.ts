@@ -94,6 +94,46 @@ export function isBillableAmount(netAmount: MoneyString | string): boolean {
 }
 
 /**
+ * The next billing run that will invoice these plan versions (round 2d
+ * part 3, item ג): the earliest first-of-month strictly after `today` on
+ * which a version is in force whose monthly price the run bills — the same
+ * two conditions `billPlans` applies per site, version-in-force and
+ * `isBillableAmount`, so the fact a screen shows and the charge the run
+ * issues cannot disagree. Null when no such run is in sight: no versions, a
+ * frozen price of zero with nothing after it, a plan that ends first. The
+ * caller answers for the site being active — an inactive site is billed
+ * never, whatever its plan says.
+ */
+export function nextPlanBillingDate<T extends { monthly_price: MoneyString | string }>(
+  versions: readonly T[],
+  today: IsoDate,
+  periodOf: (version: T) => { validFrom: IsoDate | string; validTo: IsoDate | string | null },
+): IsoDate | null {
+  const firstOfMonthAfter = (date: IsoDate | string): IsoDate =>
+    addMonthsToIsoDate(`${date.slice(0, 7)}-01` as IsoDate, 1);
+
+  // The only dates a run bills are firsts of months, and the only firsts
+  // worth testing are the next one and the first each future version reaches.
+  const candidates = new Set<IsoDate>([firstOfMonthAfter(today)]);
+  for (const version of versions) {
+    const from = periodOf(version).validFrom;
+    if (from <= today) continue;
+    candidates.add(from.endsWith('-01') ? (from as IsoDate) : firstOfMonthAfter(from));
+  }
+
+  for (const candidate of [...candidates].sort()) {
+    const inForce = versions.find((version) => {
+      const period = periodOf(version);
+      return (
+        period.validFrom <= candidate && (period.validTo === null || candidate < period.validTo)
+      );
+    });
+    if (inForce !== undefined && isBillableAmount(inForce.monthly_price)) return candidate;
+  }
+  return null;
+}
+
+/**
  * What a charge freezes at the moment it is issued.
  *
  * Doc 2 section 8 is explicit about the contents: price, plan, discount, terms,

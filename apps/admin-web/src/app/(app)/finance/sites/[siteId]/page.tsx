@@ -25,7 +25,7 @@ import {
 } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatInstant, formatMoney, formatMonth, orDash } from '@/lib/format';
+import { formatDate, formatInstant, formatMoney, formatMonth, orDash } from '@/lib/format';
 import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS, labelFor } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -222,6 +222,15 @@ export default async function SiteChargesPage({
             label="חיוב חודשי לפי המסלול"
             value={formatMoney(plan.current.monthly_price)}
             hint={`מסלול ${labelFor(PLAN_TYPE_LABELS, plan.current.plan_type)} · לפני מע״מ`}
+          />
+        )}
+        {/* The server's own figure (round 2d part 3, item ג): the run's
+            conditions, not a local derivation. */}
+        {plan?.next_billing_date != null && (
+          <Stat
+            label="מועד החיוב הבא"
+            value={formatDate(plan.next_billing_date)}
+            hint="לפי תנאי הרצת החיובים — מסלול בתוקף באחד לחודש, מחיר לחיוב, סניף פעיל"
           />
         )}
       </CardGrid>

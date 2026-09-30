@@ -395,6 +395,12 @@ export interface SitePlanHistory {
   current: SitePlan | null;
   /** The next version to take effect after today, or null (added 2026-09-27). */
   upcoming: SitePlan | null;
+  /**
+   * When the billing run will next invoice this site, by the run's own
+   * conditions; null says no run is in sight (round 2d part 3, item ג).
+   * Optional: a server or a phone-cached payload from before the field.
+   */
+  next_billing_date?: string | null;
   /** Every version, newest first, including the current and the upcoming one. */
   history: SitePlan[];
   /** The weekly rhythm of the current version — before a site's first starts, of the upcoming one. */

@@ -9,6 +9,7 @@ import {
   chargeAmountsFor,
   isBillableAmount,
   isBillablePeriod,
+  nextPlanBillingDate,
   previousBillingPeriod,
 } from './billing.ts';
 
@@ -20,6 +21,65 @@ const price = (value: string): MoneyString => asBranded<MoneyString>(value);
  * the same month twice it must produce the same period, the same figures and
  * the same snapshot, whatever day it happens to run on.
  */
+
+/**
+ * Round 2d part 3, item ג: the date a screen shows must be a date the run
+ * will actually bill — same version-in-force rule, same billable-amount rule.
+ */
+describe('nextPlanBillingDate', () => {
+  interface Version {
+    monthly_price: string;
+    valid_from: string;
+    valid_to: string | null;
+  }
+  const periodOf = (version: Version) => ({
+    validFrom: version.valid_from,
+    validTo: version.valid_to,
+  });
+  const next = (versions: Version[], today: string) =>
+    nextPlanBillingDate(versions, date(today), periodOf);
+
+  it('is the first of next month while a priced version holds', () => {
+    const versions = [{ monthly_price: '2400.00', valid_from: '2026-01-01', valid_to: null }];
+    expect(next(versions, '2026-03-10')).toBe('2026-04-01');
+    // On the first itself, the next run is a month away — billing already ran.
+    expect(next(versions, '2026-04-01')).toBe('2026-05-01');
+  });
+
+  it('is null for a price of zero, and null with no versions at all', () => {
+    expect(
+      next([{ monthly_price: '0.00', valid_from: '2026-01-01', valid_to: null }], '2026-03-10'),
+    ).toBeNull();
+    expect(next([], '2026-03-10')).toBeNull();
+  });
+
+  it('skips to the month a future priced version reaches', () => {
+    // Frozen at zero now; real terms from mid-April. April's first has the
+    // zero version in force, so the first billable run is May's.
+    expect(
+      next(
+        [
+          { monthly_price: '0.00', valid_from: '2026-01-01', valid_to: '2026-04-15' },
+          { monthly_price: '1800.00', valid_from: '2026-04-15', valid_to: null },
+        ],
+        '2026-03-10',
+      ),
+    ).toBe('2026-05-01');
+    // A future version starting exactly on a first is billed that very month.
+    expect(
+      next([{ monthly_price: '1800.00', valid_from: '2026-06-01', valid_to: null }], '2026-03-10'),
+    ).toBe('2026-06-01');
+  });
+
+  it('is null when the only version ends before the next first', () => {
+    expect(
+      next(
+        [{ monthly_price: '2400.00', valid_from: '2026-01-01', valid_to: '2026-03-20' }],
+        '2026-03-10',
+      ),
+    ).toBeNull();
+  });
+});
 
 describe('billingPeriodFor', () => {
   it('is the calendar month containing the date, inclusive at both ends', () => {

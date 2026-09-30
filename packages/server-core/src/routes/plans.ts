@@ -3,6 +3,7 @@ import {
   businessDate,
   checkPlanChange,
   defaultFreezeTerms,
+  nextPlanBillingDate,
   nextVersionAfter,
   periodOfRow,
   versionInEffectOn,
@@ -132,7 +133,7 @@ export const getSitePlanRoute: RouteDefinition<never, never> = {
   pattern: '/sites/:id/plan',
   handle: async ({ context, database, params, meta }) => {
     const siteId = params['id']!;
-    await loadSite(database, siteId);
+    const site = await loadSite(database, siteId);
 
     assertAuthorized({
       actor: context.actor,
@@ -188,6 +189,15 @@ export const getSitePlanRoute: RouteDefinition<never, never> = {
           business_date: today,
           current: current === null ? null : serialisePlan(current, today),
           upcoming: upcoming === null ? null : serialisePlan(upcoming, today),
+          /*
+           * When the billing run will next invoice this site (round 2d
+           * part 3, item ג): computed by the server from billPlans' own
+           * conditions — a version in force on a first-of-month, a price
+           * worth billing, an active site — so the screens stop deriving it
+           * locally and missing the conditions. Null reads "no run in sight".
+           */
+          next_billing_date:
+            site.status === 'active' ? nextPlanBillingDate(versions, today, periodOfRow) : null,
           // Versioned reads, per API_CONTRACTS.md section 4: the history is
           // what makes a past charge explicable.
           history: versions.map((version) => serialisePlan(version, today)),

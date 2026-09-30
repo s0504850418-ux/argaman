@@ -714,3 +714,75 @@ describe('a run that touches several sources at once', () => {
     expect(result.issued.map((charge) => charge.charge_type)).toEqual(['overage']);
   });
 });
+
+/**
+ * The next billing date the plan answers (round 2d part 3, item ג): the
+ * server's `next_billing_date` is computed from the run's own conditions, so
+ * each case here asks the plan and then runs the billing it predicted —
+ * agreement is the whole point of the field.
+ */
+describe('the next billing date the plan answers', () => {
+  const APRIL = new Date('2026-04-05T08:00:00.000Z');
+  const MAY = new Date('2026-05-05T08:00:00.000Z');
+
+  async function nextDateOf(site: string): Promise<string | null> {
+    const plan = expectData<{ next_billing_date: string | null }>(
+      await api.get(`/sites/${site}/plan`, { as: ownerAdmin.authUserId, now: MARCH }),
+    );
+    return plan.next_billing_date;
+  }
+
+  async function april(site: string): Promise<BillingResult> {
+    return expectData<BillingResult>(
+      await api.post(
+        '/billing/run',
+        { period_start: '2026-04-01', site_id: site },
+        { as: ownerAdmin.authUserId, now: APRIL },
+      ),
+    );
+  }
+
+  it('says exactly what the run then does, case by case', async () => {
+    // A plan in force with a price worth billing: the first of next month —
+    // and April's run issues its charge.
+    expect(await nextDateOf(siteId)).toBe('2026-04-01');
+    expect(
+      (await april(siteId)).issued.filter((charge) => charge.charge_type === 'plan_monthly'),
+    ).toHaveLength(1);
+
+    // A frozen plan worth nothing: no run in sight, and April agrees.
+    const customerB = await createCustomer(pool, 'Zero');
+    const siteB = await createSite(pool, customerB, 'Zero branch');
+    await createSitePlan(pool, siteB, ownerAdmin.employeeId, {
+      monthlyPrice: '0.00',
+      planType: 'frozen',
+    });
+    expect(await nextDateOf(siteB)).toBeNull();
+    expect((await april(siteB)).charges_issued).toBe(0);
+
+    // A site that is not active is billed never, whatever its plan says —
+    // the condition the local derivation this field replaces used to miss.
+    const customerC = await createCustomer(pool, 'Dormant');
+    const siteC = await createSite(pool, customerC, 'Dormant branch');
+    await createSitePlan(pool, siteC, ownerAdmin.employeeId);
+    await pool.query(`update public.sites set status = 'frozen' where id = $1`, [siteC]);
+    expect(await nextDateOf(siteC)).toBeNull();
+    expect((await april(siteC)).charges_issued).toBe(0);
+
+    // A first version starting mid-April: April's run has nothing in force on
+    // its first, so the answer is May's first — and both runs agree.
+    const customerD = await createCustomer(pool, 'Later');
+    const siteD = await createSite(pool, customerD, 'Later branch');
+    await createSitePlan(pool, siteD, ownerAdmin.employeeId, { validFrom: '2026-04-15' });
+    expect(await nextDateOf(siteD)).toBe('2026-05-01');
+    expect((await april(siteD)).charges_issued).toBe(0);
+    const may = expectData<BillingResult>(
+      await api.post(
+        '/billing/run',
+        { period_start: '2026-05-01', site_id: siteD },
+        { as: ownerAdmin.authUserId, now: MAY },
+      ),
+    );
+    expect(may.charges_issued).toBe(1);
+  });
+});

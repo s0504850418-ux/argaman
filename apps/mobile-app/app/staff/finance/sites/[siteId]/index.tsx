@@ -4,10 +4,7 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { getSite, getSitePlan, listSiteCharges } from '@argaman/api-client';
 import type { SiteCharges, SitePlanHistory, SiteSummary } from '@argaman/api-client';
-import { addMonthsToIsoDate } from '@argaman/business-rules';
 import { balanceDisplay } from '@argaman/client-core';
-import { asBranded } from '@argaman/shared-types';
-import type { IsoDate } from '@argaman/shared-types';
 import {
   ActionRow,
   FactsCard,
@@ -52,23 +49,14 @@ interface SiteMoneyPage {
 }
 
 /**
- * The next billing run's date — the first of the month after the server's
- * business date (billing is in advance, DECISIONS.md §2) — when a plan
- * version will be in force that day. Null says the fact is not shown.
+ * When the billing run next invoices this site: the server's own figure
+ * (round 2d part 3, item ג), computed from the run's exact conditions —
+ * which the local derivation this replaces missed (a zero price, an
+ * inactive site). Null says the fact is not shown; so does a payload from
+ * before the field.
  */
 function nextBillingDate(plan: SitePlanHistory | null): string | null {
-  if (plan === null) return null;
-  const nextStart = addMonthsToIsoDate(
-    asBranded<IsoDate>(`${plan.business_date.slice(0, 7)}-01`),
-    1,
-  );
-  const current = plan.current;
-  if (current !== null && (current.valid_to === null || current.valid_to > nextStart)) {
-    return nextStart;
-  }
-  const upcoming = plan.upcoming;
-  if (upcoming !== null && upcoming.valid_from <= nextStart) return nextStart;
-  return null;
+  return plan?.next_billing_date ?? null;
 }
 
 function SiteMoney() {
