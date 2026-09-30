@@ -26,6 +26,7 @@ import {
   Button,
   Card,
   Chip,
+  ClosedSelect,
   DateField,
   ErrorPanel,
   Field,
@@ -39,9 +40,10 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
+import type { ClosedSelectGroup } from '@argaman/mobile-core';
 
 import { ServiceAreaPicker } from '@/components/service-area-picker';
-import { FilterRow, Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { PAGE_LIMIT, optional, orDash, useAction } from '@/lib/staff';
 
 const T = fieldProfile.text;
@@ -157,6 +159,43 @@ function templateLine(template: PlanTemplate): string {
 function technicianLabel(employee: EmployeeSummary): string {
   const role = employee.role === 'senior_technician' ? 'בכיר' : 'טכנאי';
   return `${employee.full_name} (${role})`;
+}
+
+/**
+ * The one closed select of step 3: the branch's own area first, the rest
+ * beneath it, and "ללא" a real option (the empty string, sent as null).
+ */
+function technicianGroups(
+  serviceArea: string,
+  sameArea: readonly EmployeeSummary[],
+  otherAreas: readonly EmployeeSummary[],
+): ClosedSelectGroup[] {
+  return [
+    { label: '', options: [{ value: '', label: 'ללא טכנאי קבוע כרגע' }] },
+    ...(sameArea.length > 0
+      ? [
+          {
+            label: `באזור ${serviceArea}`,
+            options: sameArea.map((employee) => ({
+              value: employee.id,
+              label: technicianLabel(employee),
+            })),
+          },
+        ]
+      : []),
+    ...(otherAreas.length > 0
+      ? [
+          {
+            label: sameArea.length > 0 ? 'אזורים אחרים' : 'טכנאים',
+            options: otherAreas.map((employee) => ({
+              value: employee.id,
+              label: technicianLabel(employee),
+              detail: orDash(employee.territory),
+            })),
+          },
+        ]
+      : []),
+  ];
 }
 
 function SetupWizard({ lead }: { lead: LeadDetail | null }) {
@@ -306,7 +345,7 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
           המרה של הליד {lead.business_name} — הסניף ייווצר עם מסלול, והליד יסומן כהומר.
         </Text>
       )}
-      <FilterRow>
+      <View style={styles.steps}>
         {SETUP_STEPS.map((entry, index) => (
           <Badge
             key={entry.key}
@@ -314,13 +353,13 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             tone={index < step ? 'done' : index === step ? 'planned' : 'cancelled'}
           />
         ))}
-      </FilterRow>
+      </View>
 
       {step === 0 ? (
         <Card>
           <Text style={styles.cardTitle}>1. לקוח וסניף</Text>
           {existing ? (
-            <Picker
+            <ClosedSelect
               label="לקוח"
               options={(customers.data ?? []).map((customer) => ({
                 value: customer.id,
@@ -330,15 +369,17 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
               onChange={setCustomerId}
             />
           ) : lead !== null ? (
-            <Picker
+            <ClosedSelect
               label="לקוח"
-              emptyLabel="יצירת לקוח חדש"
-              options={(customers.data ?? []).map((customer) => ({
-                value: customer.id,
-                label: `סניף נוסף אצל ${customer.name}`,
-              }))}
-              value={customerId}
-              onChange={setCustomerId}
+              options={[
+                { value: '', label: 'יצירת לקוח חדש' },
+                ...(customers.data ?? []).map((customer) => ({
+                  value: customer.id,
+                  label: `סניף נוסף אצל ${customer.name}`,
+                })),
+              ]}
+              value={customerId ?? ''}
+              onChange={(next) => setCustomerId(next === '' ? null : next)}
             />
           ) : null}
           {useExistingCustomer ? null : (
@@ -389,17 +430,15 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             onChange={setValidFrom}
             minimumDate={today}
           />
-          <Text style={styles.label}>יום הביקור הקבוע</Text>
-          <FilterRow>
-            {VISIT_DAYS.map((day) => (
-              <Chip
-                key={day.value}
-                label={day.label}
-                active={visitDay === day.value}
-                onPress={() => setVisitDay(day.value)}
-              />
-            ))}
-          </FilterRow>
+          <ClosedSelect
+            label="יום הביקור הקבוע"
+            value={String(visitDay)}
+            onChange={(next) => {
+              const day = VISIT_DAYS.find((it) => String(it.value) === next);
+              if (day !== undefined) setVisitDay(day.value);
+            }}
+            options={VISIT_DAYS.map((day) => ({ value: String(day.value), label: day.label }))}
+          />
           <TimeField label="שעת הביקור" value={visitTime} onChange={setVisitTime} />
           <Note>
             הביקורים המתגלגלים נקבעים מהמסלול: מספר הביקורים בחודש לפי המסלול, ביום ובשעה שנבחרו.
@@ -427,26 +466,11 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
       {step === 2 ? (
         <Card>
           <Text style={styles.cardTitle}>3. טכנאי קבוע</Text>
-          {sameArea.length > 0 ? (
-            <Picker
-              label={`באזור ${serviceArea}`}
-              options={sameArea.map((employee) => ({
-                value: employee.id,
-                label: technicianLabel(employee),
-              }))}
-              value={technicianId}
-              onChange={setTechnicianId}
-            />
-          ) : null}
-          <Picker
-            label={sameArea.length > 0 ? 'אזורים אחרים' : 'טכנאים'}
-            options={otherAreas.map((employee) => ({
-              value: employee.id,
-              label: `${technicianLabel(employee)} — ${orDash(employee.territory)}`,
-            }))}
-            value={technicianId}
-            onChange={setTechnicianId}
-            emptyLabel="ללא טכנאי קבוע כרגע"
+          <ClosedSelect
+            label="טכנאי קבוע"
+            groups={technicianGroups(serviceArea, sameArea, otherAreas)}
+            value={technicianId ?? ''}
+            onChange={(next) => setTechnicianId(next === '' ? null : next)}
           />
           <Note>
             הביקורים המתגלגלים של הסניף משובצים לטכנאי הקבוע אוטומטית. המשרד יכול לשנות ביקור בודד.
@@ -497,6 +521,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   options: { gap: 8 },
+  steps: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
   option: {
     fontSize: T.body,
     fontFamily: nativeFonts.heading.bold,

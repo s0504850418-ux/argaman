@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import {
   changeSitePlan,
   freezeSitePlan,
+  generateVisits,
   getSite,
   getSitePlan,
   listPlanTemplates,
@@ -26,11 +27,14 @@ import {
   visitPatternFor,
 } from '@argaman/client-core';
 import {
+  ActionRow,
+  BottomSheet,
   Button,
   Card,
-  Chip,
+  ClosedSelect,
   DateField,
   Empty,
+  ErrorPanel,
   Field,
   Note,
   NumberField,
@@ -53,7 +57,7 @@ import {
 } from '@argaman/shared-types';
 import type { PlanType } from '@argaman/shared-types';
 
-import { FilterRow, FormCard, Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import type { ActionState } from '@/lib/staff';
 import { optional, orDash, useAction } from '@/lib/staff';
 
@@ -63,6 +67,12 @@ const T = fieldProfile.text;
 /**
  * The plan of one site, and the two ways it may move: the web's
  * `/plans/[siteId]`, on the phone (DECISIONS.md section 18).
+ *
+ * Round 2c item 4: the two forms no longer sit open in the body. Each is an
+ * action row, and pressing one turns this screen into that form — a change
+ * and a freeze are complex flows, so each gets a screen's worth of room
+ * rather than a sheet (never a sheet inside a sheet). "יצירת ביקורים" is the
+ * third row: the rolling six-month window for THIS site, behind one sheet.
  *
  * Neither form decides anything. A change is upgrade-only and takes thirty
  * days' notice; a freeze has its own price rule and its own minimum; a site
@@ -135,6 +145,9 @@ function outcomeLine(result: PlanChangeResult): string {
   return `המסלול עודכן. בוטלו ${String(result.visits_withdrawn)} ביקורים עתידיים ונוצרו ${String(result.visits_created)} חדשים.`;
 }
 
+/** Which face the screen wears: the overview, or one of the two forms. */
+type PlanMode = 'overview' | 'change' | 'freeze';
+
 function PlanBody({
   page,
   reload,
@@ -155,22 +168,55 @@ function PlanBody({
   // change is on notice. History is newest first.
   const latest = plan.history[0] ?? null;
 
+  const [mode, setMode] = useState<PlanMode>('overview');
+  const [generating, setGenerating] = useState(false);
+
+  if (mode === 'change') {
+    return (
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.heading}>שינוי המסלול · {site.name}</Text>
+        <ChangeForm
+          siteId={site.id}
+          current={latest}
+          templates={page.templates}
+          needsPattern={plan.patterns.length === 0}
+          action={change}
+          onDone={() => {
+            setMode('overview');
+            reload();
+          }}
+          onBack={() => setMode('overview')}
+        />
+      </ScrollView>
+    );
+  }
+
+  if (mode === 'freeze') {
+    return (
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.heading}>הקפאת המסלול · {site.name}</Text>
+        <FreezeForm
+          siteId={site.id}
+          action={freeze}
+          onDone={() => {
+            setMode('overview');
+            reload();
+          }}
+          onBack={() => setMode('overview')}
+        />
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>מסלול · {site.name}</Text>
       <Text style={styles.hint}>
         {site.customer_name} · {site.address}
       </Text>
-      <Button
-        label="חזרה לכרטיס הסניף"
-        tone="secondary"
-        onPress={() => router.push(`/staff/customers/${site.id}`)}
-      />
-      <Button
-        label="הביקורים של הסניף"
-        tone="secondary"
-        onPress={() => router.push(`/staff/visits?site_id=${site.id}`)}
-      />
+
+      {change.done === null ? null : <Text style={styles.done}>{change.done}</Text>}
+      {freeze.done === null ? null : <Text style={styles.done}>{freeze.done}</Text>}
 
       <Heading title="המסלול בתוקף" />
       {current === null ? (
@@ -209,16 +255,45 @@ function PlanBody({
 
       <QuotaBlock siteId={site.id} />
 
-      <Heading title="שינוי המסלול" />
-      <ChangeForm
-        siteId={site.id}
-        current={latest}
-        templates={page.templates}
-        needsPattern={plan.patterns.length === 0}
-        action={change}
-        onDone={reload}
+      {/* The ways the plan moves, as rows — each opens its own form. */}
+      <ActionRow
+        title="שינוי המסלול"
+        explanation="גרסה חדשה — שדרוג בלבד, בהודעה של 30 יום מראש"
+        onPress={() => {
+          change.clear();
+          setMode('change');
+        }}
       />
-      <FreezeForm siteId={site.id} action={freeze} onDone={reload} />
+      <ActionRow
+        title="הקפאת המסלול"
+        explanation="מחיר מוקפא לפי הכלל, מינימום ביקורים משלו"
+        onPress={() => {
+          freeze.clear();
+          setMode('freeze');
+        }}
+      />
+      <ActionRow
+        title="יצירת ביקורים"
+        explanation="השלמת חלון הביקורים של הסניף הזה, 6 חודשים קדימה"
+        onPress={() => setGenerating(true)}
+      />
+      <ActionRow
+        title="הביקורים של הסניף"
+        explanation="לוח הביקורים, מסונן לסניף הזה"
+        onPress={() => router.push(`/staff/visits?site_id=${site.id}`)}
+      />
+      <ActionRow
+        title="חזרה לכרטיס הסניף"
+        explanation="הפרטים, ההערות והאנשים של הסניף"
+        onPress={() => router.push(`/staff/customers/${site.id}`)}
+      />
+
+      <GenerateSheet
+        siteId={site.id}
+        siteName={site.name}
+        visible={generating}
+        onClose={() => setGenerating(false)}
+      />
 
       <Heading
         title="היסטוריית המסלולים"
@@ -230,6 +305,54 @@ function PlanBody({
         plan.history.map((version) => <VersionCard key={version.id} version={version} />)
       )}
     </ScrollView>
+  );
+}
+
+/**
+ * "יצירת ביקורים" for this one site (DECISIONS.md §24): the same generator
+ * the bulk button runs, told which site. Deterministic — a second run
+ * creates nothing and reports zero.
+ */
+function GenerateSheet({
+  siteId,
+  siteName,
+  visible,
+  onClose,
+}: {
+  siteId: string;
+  siteName: string;
+  visible: boolean;
+  onClose: () => void;
+}) {
+  const { api } = useSession();
+  const action = useAction();
+
+  const run = () => {
+    action.run(async () => {
+      const result = await generateVisits(api, { site_id: siteId });
+      return `נוצרו ${String(result.visits_created)} ביקורים לסניף.`;
+    });
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      title={`יצירת ביקורים — ${siteName}`}
+      explanation="הביקורים ייווצרו מהיום ועד 6 חודשים קדימה, לפי המסלול והתבנית של הסניף. הרצה חוזרת אינה יוצרת כפילויות."
+      submitLabel="יצירת הביקורים"
+      cancelLabel="חזרה למסלול"
+      busy={action.busy}
+      onSubmit={run}
+      onClose={() => {
+        action.clear();
+        onClose();
+      }}
+    >
+      {action.done === null ? null : <Text style={styles.done}>{action.done}</Text>}
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
   );
 }
 
@@ -258,9 +381,10 @@ function VersionCard({ version }: { version: SitePlan }) {
 
 /**
  * A new version of the plan. The fields start from the latest version agreed
- * (`current` here is that one: the version a change follows), as the web's do, so an upgrade is an edit of one or two figures rather than a
- * retyping of all of them — and a package from the price list fills all four
- * terms in one tap (DECISIONS.md §29), recording which package it came from.
+ * (`current` here is that one: the version a change follows), as the web's
+ * do, so an upgrade is an edit of one or two figures rather than a retyping
+ * of all of them — and a package from the price list fills all four terms in
+ * one choice (DECISIONS.md §29), recording which package it came from.
  */
 function ChangeForm({
   siteId,
@@ -269,6 +393,7 @@ function ChangeForm({
   needsPattern,
   action,
   onDone,
+  onBack,
 }: {
   siteId: string;
   current: SitePlan | null;
@@ -281,6 +406,7 @@ function ChangeForm({
   needsPattern: boolean;
   action: ActionState;
   onDone: () => void;
+  onBack: () => void;
 }) {
   const { api } = useSession();
   const [planType, setPlanType] = useState<PlanType>(current?.plan_type ?? 'standard');
@@ -340,50 +466,46 @@ function ChangeForm({
     });
   };
 
+  const applyTemplate = (chosenId: string) => {
+    const template = templates.find((item) => item.id === chosenId);
+    if (template === undefined) return;
+    setTemplateId(template.id);
+    setPlanType('standard');
+    setVisits(String(template.visits_per_month));
+    setHours(template.hours_per_visit);
+    setPrice(formatAmount(template.monthly_price));
+    setSosRate(formatAmount(template.sos_hourly_rate));
+  };
+
   return (
-    <FormCard
-      title="גרסת מסלול חדשה"
-      description="אפשר רק לשדרג, ובהודעה של 30 יום מראש. מהתאריך שבחרתם ייקבעו הביקורים מחדש לפי המסלול החדש."
-      action={action}
-      submitLabel="החלת המסלול"
-      onSubmit={submit}
-      disabled={!canSubmit}
-    >
+    <Card>
+      <Text style={styles.cardTitle}>גרסת מסלול חדשה</Text>
+      <Text style={styles.hint}>
+        אפשר רק לשדרג, ובהודעה של 30 יום מראש. מהתאריך שבחרתם ייקבעו הביקורים מחדש לפי המסלול החדש.
+      </Text>
       {templates.length === 0 ? null : (
-        <>
-          <Text style={styles.fieldLabel}>מסלול מהמחירון</Text>
-          <FilterRow>
-            {templates.map((template) => (
-              <Chip
-                key={template.id}
-                label={`${template.name} · ${formatMoney(template.monthly_price)}`}
-                active={templateId === template.id}
-                disabled={action.busy}
-                onPress={() => {
-                  setTemplateId(template.id);
-                  setPlanType('standard');
-                  setVisits(String(template.visits_per_month));
-                  setHours(template.hours_per_visit);
-                  setPrice(formatAmount(template.monthly_price));
-                  setSosRate(formatAmount(template.sos_hourly_rate));
-                }}
-              />
-            ))}
-          </FilterRow>
-        </>
+        <ClosedSelect
+          label="מסלול מהמחירון"
+          value={templateId}
+          onChange={applyTemplate}
+          placeholder="בחירת חבילה ממלאת את התנאים"
+          disabled={action.busy}
+          options={templates.map((template) => ({
+            value: template.id,
+            label: template.name,
+            detail: `${formatMoney(template.monthly_price)} לחודש · ${String(template.visits_per_month)} ביקורים`,
+          }))}
+        />
       )}
-      <Text style={styles.fieldLabel}>סוג המסלול</Text>
-      <FilterRow>
-        {PLAN_TYPES.map((value) => (
-          <Chip
-            key={value}
-            label={PLAN_TYPE_LABELS[value]}
-            active={planType === value}
-            disabled={action.busy}
-            onPress={() => setPlanType(value)}
-          />
-        ))}
-      </FilterRow>
+      <ClosedSelect
+        label="סוג המסלול"
+        value={planType}
+        onChange={(next) => {
+          if ((PLAN_TYPES as readonly string[]).includes(next)) setPlanType(next as PlanType);
+        }}
+        disabled={action.busy}
+        options={PLAN_TYPES.map((value) => ({ value, label: PLAN_TYPE_LABELS[value] }))}
+      />
       <NumberField
         label="ביקורים בחודש"
         kind="integer"
@@ -434,18 +556,16 @@ function ChangeForm({
             לסניף עוד אין יום ושעה קבועים לביקורים. בלעדיהם לא נוצרים ביקורים מתגלגלים — בחרו אותם
             כאן.
           </Note>
-          <Text style={styles.fieldLabel}>יום הביקור הקבוע</Text>
-          <FilterRow>
-            {VISIT_DAYS.map((day) => (
-              <Chip
-                key={day.value}
-                label={day.label}
-                active={visitDay === day.value}
-                disabled={action.busy}
-                onPress={() => setVisitDay(day.value)}
-              />
-            ))}
-          </FilterRow>
+          <ClosedSelect
+            label="יום הביקור הקבוע"
+            value={String(visitDay)}
+            onChange={(next) => {
+              const day = VISIT_DAYS.find((it) => String(it.value) === next);
+              if (day !== undefined) setVisitDay(day.value);
+            }}
+            disabled={action.busy}
+            options={VISIT_DAYS.map((day) => ({ value: String(day.value), label: day.label }))}
+          />
           <TimeField
             label="שעת הביקור"
             value={visitTime}
@@ -468,7 +588,16 @@ function ChangeForm({
         multiline
         editable={!action.busy}
       />
-    </FormCard>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+      <Button
+        label={action.busy ? 'שולח…' : 'החלת המסלול'}
+        onPress={submit}
+        disabled={!canSubmit || action.busy}
+      />
+      <Button label="חזרה למסלול" tone="secondary" onPress={onBack} disabled={action.busy} />
+    </Card>
   );
 }
 
@@ -480,10 +609,12 @@ function FreezeForm({
   siteId,
   action,
   onDone,
+  onBack,
 }: {
   siteId: string;
   action: ActionState;
   onDone: () => void;
+  onBack: () => void;
 }) {
   const { api } = useSession();
   const [validFrom, setValidFrom] = useState('');
@@ -509,14 +640,12 @@ function FreezeForm({
   };
 
   return (
-    <FormCard
-      title="הקפאת המסלול"
-      description="השאירו את המחיר ריק — יחושב חצי ממחיר המסלול האחרון שנקבע (העתידי, אם נקבע כזה). אם סוכם מחיר אחר, כתבו אותו."
-      action={action}
-      submitLabel="הקפאה"
-      onSubmit={submit}
-      disabled={!canSubmit}
-    >
+    <Card>
+      <Text style={styles.cardTitle}>הקפאת המסלול</Text>
+      <Text style={styles.hint}>
+        השאירו את המחיר ריק — יחושב חצי ממחיר המסלול האחרון שנקבע (העתידי, אם נקבע כזה). אם סוכם
+        מחיר אחר, כתבו אותו.
+      </Text>
       <DateField
         label="בתוקף מתאריך"
         value={validFrom}
@@ -544,13 +673,33 @@ function FreezeForm({
         multiline
         editable={!action.busy}
       />
-    </FormCard>
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+      <Button
+        label={action.busy ? 'שולח…' : 'הקפאה'}
+        onPress={submit}
+        disabled={!canSubmit || action.busy}
+      />
+      <Button label="חזרה למסלול" tone="secondary" onPress={onBack} disabled={action.busy} />
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  cardTitle: {
+    fontSize: T.cardTitle,
+    fontFamily: nativeFonts.heading.bold,
+    color: palette.ink,
+    textAlign: 'right',
+  },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  fieldLabel: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

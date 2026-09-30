@@ -42,15 +42,14 @@ function actionRowTags(text: string): string[] {
 }
 
 describe('no always-open form card in the body', () => {
-  it('keeps the five screens free of <FormCard, but for the invite flow', () => {
-    for (const screen of SCREENS) {
+  it('keeps the five screens free of <FormCard', () => {
+    // Round 2c item 7 moved the one allowed form card — "הוספת עובד חדש" —
+    // to its own screen (employees/new.tsx), built without FormCard, so the
+    // staff list is action rows alone. The scan covers the new screen too:
+    // an always-open FormCard may not creep back anywhere in the set.
+    for (const screen of [...SCREENS, 'apps/mobile-app/app/staff/employees/new.tsx']) {
       const count = source(screen).split('<FormCard').length - 1;
-      // The one form card left standing is "הוספת עובד חדש" — the invite
-      // card, revealed by its own toggle and kept mounted through the
-      // one-time password display (round 2b item 6). Everything else opens
-      // from a row into a sheet.
-      const allowed = screen.endsWith('employees/index.tsx') ? 1 : 0;
-      expect(count, screen).toBe(allowed);
+      expect(count, screen).toBe(0);
     }
   });
 

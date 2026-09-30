@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { createTicket } from '@argaman/api-client';
@@ -56,7 +56,11 @@ function NewTicketForm() {
   const action = useAction();
   const changeId = useMemo(() => newClientChangeId(), []);
 
-  const [siteId, setSiteId] = useState<string | null>(null);
+  // The site card links here with its own site preselected (principle 10).
+  const params = useLocalSearchParams<{ site_id?: string }>();
+  const [siteId, setSiteId] = useState<string | null>(
+    typeof params.site_id === 'string' && params.site_id !== '' ? params.site_id : null,
+  );
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TicketPriority>('normal');

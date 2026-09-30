@@ -200,8 +200,8 @@ describe('every list is bounded', () => {
     );
 
     const ONE_PAGE_BY_DESIGN: Readonly<Record<string, string>> = {
-      'src/components/app-header.tsx':
-        "the header's bell: the unread count rides on a page of one notification; the inbox screen behind it pages properly",
+      'src/components/unread.tsx':
+        "the drawer's unread count rides on a page of one notification (the header's bell left, round 2c item 13); the inbox screen behind it pages properly",
       'app/field/index.tsx':
         "the day's dark crown: the emergencies this person is working, from one page of open calls — bounded by what one pair of hands can hold, and the SOS screen behind it pages properly",
       'app/portal/index.tsx':

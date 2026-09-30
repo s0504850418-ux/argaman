@@ -17,6 +17,7 @@ import {
 import type { AttentionAudience, AttentionFormat } from '@argaman/client-core';
 import { nativeFonts, palette } from '@argaman/design-tokens';
 import {
+  ActionRow,
   Button,
   ErrorPanel,
   Loading,
@@ -35,7 +36,6 @@ import {
 } from '@argaman/mobile-core';
 import { EMPLOYEE_ROLE_LABELS } from '@argaman/shared-types';
 
-import { DemoDataSwitch } from '@/components/demo-data-switch';
 import { CashFlowTiles, softRead } from '@/components/owner-money';
 import type { SoftRead } from '@/components/owner-money';
 import { Heading, Tile, TileRow } from '@/components/staff-ui';
@@ -68,7 +68,12 @@ export default function StaffHomeScreen() {
 }
 
 /**
- * The office: who is signed in, their two acts, and where the rest lives.
+ * The office: who is signed in, the same three capabilities as always —
+ * recording an expense, the inbox, the team directory — as nav rows in the
+ * template (round 2c item 12), and one line at the bottom saying where the
+ * rest lives. The demonstration switch left this body: the header's eye
+ * covers the office too (item 13), and profile-screen keeps its settings
+ * switch.
  */
 function OfficeHome() {
   const { actor } = useSession();
@@ -87,8 +92,8 @@ function OfficeHome() {
     >
       <Text
         style={{
-          fontSize: profile.text.screenTitle,
-          fontFamily: nativeFonts.heading.extrabold,
+          fontSize: profile.text.cardTitle,
+          fontFamily: nativeFonts.heading.bold,
           color: palette.ink,
           textAlign: 'right',
         }}
@@ -108,18 +113,35 @@ function OfficeHome() {
         </Text>
       )}
 
-      <Note>
-        ניהול המערכת — לקוחות, ביקורים, קריאות, אישורים וכספים — נעשה בממשק הניהול במחשב. באפליקציה
-        זמינים ההודעות, רישום הוצאות ורשימת הצוות.
-      </Note>
-
       {employee?.role === 'office_staff' ? (
-        <Button label="רישום הוצאה" onPress={() => router.push('/staff/expenses')} />
+        <ActionRow
+          title="רישום הוצאה"
+          explanation="רישום הוצאה חדשה מהטלפון"
+          onPress={() => router.push('/staff/expenses')}
+        />
       ) : null}
-      <Button label="הודעות" tone="secondary" onPress={() => router.push('/staff/notifications')} />
-      <Button label="הצוות" tone="secondary" onPress={() => router.push('/staff/team')} />
+      <ActionRow
+        title="הודעות"
+        explanation="מה שהמערכת שלחה אליך"
+        onPress={() => router.push('/staff/notifications')}
+      />
+      <ActionRow
+        title="הצוות"
+        explanation="רשימת הטלפונים של צוות ארגמן"
+        onPress={() => router.push('/staff/team')}
+      />
 
-      <DemoDataSwitch />
+      <View style={{ flexGrow: 1 }} />
+      <Text
+        style={{
+          fontSize: profile.text.help,
+          fontFamily: nativeFonts.body.regular,
+          color: palette.muted,
+          textAlign: 'right',
+        }}
+      >
+        ניהול המערכת המלא — לקוחות, ביקורים, קריאות וכספים — נעשה בממשק הניהול במחשב.
+      </Text>
     </ScrollView>
   );
 }

@@ -47,7 +47,10 @@ export default function StaffLayout() {
             <Stack.Screen name="customers/c/[customerId]" options={{ title: 'כרטיס הלקוח' }} />
             <Stack.Screen name="plans/[siteId]" options={{ title: 'מסלול הסניף' }} />
             <Stack.Screen name="customer-users/index" options={{ title: 'משתמשי לקוח' }} />
-            <Stack.Screen name="employees/index" options={{ title: 'צוות' }} />
+            <Stack.Screen name="customer-users/new" options={{ title: 'הזמנת משתמש לקוח' }} />
+            <Stack.Screen name="customer-users/[userId]" options={{ title: 'משתמש לקוח' }} />
+            <Stack.Screen name="employees/index" options={{ title: 'עובדי ארגמן' }} />
+            <Stack.Screen name="employees/new" options={{ title: 'הוספת עובד' }} />
 
             <Stack.Screen name="finance/index" options={{ title: 'כספים' }} />
             {/* The fuller month behind the home's "פירוט" (§28, amended 2026-09-29). */}
@@ -109,6 +112,7 @@ export default function StaffLayout() {
             />
             <Stack.Screen name="audit/index" options={{ title: 'יומן פעולות' }} />
             <Stack.Screen name="reconciliation/index" options={{ title: 'עבודה שלא נשלחה' }} />
+            <Stack.Screen name="reconciliation/[itemId]" options={{ title: 'פריט לטיפול' }} />
             <Stack.Screen name="search/index" options={{ title: 'חיפוש' }} />
 
             {/* A category's hub (2026-09-27, evening); the screen sets the category's name as its title. */}

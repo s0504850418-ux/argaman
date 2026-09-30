@@ -2,9 +2,8 @@ import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { getCustomer, getSitePlan, updateCustomer } from '@argaman/api-client';
-import type { CustomerDetail, SitePlanHistory } from '@argaman/api-client';
-import { upcomingVersionLine } from '@argaman/client-core';
+import { getCustomer, getSite, updateCustomer } from '@argaman/api-client';
+import type { CustomerDetail, SiteSummary } from '@argaman/api-client';
 import {
   ActionRow,
   Badge,
@@ -15,17 +14,18 @@ import {
   ErrorPanel,
   FactsCard,
   Field,
+  ListRow,
   Note,
   Row,
   SectionTitle,
   formatInstant,
   formatIsoDate,
-  formatMoney,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { PLAN_TYPE_LABELS, SITE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import { SITE_STATUS_LABELS, hebrewCount, labelFor } from '@argaman/shared-types';
 
+import { PhoneLink } from '@/components/phone-link';
 import { Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
@@ -33,11 +33,15 @@ import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * The customer card, in the entity-screen template (round 2b item 10א): one
- * customer, one card of facts, and the sites as the central content — each
- * the way into its own card. "+ סניף" sits beside the title; there is no
- * other primary act here. The plan summaries are read softly: a site with no
- * plan shows a dash rather than an error.
+ * The customer card, in the entity-screen template (round 2b item 10א,
+ * reshaped round 2c item 2): one customer, one card of facts, and the sites
+ * as compact rows — each the way into its own card. "+ סניף" sits beside the
+ * title; there is no other primary act here.
+ *
+ * A customer with ONE site is flattened (principle 9): no list of one — the
+ * customer's details stay, and beneath them the branch's own facts card with
+ * "קריאה חדשה" and "הביקורים של הסניף", so the everyday acts are one tap
+ * from the name. From the second site on, the screen becomes the site list.
  *
  * "העברה לארכיון" (the round's word — nothing is ever deleted) takes its
  * reason in a sheet and is the last, red row; "החזרה מהארכיון" stays on the
@@ -46,7 +50,8 @@ const T = fieldProfile.text;
  */
 interface CustomerPage {
   customer: CustomerDetail;
-  plans: (SitePlanHistory | null)[];
+  /** The one branch's full card, read only when there is exactly one. */
+  onlySite: SiteSummary | null;
 }
 
 export default function StaffCustomerScreen() {
@@ -63,10 +68,11 @@ function CustomerCard() {
 
   const load = useCallback(async (): Promise<CustomerPage> => {
     const customer = await getCustomer(api, customerId);
-    const plans = await Promise.all(
-      customer.sites.map((site) => getSitePlan(api, site.id).catch(() => null)),
-    );
-    return { customer, plans };
+    // The flattening reads the one branch's card; a refused read costs the
+    // embedded facts, never the customer.
+    const only = customer.sites.length === 1 ? customer.sites[0] : undefined;
+    const onlySite = only === undefined ? null : await getSite(api, only.id).catch(() => null);
+    return { customer, onlySite };
   }, [api, customerId]);
   const state = useAsync(load, [api, customerId]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -95,7 +101,7 @@ function CustomerBody({
 }) {
   const { api } = useSession();
   const router = useRouter();
-  const { customer, plans } = page;
+  const { customer, onlySite } = page;
   const archived = customer.archived_at != null;
 
   const archiveAction = useAction();
@@ -167,11 +173,7 @@ function CustomerBody({
         label={archived ? 'בארכיון' : labelFor(SITE_STATUS_LABELS, customer.status)}
         {...(archived ? { tone: 'cancelled' as const } : {})}
       />
-      <Text style={styles.hint}>
-        {customer.legal_name === null || customer.legal_name === customer.name
-          ? `${String(customer.site_count)} סניפים`
-          : `${customer.legal_name} · ${String(customer.site_count)} סניפים`}
-      </Text>
+      <Text style={styles.hint}>{hebrewCount(customer.site_count, 'סניף אחד', 'סניפים')}</Text>
       {notice === null ? null : <Text style={styles.done}>{notice}</Text>}
       {edit.done === null ? null : <Text style={styles.done}>{edit.done}</Text>}
 
@@ -195,7 +197,8 @@ function CustomerBody({
         </Card>
       ) : null}
 
-      {/* 2. One card of facts. */}
+      {/* 2. One card of facts — the customer's details, whatever the
+          number of branches. */}
       <FactsCard>
         <Row label="שם" value={customer.name} />
         <Row label="שם משפטי" value={orDash(customer.legal_name)} />
@@ -203,42 +206,35 @@ function CustomerBody({
         <Row label="הערות" value={orDash(customer.notes)} />
       </FactsCard>
 
-      {/* 3. The central content: the sites, each opening its own card. */}
-      <SectionTitle>הסניפים של הלקוח</SectionTitle>
-      {customer.sites.length === 0 ? (
-        <Text style={styles.hint}>ללקוח זה אין סניפים עדיין.</Text>
+      {/* 3. The central content: one branch embedded, or the site list. */}
+      {customer.sites.length === 1 ? (
+        <OnlySiteSection
+          summary={customer.sites[0] ?? null}
+          site={onlySite}
+          onOpen={(siteId) => router.push(`/staff/customers/${siteId}`)}
+          onNewTicket={(siteId) => router.push(`/staff/tickets/new?site_id=${siteId}`)}
+          onVisits={(siteId) => router.push(`/staff/visits?site_id=${siteId}`)}
+        />
       ) : (
-        customer.sites.map((site, index) => {
-          const plan = plans[index] ?? null;
-          return (
-            <Card key={site.id} onPress={() => router.push(`/staff/customers/${site.id}`)}>
-              <Text style={styles.title}>{site.name}</Text>
-              <Row label="כתובת" value={site.address} />
-              <Row
-                label="מסלול בתוקף"
-                value={
-                  plan?.current
-                    ? `${labelFor(PLAN_TYPE_LABELS, plan.current.plan_type)} · ${formatMoney(plan.current.monthly_price)} לחודש`
-                    : plan?.upcoming
-                      ? 'אין מסלול בתוקף היום'
-                      : '—'
-                }
+        <>
+          <SectionTitle>הסניפים של הלקוח</SectionTitle>
+          {customer.sites.length === 0 ? (
+            <Text style={styles.hint}>ללקוח זה אין סניפים עדיין.</Text>
+          ) : (
+            customer.sites.map((site) => (
+              <ListRow
+                key={site.id}
+                title={site.name}
+                badge={labelFor(SITE_STATUS_LABELS, site.status)}
+                line2={site.address}
+                line3={`${String(site.open_tickets)} קריאות פתוחות · הביקור הבא ${
+                  site.next_visit_date === null ? '—' : formatIsoDate(site.next_visit_date)
+                }`}
+                onPress={() => router.push(`/staff/customers/${site.id}`)}
               />
-              {/* The next version, decided by the server's rule — never the open-ended row. */}
-              {plan?.upcoming ? (
-                <Text style={styles.hint}>
-                  {`${upcomingVersionLine(plan.upcoming, 'plan')} (${formatMoney(plan.upcoming.monthly_price)} לחודש)`}
-                </Text>
-              ) : null}
-              <Row label="קריאות פתוחות" value={String(site.open_tickets)} />
-              <Row
-                label="הביקור הבא"
-                value={site.next_visit_date === null ? '—' : formatIsoDate(site.next_visit_date)}
-              />
-              <Badge label={labelFor(SITE_STATUS_LABELS, site.status)} />
-            </Card>
-          );
-        })
+            ))
+          )}
+        </>
       )}
 
       {/* 5. The changes: rows, each opening one sheet. Danger last. */}
@@ -332,6 +328,65 @@ function CustomerBody({
         )}
       </BottomSheet>
     </ScrollView>
+  );
+}
+
+/**
+ * The one branch, embedded (principle 9): its facts card — pressing it opens
+ * the full site card — and the branch's everyday ways in. The customer's
+ * own details stay above; nothing of them disappears in the flattening.
+ */
+function OnlySiteSection({
+  summary,
+  site,
+  onOpen,
+  onNewTicket,
+  onVisits,
+}: {
+  summary: CustomerDetail['sites'][number] | null;
+  site: SiteSummary | null;
+  onOpen: (siteId: string) => void;
+  onNewTicket: (siteId: string) => void;
+  onVisits: (siteId: string) => void;
+}) {
+  if (summary === null) return null;
+  const siteId = summary.id;
+
+  return (
+    <>
+      <SectionTitle>{`הסניף · ${summary.name}`}</SectionTitle>
+      {site === null ? (
+        <ListRow
+          title={summary.name}
+          badge={labelFor(SITE_STATUS_LABELS, summary.status)}
+          line2={summary.address}
+          onPress={() => onOpen(siteId)}
+        />
+      ) : (
+        <FactsCard onPress={() => onOpen(siteId)}>
+          <Row label="כתובת" value={site.address} />
+          <Row label="אזור שירות" value={orDash(site.service_area)} />
+          <Row label="איש קשר בסניף" value={orDash(site.contact_name)} />
+          <Row label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone ?? null} />} />
+          <Row label="טכנאי קבוע" value={site.default_technician_name ?? 'לא נקבע'} />
+        </FactsCard>
+      )}
+      <ActionRow
+        title="קריאה חדשה"
+        explanation="פתיחת קריאת שירות לסניף הזה"
+        onPress={() => onNewTicket(siteId)}
+      />
+      <ActionRow
+        title="הביקורים של הסניף"
+        explanation="לוח הביקורים, מסונן לסניף הזה"
+        onPress={() => onVisits(siteId)}
+      />
+      <ActionRow
+        title="כרטיס הסניף"
+        explanation="המסלול, ההערות, הכספים וכל שאר הפרטים"
+        onPress={() => onOpen(siteId)}
+      />
+    </>
   );
 }
 

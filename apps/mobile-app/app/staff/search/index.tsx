@@ -1,17 +1,13 @@
-import { useCallback, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { search } from '@argaman/api-client';
 import {
-  Badge,
-  Button,
-  Card,
-  Chip,
-  Field,
+  ListRow,
   Note,
-  Row,
+  SearchField,
   formatInstant,
   formatIsoDate,
   formatLocalTime,
@@ -19,24 +15,23 @@ import {
   useSession,
 } from '@argaman/mobile-core';
 import {
-  LEAD_SOURCE_LABELS,
   LEAD_STAGE_LABELS,
   SITE_STATUS_LABELS,
-  TICKET_PRIORITY_LABELS,
   TICKET_STATUS_LABELS,
   VISIT_STATUS_LABELS,
   labelFor,
 } from '@argaman/shared-types';
 
-import { PhoneLink } from '@/components/phone-link';
-import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
+import { Heading, Loaded } from '@/components/staff-ui';
 import { orDash } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * One term, five kinds of answer, as the web's `/search`.
+ * One term, five kinds of answer, as the web's `/search` (compacted round
+ * 2c item 10: one search box with its icon — no heading, no button — and
+ * grouped compact rows).
  *
  * Matching is a plain case-insensitive substring, so a per-cent sign is a
  * character rather than a wildcard and a search for `100%` finds the site with
@@ -47,33 +42,62 @@ const T = fieldProfile.text;
  * A visit has no text of its own, so it matches on its site or its date. That
  * is what a person actually knows about one.
  *
- * Every row opens its record on this surface. A customer opens the customer
- * card (the web's table leaves it unlinked, from before the card existed); a
- * lead that became a customer also offers the site it became, because that is
- * usually what somebody searching an old company name is looking for.
+ * Every row opens its record on this surface; a site row opens the site
+ * card. A lead that became a customer also offers the site it became,
+ * because that is usually what somebody searching an old company name is
+ * looking for. The drawer's search box opens this screen with `?q=`.
+ *
+ * The matrix opens GET /search to management, the office and a senior
+ * technician; on this surface that is the owner and the office (round 2c
+ * item 14 gave the office the drawer's search box), so the gate here admits
+ * both — the API stays the judge.
  *
  * The endpoint has no cursor: it answers up to ten of each kind, the same
  * answer the web shows.
  */
 const MINIMUM_TERM = 2;
 
+/** How long typing may rest before the term is searched, in milliseconds. */
+const TYPE_REST_MS = 350;
+
 export default function StaffSearchScreen() {
+  const { actor } = useSession();
+  const employee = actor?.actor_type === 'employee' ? actor : null;
+  if (employee?.role === 'owner_admin' || employee?.role === 'office_staff') {
+    return <Search />;
+  }
   return (
-    <OwnerOnly>
-      <Search />
-    </OwnerOnly>
+    <ScrollView contentContainerStyle={styles.content}>
+      <Note>מסך זה פתוח להנהלה ולמשרד באפליקציה.</Note>
+    </ScrollView>
   );
 }
 
 function Search() {
-  const [draft, setDraft] = useState('');
-  const [term, setTerm] = useState('');
-  const submit = () => setTerm(draft.trim());
+  const params = useLocalSearchParams<{ q?: string }>();
+  const initial = (params.q ?? '').trim();
+  const [draft, setDraft] = useState(initial);
+  const [term, setTerm] = useState(initial);
+
+  // The box filters as typed (principle 6): the term follows the typing
+  // after a short rest, so the server is asked for words, not keystrokes.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setTerm(draft.trim());
+    }, TYPE_REST_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [draft]);
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Field label="חיפוש" value={draft} onChangeText={setDraft} onSubmitEditing={submit} />
-      <Button label="חיפוש" onPress={submit} />
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <SearchField
+        value={draft}
+        onChangeText={setDraft}
+        placeholder="חיפוש לקוח, סניף, קריאה…"
+        onSubmitEditing={() => setTerm(draft.trim())}
+      />
 
       {term.length < MINIMUM_TERM ? (
         <Note>
@@ -105,77 +129,77 @@ function Results({ term }: { term: string }) {
 
         return (
           <>
-            <Heading
-              title={`חיפוש · ${term}`}
-              description={`${String(total)} תוצאות. ההתאמה היא הכלה מדויקת של הטקסט, ללא תווים כלליים.`}
-            />
+            <Text style={styles.hint}>
+              {`${String(total)} תוצאות. ההתאמה היא הכלה מדויקת של הטקסט, ללא תווים כלליים.`}
+            </Text>
 
             <Group title="לקוחות" rows={results.customers} empty="אין לקוחות שמתאימים לחיפוש.">
               {(row) => (
-                <Card key={row.id} onPress={() => router.push(`/staff/customers/c/${row.id}`)}>
-                  <Text style={styles.title}>{row.name}</Text>
-                  <Row label="שם רשמי" value={orDash(row.legal_name)} />
-                  <Row label="סניפים" value={String(row.site_count)} />
-                  {/* A customer's statuses are a site's, so the one map names both. */}
-                  <Badge label={labelFor(SITE_STATUS_LABELS, row.status)} />
-                </Card>
+                <ListRow
+                  key={row.id}
+                  title={row.name}
+                  badge={labelFor(SITE_STATUS_LABELS, row.status)}
+                  line2={`${orDash(row.legal_name)} · ${String(row.site_count)} סניפים`}
+                  onPress={() => router.push(`/staff/customers/c/${row.id}`)}
+                />
               )}
             </Group>
 
             <Group title="סניפים" rows={results.sites} empty="אין סניפים שמתאימים לחיפוש.">
               {(row) => (
-                <Card key={row.id} onPress={() => router.push(`/staff/customers/${row.id}`)}>
-                  <Text style={styles.title}>{row.name}</Text>
-                  <Row label="לקוח" value={row.customer_name} />
-                  <Row label="כתובת" value={row.address} />
-                  <Badge label={labelFor(SITE_STATUS_LABELS, row.status)} />
-                </Card>
+                <ListRow
+                  key={row.id}
+                  title={row.name}
+                  badge={labelFor(SITE_STATUS_LABELS, row.status)}
+                  line2={`${row.customer_name} · ${row.address}`}
+                  onPress={() => router.push(`/staff/customers/${row.id}`)}
+                />
               )}
             </Group>
 
             <Group title="לידים" rows={results.leads} empty="אין לידים שתואמים.">
               {(row) => (
-                <Card key={row.id} onPress={() => router.push(`/staff/crm/leads/${row.id}`)}>
-                  <Text style={styles.title}>{row.business_name}</Text>
-                  <Row label="איש קשר" value={orDash(row.contact_name)} />
-                  <Row label="טלפון" value={<PhoneLink phone={row.phone} />} />
-                  <Row label="שלב" value={labelFor(LEAD_STAGE_LABELS, row.stage)} />
-                  <Row label="מקור" value={labelFor(LEAD_SOURCE_LABELS, row.source)} />
-                  {row.converted_site_id === null ? (
-                    <Row label="הומר" value="—" />
-                  ) : (
-                    <Chip
-                      label="כרטיס הסניף"
-                      active={false}
-                      role="button"
+                <Fragment key={row.id}>
+                  <ListRow
+                    title={row.business_name}
+                    badge={labelFor(LEAD_STAGE_LABELS, row.stage)}
+                    line2={`${orDash(row.contact_name)} · ${orDash(row.phone)}`}
+                    onPress={() => router.push(`/staff/crm/leads/${row.id}`)}
+                  />
+                  {/* A lead that became a customer also offers the site it
+                      became — usually what the searcher wanted. */}
+                  {row.converted_site_id === null ? null : (
+                    <ListRow
+                      title="כרטיס הסניף"
+                      line2={`הסניף שהליד ${row.business_name} הפך אליו`}
                       onPress={() => router.push(`/staff/customers/${row.converted_site_id ?? ''}`)}
                     />
                   )}
-                </Card>
+                </Fragment>
               )}
             </Group>
 
             <Group title="קריאות" rows={results.tickets} empty="אין קריאות שמתאימות לחיפוש.">
               {(row) => (
-                <Card key={row.id} onPress={() => router.push(`/staff/tickets/${row.id}`)}>
-                  <Text style={styles.title}>{row.title}</Text>
-                  <Row label="סניף" value={row.site_name} />
-                  <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, row.priority)} />
-                  <Row label="נפתחה" value={formatInstant(row.created_at)} />
-                  <Badge label={labelFor(TICKET_STATUS_LABELS, row.status)} />
-                </Card>
+                <ListRow
+                  key={row.id}
+                  title={row.title}
+                  badge={labelFor(TICKET_STATUS_LABELS, row.status)}
+                  line2={`${row.site_name} · נפתחה ${formatInstant(row.created_at)}`}
+                  onPress={() => router.push(`/staff/tickets/${row.id}`)}
+                />
               )}
             </Group>
 
             <Group title="ביקורים" rows={results.visits} empty="אין ביקורים שמתאימים לחיפוש.">
               {(row) => (
-                <Card key={row.id} onPress={() => router.push(`/staff/visits/${row.id}`)}>
-                  <Text style={styles.title}>
-                    {formatIsoDate(row.scheduled_date)} {formatLocalTime(row.scheduled_start_time)}
-                  </Text>
-                  <Row label="סניף" value={row.site_name} />
-                  <Badge label={labelFor(VISIT_STATUS_LABELS, row.status)} />
-                </Card>
+                <ListRow
+                  key={row.id}
+                  title={`${formatIsoDate(row.scheduled_date)} ${formatLocalTime(row.scheduled_start_time)}`}
+                  badge={labelFor(VISIT_STATUS_LABELS, row.status)}
+                  line2={row.site_name}
+                  onPress={() => router.push(`/staff/visits/${row.id}`)}
+                />
               )}
             </Group>
           </>

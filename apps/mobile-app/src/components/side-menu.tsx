@@ -1,16 +1,17 @@
 import logo from '../../assets/argaman-logo.png';
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LucideIcon } from 'lucide-react-native';
 import {
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   HardHat,
   House,
   LogOut,
-  Search,
   Settings,
   TrendingUp,
   UserRound,
@@ -22,12 +23,15 @@ import {
 import { isAccountOwner } from '@argaman/client-core';
 import type { NavCategoryKey, NavSection } from '@argaman/client-core';
 import { nativeFonts, palette, radii } from '@argaman/design-tokens';
-import { Button, ConfirmDialog, useSession, useUiProfile } from '@argaman/mobile-core';
+import { Button, ConfirmDialog, SearchField, useSession, useUiProfile } from '@argaman/mobile-core';
 
+import { useUnread } from '@/components/unread';
 import { useOffline } from '@/lib/offline';
 import {
   OWNER_SEARCH,
+  activeCategory,
   fieldMenu,
+  inboxHref,
   portalMenuFor,
   staffMenuFor,
   surfaceHome,
@@ -35,10 +39,16 @@ import {
 import type { MenuItem, MenuSurface } from '@/lib/navigation';
 
 /**
- * The side menu (owner instruction, 2026-09-28, item 7): "בית" first, then
- * the seven categories as a grouped list — a category heading, its screens
- * under it — filtered exactly as the menus always were, by role and by the
- * matrix. At the bottom, apart: the profile, unsynced work, and the way out.
+ * The side menu (owner instruction, 2026-09-28, item 7; round 2c item 14):
+ * "בית" first, then — for the owner and the office — the search box, then
+ * the seven categories as a grouped list, closed by default, the current
+ * screen's category open. At the end of the same scroll, apart: the profile
+ * and the way out. The unsent-work row is a menu item under "מערכת", once
+ * per role — never a second, hard-coded copy at the foot, and never offered
+ * to the office, whose role the staff reconciliation screen refuses.
+ *
+ * The unread count sits on the "התראות" row (the header's bell is gone,
+ * round 2c item 13) and is re-read whenever the drawer opens.
  *
  * A modal panel rather than a navigation drawer, because it asks for no new
  * native dependency: the same lists in `lib/navigation.ts` feed it, the
@@ -59,22 +69,6 @@ const SideMenuContext = createContext<{ open: () => void }>({ open: () => undefi
 
 export function useSideMenu() {
   return useContext(SideMenuContext);
-}
-
-/**
- * The unsent-work row, per surface; null hides it. The field's row opens the
- * queue of work still waiting to leave the phone; the staff's opens the
- * office's list of work that never sent and was handed over.
- */
-function unsyncedRow(
-  surface: MenuSurface,
-  role: string | null,
-): { href: string; label: string } | null {
-  if (surface === 'field') return { href: '/field/sync', label: 'עבודה שממתינה לשליחה' };
-  if (surface === 'staff' && (role === 'owner_admin' || role === 'office_staff')) {
-    return { href: '/staff/reconciliation', label: 'עבודה שלא נשלחה' };
-  }
-  return null;
 }
 
 export function SideMenuProvider({
@@ -112,9 +106,11 @@ function SideMenuPanel({
 }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const pathname = usePathname();
   const { actor, signOut, signOutEverywhere } = useSession();
   const offline = useOffline();
   const profile = useUiProfile();
+  const { unread, refresh } = useUnread();
   const text = profile.text;
 
   const employee = actor?.actor_type === 'employee' ? actor : null;
@@ -127,9 +123,41 @@ function SideMenuPanel({
         ? portalMenuFor(isAccountOwner(actor))
         : staffMenuFor(role);
 
+  // Closed by default; the category the current screen sits under opens by
+  // itself each time the drawer opens, and a heading press toggles its own.
+  const [openKeys, setOpenKeys] = useState<readonly NavCategoryKey[]>([]);
+  useEffect(() => {
+    if (!shown) return;
+    const active = activeCategory(sections, pathname);
+    setOpenKeys(active === null ? [] : [active]);
+    // The drawer just opened: the count on "התראות" should be today's.
+    refresh();
+    // The menu lists are pure functions of the role; re-running on `shown`
+    // and the path is exactly the "auto-open the active category" rule.
+  }, [shown, pathname, refresh]);
+
+  const toggle = (key: NavCategoryKey) => {
+    setOpenKeys((current) =>
+      current.includes(key) ? current.filter((it) => it !== key) : [...current, key],
+    );
+  };
+
   const go = (href: string) => {
     close();
     router.push(href);
+  };
+
+  // The drawer's search (owner and office only): typing and submitting opens
+  // the search screen with the term. Finding a site by its CUSTOMER'S name
+  // depends on the server's GET /search matching customers — the screen
+  // already opens site cards from its site rows.
+  const [query, setQuery] = useState('');
+  const withSearch = surface === 'staff' && (role === 'owner_admin' || role === 'office_staff');
+  const submitSearch = () => {
+    const term = query.trim();
+    if (term === '') return;
+    setQuery('');
+    go(`${OWNER_SEARCH.href}?q=${encodeURIComponent(term)}`);
   };
 
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
@@ -140,7 +168,7 @@ function SideMenuPanel({
     setConfirmingSignOut(true);
   };
 
-  const unsynced = unsyncedRow(surface, role);
+  const inbox = inboxHref(surface);
   const rowFont = { fontSize: text.body, fontFamily: nativeFonts.heading.medium };
 
   return (
@@ -188,6 +216,8 @@ function SideMenuPanel({
               </Pressable>
             </View>
 
+            {/* One scroll: home, search, the categories, and at its end —
+                apart, under a line — the profile and the way out. */}
             <ScrollView contentContainerStyle={{ paddingVertical: 8 }}>
               <MenuRow
                 label="בית"
@@ -198,90 +228,131 @@ function SideMenuPanel({
                 }}
               />
 
-              {surface === 'staff' && role === 'owner_admin' ? (
-                <MenuRow
-                  label={OWNER_SEARCH.label}
-                  icon={Search}
-                  onPress={() => {
-                    go(OWNER_SEARCH.href);
-                  }}
-                />
+              {withSearch ? (
+                <View style={{ paddingHorizontal: 14, paddingVertical: 6 }}>
+                  <SearchField
+                    value={query}
+                    onChangeText={setQuery}
+                    onSubmitEditing={submitSearch}
+                  />
+                </View>
               ) : null}
 
               {sections.map((section) => {
                 const Icon = CATEGORY_ICONS[section.category.key];
+                const openNow = openKeys.includes(section.category.key);
                 return (
-                  <View key={section.category.key} style={{ marginTop: 10 }}>
-                    <View
-                      style={{
+                  <View key={section.category.key} style={{ marginTop: 8 }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: openNow }}
+                      onPress={() => {
+                        toggle(section.category.key);
+                      }}
+                      style={({ pressed }) => ({
                         flexDirection: 'row-reverse',
                         alignItems: 'center',
                         gap: 8,
+                        minHeight: 44,
                         paddingHorizontal: 18,
-                        paddingBottom: 4,
-                      }}
+                        backgroundColor: pressed ? palette.sky : palette.white,
+                      })}
                     >
                       <Icon color={palette.muted} size={16} />
                       <Text
                         style={{
+                          flex: 1,
                           fontSize: text.help,
                           fontFamily: nativeFonts.heading.bold,
                           color: palette.muted,
+                          textAlign: 'right',
                         }}
                       >
                         {section.category.name}
                       </Text>
-                    </View>
-                    {section.items.map((item) => (
-                      <Pressable
-                        key={item.href}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          go(item.href);
-                        }}
-                        style={({ pressed }) => ({
-                          minHeight: 46,
-                          justifyContent: 'center',
-                          paddingHorizontal: 18,
-                          paddingStart: 42,
-                          backgroundColor: pressed ? palette.sky : palette.white,
-                        })}
-                      >
-                        <Text
-                          style={{
-                            ...rowFont,
-                            textAlign: 'right',
-                            color: item.tone === 'danger' ? palette.errText : palette.body,
-                          }}
-                        >
-                          {item.label}
-                        </Text>
-                      </Pressable>
-                    ))}
+                      {openNow ? (
+                        <ChevronUp color={palette.muted} size={16} />
+                      ) : (
+                        <ChevronDown color={palette.muted} size={16} />
+                      )}
+                    </Pressable>
+                    {openNow
+                      ? section.items.map((item) => (
+                          <Pressable
+                            key={item.href}
+                            accessibilityRole="button"
+                            onPress={() => {
+                              go(item.href);
+                            }}
+                            style={({ pressed }) => ({
+                              minHeight: 46,
+                              flexDirection: 'row-reverse',
+                              alignItems: 'center',
+                              gap: 8,
+                              paddingHorizontal: 18,
+                              paddingStart: 42,
+                              backgroundColor: pressed ? palette.sky : palette.white,
+                            })}
+                          >
+                            <Text
+                              style={{
+                                ...rowFont,
+                                textAlign: 'right',
+                                color: item.tone === 'danger' ? palette.errText : palette.body,
+                              }}
+                            >
+                              {item.label}
+                            </Text>
+                            {/* The unread count rides on the inbox row — never
+                                a badge on the hamburger (round 2c item 13). */}
+                            {item.href === inbox && unread > 0 ? (
+                              <View
+                                style={{
+                                  minWidth: 20,
+                                  height: 20,
+                                  borderRadius: radii.pill,
+                                  backgroundColor: palette.blue,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  paddingHorizontal: 5,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: text.caption,
+                                    fontFamily: nativeFonts.heading.bold,
+                                    color: palette.white,
+                                  }}
+                                >
+                                  {unread > 99 ? '99+' : String(unread)}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </Pressable>
+                        ))
+                      : null}
                   </View>
                 );
               })}
-            </ScrollView>
 
-            <View style={{ borderTopWidth: 1, borderTopColor: palette.line, paddingTop: 6 }}>
-              <MenuRow
-                label="פרופיל"
-                icon={UserRound}
-                onPress={() => {
-                  go(`/${surface}/profile`);
+              <View
+                style={{
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  marginTop: 12,
+                  paddingTop: 6,
                 }}
-              />
-              {unsynced === null ? null : (
+              >
                 <MenuRow
-                  label={unsynced.label}
-                  icon={Wrench}
+                  label="פרופיל"
+                  icon={UserRound}
                   onPress={() => {
-                    go(unsynced.href);
+                    go(`/${surface}/profile`);
                   }}
                 />
-              )}
-              <MenuRow label="יציאה" icon={LogOut} onPress={confirmSignOut} />
-            </View>
+                <MenuRow label="יציאה" icon={LogOut} onPress={confirmSignOut} />
+              </View>
+            </ScrollView>
           </View>
 
           <Pressable

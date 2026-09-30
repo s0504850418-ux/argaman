@@ -121,7 +121,7 @@ describe("the owner's menu", () => {
   });
 
   it('names the inbox as the web\'s menu does, under "מערכת"', () => {
-    expect(OWNER_MENU.find((item) => item.href === '/staff/notifications')).toEqual({
+    expect(OWNER_MENU.find((item) => item.href === '/staff/notifications')).toMatchObject({
       category: 'system',
       href: '/staff/notifications',
       label: 'התראות',
@@ -188,18 +188,22 @@ describe("the office's menu", () => {
 });
 
 describe('the field menu', () => {
-  it('is the three buttons of the day screen plus the team directory, with their labels and tones', () => {
+  it('is the buttons the day screen had plus the team directory and the inbox, with their labels and tones', () => {
     expect(
       items(fieldMenu()).map(({ href, label, tone }) => [href, label, tone ?? 'secondary']),
     ).toEqual([
       ['/field/sos', 'קריאות חירום', 'danger'],
       ['/field/catalog', 'מה נכלל — מחירון אחזקה', 'secondary'],
       ['/field/team', 'הצוות', 'secondary'],
+      // "התראות" joined when the header's bell left (round 2c item 13):
+      // /field/notifications existed already; only the menu row was missing.
+      ['/field/notifications', 'התראות', 'secondary'],
       // Maestro's technician-offline flow taps this label (round 2b item 3:
-      // the sync vocabulary left the interface).
+      // the sync vocabulary left the interface). It exists exactly once —
+      // the drawer's hard-coded bottom copy is gone (round 2c item 14).
       ['/field/sync', 'עבודה שממתינה לשליחה', 'secondary'],
     ]);
-    expect(FIELD_MENU).toHaveLength(4);
+    expect(FIELD_MENU).toHaveLength(5);
     expect(fieldMenu().map((section) => section.category.key)).toEqual([
       'work',
       'finance',
@@ -350,6 +354,14 @@ describe('every button and every heading', () => {
   });
 });
 
+describe('every menu item', () => {
+  it('carries the one-line description its hub row explains itself with (round 2c item 11)', () => {
+    for (const item of [...OWNER_MENU, ...OFFICE_MENU, ...FIELD_MENU, ...PORTAL_MENU]) {
+      expect(item.description, item.href).toBeTruthy();
+    }
+  });
+});
+
 describe('the screens', () => {
   it('render these menus in the side menu, deciding the role as the homes always have', () => {
     // Since the design round (owner instruction, 2026-09-28, items 6–7) the
@@ -359,6 +371,11 @@ describe('the screens', () => {
     expect(drawer).toContain('fieldMenu()');
     expect(drawer).toContain('portalMenuFor(isAccountOwner(actor))');
     expect(drawer).toContain('staffMenuFor(role)');
+    // The unsent-work row is a menu item, once per role — never a second,
+    // hard-coded copy at the drawer's foot, and never a reconciliation row
+    // for the office, whose role that screen refuses (round 2c item 14).
+    expect(drawer).not.toContain('unsyncedRow');
+    expect(hrefs(staffMenuFor('office_staff'))).not.toContain('/staff/reconciliation');
 
     expect(source('apps/mobile-app/app/staff/areas/[category].tsx')).toContain(
       'sections={staffMenuFor(employee?.role ?? null)}',

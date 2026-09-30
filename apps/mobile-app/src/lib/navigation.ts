@@ -6,15 +6,20 @@ import type { EmployeeRole } from '@argaman/shared-types';
  * The phone's menus, under the seven categories (owner instruction,
  * 2026-09-27, evening).
  *
- * On the phone the menu of a surface is the block of buttons on its home
- * screen. This is that block as data, so the home screens, the category hubs
- * (`app/<surface>/areas/[category].tsx`) and tests/unit/mobile-navigation.test.ts
- * read one list. The grouping moved buttons under headings and did nothing
- * else: every item is one a role was offered before, to exactly the roles it
- * was offered to, with the label and the tone it had — apart from three of
- * the owner's labels, renamed as the owner wrote them ("רשימת לקוחות",
- * "חיובים ותשלומים", "עובדי ארגמן"). The office, a technician and a customer
- * have the buttons they had and nothing more.
+ * On the phone the menu of a surface lives in the side drawer behind every
+ * header, and each category's hub (`app/<surface>/areas/[category].tsx`)
+ * shows its own slice. This is that menu as data, so the drawer, the hubs and
+ * tests/unit/mobile-navigation.test.ts read one list. Every item is one a
+ * role was offered before, to exactly the roles it was offered to, with the
+ * label it had — apart from the labels the owner renamed. Round 2c adds a
+ * one-line `description` per item, for the hubs' nav rows; it changes
+ * nothing about who gets what.
+ *
+ * The unsent-work row appears ONCE per role, as a menu item under "מערכת" —
+ * the drawer no longer pins a second, hard-coded copy at its foot (round 2c
+ * item 14). The office_staff role has no such row at all: the staff
+ * reconciliation queue is management's screen, and offering the office a row
+ * its first tap refuses was a bug, not a capability.
  *
  * No React and no React Native here, so a Node test imports the file as it is.
  */
@@ -31,6 +36,8 @@ export interface MenuLink {
   label: string;
   /** The tone the button had before it was grouped; the menus' usual one is `secondary`. */
   tone?: MenuTone;
+  /** One short Hebrew line under the title on a hub's nav row (round 2c item 11). */
+  description?: string;
 }
 
 export interface MenuItem extends MenuLink, CategorisedItem {}
@@ -49,60 +56,210 @@ export interface PortalMenuItem extends MenuItem {
 }
 
 /**
- * The owner's "כל האזורים", grouped. Search is not in a category: it stays a
- * button of its own above them, as the search box sits above the web's menu.
+ * The owner's "כל האזורים", grouped. Search is not in a category: it is the
+ * search box at the top of the drawer, as the search box sits above the
+ * web's menu.
  *
  * The inbox is here as "התראות", its name in the web's menu, because the
- * web's "מערכת" holds it; the button at the top of the owner's home is the
- * owner's home's own and is not part of this block.
+ * web's "מערכת" holds it; since the header's bell left (round 2c item 13)
+ * this row also carries the unread count in the drawer.
  */
 export const OWNER_MENU: readonly MenuItem[] = [
-  { category: 'customers', href: '/staff/customers', label: 'רשימת לקוחות' },
-  { category: 'sales', href: '/staff/crm', label: 'לידים' },
-  { category: 'sales', href: '/staff/quotes', label: 'הצעות מחיר' },
-  { category: 'sales', href: '/staff/crm/import', label: 'ייבוא לידים' },
-  { category: 'work', href: '/staff/visits', label: 'לוח ביקורים' },
-  { category: 'work', href: '/staff/tickets', label: 'קריאות' },
-  { category: 'work', href: '/staff/sos', label: 'קריאות חירום' },
-  { category: 'work', href: '/staff/approvals', label: 'אישורי זמן נוסף' },
-  { category: 'work', href: '/staff/checklists', label: 'בדיקות תחזוקה' },
-  { category: 'finance', href: '/staff/finance', label: 'חיובים ותשלומים' },
-  { category: 'finance', href: '/staff/expenses', label: 'הוצאות' },
-  { category: 'finance', href: '/staff/expenses/imports', label: 'ייבוא הוצאות' },
-  { category: 'finance', href: '/staff/plan-templates', label: 'מחירון מסלולים' },
-  { category: 'finance', href: '/staff/maintenance-catalog', label: 'מחירון אחזקה' },
-  { category: 'team', href: '/staff/team', label: 'הצוות' },
-  { category: 'team', href: '/staff/employees', label: 'עובדי ארגמן' },
-  { category: 'team', href: '/staff/customer-users', label: 'משתמשי לקוח' },
-  { category: 'system', href: '/staff/notifications', label: 'התראות' },
-  { category: 'system', href: '/staff/audit', label: 'יומן פעולות' },
-  { category: 'system', href: '/staff/reconciliation', label: 'עבודה שלא נשלחה' },
+  {
+    category: 'customers',
+    href: '/staff/customers',
+    label: 'רשימת לקוחות',
+    description: 'כל לקוח נפתח עם הסניפים שלו',
+  },
+  {
+    category: 'sales',
+    href: '/staff/crm',
+    label: 'לידים',
+    description: 'עסקאות שמתבשלות, ממגע ראשון עד סגירה',
+  },
+  {
+    category: 'sales',
+    href: '/staff/quotes',
+    label: 'הצעות מחיר',
+    description: 'הצעות לחלקים וחומרים, והאישורים שלהן',
+  },
+  {
+    category: 'sales',
+    href: '/staff/crm/import',
+    label: 'ייבוא לידים',
+    description: 'קליטת לידים מקובץ ה־CRM הזמני',
+  },
+  {
+    category: 'work',
+    href: '/staff/visits',
+    label: 'לוח ביקורים',
+    description: 'הביקורים לפי יום, והשיבוצים שלהם',
+  },
+  {
+    category: 'work',
+    href: '/staff/tickets',
+    label: 'קריאות',
+    description: 'קריאות שירות פתוחות וסגורות',
+  },
+  {
+    category: 'work',
+    href: '/staff/sos',
+    label: 'קריאות חירום',
+    description: 'קריאות חירום, מהפתיחה עד הסגירה',
+  },
+  {
+    category: 'work',
+    href: '/staff/approvals',
+    label: 'אישורי זמן נוסף',
+    description: 'בקשות טכנאים לזמן נוסף, לאישור או דחייה',
+  },
+  {
+    category: 'work',
+    href: '/staff/checklists',
+    label: 'בדיקות תחזוקה',
+    description: 'רשימות הבדיקה שהטכנאים מסמנים בביקור',
+  },
+  {
+    category: 'finance',
+    href: '/staff/finance',
+    label: 'חיובים ותשלומים',
+    description: 'החיובים, התשלומים והיתרות של הסניפים',
+  },
+  {
+    category: 'finance',
+    href: '/staff/expenses',
+    label: 'הוצאות',
+    description: 'רישום הוצאות וסקירתן',
+  },
+  {
+    category: 'finance',
+    href: '/staff/expenses/imports',
+    label: 'ייבוא הוצאות',
+    description: 'קליטת הוצאות מקובץ אקסל',
+  },
+  {
+    category: 'finance',
+    href: '/staff/plan-templates',
+    label: 'מחירון מסלולים',
+    description: 'חבילות המסלולים שמהן נבנה מסלול לסניף',
+  },
+  {
+    category: 'finance',
+    href: '/staff/maintenance-catalog',
+    label: 'מחירון אחזקה',
+    description: 'העבודות מהמחירון ומה כלול בכל אחת',
+  },
+  {
+    category: 'team',
+    href: '/staff/team',
+    label: 'הצוות',
+    description: 'רשימת הטלפונים של צוות ארגמן',
+  },
+  {
+    category: 'team',
+    href: '/staff/employees',
+    label: 'עובדי ארגמן',
+    description: 'פרטי עובד, איפוסי סיסמה והשבתה',
+  },
+  {
+    category: 'team',
+    href: '/staff/customer-users',
+    label: 'משתמשי לקוח',
+    description: 'מי מטעם הלקוחות משתמש במערכת',
+  },
+  {
+    category: 'system',
+    href: '/staff/notifications',
+    label: 'התראות',
+    description: 'מה שהמערכת שלחה אליך',
+  },
+  {
+    category: 'system',
+    href: '/staff/audit',
+    label: 'יומן פעולות',
+    description: 'מי עשה מה ומתי, לקריאה בלבד',
+  },
+  {
+    category: 'system',
+    href: '/staff/reconciliation',
+    label: 'עבודה שלא נשלחה',
+    description: 'עבודה שנשארה בטלפון של טכנאי והועברה לטיפול',
+  },
 ];
 
-/** The owner's search: a button above the categories, in none of them. */
+/** The owner's search: the drawer's search box submits to this screen. */
 export const OWNER_SEARCH: MenuLink = { href: '/staff/search', label: 'חיפוש' };
 
 /**
  * The office's home: the inbox for everyone who reaches it, and expenses for
- * the office role (DECISIONS.md §41, 2026-09-27). The inbox button keeps the
- * primary tone it had; its label carries the unread count on the home screen.
+ * the office role (DECISIONS.md §41, 2026-09-27). The inbox keeps the
+ * primary tone it had; its drawer row carries the unread count.
  */
 export const OFFICE_MENU: readonly OfficeMenuItem[] = [
-  { category: 'finance', href: '/staff/expenses', label: 'הוצאות', officeStaffOnly: true },
+  {
+    category: 'finance',
+    href: '/staff/expenses',
+    label: 'הוצאות',
+    officeStaffOnly: true,
+    description: 'רישום הוצאה חדשה מהטלפון',
+  },
   // The team directory (owner instruction, 2026-09-28, item 12ב): every
   // staff role, the office included, may ring a colleague from the list.
-  { category: 'team', href: '/staff/team', label: 'הצוות' },
-  { category: 'system', href: '/staff/notifications', label: 'הודעות', tone: 'primary' },
+  {
+    category: 'team',
+    href: '/staff/team',
+    label: 'הצוות',
+    description: 'רשימת הטלפונים של צוות ארגמן',
+  },
+  {
+    category: 'system',
+    href: '/staff/notifications',
+    label: 'הודעות',
+    tone: 'primary',
+    description: 'מה שהמערכת שלחה אליך',
+  },
 ];
 
-/** The day screen's buttons. Maestro's technician-offline flow taps "עבודה שממתינה לשליחה" by that label. */
+/**
+ * The technician's drawer. Maestro's technician-offline flow taps
+ * "עבודה שממתינה לשליחה" by that label, which exists exactly once — here.
+ * "התראות" joined when the header's bell left (round 2c item 13):
+ * `/field/notifications` existed already; only the menu row was missing.
+ */
 export const FIELD_MENU: readonly MenuItem[] = [
-  { category: 'work', href: '/field/sos', label: 'קריאות חירום', tone: 'danger' },
-  { category: 'finance', href: '/field/catalog', label: 'מה נכלל — מחירון אחזקה' },
+  {
+    category: 'work',
+    href: '/field/sos',
+    label: 'קריאות חירום',
+    tone: 'danger',
+    description: 'הקריאות הפתוחות עכשיו — דורש רשת',
+  },
+  {
+    category: 'finance',
+    href: '/field/catalog',
+    label: 'מה נכלל — מחירון אחזקה',
+    description: 'מה כלול בכל עבודה מהמחירון',
+  },
   // The team directory (owner instruction, 2026-09-28, item 12ב), cached so
   // a technician can ring a colleague with no signal.
-  { category: 'team', href: '/field/team', label: 'הצוות' },
-  { category: 'system', href: '/field/sync', label: 'עבודה שממתינה לשליחה' },
+  {
+    category: 'team',
+    href: '/field/team',
+    label: 'הצוות',
+    description: 'רשימת הטלפונים של צוות ארגמן',
+  },
+  {
+    category: 'system',
+    href: '/field/notifications',
+    label: 'התראות',
+    description: 'מה שהמערכת שלחה אליך',
+  },
+  {
+    category: 'system',
+    href: '/field/sync',
+    label: 'עבודה שממתינה לשליחה',
+    description: 'מה שנשמר בטלפון וטרם הגיע לשרת',
+  },
 ];
 
 /**
@@ -111,17 +268,46 @@ export const FIELD_MENU: readonly MenuItem[] = [
  * the home's own content and not a menu.
  */
 export const PORTAL_MENU: readonly PortalMenuItem[] = [
-  { category: 'work', href: '/portal/sos', label: 'קריאות חירום' },
+  {
+    category: 'work',
+    href: '/portal/sos',
+    label: 'קריאות חירום',
+    description: 'קריאות החירום של הסניפים שלך',
+  },
   {
     category: 'work',
     href: '/portal/approvals',
     label: 'אישורי תוספת זמן',
     accountOwnerOnly: true,
+    description: 'בקשות לתוספת זמן שממתינות לאישורך',
   },
-  { category: 'finance', href: '/portal/finance', label: 'חיובים ויתרה', accountOwnerOnly: true },
-  { category: 'finance', href: '/portal/plan', label: 'המסלול שלי', accountOwnerOnly: true },
-  { category: 'team', href: '/portal/team', label: 'משתמשים והרשאות', accountOwnerOnly: true },
-  { category: 'system', href: '/portal/notifications', label: 'הודעות' },
+  {
+    category: 'finance',
+    href: '/portal/finance',
+    label: 'חיובים ויתרה',
+    accountOwnerOnly: true,
+    description: 'החיובים והיתרה של הסניפים שלך',
+  },
+  {
+    category: 'finance',
+    href: '/portal/plan',
+    label: 'המסלול שלי',
+    accountOwnerOnly: true,
+    description: 'המסלול של כל סניף ומה כלול בו',
+  },
+  {
+    category: 'team',
+    href: '/portal/team',
+    label: 'משתמשים והרשאות',
+    accountOwnerOnly: true,
+    description: 'מי מהעסק שלך רואה אילו סניפים',
+  },
+  {
+    category: 'system',
+    href: '/portal/notifications',
+    label: 'הודעות',
+    description: 'מה שהמערכת שלחה אליך',
+  },
 ];
 
 /**
@@ -141,7 +327,7 @@ export function fieldMenu(): NavSection<MenuItem>[] {
   return groupByCategory(FIELD_MENU);
 }
 
-/** The portal's menu: a site employee keeps the two items every customer user had. */
+/** The portal's menu: a site employee keeps the items every customer user had. */
 export function portalMenuFor(isAccountOwner: boolean): NavSection<MenuItem>[] {
   return groupByCategory(
     PORTAL_MENU.filter((item) => item.accountOwnerOnly !== true || isAccountOwner),
@@ -181,4 +367,32 @@ export function menuSection(
 /** The inbox button's label: its name, and the unread count when there is one. */
 export function inboxLabel(unread: number): string {
   return unread > 0 ? `הודעות (${String(unread)})` : 'הודעות';
+}
+
+/** The surface's inbox route — the row the drawer wears the unread count on. */
+export function inboxHref(surface: MenuSurface): string {
+  return `/${surface}/notifications`;
+}
+
+/**
+ * The category the drawer auto-opens: the one whose item the current screen
+ * sits under, by the longest matching href prefix (round 2c item 14).
+ */
+export function activeCategory(
+  sections: readonly NavSection<MenuItem>[],
+  pathname: string,
+): NavCategoryKey | null {
+  const path = pathname.split('?')[0] ?? '';
+  let best: { key: NavCategoryKey; length: number } | null = null;
+  for (const section of sections) {
+    for (const item of section.items) {
+      const href = item.href.split('?')[0] ?? '';
+      if (path === href || path.startsWith(`${href}/`)) {
+        if (best === null || href.length > best.length) {
+          best = { key: section.category.key, length: href.length };
+        }
+      }
+    }
+  }
+  return best?.key ?? null;
 }

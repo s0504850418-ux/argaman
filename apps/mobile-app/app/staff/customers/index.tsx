@@ -1,24 +1,29 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { listCustomers, listSites } from '@argaman/api-client';
+import { generateVisits, listCustomers, listSites } from '@argaman/api-client';
 import {
-  Badge,
   Button,
-  Card,
   Chip,
+  ConfirmDialog,
+  ClosedSelect,
+  ErrorPanel,
+  FilterButton,
+  FilterSheet,
+  ListRow,
   PagedList,
-  Row,
+  SectionTitle,
   formatInstant,
   usePagedList,
   useSession,
 } from '@argaman/mobile-core';
-import { SITE_STATUSES, SITE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import type { ChipTone } from '@argaman/design-tokens';
+import { SITE_STATUSES, SITE_STATUS_LABELS, hebrewCount, labelFor } from '@argaman/shared-types';
 import type { SiteStatus } from '@argaman/shared-types';
 
-import { FilterRow, OwnerOnly } from '@/components/staff-ui';
-import { PAGE_LIMIT, orDash } from '@/lib/staff';
+import { OwnerOnly } from '@/components/staff-ui';
+import { PAGE_LIMIT, orDash, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
@@ -26,26 +31,24 @@ const T = fieldProfile.text;
 /**
  * Customers: the customers first, and their sites as a second view.
  *
- * "לקוחות" lists the customers, as on the web (owner instruction,
- * 2026-09-27, evening): each opens the customer card, which shows that
- * customer's sites. The list of sites — the work is organised by site, since
- * a plan, a schedule, a balance and a technician all belong to a branch — is
- * the second view, as it was: its status filter, its rows, and each row's way
- * to the customer card. `view=sites` opens it, and so does any `status`, which
- * only the site list reads: the owner's home links to the active sites that
- * way. Both lists are read page by page, as every phone list is
- * (tests/integration/performance-budgets.test.ts).
+ * "לקוחות" lists the customers as compact rows (round 2c principle 8): the
+ * name, how many branches, the state — never the legal name, which belongs
+ * to the customer card. Each row opens the card, which shows that customer's
+ * sites and carries "+ סניף": adding a branch happens in the customer's
+ * context (principle 10), not from this list's top, which keeps one act —
+ * "לקוח חדש", the set-up wizard (`/staff/customers/new`).
  *
- * Adding a customer, or one more branch of an existing one, starts from the
- * two buttons at the top and goes through the set-up wizard
- * (`/staff/customers/new`, owner instruction, round 2a item 9): customer and
- * branch, the plan it may not finish without, and the regular technician.
- * The form that made a customer with no plan is gone.
+ * "סניפים" (`view=sites`, or any `status`, which only the site list reads)
+ * is the second view: compact site rows, one filter button for the status.
+ * "בארכיון" (`view=archived`) is the third: the customers management
+ * archived, each opening its card, where "החזרה מהארכיון" is. The three
+ * views are the screen's one allowed tab row. Both lists are read page by
+ * page, as every phone list is.
  *
- * "בארכיון" (`view=archived`) is the third view (owner instruction, round 2a
- * item 4, 2026-09-29): the customers management archived, with when and why;
- * each opens its card, where "החזרה מהארכיון" is. The customer view leaves
- * them out, so it lists the customers being served.
+ * At the end, the bulk act the web's scheduling page has: "יצירת ביקורים
+ * לכל הסניפים" — the rolling six-month window, for every active site with a
+ * plan in force — behind its own confirmation. Per-site generation lives on
+ * the site's plan screen.
  */
 export default function StaffCustomersScreen() {
   return (
@@ -67,6 +70,13 @@ function listView(params: { view?: string; status?: string }): ListView {
   return params.view === 'archived' ? 'archived' : 'customers';
 }
 
+/** The row's state, in the tones the chips define. */
+function statusTone(status: string): ChipTone {
+  if (status === 'active') return 'done';
+  if (status === 'frozen') return 'inProgress';
+  return 'cancelled';
+}
+
 function CustomersScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ view?: string; status?: string }>();
@@ -76,16 +86,17 @@ function CustomersScreen() {
   const [status, setStatus] = useState<SiteStatus | null>(
     isSiteStatus(params.status) ? params.status : null,
   );
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Button label="לקוח חדש" onPress={() => router.push('/staff/customers/new')} />
-      <Button label="הוספת סניף" onPress={() => router.push('/staff/customers/new?existing=1')} />
 
-      <FilterRow>
+      {/* The three views — the screen's one allowed tab row. */}
+      <View style={styles.tabs}>
         <Chip label="לקוחות" active={view === 'customers'} onPress={() => setView('customers')} />
         <Chip label="סניפים" active={view === 'sites'} onPress={() => setView('sites')} />
         <Chip label="בארכיון" active={view === 'archived'} onPress={() => setView('archived')} />
-      </FilterRow>
+      </View>
 
       {view === 'customers' ? (
         <CustomersList />
@@ -94,11 +105,13 @@ function CustomersScreen() {
       ) : (
         <SitesList status={status} onStatus={setStatus} />
       )}
+
+      <GenerateAllRow />
     </ScrollView>
   );
 }
 
-/** Every customer, page by page; each opens the customer card and its sites. */
+/** Every customer, page by page, as compact rows; each opens the customer card. */
 function CustomersList() {
   const { api } = useSession();
   const router = useRouter();
@@ -116,15 +129,14 @@ function CustomersList() {
         items
           .filter((customer) => customer.status !== 'cancelled')
           .map((customer) => (
-            <Card
+            <ListRow
               key={customer.id}
+              title={customer.name}
+              badge={labelFor(SITE_STATUS_LABELS, customer.status)}
+              badgeTone={statusTone(customer.status)}
+              line2={hebrewCount(customer.site_count, 'סניף אחד', 'סניפים')}
               onPress={() => router.push(`/staff/customers/c/${customer.id}`)}
-            >
-              <Text style={styles.title}>{customer.name}</Text>
-              <Row label="שם משפטי" value={orDash(customer.legal_name)} />
-              <Row label="סניפים" value={String(customer.site_count)} />
-              <Badge label={labelFor(SITE_STATUS_LABELS, customer.status)} />
-            </Card>
+            />
           ))
       }
     </PagedList>
@@ -147,21 +159,22 @@ function ArchivedList() {
     <PagedList state={state} empty="אין לקוחות בארכיון." notLoaded="הארכיון לא נטען.">
       {(items) =>
         items.map((customer) => (
-          <Card key={customer.id} onPress={() => router.push(`/staff/customers/c/${customer.id}`)}>
-            <Text style={styles.title}>{customer.name}</Text>
-            <Row label="סניפים" value={String(customer.site_count)} />
-            <Row label="בארכיון מאז" value={formatInstant(customer.archived_at ?? null)} />
-            <Row label="סיבה" value={orDash(customer.archived_reason)} />
-            <Row label="הועבר על ידי" value={orDash(customer.archived_by_name)} />
-            <Badge label="בארכיון" tone="cancelled" />
-          </Card>
+          <ListRow
+            key={customer.id}
+            title={customer.name}
+            badge="בארכיון"
+            badgeTone="cancelled"
+            line2={`בארכיון מאז ${formatInstant(customer.archived_at ?? null)}`}
+            line3={`סיבה: ${orDash(customer.archived_reason)}`}
+            onPress={() => router.push(`/staff/customers/c/${customer.id}`)}
+          />
         ))
       }
     </PagedList>
   );
 }
 
-/** The sites, by status, as the screen listed them before it listed customers. */
+/** The sites as compact rows, with the one filter button over the status. */
 function SitesList({
   status,
   onStatus,
@@ -171,6 +184,8 @@ function SitesList({
 }) {
   const { api } = useSession();
   const router = useRouter();
+  const [filtering, setFiltering] = useState(false);
+  const [draft, setDraft] = useState<string | null>(status);
 
   const load = useCallback(
     (cursor: string | null) =>
@@ -181,17 +196,38 @@ function SitesList({
 
   return (
     <>
-      <FilterRow>
-        <Chip label="הכול" active={status === null} onPress={() => onStatus(null)} />
-        {SITE_STATUSES.map((value) => (
-          <Chip
-            key={value}
-            label={SITE_STATUS_LABELS[value]}
-            active={status === value}
-            onPress={() => onStatus(value)}
-          />
-        ))}
-      </FilterRow>
+      <FilterButton
+        activeCount={status === null ? 0 : 1}
+        onPress={() => {
+          setDraft(status);
+          setFiltering(true);
+        }}
+      />
+      <FilterSheet
+        visible={filtering}
+        activeCount={status === null ? 0 : 1}
+        onApply={() => {
+          onStatus(draft !== null && isSiteStatus(draft) ? draft : null);
+          setFiltering(false);
+        }}
+        onClear={() => {
+          setDraft(null);
+          onStatus(null);
+          setFiltering(false);
+        }}
+        onClose={() => setFiltering(false)}
+      >
+        <ClosedSelect
+          label="מצב הסניף"
+          value={draft}
+          onChange={setDraft}
+          placeholder="כל המצבים"
+          options={SITE_STATUSES.map((value) => ({
+            value,
+            label: SITE_STATUS_LABELS[value],
+          }))}
+        />
+      </FilterSheet>
 
       <PagedList
         state={state}
@@ -200,19 +236,14 @@ function SitesList({
       >
         {(items) =>
           items.map((site) => (
-            <Card key={site.id} onPress={() => router.push(`/staff/customers/${site.id}`)}>
-              <Text style={styles.title}>{site.name}</Text>
-              <Row label="לקוח" value={site.customer_name} />
-              <Row label="כתובת" value={site.address} />
-              <Row label="אזור שירות" value={orDash(site.service_area)} />
-              <Badge label={labelFor(SITE_STATUS_LABELS, site.status)} />
-              <Chip
-                label="כרטיס הלקוח"
-                active={false}
-                role="button"
-                onPress={() => router.push(`/staff/customers/c/${site.customer_id}`)}
-              />
-            </Card>
+            <ListRow
+              key={site.id}
+              title={site.name}
+              badge={labelFor(SITE_STATUS_LABELS, site.status)}
+              badgeTone={statusTone(site.status)}
+              line2={`${site.customer_name} · ${site.address}`}
+              onPress={() => router.push(`/staff/customers/${site.id}`)}
+            />
           ))
         }
       </PagedList>
@@ -220,7 +251,62 @@ function SitesList({
   );
 }
 
+/**
+ * The bulk generation (DECISIONS.md §24): the rolling six-month window, for
+ * every active site with a plan in force. Safe to run twice — the generator
+ * is deterministic and a second run creates nothing — but it still asks
+ * first, because it touches every branch at once.
+ */
+function GenerateAllRow() {
+  const { api } = useSession();
+  const action = useAction();
+  const [confirming, setConfirming] = useState(false);
+
+  const run = () => {
+    action.run(async () => {
+      const result = await generateVisits(api, {});
+      setConfirming(false);
+      return `נוצרו ${String(result.visits_created)} ביקורים.`;
+    });
+  };
+
+  return (
+    <>
+      <SectionTitle>עוד פעולות</SectionTitle>
+      {action.done === null ? null : <Text style={styles.done}>{action.done}</Text>}
+      <Button
+        label="יצירת ביקורים לכל הסניפים"
+        tone="secondary"
+        onPress={() => {
+          action.clear();
+          setConfirming(true);
+        }}
+      />
+      <ConfirmDialog
+        visible={confirming}
+        title="יצירת ביקורים לכל הסניפים"
+        message="הביקורים ייווצרו מהיום ועד 6 חודשים קדימה, לכל הסניפים הפעילים עם מסלול בתוקף. הרצה חוזרת אינה יוצרת כפילויות."
+        confirmLabel="יצירת הביקורים"
+        cancelLabel="חזרה לרשימה"
+        busy={action.busy}
+        onConfirm={run}
+        onCancel={() => setConfirming(false)}
+      >
+        {action.error === null ? null : (
+          <ErrorPanel message={action.error} reference={action.reference} />
+        )}
+      </ConfirmDialog>
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  tabs: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
+  done: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.successText,
+    textAlign: 'right',
+  },
 });

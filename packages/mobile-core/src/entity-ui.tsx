@@ -239,11 +239,14 @@ export function SearchField({
   onChangeText,
   placeholder = 'חיפוש',
   accessibilityLabel = 'חיפוש',
+  onSubmitEditing,
 }: {
   value: string;
   onChangeText: (next: string) => void;
   placeholder?: string;
   accessibilityLabel?: string;
+  /** For the rare search that navigates on submit (the drawer's); filtering-as-typed needs none. */
+  onSubmitEditing?: () => void;
 }) {
   const s = useEntityUi();
   const [focused, setFocused] = useState(false);
@@ -258,6 +261,7 @@ export function SearchField({
         placeholderTextColor={palette.placeholder}
         accessibilityLabel={accessibilityLabel}
         autoCorrect={false}
+        {...(onSubmitEditing === undefined ? {} : { onSubmitEditing })}
         onFocus={() => {
           setFocused(true);
         }}

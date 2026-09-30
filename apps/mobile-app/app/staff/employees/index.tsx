@@ -1,9 +1,8 @@
 import { useCallback, useState } from 'react';
-import { useLocalSearchParams } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
-  inviteEmployee,
   listEmployees,
   resetEmployeeInitialPassword,
   sendEmployeePasswordReset,
@@ -12,281 +11,487 @@ import {
 import type { EmployeeSummary } from '@argaman/api-client';
 import {
   ActionRow,
+  Badge,
   BottomSheet,
   Button,
-  Card,
-  Chip,
+  ClosedSelect,
   ConfirmDialog,
   Empty,
   ErrorPanel,
+  FactsCard,
   Field,
-  Loading,
   Note,
   Row,
+  SearchField,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
 import { EMPLOYEE_ROLES, EMPLOYEE_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 import type { EmployeeRole } from '@argaman/shared-types';
 
+import { IssuedPasswordDialog } from '@/components/issued-password-dialog';
 import { PhoneLink } from '@/components/phone-link';
 import { ServiceAreaPicker } from '@/components/service-area-picker';
-import { FilterRow, FormCard, Heading, OwnerOnly } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette, radii } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
-
-/** The username domain DECISIONS.md §8 fixes: an identifier, not a mailbox. */
-const USERNAME_DOMAIN = 'argaman-business.co.il';
-
-/** The typed first name, as the username local part — or null when it cannot be one. */
-function usernameLocalPart(typed: string): string | null {
-  const latin = typed.trim().toLowerCase();
-  return /^[a-z][a-z0-9.-]{0,63}$/.test(latin) ? latin : null;
-}
 /**
- * The staff list, and the changes management alone may make: the web's
- * `/employees`, on the phone (DECISIONS.md section 18).
+ * The staff, action first (round 2c item 7): the screen offers the acts —
+ * the details, the reset link, the owner-only initial password
+ * (DECISIONS.md §8), and, last and red, disabling — and each act walks
+ * category → employee → execution. The steps are the same screen driven by
+ * its params (`action`, `role`, `employee`), so the phone's back walks them
+ * in reverse.
  *
- * Each employee has "עריכה" — name, telephone, role and service area — and
- * "השבתת עובד", which asks for a reason in the app's own confirmation window
- * (owner instruction, round 2a item 4, 2026-09-29). A disabled employee is
- * never deleted: they move to "מושבתים" under the list, with "הפעלה מחדש".
+ * The categories are derived from the roles actually present — an empty
+ * category is not offered — and the search box above them finds a person
+ * ACROSS all categories. "השבתת עובד" lists active employees only; a
+ * disabled employee wears "מושבת" everywhere else, and "הפעלה מחדש" lives
+ * in their detail, same API call as always.
  *
- * Two absences on this screen are deliberate and both are stated on it. A
- * member of staff cannot be created here, because the row references an auth
- * identity and issuing one is a Supabase Auth admin operation rather than an
- * insert (DECISIONS.md section 8). And nobody may change their own role or
- * status: each is a check on the person making it, and a check somebody can
- * apply to themselves is not a check. The API refuses it; the screen does not
- * offer it. One's own name, telephone and service area may be corrected.
+ * Nobody may change their own role or status: each is a check on the person
+ * making it, and a check somebody can apply to themselves is not a check.
+ * The API refuses it; the screen does not offer it. Adding an employee is
+ * its own screen (`/staff/employees/new`), the one separate top action.
  *
- * `listEmployees` answers the whole list with no cursor, so each list is read
- * once; the rows stay mounted through a re-read so that a row's own
- * confirmation or refusal is still there after the list refreshes under it.
- * A disablement or a re-enable moves the row to the other list, so its
- * confirmation is shown above both.
+ * `listEmployees` answers the whole list with no cursor, so the two lists
+ * (active, disabled) are read once and merged here.
  */
 export default function StaffEmployeesScreen() {
   return (
     <OwnerOnly>
-      <EmployeesList />
+      <EmployeesFlow />
     </OwnerOnly>
   );
+}
+
+type EmployeeAction = 'details' | 'reset_link' | 'initial_password' | 'disable';
+
+const ACTIONS: readonly EmployeeAction[] = ['details', 'reset_link', 'initial_password', 'disable'];
+
+function isAction(value: string | undefined): value is EmployeeAction {
+  return value !== undefined && (ACTIONS as readonly string[]).includes(value);
 }
 
 function isRole(value: string | undefined): value is EmployeeRole {
   return value !== undefined && (EMPLOYEE_ROLES as readonly string[]).includes(value);
 }
 
-function EmployeesList() {
-  const { api, actor } = useSession();
-  const params = useLocalSearchParams<{ role?: string }>();
-  const [role, setRole] = useState<EmployeeRole | null>(isRole(params.role) ? params.role : null);
+/** The step's heading, per action. */
+const ACTION_TITLES: Readonly<Record<EmployeeAction, string>> = {
+  details: 'פרטי עובד',
+  reset_link: 'שליחת קישור לאיפוס',
+  initial_password: 'איפוס עם סיסמה ראשונית',
+  disable: 'השבתת עובד',
+};
 
-  const load = useCallback(() => listEmployees(api, { role: role ?? undefined }), [api, role]);
-  const state = useAsync(load, [api, role]);
-  const loadDisabled = useCallback(
-    () => listEmployees(api, { role: role ?? undefined, status: 'disabled' }),
-    [api, role],
+/** A role's category name on the category step (round 2c item 7). */
+const ROLE_CATEGORY_NAMES: Readonly<Record<EmployeeRole, string>> = {
+  owner_admin: 'הנהלה',
+  senior_technician: 'טכנאים בכירים',
+  office_staff: 'משרד',
+  technician: 'טכנאים',
+};
+
+interface StaffPool {
+  /** Active first, then the disabled, each row carrying its status. */
+  everyone: EmployeeSummary[];
+}
+
+function EmployeesFlow() {
+  const { api } = useSession();
+
+  const load = useCallback(async (): Promise<StaffPool> => {
+    const [active, disabled] = await Promise.all([
+      listEmployees(api),
+      listEmployees(api, { status: 'disabled' }),
+    ]);
+    return {
+      everyone: [
+        ...active.map((employee) => ({ ...employee, status: employee.status ?? 'active' })),
+        ...disabled.map((employee) => ({ ...employee, status: employee.status ?? 'disabled' })),
+      ],
+    };
+  }, [api]);
+  const state = useAsync(load, [api]);
+
+  return (
+    <Loaded state={state} notFound="הצוות לא נטען.">
+      {(pool) => <EmployeesSteps pool={pool} reload={state.reload} />}
+    </Loaded>
   );
-  const disabled = useAsync(loadDisabled, [api, role]);
-  const [adding, setAdding] = useState(false);
-  // The confirmation of a disablement or a re-enable, whose row has moved.
-  const [notice, setNotice] = useState<string | null>(null);
+}
 
-  const reloadBoth = (message?: string) => {
-    setNotice(message ?? null);
-    state.reload();
-    disabled.reload();
-  };
+function EmployeesSteps({ pool, reload }: { pool: StaffPool; reload: () => void }) {
+  const router = useRouter();
+  const { actor } = useSession();
+  const params = useLocalSearchParams<{ action?: string; role?: string; employee?: string }>();
+  const action = isAction(params.action) ? params.action : null;
+  const role = isRole(params.role) ? params.role : null;
+  const employeeId = (params.employee ?? '').trim();
+
+  // "השבתת עובד" acts on active employees only; every other act may also
+  // reach a disabled employee (whose detail is where reactivation lives).
+  const eligible =
+    action === 'disable'
+      ? pool.everyone.filter((employee) => employee.status !== 'disabled')
+      : pool.everyone;
+
+  if (action === null) {
+    return (
+      <ActionsStep
+        onAdd={() => router.push('/staff/employees/new')}
+        onPick={(next) => router.push(`/staff/employees?action=${next}`)}
+      />
+    );
+  }
+
+  const chosen =
+    employeeId === ''
+      ? null
+      : (pool.everyone.find((employee) => employee.id === employeeId) ?? null);
+
+  if (action === 'details' && chosen !== null) {
+    return (
+      <EmployeeDetailStep employee={chosen} isSelf={chosen.id === actor?.id} reload={reload} />
+    );
+  }
+
+  return (
+    <PickEmployeeStep
+      action={action}
+      role={role}
+      eligible={eligible}
+      reload={reload}
+      onPickRole={(next) => router.push(`/staff/employees?action=${action}&role=${next}`)}
+      onPickEmployee={(employee) =>
+        router.push(`/staff/employees?action=details&employee=${employee.id}`)
+      }
+    />
+  );
+}
+
+/** Step 1: only the acts, as rows, and the one separate top action. */
+function ActionsStep({
+  onAdd,
+  onPick,
+}: {
+  onAdd: () => void;
+  onPick: (action: EmployeeAction) => void;
+}) {
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Heading title="עובדי ארגמן" description="בוחרים פעולה, ואז את העובד שהיא נוגעת לו." />
+      <Button label="הוספת עובד" onPress={onAdd} />
+      <ActionRow
+        title="פרטי עובד"
+        explanation="צפייה ועריכה: שם, טלפון, תפקיד ואזור שירות"
+        onPress={() => onPick('details')}
+      />
+      <ActionRow
+        title="שליחת קישור לאיפוס"
+        explanation="העובד מקבל קישור לבחירת סיסמה חדשה"
+        onPress={() => onPick('reset_link')}
+      />
+      <ActionRow
+        title="איפוס עם סיסמה ראשונית"
+        explanation="המערכת מייצרת סיסמה ומציגה אותה פעם אחת בלבד"
+        onPress={() => onPick('initial_password')}
+      />
+      <ActionRow
+        title="השבתת עובד"
+        explanation="סיבה חובה · דבר אינו נמחק ואפשר להפעיל מחדש"
+        danger
+        onPress={() => onPick('disable')}
+      />
+    </ScrollView>
+  );
+}
+
+/**
+ * Steps 2–3: the categories present, or — once a category or a search term
+ * narrows it — the employees, each row the person in one line. Executing
+ * reset/disable happens right here, in the app's own windows; "פרטי עובד"
+ * pushes the detail step.
+ */
+function PickEmployeeStep({
+  action,
+  role,
+  eligible,
+  reload,
+  onPickRole,
+  onPickEmployee,
+}: {
+  action: EmployeeAction;
+  role: EmployeeRole | null;
+  eligible: readonly EmployeeSummary[];
+  reload: () => void;
+  onPickRole: (role: EmployeeRole) => void;
+  onPickEmployee: (employee: EmployeeSummary) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const needle = query.trim();
+
+  // The search finds a person across ALL the categories, whatever step the
+  // params say; a chosen category narrows only while the box is empty.
+  const searched =
+    needle === '' ? null : eligible.filter((employee) => employee.full_name.includes(needle));
+  const listed =
+    searched ?? (role === null ? null : eligible.filter((employee) => employee.role === role));
+
+  const categories = EMPLOYEE_ROLES.filter((value) =>
+    eligible.some((employee) => employee.role === value),
+  );
+
+  const [target, setTarget] = useState<EmployeeSummary | null>(null);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Heading
-        title="צוות ארגמן"
-        description="העובדים הפעילים, ומתחתם העובדים שהושבתו. עובד מושבת אינו נמחק ואפשר להפעיל אותו מחדש."
-      />
+      <Heading title={ACTION_TITLES[action]} description="חיפוש מוצא עובד בכל הקטגוריות." />
+      <SearchField value={query} onChangeText={setQuery} placeholder="חיפוש עובד" />
 
-      {/* The invitation opens from the top of the list (owner instruction 7ה). */}
-      <Button
-        label={adding ? 'ביטול הוספת עובד' : 'הוספת עובד'}
-        tone={adding ? 'secondary' : 'primary'}
-        onPress={() => setAdding((value) => !value)}
-      />
-      {adding ? (
-        <>
-          <Text style={styles.hint}>
-            בהזמנה במייל העובד בוחר סיסמה בעצמו. בסיסמה ראשונית המערכת מייצרת סיסמה, מציגה אותה פעם
-            אחת בלבד ואינה שומרת אותה — והעובד מחליף אותה בכניסה הראשונה.
-          </Text>
-          <InviteCard
-            onInvited={() => {
-              setAdding(false);
-              state.reload();
-            }}
-          />
-        </>
-      ) : null}
-
-      {notice === null ? null : <Text style={styles.done}>{notice}</Text>}
-
-      <FilterRow>
-        <Chip label="הכול" active={role === null} onPress={() => setRole(null)} />
-        {EMPLOYEE_ROLES.map((value) => (
-          <Chip
-            key={value}
-            label={EMPLOYEE_ROLE_LABELS[value]}
-            active={role === value}
-            onPress={() => setRole(value)}
-          />
-        ))}
-      </FilterRow>
-
-      {state.data === null ? (
-        state.loading ? (
-          <Loading />
+      {listed === null ? (
+        categories.length === 0 ? (
+          <Empty label="אין עובדים לפעולה הזו." />
         ) : (
-          <ErrorPanel
-            message={state.error ?? 'הצוות לא נטען.'}
-            reference={state.errorReference}
-            onRetry={state.reload}
-          />
+          categories.map((value) => (
+            <ActionRow
+              key={value}
+              title={ROLE_CATEGORY_NAMES[value]}
+              explanation="בחירת קטגוריה מציגה את העובדים שבה"
+              onPress={() => onPickRole(value)}
+            />
+          ))
         )
-      ) : state.data.length === 0 ? (
-        <Empty label="אין עובדים פעילים בתפקיד הזה." />
+      ) : listed.length === 0 ? (
+        <Empty label="אין עובדים שמתאימים לחיפוש הזה." />
       ) : (
-        state.data.map((employee) => (
-          <EmployeeCard
+        listed.map((employee) => (
+          <EmployeeRow
             key={employee.id}
             employee={employee}
-            isSelf={employee.id === actor?.id}
-            onSaved={state.reload}
-            onDisabled={reloadBoth}
+            onPress={() => {
+              if (action === 'details') onPickEmployee(employee);
+              else setTarget(employee);
+            }}
           />
         ))
       )}
 
-      <Heading
-        title="מושבתים"
-        description="עובדים שהושבתו: אינם יכולים להתחבר ואינם משובצים לביקורים. דבר מהם לא נמחק."
-      />
-      {disabled.data === null ? (
-        disabled.loading ? (
-          <Loading />
-        ) : (
-          <ErrorPanel
-            message={disabled.error ?? 'רשימת המושבתים לא נטענה.'}
-            reference={disabled.errorReference}
-            onRetry={disabled.reload}
-          />
-        )
-      ) : disabled.data.length === 0 ? (
-        <Empty label="אין עובדים מושבתים." />
+      {target === null ? null : action === 'reset_link' ? (
+        <ResetLinkDialog employee={target} onClose={() => setTarget(null)} />
+      ) : action === 'initial_password' ? (
+        <InitialPasswordDialog employee={target} onClose={() => setTarget(null)} />
       ) : (
-        disabled.data.map((employee) => (
-          <DisabledCard key={employee.id} employee={employee} onEnabled={reloadBoth} />
-        ))
+        <DisableDialog
+          employee={target}
+          onClose={() => setTarget(null)}
+          onDisabled={() => {
+            setTarget(null);
+            reload();
+          }}
+        />
       )}
     </ScrollView>
   );
 }
 
-function EmployeeDetails({ employee }: { employee: EmployeeSummary }) {
+/** One employee: the initial-letter circle, the name, the role, the state tag. */
+function EmployeeRow({ employee, onPress }: { employee: EmployeeSummary; onPress: () => void }) {
+  const disabled = employee.status === 'disabled';
   return (
-    <>
-      <Row label="תפקיד" value={labelFor(EMPLOYEE_ROLE_LABELS, employee.role)} />
-      <Row label="טלפון" value={<PhoneLink phone={employee.phone} />} />
-      <Row label="אזור שירות" value={orDash(employee.territory)} />
-    </>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.employeeRow, pressed ? styles.pressed : null]}
+    >
+      <View style={styles.initialCircle}>
+        <Text style={styles.initial}>{employee.full_name.trim().charAt(0)}</Text>
+      </View>
+      <View style={styles.employeeBody}>
+        <Text style={styles.employeeName}>{employee.full_name}</Text>
+        <Text style={styles.hint}>{labelFor(EMPLOYEE_ROLE_LABELS, employee.role)}</Text>
+      </View>
+      <Badge label={disabled ? 'מושבת' : 'פעיל'} tone={disabled ? 'cancelled' : 'done'} />
+    </Pressable>
   );
 }
 
-/**
- * The one-time display of a server-generated initial password
- * (DECISIONS.md §8): the app's own window — never Alert.alert — with the
- * credential selectable and the warning that it will not be shown again.
- * Both buttons close it, because there is nothing else to do with it; a
- * password lost anyway is recovered with another "איפוס עם סיסמה ראשונית".
- */
-function IssuedPasswordDialog({
-  issued,
+/** "שליחת קישור לאיפוס", named for the person, executed on confirmation. */
+function ResetLinkDialog({
+  employee,
   onClose,
 }: {
-  issued: { title: string; username: string | null; password: string } | null;
+  employee: EmployeeSummary;
   onClose: () => void;
 }) {
+  const { api } = useSession();
+  const action = useAction();
+
+  const send = () => {
+    action.run(async () => {
+      await sendEmployeePasswordReset(api, employee.id);
+      return 'קישור האיפוס נשלח.';
+    });
+  };
+
   return (
     <ConfirmDialog
-      visible={issued !== null}
-      title={issued?.title ?? 'סיסמה ראשונית'}
-      message="הסיסמה מוצגת פעם אחת בלבד — לא יוצג שוב. העבירו אותה לעובד עכשיו; בכניסה הראשונה המערכת תחייב אותו לבחור סיסמה חדשה."
-      confirmLabel="העברתי את הסיסמה לעובד"
-      cancelLabel="סגירה"
-      onConfirm={onClose}
+      visible
+      title={`שליחת קישור לאיפוס — ${employee.full_name}`}
+      message="העובד יקבל קישור לבחירת סיסמה חדשה; הסיסמה הנוכחית ממשיכה לעבוד עד שיחליף."
+      confirmLabel="שליחת הקישור"
+      cancelLabel="חזרה לרשימה"
+      busy={action.busy}
+      confirmDisabled={action.done !== null}
+      onConfirm={send}
       onCancel={onClose}
     >
-      {issued === null ? null : (
-        <>
-          {issued.username === null ? null : (
-            <>
-              <Text style={styles.credentialLabel}>שם משתמש</Text>
-              <Text style={styles.credential} selectable>
-                {issued.username}
-              </Text>
-            </>
-          )}
-          <Text style={styles.credentialLabel}>סיסמה ראשונית</Text>
-          <Text style={styles.credential} selectable>
-            {issued.password}
-          </Text>
-        </>
+      {action.done === null ? null : <Text style={styles.done}>{action.done}</Text>}
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
       )}
     </ConfirmDialog>
   );
 }
 
 /**
- * One member of staff, in the entity-screen template (round 2b item 10א):
- * the card is the facts, and every change is a row beneath it opening one
- * sheet — the details, the reset link, the owner-only initial password
- * (DECISIONS.md §8), and, last and red, "השבתת עובד". The one-time password
- * display stays a dialog: a secret shown once is not an action form.
+ * "איפוס עם סיסמה ראשונית": the confirmation, then the one-time display —
+ * exactly as before (DECISIONS.md §8). The answer is held only here until
+ * the window closes, and stored nowhere.
  */
-function EmployeeCard({
+function InitialPasswordDialog({
   employee,
-  isSelf,
-  onSaved,
+  onClose,
+}: {
+  employee: EmployeeSummary;
+  onClose: () => void;
+}) {
+  const { api } = useSession();
+  const action = useAction();
+  const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
+
+  const run = () => {
+    action.run(async () => {
+      const result = await resetEmployeeInitialPassword(api, employee.id);
+      setIssuedPassword(result.initial_password ?? null);
+      return 'נוצרה סיסמה ראשונית.';
+    });
+  };
+
+  if (issuedPassword !== null) {
+    return (
+      <IssuedPasswordDialog
+        issued={{
+          title: `סיסמה ראשונית — ${employee.full_name}`,
+          username: null,
+          password: issuedPassword,
+        }}
+        onClose={() => {
+          setIssuedPassword(null);
+          onClose();
+        }}
+      />
+    );
+  }
+
+  return (
+    <ConfirmDialog
+      visible
+      title={`איפוס עם סיסמה ראשונית — ${employee.full_name}`}
+      message="המערכת תייצר סיסמה ראשונית ותציג אותה פעם אחת. הסיסמה הנוכחית של העובד תפסיק לעבוד מיד, ובכניסה הבאה הוא יחויב לבחור סיסמה חדשה."
+      confirmLabel="איפוס והצגת הסיסמה"
+      tone="danger"
+      busy={action.busy}
+      onConfirm={run}
+      onCancel={onClose}
+    >
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/** "השבתת עובד": the reason is required, and nothing is deleted. */
+function DisableDialog({
+  employee,
+  onClose,
   onDisabled,
 }: {
   employee: EmployeeSummary;
+  onClose: () => void;
+  onDisabled: () => void;
+}) {
+  const { api } = useSession();
+  const action = useAction();
+  const [reason, setReason] = useState('');
+
+  const run = () => {
+    action.run(async () => {
+      await updateEmployee(api, employee.id, {
+        status: 'disabled',
+        status_reason: reason.trim(),
+      });
+      onDisabled();
+    });
+  };
+
+  return (
+    <ConfirmDialog
+      visible
+      title={`השבתת ${employee.full_name}`}
+      message="העובד ינותק מכל המכשירים, וביקורים עתידיים שלו יחזרו לממתין לשיבוץ. דבר אינו נמחק ואפשר להפעיל מחדש."
+      confirmLabel="השבתת העובד"
+      cancelLabel="חזרה לרשימה"
+      tone="danger"
+      busy={action.busy}
+      confirmDisabled={reason.trim() === ''}
+      onConfirm={run}
+      onCancel={onClose}
+    >
+      <Field
+        label="סיבת ההשבתה (חובה)"
+        value={reason}
+        onChangeText={setReason}
+        multiline
+        editable={!action.busy}
+      />
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * "פרטי עובד" for one person: the facts, the edit sheet, and — for a
+ * disabled employee — "הפעלה מחדש", the same call as always, here in the
+ * detail where a disabled person is found.
+ */
+function EmployeeDetailStep({
+  employee,
+  isSelf,
+  reload,
+}: {
+  employee: EmployeeSummary;
   isSelf: boolean;
-  onSaved: () => void;
-  onDisabled: (message: string) => void;
+  reload: () => void;
 }) {
   const { api } = useSession();
   const update = useAction();
-  const disable = useAction();
-  const reset = useAction();
-  const initialReset = useAction();
-  const [sheet, setSheet] = useState<'edit' | 'reset' | 'disable' | null>(null);
+  const enable = useAction();
+  const [editing, setEditing] = useState(false);
+  const [enabling, setEnabling] = useState(false);
   const [fullName, setFullName] = useState(employee.full_name);
   const [phone, setPhone] = useState(employee.phone ?? '');
   const [territory, setTerritory] = useState(employee.territory ?? '');
   const [role, setRole] = useState(employee.role);
-  const [resetConfirming, setResetConfirming] = useState(false);
-  const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
-  const [reason, setReason] = useState('');
+  const disabled = employee.status === 'disabled';
   const chosenRole = isRole(role) ? role : null;
-
-  const openSheet = (which: 'edit' | 'reset' | 'disable') => {
-    update.clear();
-    reset.clear();
-    disable.clear();
-    setSheet(which);
-  };
 
   const save = () => {
     update.run(async () => {
@@ -298,114 +503,81 @@ function EmployeeCard({
         // Not offered on one's own record: the API refuses it there.
         ...(isSelf || chosenRole === null ? {} : { role: chosenRole }),
       });
-      setSheet(null);
-      onSaved();
+      setEditing(false);
+      reload();
     }, 'העדכון נשמר.');
   };
 
-  const confirmDisable = () => {
-    disable.run(async () => {
-      const updated = await updateEmployee(api, employee.id, {
-        status: 'disabled',
-        status_reason: reason.trim(),
-      });
-      setSheet(null);
-      const count = updated.visits_unassigned ?? 0;
-      onDisabled(
-        count > 0
-          ? `${employee.full_name} הושבת. ${String(count)} ביקורים עתידיים שלו חזרו לממתין לשיבוץ.`
-          : `${employee.full_name} הושבת.`,
-      );
-    });
-  };
-
-  const sendReset = () => {
-    reset.run(async () => {
-      await sendEmployeePasswordReset(api, employee.id);
-      setSheet(null);
-    }, 'קישור האיפוס נשלח.');
-  };
-
-  const confirmInitialReset = () => {
-    initialReset.run(async () => {
-      const result = await resetEmployeeInitialPassword(api, employee.id);
-      setResetConfirming(false);
-      // Answered exactly once; held only in this component's state until the
-      // owner closes the window, and stored nowhere (DECISIONS.md §8).
-      setIssuedPassword(result.initial_password ?? null);
-      return 'נוצרה סיסמה ראשונית.';
+  const confirmEnable = () => {
+    enable.run(async () => {
+      const updated = await updateEmployee(api, employee.id, { status: 'active' });
+      setEnabling(false);
+      reload();
+      const count = updated.visits_assigned ?? 0;
+      return count > 0
+        ? `${employee.full_name} הופעל מחדש. ${String(count)} ביקורים בסניפים שהוא הטכנאי הקבוע שלהם חזרו אליו.`
+        : `${employee.full_name} הופעל מחדש.`;
     });
   };
 
   return (
-    <>
-      <Card>
-        <Text style={styles.title}>{employee.full_name}</Text>
-        <EmployeeDetails employee={employee} />
-        {update.done === null ? null : <Text style={styles.done}>{update.done}</Text>}
-        {reset.done === null ? null : <Text style={styles.done}>{reset.done}</Text>}
-        {initialReset.done === null ? null : <Text style={styles.done}>{initialReset.done}</Text>}
-      </Card>
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.heading}>{employee.full_name}</Text>
+      <Badge label={disabled ? 'מושבת' : 'פעיל'} tone={disabled ? 'cancelled' : 'done'} />
+
+      <FactsCard>
+        <Row label="תפקיד" value={labelFor(EMPLOYEE_ROLE_LABELS, employee.role)} />
+        <Row label="טלפון" value={<PhoneLink phone={employee.phone} />} />
+        <Row label="אזור שירות" value={orDash(employee.territory)} />
+        <Row label="מצב" value={disabled ? 'מושבת' : 'פעיל'} />
+      </FactsCard>
+
+      {update.done === null ? null : <Text style={styles.done}>{update.done}</Text>}
+      {enable.done === null ? null : <Text style={styles.done}>{enable.done}</Text>}
 
       <ActionRow
         title="עריכת הפרטים"
         explanation="שם, טלפון, תפקיד ואזור · שם ריק נשאר כפי שהוא"
-        onPress={() => openSheet('edit')}
-      />
-      <ActionRow
-        title="שליחת קישור לאיפוס"
-        explanation="העובד מקבל קישור לבחירת סיסמה חדשה"
-        onPress={() => openSheet('reset')}
-      />
-      <ActionRow
-        title="איפוס עם סיסמה ראשונית"
-        explanation="המערכת מייצרת סיסמה ומציגה אותה פעם אחת בלבד"
         onPress={() => {
-          initialReset.clear();
-          setResetConfirming(true);
+          update.clear();
+          setEditing(true);
         }}
       />
-      {isSelf ? (
-        <Note>את התפקיד והמצב של עצמך אי אפשר לשנות; את הפרטים — כן.</Note>
-      ) : (
+      {isSelf ? <Note>את התפקיד והמצב של עצמך אי אפשר לשנות; את הפרטים — כן.</Note> : null}
+      {disabled ? (
         <ActionRow
-          title="השבתת עובד"
-          explanation="סיבה חובה · דבר אינו נמחק, ואפשר להפעיל מחדש"
-          danger
+          title="הפעלה מחדש"
+          explanation="העובד יוכל להתחבר שוב ולקבל שיבוצים"
           onPress={() => {
-            setReason('');
-            openSheet('disable');
+            enable.clear();
+            setEnabling(true);
           }}
         />
-      )}
+      ) : null}
 
       <BottomSheet
-        visible={sheet === 'edit'}
+        visible={editing}
         title={`עריכת ${employee.full_name}`}
         explanation="שם ריק נשאר כפי שהוא. טלפון ריק ו״ללא אזור״ מרוקנים את השדה."
         submitLabel="שמירת הפרטים"
-        cancelLabel="חזרה לצוות"
+        cancelLabel="חזרה לעובד"
         busy={update.busy}
         onSubmit={save}
-        onClose={() => setSheet(null)}
+        onClose={() => setEditing(false)}
       >
         <Field label="שם מלא" value={fullName} onChangeText={setFullName} editable={!update.busy} />
         <Field label="טלפון" value={phone} onChangeText={setPhone} editable={!update.busy} />
         {isSelf ? null : (
-          <>
-            <Text style={styles.fieldLabel}>תפקיד</Text>
-            <FilterRow>
-              {EMPLOYEE_ROLES.map((value) => (
-                <Chip
-                  key={value}
-                  label={EMPLOYEE_ROLE_LABELS[value]}
-                  active={role === value}
-                  disabled={update.busy}
-                  onPress={() => setRole(value)}
-                />
-              ))}
-            </FilterRow>
-          </>
+          <ClosedSelect
+            label="תפקיד"
+            value={role}
+            onChange={setRole}
+            disabled={update.busy}
+            options={EMPLOYEE_ROLES.map((value) => ({
+              value,
+              label: EMPLOYEE_ROLE_LABELS[value],
+            }))}
+          />
         )}
         <ServiceAreaPicker value={territory} onChange={setTerritory} disabled={update.busy} />
         {update.error === null ? null : (
@@ -413,297 +585,59 @@ function EmployeeCard({
         )}
       </BottomSheet>
 
-      <BottomSheet
-        visible={sheet === 'reset'}
-        title={`שליחת קישור לאיפוס — ${employee.full_name}`}
-        explanation="העובד יקבל קישור לבחירת סיסמה חדשה; הסיסמה הנוכחית ממשיכה לעבוד עד שיחליף."
-        submitLabel="שליחת הקישור"
-        cancelLabel="חזרה לצוות"
-        busy={reset.busy}
-        onSubmit={sendReset}
-        onClose={() => setSheet(null)}
-      >
-        {reset.error === null ? null : (
-          <ErrorPanel message={reset.error} reference={reset.reference} />
-        )}
-      </BottomSheet>
-
-      <BottomSheet
-        visible={sheet === 'disable'}
-        title={`השבתת ${employee.full_name}`}
-        explanation="העובד ינותק מכל המכשירים, וביקורים עתידיים שלו יחזרו לממתין לשיבוץ; דבר אינו נמחק, ואפשר להפעיל מחדש."
-        tone="danger"
-        submitLabel="השבתת העובד"
-        cancelLabel="חזרה לצוות"
-        busy={disable.busy}
-        submitDisabled={reason.trim() === ''}
-        onSubmit={confirmDisable}
-        onClose={() => setSheet(null)}
-      >
-        <Field
-          label="סיבת ההשבתה"
-          value={reason}
-          onChangeText={setReason}
-          multiline
-          editable={!disable.busy}
-        />
-        {disable.error === null ? null : (
-          <ErrorPanel message={disable.error} reference={disable.reference} />
-        )}
-      </BottomSheet>
-
       <ConfirmDialog
-        visible={resetConfirming}
-        title={`איפוס עם סיסמה ראשונית — ${employee.full_name}`}
-        message="המערכת תייצר סיסמה ראשונית ותציג אותה פעם אחת. הסיסמה הנוכחית של העובד תפסיק לעבוד מיד, ובכניסה הבאה הוא יחויב לבחור סיסמה חדשה."
-        confirmLabel="איפוס והצגת הסיסמה"
-        tone="danger"
-        busy={initialReset.busy}
-        onConfirm={confirmInitialReset}
-        onCancel={() => setResetConfirming(false)}
-      >
-        {initialReset.error === null ? null : (
-          <ErrorPanel message={initialReset.error} reference={initialReset.reference} />
-        )}
-      </ConfirmDialog>
-
-      <IssuedPasswordDialog
-        issued={
-          issuedPassword === null
-            ? null
-            : {
-                title: `סיסמה ראשונית — ${employee.full_name}`,
-                username: null,
-                password: issuedPassword,
-              }
-        }
-        onClose={() => setIssuedPassword(null)}
-      />
-    </>
-  );
-}
-
-/** A disabled employee, under "מושבתים", with "הפעלה מחדש". */
-function DisabledCard({
-  employee,
-  onEnabled,
-}: {
-  employee: EmployeeSummary;
-  onEnabled: (message: string) => void;
-}) {
-  const { api } = useSession();
-  const enable = useAction();
-  const [confirming, setConfirming] = useState(false);
-
-  const confirmEnable = () => {
-    enable.run(async () => {
-      const updated = await updateEmployee(api, employee.id, { status: 'active' });
-      setConfirming(false);
-      const count = updated.visits_assigned ?? 0;
-      onEnabled(
-        count > 0
-          ? `${employee.full_name} הופעל מחדש. ${String(count)} ביקורים בסניפים שהוא הטכנאי הקבוע שלהם חזרו אליו.`
-          : `${employee.full_name} הופעל מחדש.`,
-      );
-    });
-  };
-
-  return (
-    <Card>
-      <Text style={styles.title}>{employee.full_name}</Text>
-      <EmployeeDetails employee={employee} />
-      <Button
-        label="הפעלה מחדש"
-        onPress={() => {
-          enable.clear();
-          setConfirming(true);
-        }}
-      />
-      <ConfirmDialog
-        visible={confirming}
+        visible={enabling}
         title={`הפעלה מחדש של ${employee.full_name}`}
         message="העובד יוכל להתחבר שוב. ביקורים עתידיים שאיש לא שובץ אליהם, בסניפים שהוא הטכנאי הקבוע שלהם, יחזרו אליו."
         confirmLabel="הפעלה מחדש"
         busy={enable.busy}
         onConfirm={confirmEnable}
-        onCancel={() => setConfirming(false)}
+        onCancel={() => setEnabling(false)}
       >
         {enable.error === null ? null : (
           <ErrorPanel message={enable.error} reference={enable.reference} />
         )}
       </ConfirmDialog>
-    </Card>
-  );
-}
-
-/**
- * Bringing somebody onto the staff, one of two ways (DECISIONS.md §8).
- *
- * "הזמנה במייל": no password is chosen here and none is shown — the identity
- * service sends an invitation to the address given, and the person sets
- * their own secret at the other end.
- *
- * "סיסמה ראשונית": for an employee with no mailbox. The username is built
- * from the English first name as `<name>@argaman-business.co.il` — an
- * identifier, no mail is sent — and the server generates the password and
- * answers it exactly once. The card stays mounted, form and all, until the
- * owner has closed the one-time display; only then does the list take over.
- */
-function InviteCard({ onInvited }: { onInvited: () => void }) {
-  const { api } = useSession();
-  const action = useAction();
-  const [mode, setMode] = useState<'invite' | 'password'>('invite');
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [latinName, setLatinName] = useState('');
-  const [role, setRole] = useState<EmployeeRole>(EMPLOYEE_ROLES[0]);
-  const [phone, setPhone] = useState('');
-  const [territory, setTerritory] = useState('');
-  const [issued, setIssued] = useState<{ username: string; password: string } | null>(null);
-
-  const localPart = usernameLocalPart(latinName);
-  const username = localPart === null ? null : `${localPart}@${USERNAME_DOMAIN}`;
-  const canSubmit =
-    fullName.trim() !== '' && (mode === 'invite' ? email.trim() !== '' : username !== null);
-
-  const resetForm = () => {
-    setFullName('');
-    setEmail('');
-    setLatinName('');
-    setRole(EMPLOYEE_ROLES[0]);
-    setPhone('');
-    setTerritory('');
-  };
-
-  const submit = () => {
-    const address = mode === 'password' ? username : email.trim();
-    if (address === null || address === '') return;
-    action.run(async () => {
-      const result = await inviteEmployee(api, {
-        email: address,
-        full_name: fullName.trim(),
-        role,
-        phone: optional(phone),
-        territory: optional(territory),
-        ...(mode === 'password' ? { initial_password: true as const } : {}),
-      });
-      if (mode === 'password' && result.initial_password !== undefined) {
-        // Held only here until the window closes; nothing stores it.
-        setIssued({ username: address, password: result.initial_password });
-        return 'העובד נוסף.';
-      }
-      resetForm();
-      onInvited();
-      return 'העדכון נשמר.';
-    });
-  };
-
-  return (
-    <>
-      <FormCard
-        title="הוספת עובד חדש"
-        action={action}
-        submitLabel={mode === 'password' ? 'הוספה והצגת הסיסמה' : 'שליחת הזמנה'}
-        onSubmit={submit}
-        disabled={!canSubmit}
-      >
-        <Field label="שם מלא" value={fullName} onChangeText={setFullName} editable={!action.busy} />
-        <Text style={styles.fieldLabel}>דרך ההצטרפות</Text>
-        <FilterRow>
-          <Chip
-            label="הזמנה במייל"
-            active={mode === 'invite'}
-            disabled={action.busy}
-            onPress={() => setMode('invite')}
-          />
-          <Chip
-            label="סיסמה ראשונית"
-            active={mode === 'password'}
-            disabled={action.busy}
-            onPress={() => setMode('password')}
-          />
-        </FilterRow>
-        {mode === 'invite' ? (
-          <Field
-            label="דוא״ל"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            editable={!action.busy}
-          />
-        ) : (
-          <>
-            <Field
-              label="שם פרטי באנגלית"
-              value={latinName}
-              onChangeText={setLatinName}
-              editable={!action.busy}
-            />
-            <Text style={styles.hint}>
-              {username === null
-                ? `שם המשתמש ייבנה מהשם באנגלית: <השם>@${USERNAME_DOMAIN} — מזהה לכניסה בלבד, לא נשלח אליו דואר.`
-                : `שם המשתמש שייווצר: ${username} — מזהה לכניסה בלבד, לא נשלח אליו דואר.`}
-            </Text>
-          </>
-        )}
-        <Text style={styles.fieldLabel}>תפקיד</Text>
-        <FilterRow>
-          {EMPLOYEE_ROLES.map((value) => (
-            <Chip
-              key={value}
-              label={EMPLOYEE_ROLE_LABELS[value]}
-              active={role === value}
-              disabled={action.busy}
-              onPress={() => setRole(value)}
-            />
-          ))}
-        </FilterRow>
-        <Field label="טלפון" value={phone} onChangeText={setPhone} editable={!action.busy} />
-        <Field label="אזור" value={territory} onChangeText={setTerritory} editable={!action.busy} />
-      </FormCard>
-
-      <IssuedPasswordDialog
-        issued={
-          issued === null
-            ? null
-            : {
-                title: `סיסמה ראשונית — ${fullName.trim()}`,
-                username: issued.username,
-                password: issued.password,
-              }
-        }
-        onClose={() => {
-          setIssued(null);
-          resetForm();
-          onInvited();
-        }}
-      />
-    </>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
-  fieldLabel: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
+  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  employeeRow: {
+    minHeight: 56,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: palette.line,
+    backgroundColor: palette.white,
+  },
+  pressed: { opacity: 0.85 },
+  initialCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    backgroundColor: palette.sky,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initial: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.heading.bold,
+    color: palette.blueDeep,
+  },
+  employeeBody: { flex: 1, gap: 2 },
+  employeeName: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
   done: {
     fontSize: T.body,
     fontFamily: nativeFonts.body.semibold,
     color: palette.successText,
     textAlign: 'right',
-  },
-  credentialLabel: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
-  credential: {
-    fontSize: T.cardTitle,
-    fontFamily: nativeFonts.heading.bold,
-    color: palette.ink,
-    textAlign: 'center',
-    writingDirection: 'ltr',
-    backgroundColor: palette.base,
-    borderRadius: radii.md,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    letterSpacing: 1,
   },
 });

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
 import {
   createInternalNote,
@@ -29,9 +29,11 @@ import {
   BottomSheet,
   Button,
   Card,
+  ClosedSelect,
   ErrorPanel,
   FactsCard,
   Field,
+  ListRow,
   Note,
   Row,
   SectionTitle,
@@ -46,15 +48,17 @@ import {
 
 import { ContractTermsBlock, QuotaBlock } from '@/components/catalog-work';
 import {
+  ACCOUNT_STATUS_LABELS,
   CUSTOMER_USER_ROLE_LABELS,
   PLAN_TYPE_LABELS,
   SITE_STATUS_LABELS,
+  VISIT_FREQUENCY_LABELS,
   labelFor,
 } from '@argaman/shared-types';
 
 import { PhoneLink } from '@/components/phone-link';
 import { ServiceAreaPicker } from '@/components/service-area-picker';
-import { Heading, Loaded, OwnerOnly, Picker } from '@/components/staff-ui';
+import { Heading, Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, orDash, useAction } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -163,35 +167,76 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
 
   const shownNotes = notes === null ? null : allNotes ? notes : notes.slice(0, NOTES_SHOWN);
 
+  const hasContact =
+    (site.contact_name != null && site.contact_name !== '') ||
+    (site.contact_phone != null && site.contact_phone !== '');
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      {/* 1. What it is: the site, its state in words, one context line. */}
+      {/* 1. What it is: the site, its state in words, one context line —
+          the address and area; the business name is said once, in the
+          "לקוח" row, which is the link to its card (round 2c item 3). */}
       <Text style={styles.heading}>{site.name}</Text>
       <Badge label={labelFor(SITE_STATUS_LABELS, site.status)} />
       <Text style={styles.hint}>
-        {site.customer_name} · {site.address}
+        {site.service_area == null || site.service_area === ''
+          ? site.address
+          : `${site.address} · ${site.service_area}`}
       </Text>
 
-      {/* 2. One card of facts. */}
+      {/* 2. One card of facts. An empty contact is not shown as dashes —
+          the one action beneath the card offers to add it. */}
       <FactsCard>
-        <Row label="לקוח" value={site.customer_name} />
+        <Row
+          label="לקוח"
+          value={
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push(`/staff/customers/c/${site.customer_id}`)}
+            >
+              <Text style={styles.link}>{site.customer_name}</Text>
+            </Pressable>
+          }
+        />
         <Row label="אזור שירות" value={orDash(site.service_area)} />
-        <Row label="איש קשר בסניף" value={orDash(site.contact_name)} />
-        <Row label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone} />} />
-        <Row label="טכנאי קבוע" value={regularTechnicianLabel(site)} />
+        {site.contact_name == null || site.contact_name === '' ? null : (
+          <Row label="איש קשר בסניף" value={site.contact_name} />
+        )}
+        {site.contact_phone == null || site.contact_phone === '' ? null : (
+          <Row label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone} />} />
+        )}
+        <Row
+          label="טכנאי קבוע"
+          value={
+            site.default_technician_id == null ? (
+              <Pressable accessibilityRole="button" onPress={() => openSheet('technician')}>
+                <Text style={styles.link}>לא נקבע</Text>
+              </Pressable>
+            ) : (
+              regularTechnicianLabel(site)
+            )
+          }
+        />
       </FactsCard>
+      {hasContact ? null : (
+        <ActionRow
+          title="הוספת איש קשר"
+          explanation="שם וטלפון של איש הקשר בסניף"
+          onPress={() => openSheet('edit')}
+        />
+      )}
 
       {noteAction.done === null ? null : <Text style={styles.done}>{noteAction.done}</Text>}
       {editAction.done === null ? null : <Text style={styles.done}>{editAction.done}</Text>}
 
       {/* The deeper screens, as rows: each is a full screen of its own. */}
       <ActionRow
-        title="כרטיס הלקוח"
-        explanation="הלקוח שהסניף שייך לו, וכל הסניפים שלו"
-        onPress={() => router.push(`/staff/customers/c/${site.customer_id}`)}
+        title="קריאה חדשה"
+        explanation="פתיחת קריאת שירות לסניף הזה"
+        onPress={() => router.push(`/staff/tickets/new?site_id=${site.id}`)}
       />
       <ActionRow
-        title="חיובים ותשלומים לסניף"
+        title="כספי הסניף"
         explanation="החיובים, התשלומים והיתרה של הסניף"
         onPress={() => router.push(`/staff/finance/sites/${site.id}`)}
       />
@@ -207,7 +252,7 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
       />
       <ActionRow
         title="מסלול הסניף, שינוי והקפאה"
-        explanation="שינוי המסלול והקפאתו — מסך נפרד"
+        explanation="שינוי המסלול, הקפאתו ויצירת ביקורים — מסך נפרד"
         onPress={() => router.push(`/staff/plans/${site.id}`)}
       />
 
@@ -257,13 +302,14 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         <Text style={styles.hint}>אין משתמשי לקוח לסניף הזה.</Text>
       ) : (
         users.map((user) => (
-          <Card key={user.id}>
-            <Text style={styles.title}>{user.full_name}</Text>
-            <Row label="תפקיד" value={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} />
-            <Row label="טלפון" value={<PhoneLink phone={user.phone} />} />
-            <Row label="דואר אלקטרוני" value={orDash(user.email)} />
-            <Row label="מצב" value={user.status} />
-          </Card>
+          <ListRow
+            key={user.id}
+            title={user.full_name}
+            badge={labelFor(ACCOUNT_STATUS_LABELS, user.status)}
+            badgeTone={user.status === 'active' ? 'done' : 'cancelled'}
+            line2={`${labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} · ${orDash(user.phone)}`}
+            onPress={() => router.push(`/staff/customer-users/${user.id}`)}
+          />
         ))
       )}
 
@@ -393,7 +439,10 @@ function RegularTechnicianSheet({
   const technicians = (staff.data ?? []).filter(
     (employee) => employee.role === 'technician' || employee.role === 'senior_technician',
   );
+  // "ללא טכנאי קבוע" is a real choice, so it is an option rather than an
+  // empty box; the empty string stands for nobody and is sent as null.
   const options = [
+    { value: '', label: 'ללא טכנאי קבוע' },
     // The current one stays on the list even if since disabled, so saving
     // without a change does not clear it.
     ...(site.default_technician_id != null &&
@@ -405,7 +454,9 @@ function RegularTechnicianSheet({
 
   const save = () => {
     action.run(async () => {
-      await updateSite(api, site.id, { default_technician_id: choice });
+      await updateSite(api, site.id, {
+        default_technician_id: choice === null || choice === '' ? null : choice,
+      });
       onSaved();
     }, 'הטכנאי הקבוע נשמר.');
   };
@@ -425,12 +476,11 @@ function RegularTechnicianSheet({
       {staff.error === null ? null : (
         <ErrorPanel message={staff.error} reference={staff.errorReference} onRetry={staff.reload} />
       )}
-      <Picker
+      <ClosedSelect
         label="טכנאי קבוע"
         options={options}
-        value={choice}
+        value={choice ?? ''}
         onChange={setChoice}
-        emptyLabel="ללא טכנאי קבוע"
         disabled={action.busy}
       />
       {action.error === null ? null : (
@@ -494,7 +544,7 @@ function PlanSection({ plan }: { plan: SitePlanHistory | null }) {
               <Row label="יום" value={weekdayName(pattern.day_of_week)} />
               <Row label="שעה" value={formatLocalTime(pattern.start_time_local)} />
               <Row label="משך" value={formatMinutes(pattern.duration_minutes)} />
-              <Row label="תדירות" value={pattern.frequency} />
+              <Row label="תדירות" value={labelFor(VISIT_FREQUENCY_LABELS, pattern.frequency)} />
             </Card>
           ))}
         </>
@@ -523,6 +573,13 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  link: {
+    fontSize: T.body,
+    fontFamily: nativeFonts.body.semibold,
+    color: palette.blueDeep,
+    textAlign: 'left',
+    textDecorationLine: 'underline',
+  },
   historyLine: { fontSize: T.help, textAlign: 'right', opacity: 0.8, lineHeight: 19 },
   done: {
     fontSize: T.body,
