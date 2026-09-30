@@ -9,6 +9,7 @@ import {
   listEmployees,
   listInternalNotes,
   listServiceAreas,
+  listSiteMaintenancePlan,
   updateSite,
 } from '@argaman/api-client';
 import type {
@@ -20,7 +21,7 @@ import type {
   SitePlanHistory,
 } from '@argaman/api-client';
 import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
-import { VISIT_FREQUENCY_LABELS } from '@argaman/shared-types';
+import { VISIT_FREQUENCY_LABELS, hebrewCount } from '@argaman/shared-types';
 
 import { NavRow, NavRows } from '@/components/entity-ui';
 import {
@@ -238,7 +239,7 @@ export default async function SitePage({
     const editing = mayEdit && editStep === '1';
     const addingNote = note === '1';
     const addingContact = mayEdit && contact === '1';
-    const [site, plan, notes, users, areas, staff] = await Promise.all([
+    const [site, plan, notes, users, areas, staff, maintenanceRows] = await Promise.all([
       getSite(client, siteId),
       getSitePlan(client, siteId).catch(() => null),
       listInternalNotes(client, siteId).catch(() => null),
@@ -247,7 +248,11 @@ export default async function SitePage({
       choosingTechnician
         ? listEmployees(client).catch((): EmployeeSummary[] => [])
         : Promise.resolve<EmployeeSummary[]>([]),
+      // Round 2d part 2: the row count on the plan's nav row.
+      listSiteMaintenancePlan(client, siteId).catch(() => null),
     ]);
+    const maintenanceRowCount =
+      maintenanceRows === null ? null : maintenanceRows.filter((row) => row.active).length;
     // Only an active technician or senior technician may be the regular one.
     const technicians = staff.filter(
       (employee) => employee.role === 'technician' || employee.role === 'senior_technician',
@@ -332,6 +337,15 @@ export default async function SitePage({
               href={`/finance/sites/${site.id}`}
               title="כספי הסניף"
               explanation="החיובים, התשלומים והיתרה של הסניף."
+            />
+            <NavRow
+              href={`/customers/${site.id}/maintenance`}
+              title={
+                maintenanceRowCount === null || maintenanceRowCount === 0
+                  ? 'תוכנית תחזוקה מונעת'
+                  : `תוכנית תחזוקה מונעת · ${hebrewCount(maintenanceRowCount, 'שורה אחת', 'שורות')}`
+              }
+              explanation="מה נבדק בכל ביקור, כל כמה זמן ובאיזו כמות — לפי ההסכם עם הלקוח."
             />
           </NavRows>
         </div>

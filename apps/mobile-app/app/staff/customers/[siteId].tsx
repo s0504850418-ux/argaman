@@ -9,6 +9,7 @@ import {
   listCustomerUsers,
   listEmployees,
   listInternalNotes,
+  listSiteMaintenancePlan,
   updateSite,
 } from '@argaman/api-client';
 import type {
@@ -53,6 +54,7 @@ import {
   PLAN_TYPE_LABELS,
   SITE_STATUS_LABELS,
   VISIT_FREQUENCY_LABELS,
+  hebrewCount,
   labelFor,
 } from '@argaman/shared-types';
 
@@ -79,6 +81,8 @@ interface SitePage {
   plan: SitePlanHistory | null;
   notes: InternalNote[] | null;
   users: CustomerUserSummary[] | null;
+  /** Active preventive-maintenance rows (round 2d part 2); null when refused. */
+  maintenanceRowCount: number | null;
 }
 
 export default function StaffSiteScreen() {
@@ -97,12 +101,20 @@ function SiteDetail() {
     const site = await getSite(api, siteId);
     // Each read is allowed to fail on its own: a site with no plan yet simply
     // has none, and a refused read costs its section rather than the screen.
-    const [plan, notes, users] = await Promise.all([
+    const [plan, notes, users, maintenanceRows] = await Promise.all([
       getSitePlan(api, siteId).catch(() => null),
       listInternalNotes(api, siteId).catch(() => null),
       listCustomerUsers(api, { site_id: siteId }).catch(() => null),
+      listSiteMaintenancePlan(api, siteId).catch(() => null),
     ]);
-    return { site, plan, notes, users };
+    return {
+      site,
+      plan,
+      notes,
+      users,
+      maintenanceRowCount:
+        maintenanceRows === null ? null : maintenanceRows.filter((row) => row.active).length,
+    };
   }, [api, siteId]);
   const state = useAsync(load, [api, siteId]);
 
@@ -121,7 +133,7 @@ type Sheet = 'technician' | 'note' | 'edit' | null;
 function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
   const { api } = useSession();
   const router = useRouter();
-  const { site, plan, notes, users } = page;
+  const { site, plan, notes, users, maintenanceRowCount } = page;
   const { actor } = useSession();
 
   const noteAction = useAction();
@@ -254,6 +266,15 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         title="מסלול הסניף, שינוי והקפאה"
         explanation="שינוי המסלול, הקפאתו ויצירת ביקורים — מסך נפרד"
         onPress={() => router.push(`/staff/plans/${site.id}`)}
+      />
+      <ActionRow
+        title={
+          maintenanceRowCount === null || maintenanceRowCount === 0
+            ? 'תוכנית תחזוקה מונעת'
+            : `תוכנית תחזוקה מונעת · ${hebrewCount(maintenanceRowCount, 'שורה אחת', 'שורות')}`
+        }
+        explanation="מה נבדק בכל ביקור, כל כמה זמן ובאיזו כמות — לפי ההסכם עם הלקוח"
+        onPress={() => router.push(`/staff/maintenance-plan/${site.id}`)}
       />
 
       {/* 3. Visible state: the plan in force, the quota, the contract terms. */}

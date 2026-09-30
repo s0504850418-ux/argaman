@@ -46,6 +46,11 @@ export default function StaffLayout() {
             <Stack.Screen name="customers/[siteId]" options={{ title: 'כרטיס הסניף' }} />
             <Stack.Screen name="customers/c/[customerId]" options={{ title: 'כרטיס הלקוח' }} />
             <Stack.Screen name="plans/[siteId]" options={{ title: 'מסלול הסניף' }} />
+            {/* Round 2d part 2: the site's preventive-maintenance plan. */}
+            <Stack.Screen
+              name="maintenance-plan/[siteId]"
+              options={{ title: 'תוכנית תחזוקה מונעת' }}
+            />
             <Stack.Screen name="customer-users/index" options={{ title: 'משתמשי לקוח' }} />
             <Stack.Screen name="customer-users/new" options={{ title: 'הזמנת משתמש לקוח' }} />
             <Stack.Screen name="customer-users/[userId]" options={{ title: 'משתמש לקוח' }} />
