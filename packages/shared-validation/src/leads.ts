@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { LEAD_CALL_OUTCOMES, LEAD_SOURCES, LEAD_STAGES } from '@argaman/shared-types';
 
+import { maintenanceRowsSchema } from './maintenance-plans.ts';
 import { initialPlanSchema } from './plans.ts';
 import {
   clientChangeIdSchema,
@@ -198,6 +199,11 @@ export const convertLeadSchema = z.object({
    * its weekly visit day, in the conversion's one transaction.
    */
   plan: initialPlanSchema,
+  /**
+   * The wizard's optional preventive-maintenance rows (round 2d part 2,
+   * decision 4): filled, they ride the conversion's transaction too.
+   */
+  maintenance_rows: maintenanceRowsSchema,
   client_change_id: clientChangeIdSchema.nullish(),
 });
 

@@ -18,6 +18,13 @@ import type { CustomerUserRole, EmployeeRole } from './enums.ts';
 export const PERMISSION_RESOURCES = [
   'sites',
   'site_plans',
+  /**
+   * The preventive-maintenance plan of a site (round 2d part 2): what each
+   * visit asks for — equipment, quantity, every N months, anchored start.
+   * Written by the owner and the office; the technician meets the due rows
+   * through the visit payload, never through the plan screen.
+   */
+  'site_maintenance_plans',
   /** A site's agreed terms: service window, night coverage, SOS rate (2026-09-27). */
   'site_contract_terms',
   /** A customer's billing method, due-date rule, late-fee percent and credit limit (2026-09-27). */
@@ -168,6 +175,27 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     action: 'create',
     scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
     note: 'plan change / freeze — always a new version row, never an in-place update',
+  },
+  {
+    resource: 'site_maintenance_plans',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note:
+      'Added 2026-09-30 (round 2d part 2), mirroring site_plans (R): the plan screen on the ' +
+      "site card. The technician reads what is due through the visit payload (visits' own " +
+      'rows), never this screen.',
+  },
+  {
+    resource: 'site_maintenance_plans',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'adding a plan row; the owner and the office write (owner decision, round 2d)',
+  },
+  {
+    resource: 'site_maintenance_plans',
+    action: 'update',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    note: 'editing a row, deactivating it, bringing it back; nothing is ever deleted',
   },
   {
     resource: 'site_contract_terms',

@@ -7,6 +7,7 @@ export * from './leads.ts';
 export * from './offline-reconciliation.ts';
 export * from './overages.ts';
 export * from './maintenance-catalog.ts';
+export * from './maintenance-plans.ts';
 export * from './mfa.ts';
 export * from './plan-templates.ts';
 export * from './portal.ts';

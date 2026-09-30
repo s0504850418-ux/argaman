@@ -6,6 +6,7 @@ import type {
 } from '@argaman/shared-types';
 
 import type { ApiClient, RequestOptions } from './client.ts';
+import type { MaintenanceDoneEntry, MaintenanceDueEntry } from './maintenance-plans.ts';
 import type { TicketSummary, VisitSummary } from './resources.ts';
 
 /**
@@ -250,6 +251,13 @@ export interface DayVisit extends VisitSummary {
      */
     carried_from_visit_id?: string | null;
   }[];
+  /**
+   * The preventive-maintenance rows whose cycle reached this visit, and the
+   * ones already marked on it (round 2d part 2). Optional: a day cached on
+   * the phone before the fields existed carries none.
+   */
+  maintenance_due?: MaintenanceDueEntry[];
+  maintenance_done?: MaintenanceDoneEntry[];
 }
 
 export interface TechnicianDay {

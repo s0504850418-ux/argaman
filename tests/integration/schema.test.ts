@@ -109,6 +109,9 @@ describe('schema — tables from ERD.md', () => {
     'lead_import_runs',
     'maintenance_checklist_templates',
     'visit_checklist_instances',
+    // Round 2d part 2: the preventive-maintenance plan and its marks.
+    'site_maintenance_plan_rows',
+    'visit_maintenance_completions',
     'assets',
     'business_events',
     'notification_deliveries',
@@ -281,6 +284,8 @@ describe('schema — soft delete and append-only', () => {
     'payments',
     'credit_notes',
     'technician_hour_cost_overrides',
+    // Round 2d part 2: a recorded mark is a fact; edits never touch it.
+    'visit_maintenance_completions',
   ];
 
   it.each(APPEND_ONLY)('%s refuses update and delete', async (table) => {
@@ -324,6 +329,9 @@ describe('schema — every tenant-scoped table resolves to a site', () => {
     'assets',
     'waitlist_entries',
     'customer_user_site_access',
+    // Round 2d part 2.
+    'site_maintenance_plan_rows',
+    'visit_maintenance_completions',
   ];
 
   it.each(DIRECT)('%s has site_id', async (table) => {

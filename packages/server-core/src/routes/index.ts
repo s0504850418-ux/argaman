@@ -3,6 +3,7 @@ import type { RouteDefinition } from '../router.ts';
 import { attachmentRoutes } from './attachments.ts';
 import { billingRoutes } from './billing.ts';
 import { businessSummaryRoutes } from './business-summary.ts';
+import { maintenancePlanRoutes } from './maintenance-plans.ts';
 import { opsSummaryRoutes } from './ops-summary.ts';
 import { catalogWorkRoutes } from './catalog-work.ts';
 import { checklistRoutes } from './checklists.ts';
@@ -64,6 +65,7 @@ export * from './notifications.ts';
 export * from './offline-reconciliation.ts';
 export * from './overages.ts';
 export * from './maintenance-catalog.ts';
+export * from './maintenance-plans.ts';
 export * from './plan-templates.ts';
 export * from './plans.ts';
 export * from './portal.ts';
@@ -86,6 +88,7 @@ export const allRoutes = [
   ...customerRoutes,
   ...planRoutes,
   ...planTemplateRoutes,
+  ...maintenancePlanRoutes,
   ...maintenanceCatalogRoutes,
   ...schedulingRoutes,
   // Before sosRoutes: /sos/arrival-commitment must not be read as /sos/:id.

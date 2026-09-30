@@ -4,6 +4,7 @@ export * from './checklist-marks.ts';
 export * from './crm.ts';
 export * from './finance.ts';
 export * from './hour-cost.ts';
+export * from './maintenance-plan.ts';
 export * from './money.ts';
 export * from './notifications.ts';
 export * from './overage.ts';

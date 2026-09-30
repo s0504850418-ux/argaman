@@ -137,6 +137,17 @@ export const AUDIT_ACTIONS = {
    * change request handled — "טופל" — with who, when and the optional note.
    */
   VISIT_CHANGE_REQUEST_RESOLVED: 'visit.change_request_resolved',
+  /*
+   * Added 2026-09-30 (round 2d part 2): the preventive-maintenance plan of
+   * a site. A row added, edited, disabled or brought back is the office
+   * changing what a visit will ask for; a row marked done on a visit is the
+   * technician's act, recorded with the cycle it satisfied.
+   */
+  MAINTENANCE_PLAN_ROW_ADDED: 'maintenance_plan.row_added',
+  MAINTENANCE_PLAN_ROW_UPDATED: 'maintenance_plan.row_updated',
+  MAINTENANCE_PLAN_ROW_DISABLED: 'maintenance_plan.row_disabled',
+  MAINTENANCE_PLAN_ROW_ENABLED: 'maintenance_plan.row_enabled',
+  MAINTENANCE_PLAN_ROW_COMPLETED: 'maintenance_plan.row_completed',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

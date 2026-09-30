@@ -305,6 +305,14 @@ export const createSiteRoute: RouteDefinition<CreateSiteInput, never> = {
         action: 'create',
       });
     }
+    if ((body.maintenance_rows ?? []).length > 0) {
+      assertAuthorized({
+        actor: context.actor,
+        tenant: context.tenant,
+        resource: 'site_maintenance_plans',
+        action: 'create',
+      });
+    }
 
     const outcome = await database.transaction(async (tx) =>
       setUpSiteWithCustomer(tx, context, {
@@ -318,6 +326,7 @@ export const createSiteRoute: RouteDefinition<CreateSiteInput, never> = {
         contactPhone: body.contact_phone,
         defaultTechnicianId: body.default_technician_id ?? null,
         plan: body.plan ?? null,
+        maintenanceRows: body.maintenance_rows ?? null,
         origin: {},
       }),
     );

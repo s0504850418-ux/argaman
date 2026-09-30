@@ -1,10 +1,12 @@
+import { businessDate } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { RequestContext, SiteId } from '@argaman/shared-types';
-import type { InitialPlanInput } from '@argaman/shared-validation';
+import type { InitialPlanInput, MaintenancePlanRowInput } from '@argaman/shared-validation';
 
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
 import type { SqlExecutor } from './database.ts';
 import { ApiError } from './errors.ts';
+import { insertMaintenancePlanRows } from './routes/maintenance-plans.ts';
 import { createFirstPlan } from './routes/plans.ts';
 import { canonicalServiceArea } from './service-areas.ts';
 
@@ -160,6 +162,12 @@ export interface SetUpSiteInput extends CreateSiteWithCustomerInput {
    * older client of `POST /sites` may send none.
    */
   plan: InitialPlanInput | null;
+  /**
+   * The wizard's optional preventive-maintenance rows (round 2d part 2,
+   * decision 4): filled, they ride this same transaction; empty, nothing
+   * changes. A row without its own anchor is anchored to the plan's start.
+   */
+  maintenanceRows: readonly MaintenancePlanRowInput[] | null;
 }
 
 export interface SetUpSiteOutcome extends CreateSiteWithCustomerOutcome {
@@ -203,6 +211,17 @@ export async function setUpSiteWithCustomer(
     input.plan === null
       ? null
       : await createFirstPlan(tx, context, { siteId: created.siteId, plan: input.plan });
+
+  // The preventive-maintenance rows, in the same transaction (round 2d part
+  // 2, decision 4): the wizard's step is optional and starts empty, so an
+  // empty list — or none — changes nothing.
+  if (input.maintenanceRows !== null && input.maintenanceRows.length > 0) {
+    await insertMaintenancePlanRows(tx, context, {
+      siteId: created.siteId,
+      rows: input.maintenanceRows,
+      anchorDefault: input.plan?.valid_from ?? businessDate(context.now),
+    });
+  }
 
   return { ...created, plan };
 }

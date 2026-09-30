@@ -19,6 +19,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `sites` (D — archive and restore a customer: the customer and its sites move to `cancelled`, their future scheduled visits are cancelled, nothing is deleted; `PATCH /customers/:id` with `archived`. Reinstated 2026-09-29 on the owner's instruction, round 2a item 4 — see Enforcement notes) | ✔ | ✘ | ✘ | ✘ |
 | `site_plans` (R) | ✔ | ✘ | ✔ | ✘ |
 | `site_plans` (C — change/freeze) | ✔ | ✘ | ✔ | ✘ |
+| `site_maintenance_plans` (R, C, U — the preventive-maintenance plan of a site: equipment · quantity · every N months · anchored start; added 2026-09-30, round 2d part 2, mirroring the `site_plans` rows. The owner and the office write; removal is deactivation, never a delete. The technician meets what is due through the visit payload (`visits` own rows), never this screen; no customer role holds any of it — the plan is an internal work instruction) | ✔ | ✘ | ✔ | ✘ |
 | `plan_templates` (C/U — edit the reusable template price list; narrowed to `owner_admin`, distinct from the `site_plans` row above) | ✔ | ✘ | ✘ | ✘ |
 | `visits` (R) | ✔ | ✔ | ✔ | ✔* |
 | `visits` (As — assign technician) | ✔ | ✔ | ✔ | ✘ |

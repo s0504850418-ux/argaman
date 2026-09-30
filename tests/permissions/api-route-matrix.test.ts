@@ -149,6 +149,8 @@ interface TenantView {
   /** Open, on no visit yet: inside every cancellation window. */
   cancellableTicketId: string;
   surchargeApplicationId: string;
+  /** A preventive-maintenance plan row of the tenant's site (round 2d part 2). */
+  maintenancePlanRowId: string;
   siteEmployeeUserId: string;
   accountOwnerUserId: string;
 }
@@ -411,6 +413,41 @@ const CASES: readonly RouteCase[] = [
     guards: [E('site_plans', 'read'), C('site_plans', 'read')],
     allow: ['owner_admin', 'office_staff', 'primary_account_owner'],
     build: ({ t }) => ({ path: `/sites/${t.siteId}/plan` }),
+    cross: 'refused',
+  },
+
+  // --- the preventive-maintenance plan (round 2d part 2) --------------------
+  {
+    route: 'GET /maintenance-plan/labels',
+    guards: [E('site_maintenance_plans', 'read')],
+    allow: OWNER_OFFICE,
+    build: () => ({ path: '/maintenance-plan/labels' }),
+  },
+  {
+    route: 'GET /sites/:id/maintenance-plan',
+    guards: [E('site_maintenance_plans', 'read')],
+    allow: OWNER_OFFICE,
+    build: ({ t }) => ({ path: `/sites/${t.siteId}/maintenance-plan` }),
+    cross: 'refused',
+  },
+  {
+    route: 'POST /sites/:id/maintenance-plan/rows',
+    guards: [E('site_maintenance_plans', 'create')],
+    allow: OWNER_OFFICE,
+    build: ({ t }) => ({
+      path: `/sites/${t.siteId}/maintenance-plan/rows`,
+      body: { equipment_label: 'תנורים', quantity: 2, frequency_months: 2 },
+    }),
+    cross: 'refused',
+  },
+  {
+    route: 'PATCH /sites/:id/maintenance-plan/rows/:rowId',
+    guards: [E('site_maintenance_plans', 'update')],
+    allow: OWNER_OFFICE,
+    build: ({ t }) => ({
+      path: `/sites/${t.siteId}/maintenance-plan/rows/${t.maintenancePlanRowId}`,
+      body: { quantity: 5 },
+    }),
     cross: 'refused',
   },
   {
@@ -1797,6 +1834,7 @@ async function viewOf(
     chargeForPaymentId,
     chargePaidId: fixture.chargeId,
     surchargeApplicationId,
+    maintenancePlanRowId: fixture.maintenancePlanRowId,
     siteEmployeeUserId: fixture.siteEmployee.customerUserId,
     accountOwnerUserId: fixture.accountOwner.customerUserId,
   };
@@ -1841,6 +1879,13 @@ async function secondBranchOf(
      values ($1, $2, now() + interval '3 hours', $3) returning id`,
     [a.site2Id, base.employees.technician.employeeId, fixture.accountOwner.customerUserId],
   );
+  const maintenancePlanRowId = await one(
+    `insert into public.site_maintenance_plan_rows
+       (site_id, equipment_label, quantity, frequency_months, anchor_date,
+        created_by_employee_id)
+     values ($1, 'Fridges A2', 4, 3, '2026-01-01', $2) returning id`,
+    [a.site2Id, owner],
+  );
   return {
     ...a,
     label: 'A2',
@@ -1851,6 +1896,7 @@ async function secondBranchOf(
     pendingAttachmentId: pending,
     sosOpenId: sos,
     cancellableTicketId: ticketId,
+    maintenancePlanRowId,
   };
 }
 

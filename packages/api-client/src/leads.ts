@@ -8,7 +8,7 @@ import type {
 
 import type { SitePlan } from './admin.ts';
 import type { ApiClient, RequestOptions } from './client.ts';
-import type { InitialPlanBody, ListResult } from './resources.ts';
+import type { InitialPlanBody, ListResult, MaintenanceRowBody } from './resources.ts';
 
 /**
  * CRM leads, the push registry, and the identity operations.
@@ -248,6 +248,11 @@ export interface ConvertLeadBody {
   default_technician_id?: string | null;
   /** The site's first plan, created in the conversion's one transaction. */
   plan: InitialPlanBody;
+  /**
+   * The wizard's optional preventive-maintenance rows (round 2d part 2),
+   * created in the conversion's transaction when filled.
+   */
+  maintenance_rows?: MaintenanceRowBody[] | null;
   client_change_id?: string | null;
 }
 

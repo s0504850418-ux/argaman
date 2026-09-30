@@ -404,6 +404,8 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   customer_users: 'משתמש לקוח',
   device_tokens: 'מכשיר',
   offline_reconciliation_items: 'עבודה שלא נשלחה',
+  site_maintenance_plan_rows: 'שורת תחזוקה מונעת',
+  visit_maintenance_completions: 'ביצוע תחזוקה מונעת',
 };
 
 /** The audit actions, in the words of the thing that happened. */
@@ -496,6 +498,11 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'employee.updated': 'עדכון פרטי עובד',
   'visit.customer_responded': 'תשובת הלקוח לביקור',
   'visit.change_request_resolved': 'סימון בקשת שינוי מועד כטופלה',
+  'maintenance_plan.row_added': 'נוספה שורת תחזוקה מונעת',
+  'maintenance_plan.row_updated': 'עודכנה שורת תחזוקה מונעת',
+  'maintenance_plan.row_disabled': 'הושבתה שורת תחזוקה מונעת',
+  'maintenance_plan.row_enabled': 'הופעלה מחדש שורת תחזוקה מונעת',
+  'maintenance_plan.row_completed': 'סומן ביצוע תחזוקה מונעת בביקור',
 };
 
 /**
@@ -510,6 +517,19 @@ export function auditCodesMatching(labels: Readonly<Record<string, string>>, q: 
     .filter(([code, label]) => label.includes(q) || code.toLowerCase().includes(needle))
     .map(([code]) => code);
 }
+
+/**
+ * The preventive-maintenance frequencies, in the words of the plan screen
+ * and the wizard (round 2d part 2, decision 1). A closed list — the schema
+ * refuses anything else.
+ */
+export const MAINTENANCE_FREQUENCY_LABELS: Readonly<Record<number, string>> = {
+  1: 'כל חודש',
+  2: 'כל חודשיים',
+  3: 'כל 3 חודשים',
+  6: 'כל 6 חודשים',
+  12: 'כל 12 חודשים',
+};
 
 /**
  * A count in working Hebrew (principle 13): "הוצאה אחת", not "1 הוצאות".

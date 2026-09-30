@@ -105,6 +105,10 @@ const TABLES: Readonly<Record<string, Ownership>> = {
   payments: { kind: 'site', site: via('charges', 'charge_id') },
   credit_notes: { kind: 'site', site: 'x.site_id' },
   internal_notes: { kind: 'site', site: 'x.site_id' },
+  // Round 2d part 2: the preventive-maintenance plan and its marks. Staff
+  // read through auth_can_read_site; no customer role reads either.
+  site_maintenance_plan_rows: { kind: 'site', site: 'x.site_id' },
+  visit_maintenance_completions: { kind: 'site', site: 'x.site_id' },
   assets: { kind: 'site', site: 'x.site_id' },
   site_contract_terms: { kind: 'site', site: 'x.site_id' },
   customer_payment_terms: { kind: 'customer', customer: 'x.customer_id' },
@@ -224,6 +228,20 @@ async function fillBranch(
   await pool.query(
     `insert into public.waitlist_entries (site_id, original_visit_id) values ($1, $2)`,
     [siteId, visitId],
+  );
+  // Round 2d part 2: a preventive-maintenance plan row and a mark on it.
+  const planRowId = await one(
+    `insert into public.site_maintenance_plan_rows
+       (site_id, equipment_label, quantity, frequency_months, anchor_date,
+        created_by_employee_id)
+     values ($1, 'מקררים', 4, 3, '2026-03-01', $2) returning id`,
+    [siteId, staff.owner],
+  );
+  await pool.query(
+    `insert into public.visit_maintenance_completions
+       (plan_row_id, visit_id, site_id, due_date, completed_by_employee_id)
+     values ($1, $2, $3, '2026-03-01', $4)`,
+    [planRowId, visitId, siteId, staff.technician],
   );
   await pool.query(
     `insert into public.quota_ledger_entries

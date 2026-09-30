@@ -935,6 +935,14 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
       resource: 'site_plans',
       action: 'create',
     });
+    if ((body.maintenance_rows ?? []).length > 0) {
+      assertAuthorized({
+        actor: context.actor,
+        tenant: context.tenant,
+        resource: 'site_maintenance_plans',
+        action: 'create',
+      });
+    }
     const lead = await loadLead(database, params['id']!);
 
     const verdict = evaluateLeadConversion({ stage: lead.stage, actor: transitionActor(context) });
@@ -992,6 +1000,7 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
         contactPhone: body.contact_phone,
         defaultTechnicianId: body.default_technician_id ?? null,
         plan: body.plan,
+        maintenanceRows: body.maintenance_rows ?? null,
         origin: { fromLeadId: lead.id },
       });
       const { customerId, siteId, createdCustomer } = created;

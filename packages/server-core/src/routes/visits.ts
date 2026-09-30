@@ -28,6 +28,7 @@ import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isAssignedToVisit, loadVisit } from '../repositories.ts';
 import type { VisitRecord } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
+import { maintenanceForVisits } from './maintenance-plans.ts';
 import { carryTechnicianIncompleteTickets } from './tickets.ts';
 import {
   isLatestResponseSql,
@@ -333,6 +334,10 @@ export const technicianDayRoute: RouteDefinition<
         ? []
         : await database.query<DayTicketRow>(TICKETS_ON_VISITS_SQL, [visitIds]);
     const responses = await loadCustomerResponses(database, visitIds);
+    // The preventive-maintenance rows whose cycle reached each visit, and the
+    // ones already marked on it (round 2d part 2) — in the same one read the
+    // offline cache lives on, so the day's payload carries the whole section.
+    const maintenance = await maintenanceForVisits(database, context, visits);
 
     return {
       status: 200,
@@ -347,6 +352,8 @@ export const technicianDayRoute: RouteDefinition<
             tickets: tickets
               .filter((ticket) => ticket.visit_id === visit.id)
               .map(serialiseDayTicket),
+            maintenance_due: maintenance.get(visit.id)?.due ?? [],
+            maintenance_done: maintenance.get(visit.id)?.done ?? [],
           })),
         },
         meta,
@@ -399,6 +406,16 @@ export const getVisitRoute: RouteDefinition<never, never> = {
 
     const tickets = await database.query<DayTicketRow>(TICKETS_ON_VISITS_SQL, [[visit.id]]);
     const responses = await loadCustomerResponses(database, [visit.id]);
+    // What the plan asked of this visit and what was marked (round 2d part
+    // 2): staff only — the owner and the office see which rows were included
+    // and where they stand (decision 8), the technician sees their own visit,
+    // and a customer's read carries none of it (an internal work instruction).
+    const maintenance =
+      context.actor.kind === 'employee'
+        ? await maintenanceForVisits(database, context, [
+            { id: visit.id, site_id: visit.site_id, scheduled_date: visit.scheduled_date },
+          ])
+        : null;
 
     // Who is going — staff only (round 2b item 10, additive rule §7): the
     // owner's screens dial the technician and offer assignment only to a
@@ -435,6 +452,8 @@ export const getVisitRoute: RouteDefinition<never, never> = {
                 cancelled_at: rows[0]!.cancelled_at?.toISOString() ?? null,
                 cancelled_reason: rows[0]!.cancelled_reason ?? null,
                 assignments: assignments ?? [],
+                maintenance_due: maintenance?.get(visit.id)?.due ?? [],
+                maintenance_done: maintenance?.get(visit.id)?.done ?? [],
               }
             : {}),
           all_tickets_terminal: visit.all_tickets_terminal,

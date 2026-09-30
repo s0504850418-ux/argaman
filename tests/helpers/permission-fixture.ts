@@ -57,6 +57,8 @@ export interface TenantFixture {
   ticketStatusHistoryId: string;
   checklistTemplateId: string;
   checklistInstanceId: string;
+  maintenancePlanRowId: string;
+  maintenanceCompletionId: string;
   assetId: string;
   accountOwner: { customerUserId: string; authUserId: string };
   siteEmployee: { customerUserId: string; authUserId: string };
@@ -225,6 +227,20 @@ async function buildTenant(
     [visitId, checklistTemplate.rows[0]!.id],
   );
 
+  const maintenancePlanRow = await pool.query<{ id: string }>(
+    `insert into public.site_maintenance_plan_rows
+       (site_id, equipment_label, quantity, frequency_months, anchor_date,
+        created_by_employee_id)
+     values ($1, $2, 4, 3, '2026-01-01', $3) returning id`,
+    [siteId, `Fridges ${label}`, ownerAdminEmployeeId],
+  );
+  const maintenanceCompletion = await pool.query<{ id: string }>(
+    `insert into public.visit_maintenance_completions
+       (plan_row_id, visit_id, site_id, due_date, completed_by_employee_id)
+     values ($1, $2, $3, '2026-01-01', $4) returning id`,
+    [maintenancePlanRow.rows[0]!.id, visitId, siteId, technicianEmployeeId],
+  );
+
   const asset = await pool.query<{ id: string }>(
     `insert into public.assets (site_id, name) values ($1, $2) returning id`,
     [siteId, `Asset ${label}`],
@@ -250,6 +266,8 @@ async function buildTenant(
     internalNoteId: internalNote.rows[0]!.id,
     checklistTemplateId: checklistTemplate.rows[0]!.id,
     checklistInstanceId: checklistInstance.rows[0]!.id,
+    maintenancePlanRowId: maintenancePlanRow.rows[0]!.id,
+    maintenanceCompletionId: maintenanceCompletion.rows[0]!.id,
     assetId: asset.rows[0]!.id,
     accountOwner,
     siteEmployee,

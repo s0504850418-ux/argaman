@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { CUSTOMER_STATUSES, SITE_STATUSES } from '@argaman/shared-types';
 
+import { maintenanceRowsSchema } from './maintenance-plans.ts';
 import { initialPlanSchema } from './plans.ts';
 import {
   clientChangeIdSchema,
@@ -62,6 +63,12 @@ export const createSiteSchema = z
      * does, and lead conversion (`POST /leads/:id/convert`) requires one.
      */
     plan: initialPlanSchema.nullish(),
+    /**
+     * The wizard's optional preventive-maintenance rows (round 2d part 2,
+     * decision 4): filled, they are created in the same transaction; absent
+     * or empty, nothing changes.
+     */
+    maintenance_rows: maintenanceRowsSchema,
     client_change_id: clientChangeIdSchema.nullish(),
   })
   .refine((value) => value.customer_id != null || value.customer_name !== null, {

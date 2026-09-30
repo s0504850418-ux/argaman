@@ -226,7 +226,12 @@ export async function listVisitChecklists(
 }
 
 export interface RecordChecklistBody {
-  template_id: string;
+  /**
+   * The checklist being written. Null only for marking an "other"
+   * preventive-maintenance row (round 2d part 2) — use
+   * `markMaintenanceRowDone` for that shape.
+   */
+  template_id: string | null;
   results: Record<string, { result: ChecklistItemResult; note?: string | null }>;
   completed?: boolean;
   expected_version?: number | null;
@@ -238,6 +243,14 @@ export interface RecordChecklistBody {
    * client simply never sends it.
    */
   client_timestamp?: string | null;
+  /**
+   * The preventive-maintenance row this write marks (round 2d part 2). With
+   * `completed: true` the server also records the row's cycle — `due_date`
+   * names which — and answers with `maintenance_completion` beside the
+   * instance.
+   */
+  plan_row_id?: string | null;
+  due_date?: string | null;
 }
 
 export async function recordVisitChecklist(

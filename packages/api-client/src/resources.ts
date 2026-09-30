@@ -612,7 +612,22 @@ export interface CreateSiteBody {
   default_technician_id?: string | null;
   /** The site's first plan, made in the same transaction (added 2026-09-29). */
   plan?: InitialPlanBody | null;
+  /**
+   * The wizard's optional preventive-maintenance rows (round 2d part 2),
+   * created in the same transaction when filled.
+   */
+  maintenance_rows?: MaintenanceRowBody[] | null;
   client_change_id?: string | null;
+}
+
+export interface MaintenanceRowBody {
+  template_id?: string | null;
+  /** Required exactly when there is no template. */
+  equipment_label?: string | null;
+  quantity: number;
+  frequency_months: number;
+  /** Absent, the server anchors the row to the plan's start. */
+  anchor_date?: string | null;
 }
 
 export interface InitialPlanBody {
