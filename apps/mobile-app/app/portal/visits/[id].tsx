@@ -8,6 +8,7 @@ import {
   Badge,
   Card,
   ErrorPanel,
+  ListRow,
   Loading,
   Note,
   Row,
@@ -91,11 +92,13 @@ export default function PortalVisitScreen() {
         <Note>לא היו קריאות משויכות לביקור הזה.</Note>
       ) : (
         visit.tickets.map((ticket) => (
-          <Card key={ticket.id} onPress={() => router.push(`/portal/tickets/${ticket.id}`)}>
-            <Text style={styles.title}>{ticket.title}</Text>
-            <Row label="תמונת סיום" value={ticket.has_after_photo ? 'יש' : 'אין'} />
-            <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
-          </Card>
+          <ListRow
+            key={ticket.id}
+            title={ticket.title}
+            badge={labelFor(TICKET_STATUS_LABELS, ticket.status)}
+            line2={ticket.has_after_photo ? 'תמונת סיום: יש' : 'תמונת סיום: אין'}
+            onPress={() => router.push(`/portal/tickets/${ticket.id}`)}
+          />
         ))
       )}
     </ScrollView>
@@ -106,7 +109,6 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   padded: { flex: 1, padding: 16 },
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
   hint: {
     fontSize: T.help,
     fontFamily: nativeFonts.body.regular,

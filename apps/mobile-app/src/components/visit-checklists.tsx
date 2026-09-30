@@ -1,8 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { listChecklistTemplates, listVisitChecklists } from '@argaman/api-client';
-import type { ChecklistInstance, ChecklistTemplate } from '@argaman/api-client';
+import { createTicket, listChecklistTemplates, listVisitChecklists } from '@argaman/api-client';
+import type {
+  ChecklistInstance,
+  ChecklistResultEntry,
+  ChecklistTemplate,
+} from '@argaman/api-client';
 import {
   Button,
   CHECKLIST_RESULT_LABELS,
@@ -18,6 +22,7 @@ import {
   displayMessage,
   errorReference,
   formatInstant,
+  formatInstantTime,
   mergeChecklistRows,
   newClientChangeId,
   openedTemplateIds,
@@ -49,6 +54,9 @@ function baseOf(row: ChecklistRowView): ChecklistBase {
   return { [row.key]: row.result === null ? null : { result: row.result, note: row.note } };
 }
 
+/** Adding a defect to the repairs opens a ticket at the office immediately. */
+const ADD_TO_REPAIRS_NEEDS_NETWORK = 'ההוספה לתיקונים דורשת רשת — הקריאה נפתחת במשרד מיד.';
+
 /**
  * The checklists on one visit, filled in one item at a time.
  *
@@ -58,10 +66,16 @@ function baseOf(row: ChecklistRowView): ChecklistBase {
  * with the unsent queue laid over it (`mergeChecklistRows`), the same way the
  * visit's status buttons are queued and shown.
  *
+ * Round 2c part ד.8: a check alone suffices for a תקין section; only "נמצא
+ * ליקוי" asks for documentation — a note, or the item added to the repairs
+ * with one confirming tap ("להוסיף לתיקונים", the same network-required
+ * create the visit's "+ הוספת פריט" uses — never automatic). Under a marked
+ * item, when the server stamped it, a small line says who and when.
+ *
  * Nothing here gates the visit: a checklist is a record of the work, not a
  * condition of closing it.
  */
-export function VisitChecklists({ visitId }: { visitId: string }) {
+export function VisitChecklists({ visitId, siteId }: { visitId: string; siteId?: string }) {
   const { api } = useSession();
   const { engine, changes, syncNow, refresh, store, online } = useOffline();
 
@@ -69,6 +83,9 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
   const [actionReference, setActionReference] = useState<string | null>(null);
   // Templates opened on this screen that no write has created yet.
   const [openedLocally, setOpenedLocally] = useState<string[]>([]);
+  // Items already handed to the repairs from this screen, by template:item key.
+  const [addedToRepairs, setAddedToRepairs] = useState<string[]>([]);
+  const [addingKey, setAddingKey] = useState<string | null>(null);
   // "נשמר ✓" (round 2b item 3א) beside the item whose mark reached the server;
   // a queued mark shows " · ממתין לשליחה" on its row instead.
   const { visible: savedVisible, flash: savedFlash } = useSavedFlash();
@@ -164,6 +181,38 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
     [engine, visitId, refresh, syncNow, reload, savedFlash],
   );
 
+  /**
+   * "להוסיף לתיקונים" (part ד.8): the defect becomes a repair item on this
+   * visit, by the technician's own confirming tap — never automatically.
+   * Network-required, like every ticket creation from the field.
+   */
+  const addToRepairs = useCallback(
+    (template: ChecklistTemplate, row: ChecklistRowView) => {
+      if (siteId === undefined || addingKey !== null) return;
+      const key = `${template.id}:${row.key}`;
+      setAddingKey(key);
+      setActionError(null);
+      createTicket(api, {
+        site_id: siteId,
+        visit_id: visitId,
+        title: `ליקוי בתחזוקה מונעת: ${row.label}`,
+        description: row.note ?? `נמצא ליקוי בבדיקה "${row.label}" (${template.name}).`,
+        client_change_id: newClientChangeId(),
+      })
+        .then(() => {
+          setAddedToRepairs((current) => [...current, key]);
+        })
+        .catch((thrown: unknown) => {
+          setActionError(displayMessage(thrown));
+          setActionReference(errorReference(thrown));
+        })
+        .finally(() => {
+          setAddingKey(null);
+        });
+    },
+    [api, siteId, visitId, addingKey],
+  );
+
   if (state.loading) return <Loading label="טוען בדיקות תחזוקה…" />;
   if (state.error !== null || state.data === null) {
     return (
@@ -248,6 +297,13 @@ export function VisitChecklists({ visitId }: { visitId: string }) {
               )}
             disabled={engine === null}
             savedItemKey={savedVisible ? savedKey : null}
+            online={online}
+            canAddToRepairs={siteId !== undefined}
+            addedKeys={addedToRepairs}
+            addingKey={addingKey}
+            onAddToRepairs={(row) => {
+              addToRepairs(template, row);
+            }}
             onChange={(results, base) => void queue(template, instance, results, false, base)}
             onComplete={() => void queue(template, instance, {}, true, {})}
           />
@@ -263,6 +319,11 @@ function ChecklistCard({
   queued,
   disabled,
   savedItemKey,
+  online,
+  canAddToRepairs,
+  addedKeys,
+  addingKey,
+  onAddToRepairs,
   onChange,
   onComplete,
 }: {
@@ -272,6 +333,11 @@ function ChecklistCard({
   disabled: boolean;
   /** `<templateId>:<itemKey>` of the item whose save just landed, while the acknowledgement shows. */
   savedItemKey: string | null;
+  online: boolean;
+  canAddToRepairs: boolean;
+  addedKeys: readonly string[];
+  addingKey: string | null;
+  onAddToRepairs: (row: ChecklistRowView) => void;
   onChange: (results: ChecklistWrite, base: ChecklistBase) => void;
   onComplete: () => void;
 }) {
@@ -291,22 +357,33 @@ function ChecklistCard({
         <Text style={styles.hint}>הושלמה ב-{formatInstant(completedAt)}</Text>
       )}
 
-      {rows.map((row) => (
-        <ChecklistRow
-          key={row.key}
-          row={row}
-          disabled={disabled}
-          savedNow={savedItemKey === `${template.id}:${row.key}`}
-          onResult={(result) => onChange({ [row.key]: { result, note: row.note } }, baseOf(row))}
-          onNote={(note) => {
-            if (row.result === null) return;
-            onChange(
-              { [row.key]: { result: row.result, note: note === '' ? null : note } },
-              baseOf(row),
-            );
-          }}
-        />
-      ))}
+      {rows.map((row) => {
+        const rowKey = `${template.id}:${row.key}`;
+        return (
+          <ChecklistRow
+            key={row.key}
+            row={row}
+            serverEntry={instance?.results[row.key]}
+            disabled={disabled}
+            savedNow={savedItemKey === rowKey}
+            online={online}
+            canAddToRepairs={canAddToRepairs}
+            added={addedKeys.includes(rowKey)}
+            adding={addingKey === rowKey}
+            onAddToRepairs={() => {
+              onAddToRepairs(row);
+            }}
+            onResult={(result) => onChange({ [row.key]: { result, note: row.note } }, baseOf(row))}
+            onNote={(note) => {
+              if (row.result === null) return;
+              onChange(
+                { [row.key]: { result: row.result, note: note === '' ? null : note } },
+                baseOf(row),
+              );
+            }}
+          />
+        );
+      })}
 
       {completedAt !== null || !everyItemChecked ? null : (
         <Button
@@ -322,15 +399,28 @@ function ChecklistCard({
 
 function ChecklistRow({
   row,
+  serverEntry,
   disabled,
   savedNow,
+  online,
+  canAddToRepairs,
+  added,
+  adding,
+  onAddToRepairs,
   onResult,
   onNote,
 }: {
   row: ChecklistRowView;
+  /** The server's own entry for the item, which may carry who marked it and when. */
+  serverEntry: ChecklistResultEntry | undefined;
   disabled: boolean;
   /** True while this item's own save is being acknowledged ("נשמר ✓"). */
   savedNow: boolean;
+  online: boolean;
+  canAddToRepairs: boolean;
+  added: boolean;
+  adding: boolean;
+  onAddToRepairs: () => void;
   onResult: (result: ChecklistItemResult) => void;
   onNote: (note: string) => void;
 }) {
@@ -343,6 +433,22 @@ function ChecklistRow({
     onNote(draft.trim());
     setDraft(null);
   };
+
+  // Part ד.8: a check alone suffices for תקין; a defect must leave a record —
+  // a note, or the item handed to the repairs.
+  const isDefect = row.result === 'fail';
+  const defectUndocumented = isDefect && (row.note ?? '').trim() === '' && !added;
+
+  // "סומן על ידי דוד · 10:42" — only when the server stamped it; the mark of
+  // an older write, or one still queued on this phone, simply has no line.
+  const markedBy = row.pending ? null : (serverEntry?.marked_by_name ?? null);
+  const markedAt = row.pending ? null : (serverEntry?.marked_at ?? null);
+  const markedLine =
+    markedBy === null
+      ? null
+      : markedAt === null
+        ? `סומן על ידי ${markedBy}`
+        : `סומן על ידי ${markedBy} · ${formatInstantTime(markedAt)}`;
 
   return (
     <View style={styles.row}>
@@ -370,7 +476,7 @@ function ChecklistRow({
       {row.result === null ? null : (
         <>
           <Field
-            label="הערה (לא חובה)"
+            label={isDefect ? 'מה הליקוי? (חובה — הערה או הוספה לתיקונים)' : 'הערה (לא חובה)'}
             value={noteShown}
             onChangeText={setDraft}
             editable={!disabled}
@@ -378,8 +484,26 @@ function ChecklistRow({
             onSubmitEditing={saveNote}
           />
           {noteDirty ? <Button label="שמירת ההערה" tone="secondary" onPress={saveNote} /> : null}
+          {defectUndocumented ? (
+            <Text style={styles.defectHint}>נדרש תיעוד לליקוי: הערה, או הוספה לתיקונים.</Text>
+          ) : null}
+          {isDefect && canAddToRepairs ? (
+            added ? (
+              <Text style={styles.addedLine}>נוסף לתיקונים.</Text>
+            ) : online ? (
+              <Button
+                label={adding ? 'פותח…' : 'להוסיף לתיקונים'}
+                tone="secondary"
+                onPress={onAddToRepairs}
+                disabled={disabled || adding}
+              />
+            ) : (
+              <Text style={styles.hint}>{ADD_TO_REPAIRS_NEEDS_NETWORK}</Text>
+            )
+          ) : null}
         </>
       )}
+      {markedLine === null ? null : <Text style={styles.markedLine}>{markedLine}</Text>}
     </View>
   );
 }
@@ -394,4 +518,7 @@ const styles = StyleSheet.create({
   itemLabel: { fontSize: T.body, textAlign: 'right', flexShrink: 1 },
   itemState: { fontSize: T.help, textAlign: 'left', opacity: 0.7 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
+  defectHint: { fontSize: T.help, textAlign: 'right', color: palette.errText },
+  addedLine: { fontSize: T.help, textAlign: 'right', color: palette.successText },
+  markedLine: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

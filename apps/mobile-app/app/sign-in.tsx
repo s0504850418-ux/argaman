@@ -158,6 +158,7 @@ export default function SignInScreen() {
           onChangeText={setEmail}
           editable={!busy}
           keyboardType="email-address"
+          testID="email"
         />
 
         <View style={{ gap: 6 }}>
@@ -167,6 +168,7 @@ export default function SignInScreen() {
             onChangeText={setPassword}
             editable={!busy}
             onSubmitEditing={submit}
+            testID="password"
           />
           <Pressable
             accessibilityRole="button"

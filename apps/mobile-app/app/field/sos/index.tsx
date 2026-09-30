@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { listSos } from '@argaman/api-client';
 import type { SosSummary } from '@argaman/api-client';
@@ -10,17 +10,14 @@ import {
   sosFieldQueues,
 } from '@argaman/client-core';
 import {
-  Badge,
   Button,
-  Card,
   Empty,
   ErrorPanel,
+  ListRow,
   LoadMore,
   Loading,
   Note,
-  Row,
   SectionTitle,
-  formatInstant,
   isOffline,
   usePagedList,
   useSession,
@@ -29,9 +26,8 @@ import { SOS_STATUS_LABELS, SOS_TEST_CALL_LABEL, labelFor } from '@argaman/share
 
 import { useOffline } from '@/lib/offline';
 
-import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = fieldProfile.text;
 /**
  * The emergencies a field role should be looking at.
  *
@@ -120,30 +116,29 @@ function Section({
   return (
     <>
       <SectionTitle>{title}</SectionTitle>
+      {/* One compact row per call (round 2c part ד.10): the site with its one
+          status tag, the target line, the technician. The detail is a press
+          away; a test call says so in its title and is never hidden. */}
       {items.map((sos) => {
         const left = minutesToArrivalTarget(sos, now);
         return (
-          <Card key={sos.id} onPress={() => onOpen(sos)}>
-            <Text style={styles.siteName}>{sos.site_name}</Text>
-            <Badge label={labelFor(SOS_STATUS_LABELS, sos.status)} />
-            {sos.test_mode === true ? <Badge label={SOS_TEST_CALL_LABEL} /> : null}
-            <Row label="נפתחה" value={formatInstant(sos.requested_at)} />
-            <Row
-              label="יעד הגעה"
-              value={
-                sos.technician_arrived_at !== null
-                  ? 'הגעה נרשמה'
-                  : left >= 0
-                    ? `בעוד ${String(left)} דקות`
-                    : `חלף לפני ${String(-left)} דקות`
-              }
-            />
-            {sos.description === null ? null : (
-              <Text style={styles.description} numberOfLines={2}>
-                {sos.description}
-              </Text>
-            )}
-          </Card>
+          <ListRow
+            key={sos.id}
+            title={
+              sos.test_mode === true ? `${SOS_TEST_CALL_LABEL} · ${sos.site_name}` : sos.site_name
+            }
+            badge={labelFor(SOS_STATUS_LABELS, sos.status)}
+            badgeTone="sos"
+            line2={
+              sos.technician_arrived_at !== null
+                ? 'הגעה נרשמה'
+                : left >= 0
+                  ? `יעד הגעה בעוד ${String(left)} דקות`
+                  : `יעד ההגעה חלף לפני ${String(-left)} דקות`
+            }
+            line3={sos.assigned_employee_name ?? 'לא שויכה לטכנאי'}
+            onPress={() => onOpen(sos)}
+          />
         );
       })}
     </>
@@ -153,6 +148,4 @@ function Section({
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  siteName: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
-  description: { fontSize: T.help, textAlign: 'right', opacity: 0.75 },
 });

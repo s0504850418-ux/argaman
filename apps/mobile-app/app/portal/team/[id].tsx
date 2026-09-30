@@ -17,7 +17,7 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
+import { ACCOUNT_STATUS_LABELS, CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 
 import {
   ACCOUNT_OWNER_ONLY,
@@ -139,7 +139,7 @@ export default function TeamMemberScreen() {
         {user.phone === null ? null : (
           <Row label="טלפון" value={<PhoneLink phone={user.phone} />} />
         )}
-        <Row label="מצב החשבון" value={user.status === 'active' ? 'פעיל' : 'מושבת'} />
+        <Row label="מצב החשבון" value={labelFor(ACCOUNT_STATUS_LABELS, user.status)} />
       </Card>
 
       {reachesEverySite(user) ? (

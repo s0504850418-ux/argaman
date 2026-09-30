@@ -65,6 +65,29 @@ export async function capturePhoto(): Promise<CaptureOutcome> {
   return { kind: 'captured', uri: asset.uri };
 }
 
+/**
+ * Opens the phone's gallery (round 2c part ד.7): documentation of a closed
+ * item may be a photograph taken earlier — of the fault, of the finished work
+ * — not only one taken through the app's camera at the moment of closing.
+ */
+export async function pickPhoto(): Promise<CaptureOutcome> {
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) return { kind: 'denied' };
+
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    quality: 1,
+    exif: false,
+  });
+
+  if (result.canceled) return { kind: 'cancelled' };
+
+  const asset = result.assets[0];
+  if (asset === undefined) return { kind: 'cancelled' };
+
+  return { kind: 'captured', uri: asset.uri };
+}
+
 export interface PreparedPhoto {
   uri: string;
   sizeBytes: number;

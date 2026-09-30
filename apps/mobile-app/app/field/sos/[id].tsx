@@ -24,9 +24,10 @@ import {
 } from '@argaman/client-core';
 import {
   Badge,
+  BottomSheet,
   Button,
   Card,
-  Chip,
+  ClosedSelect,
   ConfirmDialog,
   ErrorPanel,
   Field,
@@ -304,88 +305,97 @@ export default function FieldSosScreen() {
       ) : null}
 
       {actions.escalate.offered ? (
-        escalating ? (
-          <>
-            <SectionTitle>הסלמה לטכנאי בכיר</SectionTitle>
-            <Field
-              label="מה נדרש (יועבר לטכנאי הבכיר)"
-              value={reason}
-              onChangeText={setReason}
-              multiline
-              editable={!disabled}
-              maxLength={2000}
-            />
-            <Button label="הסלמה" tone="danger" onPress={confirmEscalate} disabled={disabled} />
-            <Button label="ביטול" tone="secondary" onPress={() => setEscalating(false)} />
-          </>
-        ) : (
-          <Button
-            label="הסלמה לטכנאי בכיר"
-            tone="danger"
-            onPress={() => setEscalating(true)}
-            disabled={disabled}
-          />
-        )
+        <Button
+          label="הסלמה לטכנאי בכיר"
+          tone="danger"
+          onPress={() => setEscalating(true)}
+          disabled={disabled}
+        />
       ) : null}
 
       {/* The pass-on (DECISIONS.md section 3): direct word to the colleague, no re-broadcast. */}
       {mayPassOn ? (
-        passing ? (
-          <>
-            <SectionTitle>העברת הקריאה לטכנאי אחר</SectionTitle>
-            <Note>
-              הקריאה תישאר פתוחה ויעד ההגעה לא יזוז. הטכנאי שתבחרו יקבל הודעה ישירה; ההתראה לבכירים
-              ולהנהלה לא תישלח שוב.
-            </Note>
-            {colleaguesError !== null ? (
-              <Note>{colleaguesError}</Note>
-            ) : colleagues === null ? (
-              <Loading />
-            ) : colleagues.length === 0 ? (
-              <Note>אין כרגע טכנאי פעיל אחר להעביר אליו את הקריאה.</Note>
-            ) : (
-              <View style={styles.chips}>
-                {colleagues.map((entry) => (
-                  <Chip
-                    key={entry.id ?? entry.name}
-                    label={entry.name}
-                    active={passTarget?.id === entry.id}
-                    disabled={disabled}
-                    onPress={() => setPassTarget(entry)}
-                  />
-                ))}
-              </View>
-            )}
-            <Field
-              label="הערה לטכנאי (לא חובה)"
-              value={passNote}
-              onChangeText={setPassNote}
-              multiline
-              editable={!disabled}
-              maxLength={2000}
-            />
-            <Button
-              label="העברת הקריאה"
-              onPress={() => setConfirmingPass(true)}
-              disabled={disabled || passTarget === null}
-            />
-            <Button
-              label="ביטול"
-              tone="secondary"
-              onPress={() => {
-                setPassing(false);
-              }}
-            />
-          </>
+        <Button
+          label="העברת הקריאה לטכנאי אחר"
+          tone="secondary"
+          onPress={openPassOn}
+          disabled={disabled}
+        />
+      ) : null}
+
+      {/* The escalation, in its sheet (round 2c part ד.10): what is needed,
+          then the explicit confirmation. */}
+      <BottomSheet
+        visible={escalating}
+        title="הסלמה לטכנאי בכיר"
+        explanation="הקריאה תעבור לטכנאי בכיר ולהנהלה, עם מה שכתבתם כאן. לא ניתן לקחת אותה בחזרה."
+        tone="danger"
+        submitLabel="הסלמת הקריאה"
+        cancelLabel="חזרה לקריאה"
+        busy={busy}
+        onSubmit={() => {
+          setEscalating(false);
+          confirmEscalate();
+        }}
+        onClose={() => setEscalating(false)}
+      >
+        <Field
+          label="מה נדרש (יועבר לטכנאי הבכיר)"
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          editable={!disabled}
+          maxLength={2000}
+        />
+      </BottomSheet>
+
+      {/* The pass-on, in its sheet: a closed choice of colleagues, a word for
+          them, then the explicit confirmation. */}
+      <BottomSheet
+        visible={passing}
+        title="העברת הקריאה לטכנאי אחר"
+        explanation="הקריאה תישאר פתוחה ויעד ההגעה לא יזוז; הטכנאי שתבחרו יקבל הודעה ישירה, וההתראה לבכירים ולהנהלה לא תישלח שוב."
+        submitLabel="העברת הקריאה"
+        cancelLabel="חזרה לקריאה"
+        busy={busy}
+        submitDisabled={disabled || passTarget === null}
+        onSubmit={() => {
+          setPassing(false);
+          setConfirmingPass(true);
+        }}
+        onClose={() => {
+          setPassing(false);
+        }}
+      >
+        {colleaguesError !== null ? (
+          <Note>{colleaguesError}</Note>
+        ) : colleagues === null ? (
+          <Loading />
+        ) : colleagues.length === 0 ? (
+          <Note>אין כרגע טכנאי פעיל אחר להעביר אליו את הקריאה.</Note>
         ) : (
-          <Button
-            label="העברת הקריאה לטכנאי אחר"
-            tone="secondary"
-            onPress={openPassOn}
+          <ClosedSelect
+            label="למי להעביר"
+            value={passTarget?.id ?? null}
+            onChange={(next) => {
+              setPassTarget(colleagues.find((entry) => entry.id === next) ?? null);
+            }}
+            options={colleagues
+              .filter((entry) => typeof entry.id === 'string')
+              .map((entry) => ({ value: entry.id ?? '', label: entry.name }))}
+            placeholder="בחירת טכנאי"
             disabled={disabled}
           />
-        )
-      ) : null}
+        )}
+        <Field
+          label="הערה לטכנאי (לא חובה)"
+          value={passNote}
+          onChangeText={setPassNote}
+          multiline
+          editable={!disabled}
+          maxLength={2000}
+        />
+      </BottomSheet>
 
       <ConfirmDialog
         visible={confirmingPass}
@@ -482,5 +492,4 @@ const styles = StyleSheet.create({
   heading: { fontSize: T.cardTitle, fontFamily: nativeFonts.heading.bold, textAlign: 'right' },
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   notice: { fontSize: T.help, textAlign: 'right', color: palette.successText },
-  chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
 });

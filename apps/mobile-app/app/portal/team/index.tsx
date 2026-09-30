@@ -1,27 +1,24 @@
 import { useCallback } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { listCustomerUsers, listSites } from '@argaman/api-client';
 import {
-  Badge,
-  Card,
   Empty,
   ErrorPanel,
+  ListRow,
   Loading,
   Note,
-  Row,
   SectionTitle,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
+import { ACCOUNT_STATUS_LABELS, CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 
 import { ACCOUNT_OWNER_ONLY, isAccountOwner, reachesEverySite } from '@argaman/client-core';
 
-import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = portalProfile.text;
 /**
  * The people in this organisation, and which branches each of them sees.
  *
@@ -84,17 +81,17 @@ export default function TeamScreen() {
               ? 'לא הוגדרו סניפים'
               : user.site_ids.map((id) => names.get(id) ?? 'סניף').join(' · ');
 
+          const role = labelFor(CUSTOMER_USER_ROLE_LABELS, user.role);
           return (
-            <Card
+            <ListRow
               key={user.id}
+              title={user.full_name}
+              badge={user.status === 'active' ? role : labelFor(ACCOUNT_STATUS_LABELS, user.status)}
+              badgeTone={user.status === 'active' ? 'planned' : 'cancelled'}
+              line2={user.email === null ? role : `${role} · ${user.email}`}
+              line3={reach}
               {...(everySite ? {} : { onPress: () => router.push(`/portal/team/${user.id}`) })}
-            >
-              <Text style={styles.title}>{user.full_name}</Text>
-              {user.email === null ? null : <Text style={styles.meta}>{user.email}</Text>}
-              <Row label="הרשאה" value={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)} />
-              <Row label="סניפים" value={reach} />
-              {user.status === 'active' ? null : <Badge label="מושבת" />}
-            </Card>
+            />
           );
         })
       )}
@@ -114,6 +111,4 @@ export default function TeamScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

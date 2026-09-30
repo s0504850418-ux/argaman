@@ -22,6 +22,7 @@ import {
   DateField,
   ErrorPanel,
   Field,
+  ListRow,
   Loading,
   Note,
   SectionTitle,
@@ -241,19 +242,12 @@ export default function HomeScreen() {
               <Note>עדיין לא נפתחו קריאות.</Note>
             ) : (
               state.data.tickets.map((ticket) => (
-                <Card key={ticket.id} onPress={() => router.push(`/portal/tickets/${ticket.id}`)}>
-                  <Text
-                    style={{
-                      fontSize: text.cardTitle,
-                      fontFamily: nativeFonts.heading.bold,
-                      color: palette.ink,
-                      textAlign: 'right',
-                    }}
-                  >
-                    {ticket.title}
-                  </Text>
-                  <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
-                </Card>
+                <ListRow
+                  key={ticket.id}
+                  title={ticket.title}
+                  badge={labelFor(TICKET_STATUS_LABELS, ticket.status)}
+                  onPress={() => router.push(`/portal/tickets/${ticket.id}`)}
+                />
               ))
             )}
             <Button

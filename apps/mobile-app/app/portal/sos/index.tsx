@@ -1,19 +1,17 @@
 import { useCallback } from 'react';
 import { useRouter } from 'expo-router';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 
 import { listSos } from '@argaman/api-client';
 import type { SosSummary } from '@argaman/api-client';
 import {
-  Badge,
   Button,
-  Card,
   Empty,
   ErrorPanel,
+  ListRow,
   LoadMore,
   Loading,
   Note,
-  Row,
   formatInstant,
   usePagedList,
   useSession,
@@ -25,9 +23,8 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
-import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = portalProfile.text;
 /**
  * Emergency call-outs raised from this customer's sites.
  *
@@ -73,13 +70,18 @@ export default function SosListScreen() {
         ListEmptyComponent={<Empty label="לא נפתחו קריאות חירום." />}
         ListFooterComponent={<LoadMore state={state} />}
         renderItem={({ item }) => (
-          <Card onPress={() => router.push(`/portal/sos/${item.id}`)}>
-            <Text style={styles.title}>{item.site_name}</Text>
-            <Row label="נפתחה" value={formatInstant(item.requested_at)} />
-            <Row label="יעד הגעה" value={formatInstant(item.arrival_target_at)} />
-            <Badge label={labelFor(SOS_STATUS_LABELS, item.status)} />
-            {item.test_mode === true ? <Badge label={SOS_TEST_CALL_LABEL} /> : null}
-          </Card>
+          <ListRow
+            title={
+              item.test_mode === true
+                ? `${SOS_TEST_CALL_LABEL} · ${item.site_name}`
+                : item.site_name
+            }
+            badge={labelFor(SOS_STATUS_LABELS, item.status)}
+            badgeTone="sos"
+            line2={`נפתחה ${formatInstant(item.requested_at)}`}
+            line3={`יעד הגעה ${formatInstant(item.arrival_target_at)}`}
+            onPress={() => router.push(`/portal/sos/${item.id}`)}
+          />
         )}
       />
     </View>
@@ -89,6 +91,5 @@ export default function SosListScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  list: { gap: 10, paddingBottom: 24, paddingTop: 6 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
+  list: { gap: 2, paddingBottom: 24, paddingTop: 6 },
 });

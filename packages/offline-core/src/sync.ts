@@ -289,6 +289,10 @@ export class SyncEngine {
           completed: item.operation.completed,
           expected_version: item.localBaseVersion > 0 ? item.localBaseVersion : null,
           client_change_id: item.clientChangeId,
+          // When the marks were made on the device (round 2c part ד.8): the
+          // server stamps the merged items' `marked_at` with it. Additive —
+          // display only, never an input to ordering or conflict decisions.
+          client_timestamp: item.clientTimestamp,
         },
         options,
       );

@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { createSos, listSites } from '@argaman/api-client';
 import {
   Button,
-  Chip,
+  ClosedSelect,
   ErrorPanel,
   Field,
   Loading,
@@ -137,20 +137,18 @@ export default function NewSosScreen() {
       {error === null ? null : <ErrorPanel message={error} reference={reference} />}
 
       {available.length > 1 ? (
-        <>
-          <SectionTitle>באיזה סניף</SectionTitle>
-          <View style={styles.choices}>
-            {available.map((site) => (
-              <Chip
-                key={site.id}
-                label={site.name}
-                active={chosen === site.id}
-                onPress={() => setSiteId(site.id)}
-                disabled={busy}
-              />
-            ))}
-          </View>
-        </>
+        <ClosedSelect
+          label="באיזה סניף"
+          value={chosen}
+          onChange={setSiteId}
+          options={available.map((site) => ({
+            value: site.id,
+            label: site.name,
+            detail: site.address,
+          }))}
+          placeholder="בחירת סניף"
+          disabled={busy}
+        />
       ) : (
         <Text style={styles.muted}>
           {available[0]?.name} — {available[0]?.address}
@@ -188,5 +186,4 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
   muted: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
-  choices: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
 });

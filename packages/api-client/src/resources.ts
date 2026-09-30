@@ -35,6 +35,19 @@ export interface TicketSummary {
   visit_scheduled_start_time: string | null;
   created_at: string;
   /**
+   * The employee who opened the ticket, when one did (round 2c part ד):
+   * an item the technician added in the field is recognised by it. Optional —
+   * the serialisation lands in a parallel wave, and an older server or a copy
+   * cached before then simply does not carry it.
+   */
+  created_by_employee_id?: string | null;
+  /**
+   * The earlier visit an unfinished item was carried over from (round 2c part
+   * ד, server wave): present → the row shows "הועבר מביקור קודם". Optional and
+   * additive for the same reason.
+   */
+  carried_from_visit_id?: string | null;
+  /**
    * The catalog tier the work is planned against (DECISIONS.md §40) — an
    * estimate. Optional for a server older than the field.
    */

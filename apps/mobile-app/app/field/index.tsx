@@ -52,6 +52,7 @@ import { minutesToArrivalTarget, sosFieldQueues } from '@argaman/client-core';
 import { readThrough, recordKey, withQueuedDay } from '@argaman/offline-core';
 import type { QueuedChange } from '@argaman/offline-core';
 
+import { FinishOpenItems } from '@/components/finish-visit';
 import { SyncBanner } from '@/components/sync-banner';
 import { VisitChecklists } from '@/components/visit-checklists';
 import { VisitSuccess } from '@/components/visit-success';
@@ -162,6 +163,8 @@ export default function DayViewScreen() {
   const [starting, setStarting] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [confirmingFinish, setConfirmingFinish] = useState(false);
+  // Items still unmarked when the finish was asked for (round 2c part ד.4).
+  const [finishingOpen, setFinishingOpen] = useState(false);
   const [celebratedId, setCelebratedId] = useState<string | null>(null);
   const [docChooser, setDocChooser] = useState(false);
   const [docBusy, setDocBusy] = useState(false);
@@ -421,21 +424,24 @@ export default function DayViewScreen() {
         ? palette.gold
         : palette.muted;
 
+  // One line of times, and the overrun as a short tag on its own line — never
+  // a dangling separator dot (round 2c part ד, item 9).
   const timeLine =
     current === null
       ? ''
       : current.status === 'in_progress'
-        ? `התחלת ${formatInstantTime(startedIso)}${
+        ? `התחיל ${formatInstantTime(startedIso)}${
             startedMs === null
               ? ''
-              : ` · סיום צפוי ${formatInstantTime(
+              : ` · צפוי ${formatInstantTime(
                   new Date(startedMs + allocatedMinutes * 60_000).toISOString(),
                 )}`
-          }${overrunRatio > 1 ? ' · מעבר לזמן במסלול' : ''}`
+          }`
         : `${formatLocalTime(current.scheduled_start_time)}–${addMinutesToLocalTime(
             current.scheduled_start_time,
             allocatedMinutes,
           )} · ${formatMinutes(allocatedMinutes)} במסלול`;
+  const overrun = current !== null && current.status === 'in_progress' && overrunRatio > 1;
 
   // --- the flow's moves, queued exactly as the visit screen queues them ----
 
@@ -466,13 +472,18 @@ export default function DayViewScreen() {
         });
         const report = await syncNow();
         await refresh();
-        // The start is on the server: say so beside the card that sent it.
+        // The start is on the server: say so beside the card that sent it —
+        // and re-read the day, because once the queued change drained there is
+        // nothing left to lay over the stale payload, and the card would fall
+        // back to 'scheduled' with a version a later finish conflicts on
+        // (round 2c part ד.9).
         if (
           report !== null &&
           report.conflicted + report.rejected === 0 &&
           report.applied + report.alreadyApplied > 0
         ) {
           saved.flash();
+          state.reload();
         }
       } catch (thrown: unknown) {
         setActionError(displayMessage(thrown));
@@ -494,6 +505,21 @@ export default function DayViewScreen() {
       now: new Date(),
     }).ok;
 
+  // May this person finish once every item is marked? With items unmarked the
+  // button then opens the למה-לא-הושלם screen instead of dead-ending (ד.4).
+  const canFinishWhenMarked =
+    current !== null &&
+    current.status === 'in_progress' &&
+    actor?.actor_type === 'employee' &&
+    evaluateVisitTransition({
+      from: 'in_progress',
+      to: 'completed',
+      actor: { kind: 'employee', role: actor.role, isAssignedToRecord: true },
+      scheduledDate: current.scheduled_date as IsoDate,
+      allTicketsTerminal: true,
+      now: new Date(),
+    }).ok;
+
   const queueFinish = () => {
     if (current === null || finishing || engine === null) return;
     setFinishing(true);
@@ -512,7 +538,12 @@ export default function DayViewScreen() {
         if (report !== null && report.conflicted + report.rejected > 0) {
           setActionError('העדכון לא התקבל. פרטים ב׳עבודה שממתינה לשליחה׳.');
         } else {
-          if (report !== null && report.applied + report.alreadyApplied > 0) saved.flash();
+          if (report !== null && report.applied + report.alreadyApplied > 0) {
+            saved.flash();
+            // The finish drained: re-read the day so the card is the server's
+            // record rather than a stale payload (round 2c part ד.9).
+            state.reload();
+          }
           setDocNotice(null);
           setFocus(null);
           setCelebratedId(current.id);
@@ -888,13 +919,25 @@ export default function DayViewScreen() {
                       flexShrink: 1,
                       fontSize: text.label,
                       fontFamily: nativeFonts.heading.bold,
-                      color: timeLineColor,
+                      color: palette.muted,
                       textAlign: 'left',
                     }}
                   >
                     {timeLine}
                   </Text>
                 </View>
+                {overrun ? (
+                  <Text
+                    style={{
+                      alignSelf: 'flex-start',
+                      fontSize: text.help,
+                      fontFamily: nativeFonts.heading.bold,
+                      color: timeLineColor,
+                    }}
+                  >
+                    מעבר לזמן במסלול
+                  </Text>
+                ) : null}
                 <Text
                   style={{
                     fontSize: text.cardTitle + 3,
@@ -981,7 +1024,7 @@ export default function DayViewScreen() {
                   <>
                     {/* The checklist itself, filled in on the card — the same
                         component the visit screen hosts. */}
-                    <VisitChecklists visitId={current.id} />
+                    <VisitChecklists visitId={current.id} siteId={current.site_id} />
 
                     {docChooser ? (
                       <View style={{ gap: 6 }}>
@@ -1017,9 +1060,13 @@ export default function DayViewScreen() {
                           label={finishing ? 'מעדכן…' : 'סיום עבודה'}
                           size="lg"
                           onPress={() => {
-                            setConfirmingFinish(true);
+                            // Every item marked: the one-question summary.
+                            // Items unmarked: the למה-לא-הושלם screen (ד.4) —
+                            // never a dead end.
+                            if (allTicketsTerminal) setConfirmingFinish(true);
+                            else setFinishingOpen(true);
                           }}
-                          disabled={finishing || !canFinish}
+                          disabled={finishing || !(canFinish || canFinishWhenMarked)}
                         />
                       </View>
                       {current.tickets.length === 0 ? null : (
@@ -1036,7 +1083,7 @@ export default function DayViewScreen() {
                     </View>
                     {allTicketsTerminal ? null : (
                       <Text style={hintLine}>
-                        ניתן לסיים את הביקור לאחר שכל הקריאות יסומנו כהושלמו או כלא הושלמו.
+                        פריטים שלא סומנו יסומנו ׳לא הושלם׳ עם סיבה במסך הסיום.
                       </Text>
                     )}
                   </>
@@ -1173,6 +1220,36 @@ export default function DayViewScreen() {
             )}
           </View>
         </ConfirmDialog>
+      )}
+
+      {/* Items still unmarked (round 2c part ד.4): one screen, a required
+          reason per item, and the same queued finish at its end. */}
+      {current === null ? null : (
+        <FinishOpenItems
+          visible={finishingOpen}
+          visitId={current.id}
+          visitVersion={current.version}
+          items={current.tickets
+            .filter((ticket) => !TERMINAL_TICKET.has(ticket.status))
+            .map((ticket) => ({ id: ticket.id, title: ticket.title, version: ticket.version }))}
+          onClose={() => {
+            setFinishingOpen(false);
+          }}
+          onFinished={(report) => {
+            setFinishingOpen(false);
+            if (report !== null && report.conflicted + report.rejected > 0) {
+              setActionError('העדכון לא התקבל. פרטים ב׳עבודה שממתינה לשליחה׳.');
+              return;
+            }
+            if (report !== null && report.applied + report.alreadyApplied > 0) {
+              saved.flash();
+              state.reload();
+            }
+            setDocNotice(null);
+            setFocus(null);
+            setCelebratedId(current.id);
+          }}
+        />
       )}
     </View>
   );

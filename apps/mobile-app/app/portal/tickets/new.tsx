@@ -5,11 +5,10 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { createTicket, listSites } from '@argaman/api-client';
 import {
   Button,
-  Chip,
+  ClosedSelect,
   ErrorPanel,
   Field,
   Loading,
-  SectionTitle,
   displayMessage,
   errorReference,
   newClientChangeId,
@@ -153,27 +152,26 @@ export default function NewTicketScreen() {
       {fieldError === null ? null : <ErrorPanel message={fieldError} />}
 
       {availableSites.length > 1 ? (
-        <>
-          <SectionTitle>סניף</SectionTitle>
-          <View style={styles.choices}>
-            {availableSites.map((site) => (
-              <Chip
-                key={site.id}
-                label={site.name}
-                active={chosenSite === site.id}
-                onPress={() => setSiteId(site.id)}
-                disabled={busy}
-              />
-            ))}
-          </View>
-        </>
+        <ClosedSelect
+          label="סניף"
+          value={chosenSite}
+          onChange={setSiteId}
+          options={availableSites.map((site) => ({
+            value: site.id,
+            label: site.name,
+            detail: site.address,
+          }))}
+          placeholder="בחירת סניף"
+          disabled={busy}
+        />
       ) : (
         <Text style={styles.muted}>
           {availableSites[0]?.name} — {availableSites[0]?.address}
         </Text>
       )}
 
-      <SectionTitle>נושא הקריאה</SectionTitle>
+      {/* One guided form (round 2c principle 5): the fields' own labels carry
+          the questions; no heading per field. */}
       <Field
         label="במה מדובר"
         value={title}
@@ -183,7 +181,6 @@ export default function NewTicketScreen() {
         maxLength={200}
       />
 
-      <SectionTitle>פירוט</SectionTitle>
       <Field
         label="תיאור (לא חובה)"
         value={description}
@@ -193,21 +190,21 @@ export default function NewTicketScreen() {
         maxLength={4000}
       />
 
-      <SectionTitle>דחיפות</SectionTitle>
-      <View style={styles.choices}>
-        {TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => (
-          <Chip
-            key={value}
-            label={TICKET_PRIORITY_LABELS[value]}
-            active={priority === value}
-            onPress={() => setPriority(value)}
-            disabled={busy}
-          />
-        ))}
-      </View>
       {/* SOS is not a priority a customer sets on a ticket: it is a separate
           request with its own arrival commitment, and is opened from its own
           flow rather than by picking a word from this list. */}
+      <ClosedSelect
+        label="דחיפות"
+        value={priority}
+        onChange={(next) => {
+          setPriority(next as TicketPriority);
+        }}
+        options={TICKET_PRIORITIES.filter((value) => value !== 'sos').map((value) => ({
+          value,
+          label: TICKET_PRIORITY_LABELS[value],
+        }))}
+        disabled={busy}
+      />
       <TicketWhenPicker value={when} onChange={setWhen} disabled={busy} />
 
       <Button
@@ -224,5 +221,4 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 8, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
   muted: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
-  choices: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
 });

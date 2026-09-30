@@ -1,18 +1,16 @@
 import { useCallback } from 'react';
 import { useRouter } from 'expo-router';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 
 import { listVisits } from '@argaman/api-client';
 import type { VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import {
-  Badge,
-  Card,
   Empty,
   ErrorPanel,
+  ListRow,
   Loading,
   Note,
-  Row,
   formatIsoDateLong,
   formatLocalTime,
   formatMinutes,
@@ -21,9 +19,8 @@ import {
 } from '@argaman/mobile-core';
 import { VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
-import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = portalProfile.text;
 /**
  * The customer's visit calendar, from a month back to three months ahead.
  *
@@ -73,22 +70,21 @@ export default function VisitsScreen() {
         </Note>
       }
       renderItem={({ item }) => (
-        <Card onPress={() => router.push(`/portal/visits/${item.id}`)}>
-          <Text style={styles.title}>{item.site_name}</Text>
-          <Text style={styles.meta}>{item.site_address}</Text>
-          <Row label="מועד" value={formatIsoDateLong(item.scheduled_date)} />
-          <Row label="שעה" value={formatLocalTime(item.scheduled_start_time)} />
-          <Row label="משך מתוכנן" value={formatMinutes(item.planned_duration_minutes)} />
-          <Badge label={labelFor(VISIT_STATUS_LABELS, item.status)} />
-        </Card>
+        <ListRow
+          title={item.site_name}
+          badge={labelFor(VISIT_STATUS_LABELS, item.status)}
+          line2={`${formatIsoDateLong(item.scheduled_date)} · ${formatLocalTime(
+            item.scheduled_start_time,
+          )} · ${formatMinutes(item.planned_duration_minutes)}`}
+          line3={item.site_address}
+          onPress={() => router.push(`/portal/visits/${item.id}`)}
+        />
       )}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  list: { padding: 16, gap: 10, backgroundColor: palette.base },
+  list: { padding: 16, gap: 2, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

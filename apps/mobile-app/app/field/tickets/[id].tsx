@@ -11,7 +11,6 @@ import {
   BottomSheet,
   Button,
   Card,
-  Chip,
   ErrorPanel,
   Loading,
   Note,
@@ -40,24 +39,26 @@ import { SurchargesBlock, TicketCatalogBlock } from '@/components/catalog-work';
 import { SyncBanner } from '@/components/sync-banner';
 import { useFieldRead } from '@/lib/field-read';
 import { useOffline } from '@/lib/offline';
-import { capturePhoto, preparePhoto } from '@/lib/photos';
+import { capturePhoto, pickPhoto, preparePhoto } from '@/lib/photos';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * The screen a technician actually works from.
+ * One repair item, as the technician works it (round 2c part ד.7).
  *
- * Three things happen here and nowhere else in the app: starting the work,
- * photographing it, and closing the ticket. The photo is not decoration —
- * STATE_MACHINES.md section 1 requires it before `in_progress` may become
- * `done`, so the close button stays disabled until an "after" attachment
- * exists.
+ * Exactly two actions once the treatment has started, each named for itself:
+ * "הושלם" opens the documentation step — photographs (camera or gallery, any
+ * number, through the existing photo queue) and/or a closing note — and its
+ * "סגירת הפריט" is enabled only when at least one of the two exists (owner
+ * decision 30/09: a photo OR a note is evidence enough to close). "לא הושלם"
+ * asks for the reason, which is mandatory, and the item keeps its tag.
  *
- * "Exists" means the record, not the finished upload. A technician standing in
- * a basement has photographed the work; making them wait for a bar of signal
- * before they can close the job would be enforcing the rule against the wrong
- * person. The upload state is shown instead, so nobody has to wonder.
+ * The closing note travels with the status change itself: online it is the
+ * `note` on PATCH /tickets/:id/status, offline it rides inside the queued
+ * `ticket_status` operation and reaches the server when the signal returns.
+ * The gate the buttons obey is the same `evaluateTicketTransition` the server
+ * runs, told about the photo record and the note alike.
  *
  * With no signal it opens from the phone (owner instruction, round 2a item 0,
  * 2026-09-29): the ticket and its attachments as last read — kept by every
@@ -76,11 +77,10 @@ export default function TicketScreen() {
   const [actionReference, setActionReference] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The two closing sheets (round 2c part ד.7): which one is open, and its fields.
+  const [closing, setClosing] = useState<'done' | 'incomplete' | null>(null);
+  const [closureNote, setClosureNote] = useState('');
   const [incompleteReason, setIncompleteReason] = useState('');
-  // The outcome sheet (round 2b item 10): one window choosing how the
-  // treatment ended — done, or not completed with its mandatory reason.
-  const [finishing, setFinishing] = useState(false);
-  const [outcome, setOutcome] = useState<'done' | 'incomplete'>('done');
   // "נשמר ✓" (round 2b item 3א): only after a round-trip that reached the server.
   const saved = useSavedFlash();
 
@@ -120,14 +120,13 @@ export default function TicketScreen() {
   const fromPhone = state.data.source !== 'server';
   const photosOnPhone = queuedPhotos.filter((photo) => photo.ticketId === ticket.id);
 
-  // The record is what the rule needs; a failed upload does not count, because
-  // those bytes are not coming.
   /*
    * A queued photo counts.
    *
    * The rule is that the work was photographed, not that the bytes have
    * arrived. A technician in a basement has photographed it, and the record
-   * the queue will create is what the state machine asks for.
+   * the queue will create is what the state machine asks for. A failed upload
+   * does not count, because those bytes are not coming.
    */
   const hasAfterPhoto =
     attachments.some(
@@ -135,6 +134,8 @@ export default function TicketScreen() {
     ) ||
     afterPhotoOnServer ||
     photosOnPhone.some((photo) => photo.tag === 'after');
+
+  const hasClosureNote = closureNote.trim().length > 0;
 
   const transitionActor =
     actor?.actor_type === 'employee'
@@ -148,6 +149,9 @@ export default function TicketScreen() {
       to,
       actor: transitionActor,
       hasAfterPhoto,
+      // The owner decision of 30/09: a non-empty closing note is evidence
+      // enough, exactly as the server's evaluator reads it.
+      hasClosureNote,
       incompleteReason: to === 'incomplete' ? incompleteReason || 'placeholder' : null,
       visitDate: ticket.visit_scheduled_date as IsoDate | null,
       targetVisitId: ticket.visit_id,
@@ -164,7 +168,7 @@ export default function TicketScreen() {
    * drain runs immediately and the round trip is the same; without one, the
    * change waits, visibly.
    */
-  const move = (to: 'in_progress' | 'done' | 'incomplete', reason?: string) => {
+  const move = (to: 'in_progress' | 'done' | 'incomplete', reason?: string, note?: string) => {
     if (busy || engine === null) return;
     setBusy(true);
     setActionError(null);
@@ -180,7 +184,10 @@ export default function TicketScreen() {
             kind: 'ticket_status',
             status: to,
             incomplete_reason: reason ?? null,
-            note: null,
+            // The closing note rides with the change itself (owner decision
+            // 30/09), so it reaches the server from the queue exactly as it
+            // does from a live request.
+            note: note === undefined || note === '' ? null : note,
           },
           // The version this screen was rendered from. If the office moved the
           // ticket meanwhile, this conflicts rather than overwriting them.
@@ -190,6 +197,7 @@ export default function TicketScreen() {
 
         const report = await syncNow();
         setIncompleteReason('');
+        setClosureNote('');
 
         if (report !== null && report.conflicted > 0) {
           setActionError('הקריאה עודכנה במשרד בזמן שהייתם מנותקים. פרטים ב׳עבודה שממתינה לשליחה׳.');
@@ -213,7 +221,8 @@ export default function TicketScreen() {
     })();
   };
 
-  const takePhoto = () => {
+  /** One documentation photo, from the camera or the gallery, onto the queue. */
+  const addPhoto = (source: 'camera' | 'gallery') => {
     if (busy || engine === null) return;
     setBusy(true);
     setActionError(null);
@@ -221,9 +230,13 @@ export default function TicketScreen() {
 
     void (async () => {
       try {
-        const captured = await capturePhoto();
+        const captured = source === 'camera' ? await capturePhoto() : await pickPhoto();
         if (captured.kind === 'denied') {
-          setActionError('אין הרשאה למצלמה. אפשרו גישה בהגדרות המכשיר.');
+          setActionError(
+            source === 'camera'
+              ? 'אין הרשאה למצלמה. אפשרו גישה בהגדרות המכשיר.'
+              : 'אין הרשאה לגלריה. אפשרו גישה בהגדרות המכשיר.',
+          );
           return;
         }
         if (captured.kind === 'cancelled') return;
@@ -232,7 +245,7 @@ export default function TicketScreen() {
 
         // Queued rather than uploaded here. Section 6 keeps images off the path
         // a status change takes, so a slow photo never holds up closing a job —
-        // and the record it produces is what satisfies the mandatory photo rule
+        // and the record it produces is what satisfies the documentation rule
         // either way.
         await engine.queuePhoto({
           ticketId: ticket.id,
@@ -257,25 +270,31 @@ export default function TicketScreen() {
     })();
   };
 
-  /** The sheet's one submit: the chosen outcome through the same queue as ever. */
-  const submitOutcome = () => {
-    if (outcome === 'done') {
-      setFinishing(false);
-      move('done');
-      return;
-    }
+  /** "סגירת הפריט": the close, with whatever documentation was given. */
+  const submitDone = () => {
+    if (!hasAfterPhoto && !hasClosureNote) return;
+    setClosing(null);
+    move('done', undefined, closureNote.trim());
+  };
+
+  const submitIncomplete = () => {
     const reason = incompleteReason.trim();
     if (reason.length === 0) return;
-    setFinishing(false);
+    setClosing(null);
     move('incomplete', reason);
   };
+
+  const documentationCount = attachments.length + photosOnPhone.length;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <SyncBanner />
       {fromPhone ? <Note>מוצג מהזיכרון של הטלפון.</Note> : null}
       <Text style={styles.title}>{ticket.title}</Text>
-      <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
+      <View style={styles.tags}>
+        <Badge label={labelFor(TICKET_STATUS_LABELS, ticket.status)} />
+        {ticket.carried_from_visit_id == null ? null : <Badge label="הועבר מביקור קודם" />}
+      </View>
 
       <Card>
         <Row label="דחיפות" value={labelFor(TICKET_PRIORITY_LABELS, ticket.priority)} />
@@ -326,7 +345,11 @@ export default function TicketScreen() {
       )}
 
       {ticket.status === 'in_progress' ? (
-        <Button label={busy ? 'רגע…' : 'צילום תיעוד'} onPress={takePhoto} disabled={busy} />
+        <Button
+          label={busy ? 'רגע…' : 'צילום תיעוד'}
+          onPress={() => addPhoto('camera')}
+          disabled={busy}
+        />
       ) : null}
 
       {canMoveTo('in_progress') ? (
@@ -339,21 +362,23 @@ export default function TicketScreen() {
 
       {ticket.status === 'in_progress' ? (
         <>
-          {/* One primary by state (round 2b item 10): the outcome — done, or
-              not completed with a reason — is chosen in the sheet, so the
-              incomplete path stays reachable while the photo rule still
-              guards "done" alone. */}
+          {/* Exactly two ways out, each named for itself (round 2c part ד.7):
+              the outcome is a button, not a choice inside a form. */}
           <Button
-            label={busy ? 'מעדכן…' : 'סיום הטיפול'}
+            label="הושלם"
             onPress={() => {
-              setOutcome('done');
-              setFinishing(true);
+              setClosing('done');
             }}
             disabled={busy}
           />
-          {hasAfterPhoto ? null : (
-            <Text style={styles.hint}>לא ניתן לסגור קריאה ללא צילום תיעוד.</Text>
-          )}
+          <Button
+            label="לא הושלם"
+            tone="secondary"
+            onPress={() => {
+              setClosing('incomplete');
+            }}
+            disabled={busy}
+          />
         </>
       ) : null}
 
@@ -376,39 +401,84 @@ export default function TicketScreen() {
         </Note>
       )}
 
+      {/* "הושלם": the documentation step. A photograph or a note — at least
+          one — before the item may close (owner decision 30/09). */}
       <BottomSheet
-        visible={finishing}
-        title="סיום הטיפול"
-        explanation="בחרו את התוצאה: הושלמה, או שהטיפול לא הושלם — עם סיבה שנרשמת בקריאה."
-        tone={outcome === 'incomplete' ? 'danger' : 'primary'}
-        submitLabel={outcome === 'incomplete' ? 'שמירה כלא הושלמה' : 'סימון כהושלמה'}
-        cancelLabel="חזרה לקריאה"
-        submitDisabled={
-          outcome === 'incomplete' ? incompleteReason.trim().length === 0 : !hasAfterPhoto
-        }
-        onSubmit={submitOutcome}
-        onClose={() => setFinishing(false)}
+        visible={closing === 'done'}
+        title="הושלם"
+        explanation="תיעוד לפני הסגירה: צילום של העבודה שבוצעה או הערת סיכום — לפחות אחד מהשניים."
+        submitLabel="סגירת הפריט"
+        cancelLabel="חזרה לפריט"
+        busy={busy}
+        submitDisabled={!hasAfterPhoto && !hasClosureNote}
+        onSubmit={submitDone}
+        onClose={() => {
+          setClosing(null);
+        }}
       >
-        <View style={styles.outcomes}>
-          <Chip label="הושלמה" active={outcome === 'done'} onPress={() => setOutcome('done')} />
-          <Chip
-            label="הטיפול לא הושלם"
-            active={outcome === 'incomplete'}
-            onPress={() => setOutcome('incomplete')}
-          />
+        <Text style={styles.hint}>
+          {documentationCount === 0
+            ? 'עדיין לא צורף תיעוד.'
+            : documentationCount === 1
+              ? 'צילום אחד מצורף לפריט.'
+              : `${String(documentationCount)} צילומים מצורפים לפריט.`}
+        </Text>
+        <View style={styles.sheetActions}>
+          <View style={styles.sheetAction}>
+            <Button
+              label="צילום מהמצלמה"
+              tone="secondary"
+              onPress={() => addPhoto('camera')}
+              disabled={busy}
+            />
+          </View>
+          <View style={styles.sheetAction}>
+            <Button
+              label="בחירה מהגלריה"
+              tone="secondary"
+              onPress={() => addPhoto('gallery')}
+              disabled={busy}
+            />
+          </View>
         </View>
-        {outcome === 'incomplete' ? (
-          <TextInput
-            style={styles.input}
-            value={incompleteReason}
-            onChangeText={setIncompleteReason}
-            placeholder="מדוע לא ניתן היה להשלים?"
-            multiline
-            maxLength={2000}
-          />
-        ) : hasAfterPhoto ? null : (
-          <Text style={styles.hint}>לא ניתן לסגור קריאה ללא צילום תיעוד.</Text>
+        <TextInput
+          style={styles.input}
+          value={closureNote}
+          onChangeText={setClosureNote}
+          placeholder="הערת סיכום (במקום צילום או בנוסף לו)"
+          placeholderTextColor={palette.placeholder}
+          multiline
+          maxLength={2000}
+        />
+        {hasAfterPhoto || hasClosureNote ? null : (
+          <Text style={styles.hint}>סגירת הפריט נפתחת ברגע שיש צילום או הערה.</Text>
         )}
+      </BottomSheet>
+
+      {/* "לא הושלם": the reason is the record the office decides from. */}
+      <BottomSheet
+        visible={closing === 'incomplete'}
+        title="לא הושלם"
+        explanation="הסיבה נרשמת על הפריט והמשרד מחליט מה הלאה. הפריט יסומן ׳לא הושלם׳."
+        tone="danger"
+        submitLabel="שמירה כלא הושלם"
+        cancelLabel="חזרה לפריט"
+        busy={busy}
+        submitDisabled={incompleteReason.trim().length === 0}
+        onSubmit={submitIncomplete}
+        onClose={() => {
+          setClosing(null);
+        }}
+      >
+        <TextInput
+          style={styles.input}
+          value={incompleteReason}
+          onChangeText={setIncompleteReason}
+          placeholder="מדוע לא ניתן היה להשלים?"
+          placeholderTextColor={palette.placeholder}
+          multiline
+          maxLength={2000}
+        />
       </BottomSheet>
     </ScrollView>
   );
@@ -421,7 +491,9 @@ const styles = StyleSheet.create({
   body: { fontSize: T.body, textAlign: 'right', lineHeight: 22 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7 },
   notice: { fontSize: T.help, textAlign: 'right', color: palette.successText },
-  outcomes: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
+  tags: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
+  sheetActions: { flexDirection: 'row-reverse', gap: 8 },
+  sheetAction: { flex: 1 },
   input: {
     borderWidth: 1,
     borderColor: palette.sand,

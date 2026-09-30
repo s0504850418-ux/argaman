@@ -1,15 +1,14 @@
 import { useCallback } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { listSiteCharges, listSites } from '@argaman/api-client';
 import {
-  Card,
   Empty,
   ErrorPanel,
+  ListRow,
   Loading,
   Note,
-  Row,
   formatMoney,
   useAsync,
   useSession,
@@ -17,9 +16,8 @@ import {
 
 import { ACCOUNT_OWNER_ONLY, balanceDisplay, isAccountOwner } from '@argaman/client-core';
 
-import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = portalProfile.text;
 /**
  * What each branch owes, and the way in to why.
  *
@@ -91,14 +89,13 @@ export default function FinanceScreen() {
         <Empty label="אין סניפים להצגה." />
       ) : (
         balances.map(({ site, balance }) => (
-          <Card key={site.id} onPress={() => router.push(`/portal/finance/${site.id}`)}>
-            <Text style={styles.title}>{site.name}</Text>
-            <Text style={styles.meta}>{site.address}</Text>
-            <Row
-              label={balanceDisplay(balance).label}
-              value={formatMoney(balanceDisplay(balance).amount)}
-            />
-          </Card>
+          <ListRow
+            key={site.id}
+            title={site.name}
+            line2={`${balanceDisplay(balance).label}: ${formatMoney(balanceDisplay(balance).amount)}`}
+            line3={site.address}
+            onPress={() => router.push(`/portal/finance/${site.id}`)}
+          />
         ))
       )}
 
@@ -115,6 +112,4 @@ export default function FinanceScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

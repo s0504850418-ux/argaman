@@ -1,16 +1,18 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { listSiteCharges } from '@argaman/api-client';
 import type { SiteCharges } from '@argaman/api-client';
 import type { ChargeStatus } from '@argaman/shared-types';
 import {
-  Badge,
   Card,
-  Chip,
+  ClosedSelect,
   Empty,
   ErrorPanel,
+  FilterButton,
+  FilterSheet,
+  ListRow,
   LoadMore,
   Loading,
   Note,
@@ -35,9 +37,8 @@ import {
   unpaidCount,
 } from '@argaman/client-core';
 
-import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = portalProfile.text;
 /**
  * One site's charges, newest first.
  *
@@ -55,6 +56,9 @@ export default function SiteChargesScreen() {
   const mayRead = isAccountOwner(actor);
 
   const [status, setStatus] = useState<ChargeStatus | null>(null);
+  const [filtering, setFiltering] = useState(false);
+  // The sheet edits a draft; only "הצגת התוצאות" commits it.
+  const [statusDraft, setStatusDraft] = useState<ChargeStatus | null>(null);
 
   // Asked only when the answer is allowed to exist: a site employee's request
   // would spend a round trip to be refused, and the note below already says why.
@@ -109,17 +113,15 @@ export default function SiteChargesScreen() {
         <Row label="חיובים פתוחים בעמוד" value={String(owed)} />
       </Card>
 
-      <View style={styles.filters}>
-        <Chip label="הכל" active={status === null} onPress={() => setStatus(null)} />
-        {CHARGE_STATUSES.map((value) => (
-          <Chip
-            key={value}
-            label={CHARGE_STATUS_LABELS[value]}
-            active={status === value}
-            onPress={() => setStatus(value)}
-          />
-        ))}
-      </View>
+      {/* One filter button with its count (round 2c principle 6): the status
+          is a closed choice, not an open row of chips. */}
+      <FilterButton
+        activeCount={status === null ? 0 : 1}
+        onPress={() => {
+          setStatusDraft(status);
+          setFiltering(true);
+        }}
+      />
 
       {state.items.length === 0 ? (
         <Empty label="אין חיובים להצגה." />
@@ -127,21 +129,47 @@ export default function SiteChargesScreen() {
         state.items.map((charge) => {
           const period = chargePeriod(charge);
           return (
-            <Card
+            <ListRow
               key={charge.id}
+              title={labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}
+              badge={labelFor(CHARGE_STATUS_LABELS, charge.status)}
+              line2={`${formatMoney(charge.total)} כולל מע״מ · הונפק ${formatInstant(charge.created_at)}`}
+              {...(period === null ? {} : { line3: period })}
               onPress={() => router.push(`/portal/finance/${siteId}/${charge.id}`)}
-            >
-              <Text style={styles.title}>{labelFor(CHARGE_TYPE_LABELS, charge.charge_type)}</Text>
-              {period === null ? null : <Text style={styles.meta}>{period}</Text>}
-              <Row label="סכום כולל מע״מ" value={formatMoney(charge.total)} />
-              <Row label="הונפק" value={formatInstant(charge.created_at)} />
-              <Badge label={labelFor(CHARGE_STATUS_LABELS, charge.status)} />
-            </Card>
+            />
           );
         })
       )}
 
       <LoadMore state={state} />
+
+      <FilterSheet
+        visible={filtering}
+        activeCount={statusDraft === null ? 0 : 1}
+        onApply={() => {
+          setStatus(statusDraft);
+          setFiltering(false);
+        }}
+        onClear={() => {
+          setStatusDraft(null);
+        }}
+        onClose={() => {
+          setFiltering(false);
+        }}
+      >
+        <ClosedSelect
+          label="מצב החיוב"
+          value={statusDraft}
+          onChange={(next) => {
+            setStatusDraft(next as ChargeStatus);
+          }}
+          options={CHARGE_STATUSES.map((value) => ({
+            value,
+            label: CHARGE_STATUS_LABELS[value],
+          }))}
+          placeholder="כל המצבים"
+        />
+      </FilterSheet>
     </ScrollView>
   );
 }
@@ -149,7 +177,4 @@ export default function SiteChargesScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  filters: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
 });

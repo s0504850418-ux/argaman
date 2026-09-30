@@ -1,16 +1,17 @@
 import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 
 import { listTickets } from '@argaman/api-client';
 import type { TicketSummary } from '@argaman/api-client';
 import {
-  Badge,
   Button,
-  Card,
-  Chip,
+  ClosedSelect,
   Empty,
   ErrorPanel,
+  FilterButton,
+  FilterSheet,
+  ListRow,
   LoadMore,
   Loading,
   formatInstant,
@@ -20,14 +21,20 @@ import {
 import { TICKET_STATUS_LABELS, TICKET_STATUSES, labelFor } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 
-import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = portalProfile.text;
-/** Every ticket this customer user may see, newest first, filterable by status. */
+/**
+ * Every ticket this customer user may see, newest first (round 2c part ד.13):
+ * compact rows, and one filter button with its count instead of an open row
+ * of status chips — the status is a closed choice inside the filter sheet.
+ */
 export default function TicketsScreen() {
   const { api } = useSession();
   const router = useRouter();
   const [status, setStatus] = useState<TicketStatus | null>(null);
+  const [filtering, setFiltering] = useState(false);
+  // The sheet edits a draft; only "הצגת התוצאות" commits it.
+  const [statusDraft, setStatusDraft] = useState<TicketStatus | null>(null);
 
   const load = useCallback(
     (cursor: string | null) =>
@@ -41,21 +48,13 @@ export default function TicketsScreen() {
       {/* The primary action comes first, before the filters and the list (owner instruction, part F). */}
       <Button label="פתיחת קריאה חדשה" onPress={() => router.push('/portal/tickets/new')} />
 
-      <ScrollView
-        horizontal
-        contentContainerStyle={styles.filters}
-        showsHorizontalScrollIndicator={false}
-      >
-        <Chip label="הכל" active={status === null} onPress={() => setStatus(null)} />
-        {TICKET_STATUSES.map((value) => (
-          <Chip
-            key={value}
-            label={TICKET_STATUS_LABELS[value]}
-            active={status === value}
-            onPress={() => setStatus(value)}
-          />
-        ))}
-      </ScrollView>
+      <FilterButton
+        activeCount={status === null ? 0 : 1}
+        onPress={() => {
+          setStatusDraft(status);
+          setFiltering(true);
+        }}
+      />
 
       {state.loading ? (
         <Loading />
@@ -69,22 +68,48 @@ export default function TicketsScreen() {
           ListEmptyComponent={<Empty label="אין קריאות להצגה." />}
           ListFooterComponent={<LoadMore state={state} />}
           renderItem={({ item }) => (
-            <Card onPress={() => router.push(`/portal/tickets/${item.id}`)}>
-              <Text style={styles.title}>{item.title}</Text>
-              <Text style={styles.meta}>נפתחה {formatInstant(item.created_at)}</Text>
-              <Badge label={labelFor(TICKET_STATUS_LABELS, item.status)} />
-            </Card>
+            <ListRow
+              title={item.title}
+              badge={labelFor(TICKET_STATUS_LABELS, item.status)}
+              line2={`נפתחה ${formatInstant(item.created_at)}`}
+              onPress={() => router.push(`/portal/tickets/${item.id}`)}
+            />
           )}
         />
       )}
+
+      <FilterSheet
+        visible={filtering}
+        activeCount={statusDraft === null ? 0 : 1}
+        onApply={() => {
+          setStatus(statusDraft);
+          setFiltering(false);
+        }}
+        onClear={() => {
+          setStatusDraft(null);
+        }}
+        onClose={() => {
+          setFiltering(false);
+        }}
+      >
+        <ClosedSelect
+          label="מצב הקריאה"
+          value={statusDraft}
+          onChange={(next) => {
+            setStatusDraft(next as TicketStatus);
+          }}
+          options={TICKET_STATUSES.map((value) => ({
+            value,
+            label: TICKET_STATUS_LABELS[value],
+          }))}
+          placeholder="כל המצבים"
+        />
+      </FilterSheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, padding: 16, gap: 10, backgroundColor: palette.base },
-  filters: { gap: 8, flexDirection: 'row-reverse', paddingBottom: 4 },
-  list: { gap: 10, paddingBottom: 24 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
-  meta: { fontSize: T.help, textAlign: 'right', opacity: 0.6 },
+  list: { gap: 2, paddingBottom: 24 },
 });

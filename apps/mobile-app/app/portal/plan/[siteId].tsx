@@ -6,7 +6,9 @@ import { getSitePlan } from '@argaman/api-client';
 import {
   Badge,
   Card,
+  CollapsedRow,
   ErrorPanel,
+  ListRow,
   Loading,
   Note,
   Row,
@@ -121,17 +123,18 @@ export default function PlanDetailScreen() {
         <Note>לא הוגדרו מועדים קבועים. הביקורים נקבעים מול המשרד.</Note>
       ) : (
         patterns.map((pattern) => (
-          <Card key={pattern.id}>
-            <Row label="יום" value={`יום ${weekdayName(pattern.day_of_week)}`} />
-            <Row label="שעה" value={formatLocalTime(pattern.start_time_local)} />
-            <Row label="משך" value={formatMinutes(pattern.duration_minutes)} />
-          </Card>
+          <ListRow
+            key={pattern.id}
+            title={`יום ${weekdayName(pattern.day_of_week)} · ${formatLocalTime(pattern.start_time_local)}`}
+            line2={`משך ${formatMinutes(pattern.duration_minutes)}`}
+          />
         ))
       )}
 
       {earlier.length === 0 ? null : (
-        <>
-          <SectionTitle>מסלולים קודמים</SectionTitle>
+        // Folded until asked (round 2c): the history explains old invoices,
+        // and the count on the fold says how much it holds.
+        <CollapsedRow title={`מסלולים קודמים (${String(earlier.length)})`}>
           {earlier.map((version) => (
             <Card key={version.id}>
               <Row label="תקופה" value={versionPeriodLabel(version)} />
@@ -143,7 +146,7 @@ export default function PlanDetailScreen() {
               )}
             </Card>
           ))}
-        </>
+        </CollapsedRow>
       )}
 
       {mayRead ? <QuotaBlock siteId={siteId} /> : null}

@@ -268,6 +268,7 @@ export function Field({
   keyboardType,
   onSubmitEditing,
   error,
+  testID,
 }: {
   label: string;
   value: string;
@@ -280,6 +281,8 @@ export function Field({
   onSubmitEditing?: () => void;
   /** Shown under the box, with the err border. */
   error?: string | null;
+  /** A stable handle for the device E2E flows (Maestro) — never styling. */
+  testID?: string;
 }) {
   const ui = useUi();
   const [focused, setFocused] = useState(false);
@@ -308,6 +311,7 @@ export function Field({
         {...(placeholder === undefined ? {} : { placeholder })}
         {...(keyboardType === undefined ? {} : { keyboardType })}
         {...(onSubmitEditing === undefined ? {} : { onSubmitEditing })}
+        {...(testID === undefined ? {} : { testID })}
       />
       {error == null || error === '' ? null : <Text style={ui['fieldError']}>{error}</Text>}
     </View>
@@ -325,12 +329,15 @@ export function PasswordField({
   onChangeText,
   editable = true,
   onSubmitEditing,
+  testID,
 }: {
   label: string;
   value: string;
   onChangeText: (next: string) => void;
   editable?: boolean;
   onSubmitEditing?: () => void;
+  /** A stable handle for the device E2E flows (Maestro) — never styling. */
+  testID?: string;
 }) {
   const ui = useUi();
   const [focused, setFocused] = useState(false);
@@ -355,6 +362,7 @@ export function PasswordField({
             setFocused(false);
           }}
           {...(onSubmitEditing === undefined ? {} : { onSubmitEditing })}
+          {...(testID === undefined ? {} : { testID })}
         />
         <Pressable
           accessibilityRole="button"

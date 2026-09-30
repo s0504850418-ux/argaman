@@ -340,6 +340,24 @@ async function press(label: string, index = 0): Promise<void> {
   });
 }
 
+/**
+ * Presses the first enabled pressable whose text contains `label` — a row
+ * that carries more than its name (an ActionRow with its explanation, a
+ * check row with its count).
+ */
+async function pressRow(label: string): Promise<void> {
+  const target = renderer!.root
+    .findAll((node) => isHost(node, 'Pressable') && textOf(node).includes(label))
+    .find((node) => node.props['disabled'] !== true);
+  if (target === undefined) {
+    throw new Error(`no enabled row containing "${label}" on screen:\n${shown()}`);
+  }
+  await act(async () => {
+    (target.props['onPress'] as () => void)();
+    await Promise.resolve();
+  });
+}
+
 function queued(): number {
   return (probe.offline?.changes.length ?? 0) + (probe.offline?.photos.length ?? 0);
 }
@@ -474,7 +492,8 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     await waitFor(
       'the start to be queued and the card to flip to work',
       () =>
-        queued() === 1 && pressables('תחילת עבודה').length === 0 && shown().includes('סיום צפוי'),
+        // Round 2c part ד item 9: the time line reads "התחיל … · צפוי …".
+        queued() === 1 && pressables('תחילת עבודה').length === 0 && shown().includes('צפוי'),
     );
 
     // 5. Two checklist items, marked on the card itself.
@@ -530,14 +549,15 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     await open({ name: 'ticket', id: ticketId });
     await waitFor('the ticket again', () => shown().includes(TICKET_TITLE));
     expect(shown()).toContain('צילום אחד שמור בטלפון ויישלח כשתהיה רשת.');
-    // Round 2b item 10: one "סיום הטיפול" button opens the outcome sheet, with
-    // "הושלמה" chosen; its submit names the act and queues the same close.
-    await press('סיום הטיפול');
-    await waitFor('the outcome sheet', () => pressables('סימון כהושלמה').length === 1);
-    await press('סימון כהושלמה');
+    // Round 2c part ד.7: two actions named for themselves. "הושלם" opens the
+    // documentation sheet; the queued photo already counts, so "סגירת הפריט"
+    // is enabled and queues the same close.
+    await press('הושלם');
+    await waitFor('the documentation sheet', () => pressables('סגירת הפריט').length === 1);
+    await press('סגירת הפריט');
     await waitFor(
       'the close to be queued',
-      () => queued() === 6 && pressables('סיום הטיפול').length === 0,
+      () => queued() === 6 && pressables('הושלם').length === 0,
     );
 
     // 8. Back on the day: the ticket reads done on the card, so the work may
@@ -655,9 +675,12 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     expect((await serverState()).ticket).toBe('in_progress');
 
     // A checklist item marked with a signal: the acknowledgement sits on the
-    // item's own row, and the pending suffix never appears.
+    // item's own row, and the pending suffix never appears. Since round 2c
+    // part ד the checklists open from the visit screen's one "בדיקות תחזוקה"
+    // row rather than sitting inline.
     await open({ name: 'visit', id: visitId });
     await waitFor('the visit from the server', () => shown().includes(SITE_NAME));
+    await pressRow('בדיקות תחזוקה');
     await waitFor(
       'the checklist templates to be offered',
       () => pressables(TEMPLATE_NAME).length >= 1,
@@ -671,5 +694,62 @@ describe('a visit worked on the phone with no signal (owner test, round 2a item 
     );
     expect(shown()).not.toContain('ממתין לשליחה');
     expect((await serverState()).checklists).toHaveLength(1);
+  });
+
+  it('re-reads the day after an online start, so the card never falls back to the stale scheduled state (round 2c part ד.9)', async () => {
+    await mountPhone();
+    await waitFor('the first sync to keep the day', async () => {
+      return (await phoneStore.current.getRecord(recordKey.visit(visitId))) !== null;
+    });
+
+    await open({ name: 'day' });
+    await waitFor('the day from the server', () => shown().includes(SITE_NAME));
+
+    // Online: the queued start drains in the same breath. Once it has, there
+    // is nothing left to lay over the day payload — so the screen must
+    // re-read the day, or the card falls back to 'scheduled' with a stale
+    // version that a later finish conflicts on (VERSION_CONFLICT).
+    await press('תחילת עבודה');
+    await waitFor(
+      'the card to show the post-start state from a fresh day read, with nothing queued',
+      () =>
+        queued() === 0 &&
+        pressables('תחילת עבודה').length === 0 &&
+        shown().includes('התחיל') &&
+        shown().includes('צפוי'),
+    );
+    expect((await serverState()).visit).toBe('in_progress');
+
+    // And the fresh read carried the fresh version: the finish that follows
+    // lands cleanly rather than conflicting with the phone's own start.
+    await waitFor('the ticket row on the card', () => shown().includes(TICKET_TITLE));
+    await open({ name: 'ticket', id: ticketId });
+    await waitFor('the ticket from the server', () => shown().includes(TICKET_TITLE));
+    await press('התחלת טיפול');
+    await waitFor('the ticket to start', () => queued() === 0 && shown().includes('בטיפול'));
+    camera.nextUri = 'file:///cache/after-2.jpg';
+    phoneFiles.set(camera.nextUri, PHOTO);
+    await press('צילום תיעוד');
+    await waitFor('the photo to land', () => queued() === 0 && shown().includes('התמונה נשמרה.'));
+    await press('הושלם');
+    await waitFor('the documentation sheet', () => pressables('סגירת הפריט').length === 1);
+    await press('סגירת הפריט');
+    await waitFor(
+      'the close to land on the server',
+      async () => queued() === 0 && (await serverState()).ticket === 'done',
+    );
+
+    await open({ name: 'day' });
+    await waitFor('the card to offer finishing', () =>
+      pressables('סיום עבודה').some((node) => node.props['disabled'] !== true),
+    );
+    await press('סיום עבודה');
+    await waitFor('the finish summary dialog', () => pressables('סיום').length === 1);
+    await press('סיום');
+    await waitFor(
+      'the finish to land on the server with no conflict',
+      async () => queued() === 0 && (await serverState()).visit === 'completed',
+    );
+    expect(await phoneStore.current.listConflicts()).toEqual([]);
   });
 });

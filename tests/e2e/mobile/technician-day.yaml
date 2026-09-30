@@ -2,15 +2,17 @@
 #
 # PRE_IMPLEMENTATION_CHECKLIST.md section 9 chooses Maestro for mobile E2E and
 # limits it to the core vertical slice. This flow is the slice as a technician
-# lives it: sign in, land on the field surface, find the day, work a ticket,
-# photograph it, close it.
+# lives it: sign in, land on the field surface, start the day's work from the
+# day card, work a ticket, photograph it, close it.
 #
 # Runs against Staging. It writes real rows into the Staging database and takes
 # a real photograph on the device, so it must never be pointed at Production.
 #
-# The strings below are the ones the screens render — the sign-in subheading,
-# the field surface's header, the button labels and the badge labels from
-# shared-types. A label change is a change here too.
+# The strings below are the ones the screens render — the sign-in heading, the
+# field header, the button labels and the badge labels from shared-types
+# (reworked with round 2c part ד: the day card carries the flow, and a ticket
+# closes through "הושלם" and its "סגירת הפריט"). A label change is a change
+# here too.
 #
 # Prerequisites and the exact command: tests/e2e/README.md.
 
@@ -27,7 +29,7 @@ env:
       camera: allow
       notifications: allow
 
-- assertVisible: 'כניסה למערכת'
+- assertVisible: 'ברוכים הבאים'
 
 - tapOn:
     id: 'email'
@@ -37,39 +39,39 @@ env:
 - inputText: ${PASSWORD}
 - tapOn: 'כניסה'
 
-# The landing resolves the role and opens the field surface. The day view is
-# the whole of a technician's app: what is scheduled, in order.
+# The landing resolves the role and opens the field surface. The day card is
+# the whole of a technician's day: what was defined, in order, one big start.
 - assertVisible:
-    text: 'יום העבודה'
+    text: 'העבודה שלי'
     timeout: 20000
 
-# Each visit card carries its status badge; the first scheduled one is today's
-# first job, and the card opens as a whole.
+# Round 2b/2c: the work starts from the card itself.
+- tapOn: 'תחילת עבודה'
+- assertVisible:
+    text: 'התחיל.*'
+    timeout: 20000
+
+# The ticket, from the card's own list row (its status label is the row's
+# sub-line).
 - tapOn:
     index: 0
-    text: 'מתוכנן'
+    text: 'משויכת לביקור'
 
-- assertVisible: 'קריאות בביקור'
-- tapOn:
-    index: 0
-    text: 'דחיפות'
-
-# Working a ticket: start, then close. The state machine refuses a close
-# without a photograph — the screen says so — which is the next step rather
-# than an error here.
+# Working a ticket: start, photograph, then close through "הושלם". The close
+# is enabled by documentation — a photograph or a note (owner decision 30/09).
 - tapOn: 'התחלת טיפול'
 - assertVisible: 'בטיפול'
-- assertVisible: 'לא ניתן לסגור קריאה ללא צילום תיעוד.'
 
 - tapOn: 'צילום תיעוד'
 - tapOn:
     point: 50%, 85%
 - assertVisible: 'התמונה נשמרה.*'
 
-# "סיום הטיפול" opens the outcome sheet (round 2b item 10): "הושלמה" comes
-# chosen, and the submit names the act.
-- tapOn: 'סיום הטיפול'
-- tapOn: 'סימון כהושלמה'
+# "הושלם" opens the documentation sheet; the photo already counts, so
+# "סגירת הפריט" is enabled and closes the item.
+- tapOn: 'הושלם'
+- assertVisible: 'סגירת הפריט'
+- tapOn: 'סגירת הפריט'
 - assertVisible:
     text: 'הושלמה'
     timeout: 20000

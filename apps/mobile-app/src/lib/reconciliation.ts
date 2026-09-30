@@ -44,13 +44,15 @@ export function describeOfflineItem(item: ItemShape): string {
   const kind = text(operation?.kind);
   const status = text(operation?.status);
 
+  // Working Hebrew (round 2c part ד.11): "שינוי סטטוס ביקור: בביצוע" — a
+  // colon before the state's own name, never the stilted "ל־בביצוע".
   if (kind === 'ticket_status' && status !== null) {
     const reason = text(operation?.incomplete_reason);
     const suffix = reason === null ? '' : ` (סיבה: ${reason})`;
-    return `שינוי סטטוס קריאה ל־${labelFor(TICKET_STATUS_LABELS, status)}${suffix}`;
+    return `שינוי סטטוס קריאה: ${labelFor(TICKET_STATUS_LABELS, status)}${suffix}`;
   }
   if (kind === 'visit_status' && status !== null) {
-    return `שינוי סטטוס ביקור ל־${labelFor(VISIT_STATUS_LABELS, status)}`;
+    return `שינוי סטטוס ביקור: ${labelFor(VISIT_STATUS_LABELS, status)}`;
   }
   if (kind === 'checklist_results') {
     const results = record(operation?.results);

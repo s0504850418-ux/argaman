@@ -1,18 +1,16 @@
 import { useCallback } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { listOverages, listSites } from '@argaman/api-client';
 import type { OverageSummary } from '@argaman/api-client';
 import {
-  Badge,
-  Card,
   Empty,
   ErrorPanel,
+  ListRow,
   LoadMore,
   Loading,
   Note,
-  Row,
   SectionTitle,
   formatInstant,
   formatMinutes,
@@ -25,9 +23,8 @@ import { OVERAGE_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
 import { ACCOUNT_OWNER_ONLY, awaitingDecision, isAccountOwner } from '@argaman/client-core';
 
-import { nativeFonts, palette, portalProfile } from '@argaman/design-tokens';
+import { palette } from '@argaman/design-tokens';
 
-const T = portalProfile.text;
 /**
  * Extra time that needs the account owner's agreement before it is billed.
  *
@@ -100,16 +97,14 @@ export default function ApprovalsScreen() {
   const settled = items.filter((item) => item.status !== 'pending_customer_approval');
 
   const card = (overage: OverageSummary, pressable: boolean) => (
-    <Card
+    <ListRow
       key={overage.id}
+      title={names.get(overage.site_id) ?? 'סניף'}
+      badge={labelFor(OVERAGE_STATUS_LABELS, overage.status)}
+      line2={`תוספת זמן ${formatMinutes(overage.estimated_extra_minutes)} · עלות מוערכת ${formatMoney(overage.estimated_extra_cost)}`}
+      line3={`נפתחה ${formatInstant(overage.created_at)}`}
       {...(pressable ? { onPress: () => router.push(`/portal/approvals/${overage.id}`) } : {})}
-    >
-      <Text style={styles.title}>{names.get(overage.site_id) ?? 'סניף'}</Text>
-      <Row label="תוספת זמן" value={formatMinutes(overage.estimated_extra_minutes)} />
-      <Row label="עלות מוערכת" value={formatMoney(overage.estimated_extra_cost)} />
-      <Row label="נפתחה" value={formatInstant(overage.created_at)} />
-      <Badge label={labelFor(OVERAGE_STATUS_LABELS, overage.status)} />
-    </Card>
+    />
   );
 
   return (
@@ -146,5 +141,4 @@ export default function ApprovalsScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base },
   padded: { flex: 1, padding: 16 },
-  title: { fontSize: T.body, fontFamily: nativeFonts.body.semibold, textAlign: 'right' },
 });

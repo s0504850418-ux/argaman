@@ -12,8 +12,9 @@
 # rather than a simulator: airplane mode on a simulator is a setting, and on a
 # phone it is a radio.
 #
-# The strings below are the ones the screens render. A label change is a change
-# here too.
+# The strings below are the ones the screens render (round 2c part ד: the
+# rebuilt visit screen says "תיקונים"; the queue screen is reached through the
+# menu). A label change is a change here too.
 
 appId: co.il.argaman.app
 env:
@@ -26,7 +27,7 @@ env:
 - launchApp:
     clearState: true
 
-- assertVisible: 'כניסה למערכת'
+- assertVisible: 'ברוכים הבאים'
 - tapOn:
     id: 'email'
 - inputText: ${EMAIL}
@@ -39,8 +40,12 @@ env:
 # window download before the network is taken away: the spec caches today
 # plus two days, and what was never fetched cannot be worked on.
 - assertVisible:
-    text: 'יום העבודה'
+    text: 'העבודה שלי'
     timeout: 20000
+# The drawer's categories are closed by default (round 2c item 14); the queue
+# screen lives under "מערכת", so the category is opened first.
+- tapOn: 'תפריט'
+- tapOn: 'מערכת'
 - tapOn: 'עבודה שממתינה לשליחה'
 - tapOn: 'שליחה עכשיו'
 - assertVisible:
@@ -56,24 +61,25 @@ env:
 - setAirplaneMode: enabled
 - launchApp
 
-- assertNotVisible: 'כניסה למערכת'
+- assertNotVisible: 'ברוכים הבאים'
 - assertVisible:
-    text: 'יום העבודה'
+    text: 'העבודה שלי'
     timeout: 20000
 - assertVisible: 'אין אינטרנט. העבודה נשמרת בטלפון ותישלח לבד כשתחזור הרשת.'
 
-# The cached visit opens, with its tickets, from the encrypted store.
-- tapOn:
-    index: 0
-    text: 'מתוכנן'
-- assertVisible: 'קריאות בביקור'
+# The cached visit opens, with its repair items, from the encrypted store.
+- tapOn: 'פרטי הביקור'
+- assertVisible: 'תיקונים.*'
+- assertVisible: 'מוצג מהזיכרון של הטלפון.*'
+- back
 
 # ---------------------------------------------------------------------------
 # Part three — work offline, kill the app mid-work, come back online.
 # ---------------------------------------------------------------------------
+- tapOn: 'תחילת עבודה'
 - tapOn:
     index: 0
-    text: 'דחיפות'
+    text: 'משויכת לביקור'
 - tapOn: 'התחלת טיפול'
 
 # The change is legal offline and is queued, and the interface says so rather
@@ -85,12 +91,14 @@ env:
 # no password was asked for.
 - stopApp
 - launchApp
-- assertNotVisible: 'כניסה למערכת'
+- assertNotVisible: 'ברוכים הבאים'
 - assertVisible:
     text: '.*ממתינות לשליחה.*'
     timeout: 20000
 
 - setAirplaneMode: disabled
+- tapOn: 'תפריט'
+- tapOn: 'מערכת'
 - tapOn: 'עבודה שממתינה לשליחה'
 - tapOn: 'שליחה עכשיו'
 

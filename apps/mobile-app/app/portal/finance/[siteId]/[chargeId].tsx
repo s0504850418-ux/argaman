@@ -17,7 +17,12 @@ import {
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { CHARGE_STATUS_LABELS, CHARGE_TYPE_LABELS, labelFor } from '@argaman/shared-types';
+import {
+  CHARGE_STATUS_LABELS,
+  CHARGE_TYPE_LABELS,
+  labelFor,
+  paymentMethodLabel,
+} from '@argaman/shared-types';
 
 import { ACCOUNT_OWNER_ONLY, chargePeriod, isAccountOwner } from '@argaman/client-core';
 
@@ -101,7 +106,7 @@ export default function ChargeDetailScreen() {
         charge.payments.map((payment) => (
           <Card key={payment.paid_at}>
             <Row label="סכום" value={formatMoney(payment.amount)} />
-            <Row label="אמצעי" value={payment.method} />
+            <Row label="אמצעי" value={paymentMethodLabel(payment.method)} />
             <Row label="מועד" value={formatInstant(payment.paid_at)} />
             {payment.note === null || payment.note === '' ? null : (
               <Text style={styles.body}>{payment.note}</Text>

@@ -17,6 +17,7 @@ env:
 - launchApp:
     clearState: true
 
+- assertVisible: 'ברוכים הבאים'
 - tapOn:
     id: 'email'
 - inputText: ${EMAIL}
@@ -26,17 +27,20 @@ env:
 - tapOn: 'כניסה'
 
 - assertVisible:
-    text: 'שלום.*'
+    text: 'שלום'
     timeout: 20000
 
-# The prompt on the home screen: something is waiting for a decision.
-- assertVisible: 'ממתין לאישורכם'
-- tapOn: 'ממתין לאישורכם'
+# The approvals live behind the menu: "אישורי תוספת זמן" (account owner only).
+# The drawer's categories are closed by default (round 2c item 14); the row
+# sits under "עבודה", so the category is opened first.
+- tapOn: 'תפריט'
+- tapOn: 'עבודה'
+- tapOn: 'אישורי תוספת זמן'
 
 - assertVisible: 'ממתין להחלטתכם'
 - tapOn:
     index: 0
-    text: '.*'
+    text: 'עלות מוערכת'
 
 # What is being agreed to, before agreeing to it.
 - assertVisible: 'עלות מוערכת'

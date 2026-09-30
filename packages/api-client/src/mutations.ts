@@ -236,6 +236,14 @@ export interface DayVisit extends VisitSummary {
     priority: TicketPriority;
     version: number;
     has_after_photo: boolean;
+    /**
+     * The employee who opened the ticket (round 2c part ד): a field-added item
+     * is recognised by it. Optional — serialised by a parallel wave; a day
+     * cached before then carries none.
+     */
+    created_by_employee_id?: string | null;
+    /** The earlier visit the item was carried from; shows "הועבר מביקור קודם". */
+    carried_from_visit_id?: string | null;
   }[];
 }
 
