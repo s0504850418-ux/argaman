@@ -29,6 +29,7 @@ import { connectivity } from '@/lib/connectivity';
 import { publicEnv } from '@/lib/env';
 import { OfflineProvider } from '@/lib/offline';
 import { revokePush, usePushRegistration } from '@/lib/push';
+import { clearOpsSummaryCache } from '@/lib/ops-summary';
 import { clearTeamDirectoryCache } from '@/lib/team-directory';
 
 /** Everything a session leaves on the phone that is not the offline store. */
@@ -37,6 +38,8 @@ async function beforeSignOut(api: ApiClient): Promise<void> {
   // The cached team directory holds colleagues' numbers; it leaves with the
   // person it was fetched for (owner instruction, 2026-09-28, item 13).
   await clearTeamDirectoryCache(createChunkedStore(createSecureSessionStore()));
+  // The operations dashboard's last numbers (round 2d item 1.6) leave too.
+  await clearOpsSummaryCache(createSecureSessionStore());
 }
 
 /**

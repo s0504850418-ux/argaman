@@ -290,6 +290,9 @@ export default async function ExpensesPage({
         fixed_kind: filterClass?.fixedKind ?? undefined,
         from: params.from,
         to: params.to,
+        // The search runs on the server since round 2d (item 1.3): all the
+        // expenses answer, not the loaded page.
+        q: term === '' ? undefined : term,
         cursor: params.cursor ?? null,
         limit: PAGE_SIZE,
       }),
@@ -318,20 +321,6 @@ export default async function ExpensesPage({
   const activeCategories = categories.filter((category) => category.is_active);
   const categoryLabel = (category: ExpenseCategory) =>
     `${category.name} · ${expenseClassificationLabel(category.default_cost_class, category.default_fixed_kind)}${category.is_payroll ? ' · שכר' : ''}`;
-
-  // The search narrows the loaded page on the server render: the expenses
-  // endpoint has no free-text filter. The line under the list says so.
-  const shown =
-    term === ''
-      ? expenses
-      : expenses.filter((expense) =>
-          [
-            expense.description ?? '',
-            expense.category_name,
-            attributionOf(expense),
-            expense.recorded_by_name,
-          ].some((field) => field.toLowerCase().includes(term.toLowerCase())),
-        );
 
   const customers = customersRead.value?.items ?? [];
   const sites = sitesRead.value?.items ?? [];
@@ -555,11 +544,11 @@ export default async function ExpensesPage({
       )}
 
       <Section title="ההוצאות">
-        {shown.length === 0 ? (
+        {expenses.length === 0 ? (
           <EmptyState label="אין הוצאות שעונות על הסינון הזה." />
         ) : (
           <div className="space-y-2">
-            {shown.map((expense) => (
+            {expenses.map((expense) => (
               <Link
                 key={expense.id}
                 href={`/expenses/${expense.id}`}
@@ -594,10 +583,6 @@ export default async function ExpensesPage({
               </Link>
             ))}
           </div>
-        )}
-
-        {term !== '' && (
-          <p className="mt-2 text-xs text-muted">החיפוש מצמצם את ההוצאות שבעמוד הנוכחי בלבד.</p>
         )}
 
         {(nextCursor !== null || params.cursor !== undefined) && (

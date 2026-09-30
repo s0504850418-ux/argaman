@@ -208,6 +208,9 @@ export default async function AuditPage({
         actor_employee_id: params.actor_employee_id === '' ? undefined : params.actor_employee_id,
         from: timeWindow.from,
         to: timeWindow.to,
+        // The search runs on the server since round 2d (item 1.3): the whole
+        // journal answers, not the loaded page.
+        q: term === '' ? undefined : term,
         cursor: params.cursor ?? null,
         limit: PAGE_SIZE,
       }),
@@ -240,23 +243,6 @@ export default async function AuditPage({
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
-
-  // The search narrows the loaded page on the server render: the journal
-  // endpoint has no free-text filter, and pretending otherwise would promise
-  // more than the page holds. The line under the list says exactly that.
-  const shown =
-    term === ''
-      ? entries
-      : entries.filter((entry) =>
-          [
-            formatInstant(entry.occurred_at),
-            actorLine(entry),
-            labelFor(AUDIT_ACTION_LABELS, entry.action),
-            labelFor(AUDIT_ENTITY_LABELS, entry.entity_type),
-            entry.entity_id ?? '',
-            entry.request_id ?? '',
-          ].some((field) => field.toLowerCase().includes(term.toLowerCase())),
-        );
 
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -301,7 +287,7 @@ export default async function AuditPage({
         <SearchForm
           action="/audit"
           defaultValue={term}
-          placeholder="חיפוש ברישומים שבעמוד"
+          placeholder="חיפוש לפי עובד, פעולה או רשומה"
           hidden={keptFilters}
         />
 
@@ -383,11 +369,11 @@ export default async function AuditPage({
         </FilterPanel>
       </div>
 
-      {shown.length === 0 ? (
+      {entries.length === 0 ? (
         <EmptyState label="אין רישומים שעונים על הסינון הזה." />
       ) : (
         <div className="space-y-2">
-          {shown.map((entry) => (
+          {entries.map((entry) => (
             <CollapsedSection
               key={entry.id}
               summary={`${formatInstant(entry.occurred_at)} · ${actorLine(entry)} · ${labelFor(AUDIT_ACTION_LABELS, entry.action)}`}
@@ -409,10 +395,6 @@ export default async function AuditPage({
             </CollapsedSection>
           ))}
         </div>
-      )}
-
-      {term !== '' && (
-        <p className="mt-2 text-xs text-muted">החיפוש מצמצם את הרישומים שבעמוד הנוכחי בלבד.</p>
       )}
 
       {(nextCursor !== null || params.cursor !== undefined) && (

@@ -12,6 +12,7 @@ import {
   CheckboxField,
   DataTable,
   ErrorPanel,
+  FilterTabs,
   FormCard,
   FormError,
   FormSuccess,
@@ -25,7 +26,7 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
-import type { Column } from '@/components/ui';
+import type { Column, FilterOption } from '@/components/ui';
 import { FilterPanel, SearchForm } from '@/components/entity-ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
@@ -43,10 +44,12 @@ import { QUOTE_OUTCOME_LABELS, QUOTE_SOURCE_LABELS } from '@/lib/labels';
 export const dynamic = 'force-dynamic';
 
 /**
- * Quotes for work outside the plan, in the round-2c list language: one search
- * box, one filter panel with the outcome closed, and the "הצעת מחיר חדשה"
- * button on top — one of the allowed top actions (a quote is often written
- * before the caller is a customer, so it has no site card to start from).
+ * Quotes for work outside the plan, in the round-2c list language: the quick
+ * pair "ממתינות / הכול" like approvals and SOS (owner decision, round 2d),
+ * one search box, one filter panel with the outcome closed, and the
+ * "הצעת מחיר חדשה" button on top — one of the allowed top actions (a quote is
+ * often written before the caller is a customer, so it has no site card to
+ * start from).
  *
  * Nothing is sent from here and nothing is accepted here. The deal is closed
  * by telephone or WhatsApp and written down afterwards, so a quote is a record
@@ -206,6 +209,11 @@ export default async function QuotesPage({
     { header: 'נפתחה', cell: (quote) => formatInstant(quote.created_at) },
   ];
 
+  const tabs: FilterOption[] = [
+    { href: quotesHref({ choice: 'waiting', q }), label: 'ממתינות', active: choice === 'waiting' },
+    { href: quotesHref({ q }), label: 'הכול', active: choice === undefined },
+  ];
+
   return (
     <>
       <PageHeader
@@ -262,6 +270,8 @@ export default async function QuotesPage({
         </Section>
       )}
 
+      <FilterTabs options={tabs} />
+
       <div className="mb-4 space-y-3">
         <SearchForm
           action="/quotes"
@@ -278,18 +288,26 @@ export default async function QuotesPage({
 
         <FilterPanel
           action="/quotes"
-          activeCount={choice !== undefined ? 1 : 0}
-          clearHref={quotesHref({ q })}
-          {...(q === undefined ? {} : { hidden: { q } })}
+          activeCount={outcome !== undefined ? 1 : 0}
+          clearHref={quotesHref({
+            q,
+            ...(choice === 'waiting' ? { choice: 'waiting' as const } : {}),
+          })}
+          {...(() => {
+            const hidden: Record<string, string> = {
+              ...(q === undefined ? {} : { q }),
+              ...(choice === 'waiting' ? { waiting: '1' } : {}),
+            };
+            return Object.keys(hidden).length === 0 ? {} : { hidden };
+          })()}
         >
           <div className="max-w-md">
             <SelectField
               name="outcome"
               label="תוצאה"
-              defaultValue={choice ?? ''}
+              defaultValue={outcome ?? ''}
               options={[
                 { value: '', label: 'הכול' },
-                { value: 'waiting', label: 'ממתינות' },
                 ...QUOTE_OUTCOMES.map((value) => ({
                   value,
                   label: QUOTE_OUTCOME_LABELS[value],

@@ -1,7 +1,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { createTicket, listSites, listTickets } from '@argaman/api-client';
+import { createTicket, listEmployees, listSites, listTickets } from '@argaman/api-client';
 import type { SiteSummary, TicketSummary } from '@argaman/api-client';
 import { businessDate } from '@argaman/business-rules';
 import { groupRowsBySite, sosDescriptionFromTicket } from '@argaman/client-core';
@@ -45,9 +45,10 @@ export const dynamic = 'force-dynamic';
  *
  * A ticket carries `site_id` and no site name — the API deliberately keeps the
  * ticket payload to the ticket — so the sites are read once and joined here.
- * The join also powers the customer, service-area and regular-technician
- * filters, which narrow the fetched page on this side because `GET /tickets`
- * takes only a status and a site (no server change in this round).
+ * The join also powers the customer and service-area filters, which narrow
+ * the fetched page on this side. The technician filter is the server's own
+ * since round 2d (item 1.2): only tickets riding a visit the chosen employee
+ * is actually assigned to.
  */
 
 const PAGE_SIZE = 50;
@@ -193,17 +194,19 @@ export default async function TicketsPage({
    * let list sites still gets its tickets, with the site heading blank,
    * rather than a refusal in place of the whole screen.
    */
-  const [actor, ticketsRead, sitesRead] = await Promise.all([
+  const [actor, ticketsRead, sitesRead, employeesRead] = await Promise.all([
     currentActor(),
     softRead(() =>
       listTickets(client, {
         status: filters.status,
         site_id: filters.siteId,
+        technician_id: filters.tech,
         cursor: params.cursor ?? null,
         limit: PAGE_SIZE,
       }),
     ),
     softRead(() => listSites(client, { limit: 200 })),
+    softRead(() => listEmployees(client)),
   ]);
   const mayOpen = hasRole(actor, ['owner_admin', 'office_staff']);
 
@@ -219,9 +222,10 @@ export default async function TicketsPage({
 
   const siteById = new Map(sites.map((site) => [site.id, site]));
 
-  // The closed choice lists of the filter panel, all drawn from the one
-  // sites read: customers, sites grouped under their customer (principle 2),
-  // service areas, and the sites' regular technicians.
+  // The closed choice lists of the filter panel: customers, sites grouped
+  // under their customer (principle 2) and service areas from the one sites
+  // read; the technicians from the employees read, because since round 2d the
+  // filter asks about actual assignment, not the site's regular technician.
   const customers = [...new Map(sites.map((site) => [site.customer_id, site.customer_name]))];
   const siteGroups = customers.map(([customerId, customerName]) => ({
     label: customerName,
@@ -232,21 +236,15 @@ export default async function TicketsPage({
   const areas = [
     ...new Set(sites.map((site) => site.service_area).filter((area): area is string => !!area)),
   ];
-  const technicians = [
-    ...new Map(
-      sites
-        .filter((site) => (site.default_technician_id ?? null) !== null)
-        .map((site) => [site.default_technician_id ?? '', site.default_technician_name ?? '']),
-    ),
-  ];
+  const technicians = (employeesRead.value ?? [])
+    .filter((employee) => employee.role === 'technician' || employee.role === 'senior_technician')
+    .map((employee) => [employee.id, employee.full_name] as const);
 
-  /** The joined filters this side of the API: text, customer, area, technician, dates. */
+  /** The joined filters this side of the API: text, customer, area, dates. */
   const matches = (ticket: TicketSummary): boolean => {
     const site = siteById.get(ticket.site_id);
     if (filters.customer !== undefined && site?.customer_id !== filters.customer) return false;
     if (filters.area !== undefined && site?.service_area !== filters.area) return false;
-    if (filters.tech !== undefined && (site?.default_technician_id ?? null) !== filters.tech)
-      return false;
     // The business date the ticket was opened on, compared as ISO strings.
     const openedOn = businessDate(new Date(ticket.created_at));
     if (filters.from !== undefined && openedOn < filters.from) return false;
@@ -405,7 +403,7 @@ export default async function TicketsPage({
             />
             <SelectField
               name="tech"
-              label="טכנאי קבוע"
+              label="טכנאי"
               defaultValue={filters.tech ?? ''}
               options={[
                 { value: '', label: 'כל הטכנאים' },

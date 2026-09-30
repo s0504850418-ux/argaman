@@ -89,10 +89,14 @@ describe('the web: filter tabs only where the round sanctioned them', () => {
   const SANCTIONED: Readonly<Record<string, number>> = {
     // View tabs (לקוחות / סניפים / בארכיון) plus the site-status views.
     'apps/admin-web/src/app/(app)/customers/page.tsx': 3,
+    // The operations dashboard's quick pair "היום / החודש" (round 2d).
+    'apps/admin-web/src/app/(app)/dashboard/page.tsx': 1,
     // The quick pair "פתוחות / הכול".
     'apps/admin-web/src/app/(app)/sos/page.tsx': 1,
     // The quick pair "ממתינות / הכול".
     'apps/admin-web/src/app/(app)/approvals/page.tsx': 1,
+    // The quick pair "ממתינות / הכול" (restored by the owner, round 2d).
+    'apps/admin-web/src/app/(app)/quotes/page.tsx': 1,
     // The quick pair "הכל / שלא נקראו" plus the older/newer paging links.
     'apps/admin-web/src/app/(app)/notifications/page.tsx': 2,
     // Three reason views over a closed vocabulary.

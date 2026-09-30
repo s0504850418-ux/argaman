@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { listQuotes } from '@argaman/api-client';
 import {
   Button,
+  Chip,
   ClosedSelect,
   FilterButton,
   FilterSheet,
@@ -28,13 +29,17 @@ import { fieldProfile, palette } from '@argaman/design-tokens';
 const T = fieldProfile.text;
 /**
  * Quotes for work outside the plan, in compact rows (round 2c principle 8):
- * whose work, what came of it, and the price line. One search box, one
- * filter button holding the outcome.
+ * whose work, what came of it, and the price line. The quick pair
+ * "ממתינות / הכול" opens on the waiting ones (owner decision, round 2d),
+ * like approvals and SOS; one search box and one filter button holding the
+ * outcome stay as round 2c left them.
  *
  * Nothing is sent from here and nothing is accepted here. The deal is closed
  * by telephone or WhatsApp and written down afterwards, so a quote is a
  * record of what somebody agreed rather than an offer waiting for a click.
  */
+type Tab = 'pending' | 'all';
+
 function isOutcome(value: string): value is QuoteOutcome {
   return (QUOTE_OUTCOMES as readonly string[]).includes(value);
 }
@@ -57,6 +62,7 @@ function QuotesList() {
   const { api } = useSession();
   const router = useRouter();
   const [q, setQ] = useState('');
+  const [tab, setTab] = useState<Tab>('pending');
   const [draftOutcome, setDraftOutcome] = useState('');
   const [appliedOutcome, setAppliedOutcome] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -66,11 +72,16 @@ function QuotesList() {
       listQuotes(api, {
         cursor,
         limit: PAGE_LIMIT,
-        ...(isOutcome(appliedOutcome) ? { outcome: appliedOutcome } : {}),
+        // A chosen outcome narrows exactly to it; otherwise the tab decides.
+        ...(isOutcome(appliedOutcome)
+          ? { outcome: appliedOutcome }
+          : tab === 'pending'
+            ? { pending_only: true as const }
+            : {}),
       }),
-    [api, appliedOutcome],
+    [api, appliedOutcome, tab],
   );
-  const state = usePagedList(load, [api, appliedOutcome]);
+  const state = usePagedList(load, [api, appliedOutcome, tab]);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -81,14 +92,17 @@ function QuotesList() {
       <Button label="הצעת מחיר חדשה" onPress={() => router.push('/staff/quotes/new')} />
 
       <View style={styles.topRow}>
-        <View style={styles.search}>
-          <SearchField value={q} onChangeText={setQ} placeholder="חיפוש לפי לקוח או תיאור" />
+        <View style={styles.tabs}>
+          <Chip label="ממתינות" active={tab === 'pending'} onPress={() => setTab('pending')} />
+          <Chip label="הכול" active={tab === 'all'} onPress={() => setTab('all')} />
         </View>
         <FilterButton
           activeCount={appliedOutcome === '' ? 0 : 1}
           onPress={() => setSheetOpen(true)}
         />
       </View>
+
+      <SearchField value={q} onChangeText={setQ} placeholder="חיפוש לפי לקוח או תיאור" />
 
       <FilterSheet
         visible={sheetOpen}
@@ -107,7 +121,7 @@ function QuotesList() {
         <ClosedSelect
           label="תוצאה"
           options={[
-            { value: '', label: 'הכול' },
+            { value: '', label: 'לפי הלשונית' },
             ...QUOTE_OUTCOMES.map((value) => ({
               value,
               label: QUOTE_OUTCOME_LABELS[value],
@@ -115,7 +129,7 @@ function QuotesList() {
           ]}
           value={draftOutcome}
           onChange={setDraftOutcome}
-          placeholder="הכול"
+          placeholder="לפי הלשונית"
         />
       </FilterSheet>
 
@@ -154,7 +168,12 @@ function QuotesList() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
-  topRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
-  search: { flexGrow: 1, flexShrink: 1 },
+  topRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  tabs: { flexDirection: 'row-reverse', gap: 8 },
   hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

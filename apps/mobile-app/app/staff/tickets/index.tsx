@@ -132,12 +132,21 @@ function TicketsList() {
 
   const status = isTicketStatus(applied.status) ? applied.status : undefined;
   const siteId = applied.siteId === '' ? undefined : applied.siteId;
+  // The technician filter is the server's own (round 2d item 1.2): only
+  // tickets riding a visit the chosen employee is actually assigned to.
+  const technicianId = applied.technicianId === '' ? undefined : applied.technicianId;
   const load = useCallback(
     (cursor: string | null) =>
-      listTickets(api, { status, site_id: siteId, cursor, limit: PAGE_LIMIT }),
-    [api, status, siteId],
+      listTickets(api, {
+        status,
+        site_id: siteId,
+        technician_id: technicianId,
+        cursor,
+        limit: PAGE_LIMIT,
+      }),
+    [api, status, siteId, technicianId],
   );
-  const state = usePagedList(load, [api, status, siteId]);
+  const state = usePagedList(load, [api, status, siteId, technicianId]);
 
   const edit = (change: Partial<TicketFilters>) =>
     setDraft((current) => ({ ...current, ...change }));
@@ -159,9 +168,6 @@ function TicketsList() {
         const site = (sites.data ?? []).find((candidate) => candidate.id === ticket.site_id);
         if (applied.customerId !== '' && site?.customer_id !== applied.customerId) return false;
         if (applied.serviceArea !== '' && site?.service_area !== applied.serviceArea) return false;
-        if (applied.technicianId !== '' && site?.default_technician_id !== applied.technicianId) {
-          return false;
-        }
         const opened = ticket.created_at.slice(0, 10);
         if (applied.from !== '' && opened < applied.from) return false;
         if (applied.to !== '' && opened > applied.to) return false;

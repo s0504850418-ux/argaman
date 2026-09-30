@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { listAuditLog, listEmployees } from '@argaman/api-client';
@@ -44,12 +44,12 @@ const T = fieldProfile.text;
  * rather than inheriting whatever timezone the connection happens to have,
  * so an entry at ten at night belongs to the day the office thinks it does.
  *
- * One search box (narrowing the rows already read, as typed) and one filter
- * button: the member of staff, the kind of record — grouped by subject —
- * the site under its customer, the date window, and the action itself, all
- * closed selects that search within themselves. The records page through
- * "טעינת עוד"; the old pickers' "מוצגות 30 מתוך 85" ceiling is gone with
- * them.
+ * One search box — answered by the server over the whole journal since round
+ * 2d (item 1.3), a breath after typing — and one filter button: the member of
+ * staff, the kind of record — grouped by subject — the site under its
+ * customer, the date window, and the action itself, all closed selects that
+ * search within themselves. The records page through "טעינת עוד"; the old
+ * pickers' "מוצגות 30 מתוך 85" ceiling is gone with them.
  */
 type AuditFilters = Omit<ListAuditParams, 'cursor' | 'limit'>;
 
@@ -184,7 +184,14 @@ function AuditLog() {
   const [draft, setDraft] = useState<DraftFilters>(NO_FILTERS);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [appliedQ, setAppliedQ] = useState('');
   const [opened, setOpened] = useState<AuditEntry | null>(null);
+
+  // The box filters as typed (principle 6); the request follows a breath later.
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedQ(query.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const applied: AuditFilters = useMemo(
     () => ({
@@ -192,9 +199,10 @@ function AuditLog() {
       entity_type: chosen.entityType ?? undefined,
       site_id: chosen.siteId ?? undefined,
       actor_employee_id: chosen.actorEmployeeId ?? undefined,
+      q: appliedQ === '' ? undefined : appliedQ,
       ...rangeBounds(chosen.range, chosen.from, chosen.to),
     }),
-    [chosen],
+    [chosen, appliedQ],
   );
 
   const state = usePagedList(
@@ -222,17 +230,6 @@ function AuditLog() {
     }
     return order.map((customer) => ({ label: customer, options: byCustomer.get(customer)! }));
   }, [sites.data]);
-
-  const needle = query.trim();
-  const matches = (entry: AuditEntry): boolean => {
-    if (needle === '') return true;
-    const who = entryActor(entry);
-    return (
-      labelFor(AUDIT_ACTION_LABELS, entry.action).includes(needle) ||
-      labelFor(AUDIT_ENTITY_LABELS, entry.entity_type).includes(needle) ||
-      who.includes(needle)
-    );
-  };
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -335,16 +332,14 @@ function AuditLog() {
         notLoaded="יומן הפעולות לא נטען."
       >
         {(entries) =>
-          entries
-            .filter(matches)
-            .map((entry) => (
-              <ListRow
-                key={entry.id}
-                title={labelFor(AUDIT_ACTION_LABELS, entry.action)}
-                line2={`${formatInstant(entry.occurred_at)} · ${entryActor(entry)}`}
-                onPress={() => setOpened(entry)}
-              />
-            ))
+          entries.map((entry) => (
+            <ListRow
+              key={entry.id}
+              title={labelFor(AUDIT_ACTION_LABELS, entry.action)}
+              line2={`${formatInstant(entry.occurred_at)} · ${entryActor(entry)}`}
+              onPress={() => setOpened(entry)}
+            />
+          ))
         }
       </PagedList>
 

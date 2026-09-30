@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { AppState, ScrollView, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   getBusinessSummary,
@@ -19,11 +19,14 @@ import { nativeFonts, palette } from '@argaman/design-tokens';
 import {
   ActionRow,
   Button,
+  Chip,
   ErrorPanel,
   Loading,
   Note,
   SectionTitle,
+  createSecureSessionStore,
   formatInstant,
+  formatInstantTime,
   formatMinutes,
   formatIsoDate,
   formatIsoDateLong,
@@ -39,25 +42,32 @@ import { EMPLOYEE_ROLE_LABELS } from '@argaman/shared-types';
 import { CashFlowTiles, softRead } from '@/components/owner-money';
 import type { SoftRead } from '@/components/owner-money';
 import { Heading, Tile, TileRow } from '@/components/staff-ui';
+import { readOpsSummary } from '@/lib/ops-summary';
+import type { OpsSummaryReading } from '@/lib/ops-summary';
 
 /**
  * The staff home: the owner's summary, or the office's pointer to the web.
  *
- * The owner's half is one open scroll, nothing collapsed (DECISIONS.md §28,
- * amended 2026-09-29 by the owner): four large numbers in two rows, each with
- * its full name and each opening the records behind it — visits today as
- * done of planned, the cumulative open balance, the open emergencies (red
- * when any), the technicians in the field now — then "דורש טיפול" open, its
- * most urgent rows split "ממתין לך" / "ממתין ללקוח" with "הכול" expanding in
- * place; one "כסף החודש" row (in · out · the difference, never "profit",
- * §41); one "העסק במבט" row (customers · sites · plans). The technician hour
- * cost and the fuller month sit behind "פירוט" (/staff/finance/month), not
- * here. Same endpoints as the web, no permission touched; every number is
+ * The owner's half is one open scroll, nothing collapsed (DECISIONS.md §28;
+ * reordered 2026-09-30, round 2d item 1.6, on the owner's instruction — the
+ * amendment text rides the round's docs commit, pending approval): the
+ * operations dashboard first, no money in it — visits of the period as done
+ * of planned behind a "היום / החודש" pair, technicians in the field now
+ * (arrived and not finished, emergencies included), active customers, and
+ * the open emergencies (red when any) — offline it shows the last loaded
+ * numbers with "נכון ל<שעה>"; then "דורש טיפול" open, its most urgent rows
+ * split "ממתין לך" / "ממתין ללקוח" with "הכול" expanding in place; then the
+ * money, lower as asked: the cumulative open balance, one "כסף החודש" row
+ * (in · out · the difference, never "profit", §41) with the fuller month and
+ * the technician hour cost behind "פירוט"; and one "העסק במבט" row (sites ·
+ * plans). Same roles see the money as before — only lower. Every number is
  * one the API computes or the length of a list it returns. Nothing
  * navigational sits in the body — navigation is the side menu's.
  *
  * The office's half: identity, the inbox and expenses (section 41) — its two
- * acts, in the open — and the pointer to the web.
+ * acts, in the open — and the pointer to the web. The operations dashboard
+ * is NOT here: DECISIONS.md §18 keeps the office's phone surface minimal
+ * ("only the owner gets the phone"), so the office reads it on the web.
  */
 export default function StaffHomeScreen() {
   const { actor } = useSession();
@@ -149,6 +159,7 @@ function OfficeHome() {
 interface OwnerDashboard {
   today: string;
   month: { from: string; to: string };
+  ops: SoftRead<OpsSummaryReading>;
   summary: SoftRead<BusinessSummary>;
   finance: SoftRead<FinancialDashboard>;
   hourCost: SoftRead<TechnicianHourCost>;
@@ -186,19 +197,25 @@ function OwnerHome() {
   // The header's demonstration switch changes what every read returns
   // (DECISIONS.md §42); the identity reload it triggers re-runs the load.
   const showDemo = actor?.actor_type === 'employee' ? actor.show_demo_data : undefined;
+  // The operations dashboard's tab pair: the visits metric by today or by the
+  // business month. The current-state metrics ignore it.
+  const [opsPeriod, setOpsPeriod] = useState<'today' | 'month'>('today');
+  // The last loaded numbers, for when the signal is gone (round 2d item 1.6).
+  const opsStore = useMemo(() => createSecureSessionStore(), []);
 
   const load = useCallback(async (): Promise<OwnerDashboard> => {
     const now = new Date();
     const today = businessDate(now);
     // The month turns over at midnight in Jerusalem, not in UTC.
     const month = businessMonthBounds(now);
-    const [summary, finance, hourCost] = await Promise.all([
+    const [ops, summary, finance, hourCost] = await Promise.all([
+      softRead(() => readOpsSummary(api, opsStore)),
       softRead(() => getBusinessSummary(api)),
       softRead(() => getFinancialDashboard(api, { from: month.from, to: month.to })),
       softRead(() => getTechnicianHourCost(api, { month: month.from.slice(0, 7) })),
     ]);
-    return { today, month, summary, finance, hourCost };
-  }, [api]);
+    return { today, month, ops, summary, finance, hourCost };
+  }, [api, opsStore]);
   const state = useAsync(load, [api, showDemo]);
 
   // Fresh on return, not only on mount (§28, amended 2026-09-29): the owner
@@ -236,8 +253,15 @@ function OwnerHome() {
   }
 
   const data = state.data;
+  const ops = data.ops.value;
   const summary = data.summary.value;
   const finance = data.finance.value;
+  const opsWindow =
+    ops === null
+      ? null
+      : opsPeriod === 'month'
+        ? ops.summary.visits.month
+        : ops.summary.visits.today;
 
   const attentionRows =
     summary?.attention !== undefined
@@ -275,11 +299,6 @@ function OwnerHome() {
           })),
         ];
 
-  // Planned is every visit set for today that was not cancelled; done is
-  // what was completed.
-  const visits = summary?.visits_today ?? null;
-  const visitsPlanned =
-    visits === null ? null : visits.scheduled + visits.in_progress + visits.completed;
   const openSos = summary?.sos_open.count ?? null;
 
   return (
@@ -313,39 +332,56 @@ function OwnerHome() {
         אחרת.
       </Text>
 
-      {summary === null && finance === null ? (
+      {ops === null && summary === null && finance === null ? (
         <ErrorPanel
-          message={data.summary.error ?? data.finance.error ?? 'לא ניתן לקרוא את הנתונים כרגע.'}
+          message={
+            data.ops.error ??
+            data.summary.error ??
+            data.finance.error ??
+            'לא ניתן לקרוא את הנתונים כרגע.'
+          }
           onRetry={state.reload}
         />
       ) : null}
 
-      {/* Four large numbers in two rows (§28, amended 2026-09-29): each with
-          its full name — never a bare number — and each opening its records. */}
+      {/* The operations dashboard first (round 2d item 1.6): no money in it.
+          Offline it is the last loaded numbers, said so with their hour. */}
+      <SectionTitle>תפעול</SectionTitle>
+      {ops?.fromCache ? (
+        <Note>
+          אין קליטה — מוצגים הנתונים האחרונים שנטענו, נכון ל{formatInstantTime(ops.fetchedAt)}.
+        </Note>
+      ) : null}
+      {ops === null && data.ops.error !== null ? (
+        <Note>נתוני התפעול לא נטענו. {data.ops.error}</Note>
+      ) : null}
+      <View style={styles.tabs}>
+        <Chip label="היום" active={opsPeriod === 'today'} onPress={() => setOpsPeriod('today')} />
+        <Chip label="החודש" active={opsPeriod === 'month'} onPress={() => setOpsPeriod('month')} />
+      </View>
       <TileRow>
         <Tile
-          label="ביקורים בוצעו היום"
+          label={opsPeriod === 'month' ? 'ביקורים בוצעו החודש' : 'ביקורים בוצעו היום'}
           value={
-            visits === null || visitsPlanned === null
-              ? '—'
-              : `${String(visits.completed)} מתוך ${String(visitsPlanned)}`
+            opsWindow === null ? '—' : `${String(opsWindow.done)} מתוך ${String(opsWindow.planned)}`
           }
-          {...(visits === null
-            ? {}
-            : { hint: `${String(visits.in_progress)} בביצוע · ${String(visits.cancelled)} בוטלו` })}
-          onPress={() => router.push('/staff/visits')}
+          hint="מתוכננים — בלי ביקורים שבוטלו; בוצעו — הטכנאי הגיע"
+          // The board's filters hold no month window, so the month figure is a
+          // number and not a door (owner instruction: only an existing filter
+          // makes a metric clickable).
+          {...(opsPeriod === 'today' ? { onPress: () => router.push('/staff/visits') } : {})}
         />
-        {/* The open balance is a position: cumulative and marked so, with its
-            VAT marking, exactly as the web's dashboard words it (§28). */}
         <Tile
-          label="חובות פתוחים · מצטבר"
-          value={finance === null ? '—' : formatMoney(finance.receivables.owed_total)}
-          {...(finance === null
-            ? {}
-            : {
-                hint: `מצטבר, כל הזמנים — לא חודשי · ${String(finance.receivables.owed_site_count)} סניפים · כולל מע״מ, בניכוי הזיכויים של אותו סניף`,
-              })}
-          onPress={() => router.push('/staff/finance')}
+          label="טכנאים בשטח עכשיו"
+          value={ops === null ? '—' : String(ops.summary.technicians_in_field)}
+          hint="הגיעו ולא סיימו — ביקורים וקריאות חירום · מצב נוכחי"
+          onPress={() => router.push('/staff/visits?status=in_progress')}
+        />
+        <Tile
+          label="לקוחות פעילים"
+          value={ops === null ? '—' : String(ops.summary.customers.active)}
+          hint="מצב נוכחי — אינו תלוי בתקופה"
+          onPress={() => router.push('/staff/customers')}
         />
         <Tile
           label="קריאות חירום פתוחות"
@@ -361,14 +397,6 @@ function OwnerHome() {
               })}
           onPress={() => router.push('/staff/sos')}
         />
-        <Tile
-          label="טכנאים בשטח עכשיו"
-          value={
-            summary?.technicians_in_field === undefined ? '—' : String(summary.technicians_in_field)
-          }
-          hint="טכנאים משובצים לביקורים שבביצוע כעת"
-          onPress={() => router.push('/staff/visits?status=in_progress')}
-        />
       </TileRow>
 
       {/* "דורש טיפול", open: the most urgent rows, split by whose move each
@@ -382,12 +410,27 @@ function OwnerHome() {
         <AttentionSection rows={homeRows} />
       )}
 
-      {/* "כסף החודש", one row: in · out · the difference — תזרים, never
-          "profit" (§41). The fuller month sits behind "פירוט". */}
+      {/* The money, below the operations (round 2d item 1.6): the same owner
+          sees it as before, only lower. The open balance is a position:
+          cumulative and marked so, with its VAT marking (§28); "כסף החודש" is
+          in · out · the difference — תזרים, never "profit" (§41); the fuller
+          month sits behind "פירוט". */}
       <Heading
         title={`כסף החודש · ${formatMonth(data.month.from)}`}
         description="כסף שנכנס מול כסף שיצא החודש. זה לא רווח: הנכנס כולל מע״מ כפי שהתקבל."
       />
+      <TileRow>
+        <Tile
+          label="חובות פתוחים · מצטבר"
+          value={finance === null ? '—' : formatMoney(finance.receivables.owed_total)}
+          {...(finance === null
+            ? {}
+            : {
+                hint: `מצטבר, כל הזמנים — לא חודשי · ${String(finance.receivables.owed_site_count)} סניפים · כולל מע״מ, בניכוי הזיכויים של אותו סניף`,
+              })}
+          onPress={() => router.push('/staff/finance')}
+        />
+      </TileRow>
       {finance === null ? (
         data.finance.error === null ? null : (
           <Note>נתוני הכספים לא נטענו. {data.finance.error}</Note>
@@ -397,7 +440,8 @@ function OwnerHome() {
       )}
       <Button label="פירוט" tone="secondary" onPress={() => router.push('/staff/finance/month')} />
 
-      {/* "העסק במבט", one row: customers · sites · plans. */}
+      {/* "העסק במבט", one row: sites · plans (the customers count moved to
+          the operations dashboard on top). */}
       <Heading title="העסק במבט" />
       {summary === null ? (
         data.summary.error === null ? null : (
@@ -409,6 +453,10 @@ function OwnerHome() {
     </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  tabs: { flexDirection: 'row-reverse', gap: 8 },
+});
 
 /** How many of the most urgent rows the section shows before "הכול". */
 const ATTENTION_PREVIEW = 3;
@@ -495,12 +543,6 @@ function BusinessAtAGlance({
 
   return (
     <TileRow>
-      <Tile
-        label="לקוחות פעילים"
-        value={String(summary.customers.active)}
-        hint="לקוחות במצב פעיל"
-        onPress={() => router.push('/staff/customers')}
-      />
       <Tile
         label="סניפים פעילים"
         value={String(summary.sites.active)}

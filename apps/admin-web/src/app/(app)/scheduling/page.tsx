@@ -1,8 +1,8 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { generateVisits, listSites, listVisits } from '@argaman/api-client';
-import type { SiteSummary, VisitSummary } from '@argaman/api-client';
+import { generateVisits, listEmployees, listSites, listVisits } from '@argaman/api-client';
+import type { EmployeeSummary, SiteSummary, VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import { groupRowsBySite } from '@argaman/client-core';
 import { VISIT_STATUSES } from '@argaman/shared-types';
@@ -151,17 +151,22 @@ export default async function SchedulingPage({
 
   let visits: VisitSummary[];
   let sites: SiteSummary[];
+  let employees: EmployeeSummary[];
 
   try {
-    const [visitPage, sitePage] = await Promise.all([
-      listVisits(client, { from, to, site_id: siteId, status, limit: 200 }),
+    const [visitPage, sitePage, employeeList] = await Promise.all([
+      // The technician filter is the server's own (round 2d item 1.2): only
+      // visits the chosen employee actually holds a live assignment on.
+      listVisits(client, { from, to, site_id: siteId, status, technician_id: tech, limit: 200 }),
       listSites(client, { limit: 200 }).catch(() => ({
         items: [] as SiteSummary[],
         meta: { request_id: '' },
       })),
+      listEmployees(client).catch(() => [] as EmployeeSummary[]),
     ]);
     visits = visitPage.items;
     sites = sitePage.items;
+    employees = employeeList;
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
@@ -179,24 +184,23 @@ export default async function SchedulingPage({
   const areas = [
     ...new Set(sites.map((site) => site.service_area).filter((value): value is string => !!value)),
   ];
-  const technicians = [
-    ...new Map(
-      sites
-        .filter((site) => (site.default_technician_id ?? null) !== null)
-        .map((site) => [site.default_technician_id ?? '', site.default_technician_name ?? '']),
-    ),
-  ];
+  // Every field employee, not the sites' regular technicians: the filter asks
+  // "whose board is this", and since round 2d it is answered by the server
+  // over the actual assignments.
+  const technicians = employees
+    .filter((employee) => employee.role === 'technician' || employee.role === 'senior_technician')
+    .map((employee) => [employee.id, employee.full_name] as const);
 
-  // Day first, then time within the day, and the joined filters this side of
-  // the API. Cancelled visits leave the default board (principle 8: the board
-  // is the work still standing); the status filter brings them back.
+  // Day first, then time within the day, and the joined customer/area filters
+  // this side of the API. Cancelled visits leave the default board (principle
+  // 8: the board is the work still standing); the status filter brings them
+  // back. The technician filter runs on the server (round 2d item 1.2).
   const shown = visits
     .filter((visit) => {
       if (status === undefined && visit.status === 'cancelled') return false;
       const site = siteById.get(visit.site_id);
       if (customer !== undefined && site?.customer_id !== customer) return false;
       if (area !== undefined && site?.service_area !== area) return false;
-      if (tech !== undefined && (site?.default_technician_id ?? null) !== tech) return false;
       return true;
     })
     .sort((left, right) => {
@@ -320,7 +324,7 @@ export default async function SchedulingPage({
             />
             <SelectField
               name="tech"
-              label="טכנאי קבוע"
+              label="טכנאי"
               defaultValue={tech ?? ''}
               options={[
                 { value: '', label: 'כל הטכנאים' },

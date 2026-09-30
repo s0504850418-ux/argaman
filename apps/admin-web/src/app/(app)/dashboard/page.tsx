@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import {
   getBusinessSummary,
   getFinancialDashboard,
+  getOpsSummary,
   getTechnicianHourCost,
   listOverages,
   listQuotes,
@@ -16,6 +17,7 @@ import type {
   CurrentActor,
   FinancialDashboard,
   ListResult,
+  OpsSummary,
   OwnerAttention,
   SosSummary,
   TechnicianHourCost,
@@ -39,12 +41,14 @@ import {
   DataTable,
   EmptyState,
   ErrorPanel,
+  FilterTabs,
   PageHeader,
   RowLink,
   Section,
   Stat,
   StatusBadge,
 } from '@/components/ui';
+import type { FilterOption } from '@/components/ui';
 import { DemoDataSwitch } from '@/components/demo-data-switch';
 import { VisitChangeRequestsTable } from '@/components/visit-change-requests';
 import type { Column } from '@/components/ui';
@@ -92,7 +96,11 @@ const PAGE_LIMIT = 200;
 /** How many rows an attention table shows before it defers to its own screen. */
 const TABLE_ROWS = 8;
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ops?: string }>;
+}) {
   const actor = await currentActor();
 
   // The landing screen for the roles it belongs to, and nobody else's. A
@@ -101,8 +109,86 @@ export default async function DashboardPage() {
   const landing = landingPathFor(actor);
   if (landing !== '/dashboard') redirect(landing);
 
-  if (hasRole(actor, ['owner_admin'])) return <OwnerHome actor={actor} />;
-  return <AttentionBoard actor={actor} />;
+  // The operations dashboard's one tab pair (round 2d item 1.6): the visits
+  // metric by today or by the business month. Current-state metrics ignore it.
+  const opsPeriod: OpsPeriod = (await searchParams).ops === 'month' ? 'month' : 'today';
+
+  if (hasRole(actor, ['owner_admin'])) return <OwnerHome actor={actor} opsPeriod={opsPeriod} />;
+  return <AttentionBoard actor={actor} opsPeriod={opsPeriod} />;
+}
+
+// ---------------------------------------------------------------------------
+// The operations dashboard: the top of the home screen, no money in it
+// ---------------------------------------------------------------------------
+
+type OpsPeriod = 'today' | 'month';
+
+/**
+ * The operations dashboard (owner instruction, round 2d item 1.6): technicians
+ * in the field now, active customers, and the visits of the period — planned,
+ * and of them carried out. "Carried out" counts from the technician's arrival
+ * (the check-in that moves a visit to in-progress); an emergency handler who
+ * arrived and has not departed is in the field too. No money anywhere on it.
+ */
+function OpsDashboard({
+  ops,
+  error,
+  period,
+}: {
+  ops: OpsSummary | null;
+  error: unknown;
+  period: OpsPeriod;
+}) {
+  if (ops === null) {
+    return (
+      <Section title="תפעול">
+        <ErrorPanel error={error} />
+      </Section>
+    );
+  }
+
+  const window = period === 'month' ? ops.visits.month : ops.visits.today;
+  const windowHref =
+    period === 'month'
+      ? `/scheduling?from=${ops.month.from}&to=${ops.month.to}`
+      : `/scheduling?from=${ops.today}&to=${ops.today}`;
+  const tabs: FilterOption[] = [
+    { href: '/dashboard', label: 'היום', active: period === 'today' },
+    { href: '/dashboard?ops=month', label: 'החודש', active: period === 'month' },
+  ];
+
+  return (
+    <Section
+      title="תפעול"
+      description="ביקור נספר כבוצע משעת ההגעה של הטכנאי; טכנאי בשטח — הגיע ולא סיים, כולל קריאות חירום."
+    >
+      <FilterTabs options={tabs} />
+      <CardGrid>
+        <Stat
+          label="טכנאים בשטח עכשיו"
+          value={String(ops.technicians_in_field)}
+          hint="מצב נוכחי — אינו תלוי בתקופה"
+          href={`/scheduling?from=${ops.today}&to=${ops.today}&status=in_progress`}
+        />
+        <Stat
+          label="לקוחות פעילים"
+          value={String(ops.customers.active)}
+          hint="מצב נוכחי — אינו תלוי בתקופה"
+          href="/customers"
+        />
+        <Stat
+          label={
+            period === 'month'
+              ? 'ביקורים החודש (מתוכננים / בוצעו)'
+              : 'ביקורים היום (מתוכננים / בוצעו)'
+          }
+          value={`${String(window.planned)} / ${String(window.done)}`}
+          hint="מתוכננים בלי ביקורים שבוטלו; בוצעו — הטכנאי הגיע"
+          href={windowHref}
+        />
+      </CardGrid>
+    </Section>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -182,7 +268,13 @@ const ATTENTION_COLUMNS: readonly Column<AttentionRow>[] = [
   },
 ];
 
-async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
+async function OwnerHome({
+  actor,
+  opsPeriod,
+}: {
+  actor: CurrentActor | null;
+  opsPeriod: OpsPeriod;
+}) {
   const client = serverApiClient();
   const now = new Date();
   const today = businessDate(now);
@@ -191,12 +283,14 @@ async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
   const month = businessMonthBounds(now);
 
   /*
-   * Three reads, each a `softRead` (lib/soft-read.ts): one failing costs its
-   * layer rather than the screen. The summary carries the first layer and the
-   * counts of the third; the finance dashboard the second and the cash flow;
-   * the hour cost is its own figure (DECISIONS.md §41).
+   * Four reads, each a `softRead` (lib/soft-read.ts): one failing costs its
+   * layer rather than the screen. The ops summary is the operations dashboard
+   * on top (round 2d item 1.6); the summary carries the attention layer and
+   * the at-a-glance counts; the finance dashboard the money and the cash
+   * flow; the hour cost is its own figure (DECISIONS.md §41).
    */
-  const [summaryRead, financeRead, hourCostRead] = await Promise.all([
+  const [opsRead, summaryRead, financeRead, hourCostRead] = await Promise.all([
+    softRead(() => getOpsSummary(client)),
     softRead(() => getBusinessSummary(client)),
     softRead(() => getFinancialDashboard(client, { from: month.from, to: month.to })),
     softRead(() => getTechnicianHourCost(client, { month: month.from.slice(0, 7) })),
@@ -226,7 +320,15 @@ async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
     <>
       {heading}
 
-      {/* 1 — what needs me now. */}
+      {/*
+       * 1 — operations first (owner instruction, round 2d item 1.6: the money
+       * moved down and the operations dashboard took the top). Amends the
+       * order DECISIONS.md §28 records — the amendment text rides the round's
+       * docs commit, pending owner approval.
+       */}
+      <OpsDashboard ops={opsRead.value} error={opsRead.error} period={opsPeriod} />
+
+      {/* 2 — what needs me now. */}
       {summary?.attention !== undefined ? (
         <NeedsMeNow
           attention={summary.attention}
@@ -239,37 +341,12 @@ async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
         </Section>
       )}
 
-      {/* 2 — the money this month, and the position beneath it. */}
-      {finance !== null ? (
-        <MoneyThisMonth finance={finance} month={month} />
-      ) : (
-        <Section title={`הכסף החודש · ${formatMonth(month.from)}`}>
-          <ErrorPanel error={financeRead.error} />
-        </Section>
-      )}
-
       {/* 3 — the business at a glance. */}
       {summary !== null ? (
         <BusinessAtAGlance summary={summary} finance={finance} today={today} />
       ) : (
         <Section title="העסק במבט">
           <ErrorPanel error={summaryRead.error} />
-        </Section>
-      )}
-
-      {/*
-       * Below the three layers, unchanged: the month's cash flow and the
-       * technician hour cost, which DECISIONS.md §28 and §41.9 place on the
-       * owner's home, and the tier gap, which §40 puts on the owner's home
-       * list. The frozen documents keep them here until they say otherwise.
-       */}
-      {finance !== null && <CashFlowRow finance={finance} month={month} />}
-
-      {hourCostRead.value !== null ? (
-        <HourCostRow hourCost={hourCostRead.value} />
-      ) : (
-        <Section title="עלות שעת טכנאי">
-          <ErrorPanel error={hourCostRead.error} />
         </Section>
       )}
 
@@ -284,6 +361,29 @@ async function OwnerHome({ actor }: { actor: CurrentActor | null }) {
             rowKey={(ticket) => ticket.id}
             empty="אין."
           />
+        </Section>
+      )}
+
+      {/*
+       * 4 — the money, below the operations (round 2d item 1.6): the month,
+       * the position, the cash flow and the technician hour cost. The same
+       * roles see it as before — the owner alone — only lower on the page.
+       */}
+      {finance !== null ? (
+        <MoneyThisMonth finance={finance} month={month} />
+      ) : (
+        <Section title={`הכסף החודש · ${formatMonth(month.from)}`}>
+          <ErrorPanel error={financeRead.error} />
+        </Section>
+      )}
+
+      {finance !== null && <CashFlowRow finance={finance} month={month} />}
+
+      {hourCostRead.value !== null ? (
+        <HourCostRow hourCost={hourCostRead.value} />
+      ) : (
+        <Section title="עלות שעת טכנאי">
+          <ErrorPanel error={hourCostRead.error} />
         </Section>
       )}
     </>
@@ -399,13 +499,13 @@ function MoneyThisMonth({
 }
 
 /**
- * Layer 3 — the business at a glance: active customers, sites and plans; and
- * today's visits (planned / done) and the tickets still open.
+ * Layer 3 — the business at a glance: active sites and plans, and the tickets
+ * still open. The customers count and today's visits moved to the operations
+ * dashboard on top (round 2d item 1.6), so this row no longer repeats them.
  */
 function BusinessAtAGlance({
   summary,
   finance,
-  today,
 }: {
   summary: BusinessSummary;
   finance: FinancialDashboard | null;
@@ -418,62 +518,38 @@ function BusinessAtAGlance({
   const activePlans = plans?.filter((plan) => plan.plan_type === 'standard').length ?? null;
   const frozenPlans = plans?.filter((plan) => plan.plan_type === 'frozen').length ?? 0;
 
-  const visits = summary.visits_today;
-  // Planned is every visit set for today that was not cancelled; done is
-  // what was completed. The in-between and the cancelled are in the hint.
-  const planned = visits.scheduled + visits.in_progress + visits.completed;
-
   const tickets = summary.tickets_open;
   const openTickets = tickets.open + tickets.assigned_to_visit + tickets.in_progress;
 
   return (
-    <>
-      <Section title="העסק במבט">
-        <CardGrid>
+    <Section title="העסק במבט">
+      <CardGrid>
+        <Stat
+          label="סניפים פעילים"
+          value={String(summary.sites.active)}
+          hint="סניפים במצב פעיל"
+          href="/customers?view=sites&status=active"
+        />
+        {activePlans !== null && (
           <Stat
-            label="לקוחות פעילים"
-            value={String(summary.customers.active)}
-            hint="לקוחות במצב פעיל"
-            href="/customers"
+            label="מסלולים פעילים"
+            value={String(activePlans)}
+            hint={
+              frozenPlans === 0
+                ? 'מסלולים בתוקף היום על סניפים פעילים'
+                : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על סניפים פעילים`
+            }
+            href="/finance#expected"
           />
-          <Stat
-            label="סניפים פעילים"
-            value={String(summary.sites.active)}
-            hint="סניפים במצב פעיל"
-            href="/customers?view=sites&status=active"
-          />
-          {activePlans !== null && (
-            <Stat
-              label="מסלולים פעילים"
-              value={String(activePlans)}
-              hint={
-                frozenPlans === 0
-                  ? 'מסלולים בתוקף היום על סניפים פעילים'
-                  : `ועוד ${String(frozenPlans)} מוקפאים · בתוקף היום על סניפים פעילים`
-              }
-              href="/finance#expected"
-            />
-          )}
-        </CardGrid>
-      </Section>
-
-      <Section title={`היום · ${formatDateLong(today)}`}>
-        <CardGrid>
-          <Stat
-            label="ביקורים היום (מתוכננים / בוצעו)"
-            value={`${String(planned)} / ${String(visits.completed)}`}
-            hint={`${String(visits.in_progress)} בביצוע · ${String(visits.cancelled)} בוטלו`}
-            href={`/scheduling?from=${today}&to=${today}`}
-          />
-          <Stat
-            label="קריאות פתוחות"
-            value={String(openTickets)}
-            hint={`${String(tickets.open)} ממתינות לשיבוץ · ${String(tickets.assigned_to_visit)} משויכות לביקור · ${String(tickets.in_progress)} בביצוע`}
-            href="/tickets"
-          />
-        </CardGrid>
-      </Section>
-    </>
+        )}
+        <Stat
+          label="קריאות פתוחות"
+          value={String(openTickets)}
+          hint={`${String(tickets.open)} ממתינות לשיבוץ · ${String(tickets.assigned_to_visit)} משויכות לביקור · ${String(tickets.in_progress)} בביצוע`}
+          href="/tickets"
+        />
+      </CardGrid>
+    </Section>
   );
 }
 
@@ -561,19 +637,29 @@ function HourCostRow({ hourCost }: { hourCost: TechnicianHourCost }) {
 // The attention board: what needs a person right now
 // ---------------------------------------------------------------------------
 
-async function AttentionBoard({ actor }: { actor: CurrentActor | null }) {
+async function AttentionBoard({
+  actor,
+  opsPeriod,
+}: {
+  actor: CurrentActor | null;
+  opsPeriod: OpsPeriod;
+}) {
   const client = serverApiClient();
   const today = businessDate(new Date());
 
   // Quotes are readable by the office alone. Asking on behalf of a senior
   // technician would spend a request to be told what the matrix already says,
-  // and the card would be missing either way.
+  // and the card would be missing either way. The operations dashboard is the
+  // office's (round 2d item 1.6); a senior technician's board stands without
+  // it rather than spending a request to be refused.
   const mayReadQuotes = hasRole(actor, ['owner_admin', 'office_staff']);
+  const mayReadOps = hasRole(actor, ['owner_admin', 'office_staff']);
 
   // Every read is a `softRead`: the board is six unrelated queries and the
   // permission matrix does not hand the same six to everybody, so a refusal
   // costs one card rather than the whole screen.
   const [
+    opsRead,
     sosRead,
     overagesRead,
     openTicketsRead,
@@ -582,6 +668,7 @@ async function AttentionBoard({ actor }: { actor: CurrentActor | null }) {
     quotesRead,
     changeRequestsRead,
   ] = await Promise.all([
+    mayReadOps ? softRead(() => getOpsSummary(client)) : Promise.resolve(null),
     softRead(() => listSos(client, { open_only: true, limit: PAGE_LIMIT })),
     softRead(() => listOverages(client, { pending_only: true, limit: PAGE_LIMIT })),
     softRead(() => listTickets(client, { status: 'open', limit: PAGE_LIMIT })),
@@ -665,6 +752,12 @@ async function AttentionBoard({ actor }: { actor: CurrentActor | null }) {
     <>
       {heading}
 
+      {/* The operations dashboard on top (round 2d item 1.6): the office's
+          exact counts, where until now every number was a page size. */}
+      {opsRead !== null && (
+        <OpsDashboard ops={opsRead.value} error={opsRead.error} period={opsPeriod} />
+      )}
+
       <CardGrid>
         {sosRead.value !== null && (
           <Stat
@@ -720,7 +813,7 @@ async function AttentionBoard({ actor }: { actor: CurrentActor | null }) {
             label="הצעות מחיר ממתינות"
             value={pageCount(quotesRead.value)}
             hint="טרם נרשמה תוצאה"
-            href="/quotes"
+            href="/quotes?waiting=1"
           />
         )}
       </CardGrid>

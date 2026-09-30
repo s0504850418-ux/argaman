@@ -172,6 +172,10 @@ function VisitsBoard() {
     applied.status !== '' && isVisitStatus(applied.status) ? applied.status : undefined;
   const siteId = applied.siteId === '' ? undefined : applied.siteId;
 
+  // The technician filter is the server's own (round 2d item 1.2): only
+  // visits the chosen employee actually holds a live assignment on.
+  const technicianId = applied.technicianId === '' ? undefined : applied.technicianId;
+
   const load = useCallback(
     () =>
       listVisits(api, {
@@ -179,11 +183,12 @@ function VisitsBoard() {
         to: window.to,
         status,
         site_id: siteId,
+        technician_id: technicianId,
         limit: PAGE_LIMIT,
       }),
-    [api, window.from, window.to, status, siteId],
+    [api, window.from, window.to, status, siteId, technicianId],
   );
-  const state = useAsync(load, [api, window.from, window.to, status, siteId]);
+  const state = useAsync(load, [api, window.from, window.to, status, siteId, technicianId]);
 
   const edit = (change: Partial<VisitFilters>) =>
     setDraft((current) => ({ ...current, ...change }));
@@ -198,16 +203,14 @@ function VisitsBoard() {
   };
 
   // The board's default hides what was cancelled; asking for a status —
-  // "בוטל" included — shows exactly that status.
+  // "בוטל" included — shows exactly that status. The technician filter no
+  // longer runs here: the server answers it over the actual assignments.
   const shown = (state.data?.items ?? [])
     .filter((visit) => {
       if (applied.status === '' && visit.status === 'cancelled') return false;
       const site = (sites.data ?? []).find((candidate) => candidate.id === visit.site_id);
       if (applied.customerId !== '' && site?.customer_id !== applied.customerId) return false;
       if (applied.serviceArea !== '' && site?.service_area !== applied.serviceArea) return false;
-      if (applied.technicianId !== '' && site?.default_technician_id !== applied.technicianId) {
-        return false;
-      }
       return true;
     })
     .sort((left, right) => {

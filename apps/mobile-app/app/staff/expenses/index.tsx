@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -125,7 +125,15 @@ function Expenses({ management }: { management: boolean }) {
   const router = useRouter();
 
   const [search, setSearch] = useState('');
+  const [appliedQ, setAppliedQ] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
+
+  // The box filters as typed (principle 6); the request follows a breath
+  // later, answered by the server over all the expenses (round 2d item 1.3).
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedQ(search.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [search]);
   const [applied, setApplied] = useState<{
     from?: string | undefined;
     to?: string | undefined;
@@ -165,13 +173,14 @@ function Expenses({ management }: { management: boolean }) {
         cost_class: classification?.costClass,
         fixed_kind: classification?.fixedKind ?? undefined,
         category_id: categoryId ?? undefined,
+        q: appliedQ === '' ? undefined : appliedQ,
         cursor,
         limit: PAGE_LIMIT,
       });
     },
-    [api, applied, categoryId],
+    [api, applied, categoryId, appliedQ],
   );
-  const expenses = usePagedList(loadExpenses, [api, applied, categoryId]);
+  const expenses = usePagedList(loadExpenses, [api, applied, categoryId, appliedQ]);
   const reloadAll = () => {
     state.reload();
     expenses.reload();
@@ -192,17 +201,6 @@ function Expenses({ management }: { management: boolean }) {
     setApplied({});
     setFilterOpen(false);
   };
-
-  const needle = search.trim();
-  const matches = (expense: ExpenseSummary) =>
-    needle === '' ||
-    [
-      expense.description ?? '',
-      expense.category_name,
-      expense.customer_name ?? '',
-      expense.site_name ?? '',
-      expense.recorded_by_name,
-    ].some((field) => field.includes(needle));
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -313,12 +311,8 @@ function Expenses({ management }: { management: boolean }) {
               empty="אין הוצאות שעונות על הסינון הזה."
               notLoaded="ההוצאות לא נטענו."
             >
-              {(items) => {
-                const shown = items.filter(matches);
-                if (shown.length === 0) {
-                  return <Text style={styles.hint}>אין הוצאות שעונות על החיפוש הזה.</Text>;
-                }
-                return shown.map((expense) => {
+              {(items) =>
+                items.map((expense) => {
                   const status = statusLine(expense);
                   return (
                     <ListRow
@@ -330,8 +324,8 @@ function Expenses({ management }: { management: boolean }) {
                       onPress={() => router.push(`/staff/expenses/${expense.id}`)}
                     />
                   );
-                });
-              }}
+                })
+              }
             </PagedList>
 
             {management ? (
