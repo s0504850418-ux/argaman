@@ -57,11 +57,15 @@ export const TICKET_MACHINE: StateMachine<TicketStatus> = {
     // Forward into work, or cancelled by the customer inside the window or by
     // the office at any time.
     assigned_to_visit: ['in_progress', 'cancelled'],
-    // Done requires a photo; incomplete requires a reason. Both are checked
-    // separately, because they are preconditions rather than transitions.
+    // Done requires evidence — an "after" photo OR a non-empty closing note
+    // (owner decision 2026-09-30, round 2c); incomplete requires a reason.
+    // Both are checked separately, because they are preconditions rather
+    // than transitions.
     in_progress: ['done', 'incomplete'],
     // Management decides what happens to unfinished work: move it to a future
-    // visit, or cancel it.
+    // visit, or cancel it. Since round 2c a technician's own incomplete
+    // ticket is also moved automatically (as the system) to the site's next
+    // scheduled visit when its visit completes.
     incomplete: ['assigned_to_visit', 'cancelled'],
     done: [],
     cancelled: [],

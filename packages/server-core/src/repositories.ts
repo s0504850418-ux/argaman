@@ -51,6 +51,11 @@ export interface TicketRecord {
   tier_quota_hours: string | null;
   /** Actual time, in-progress to done, from the status history. Null until known. */
   actual_minutes: number | null;
+  /**
+   * The visit this ticket was left unfinished on, when completing that visit
+   * carried it here automatically (round 2c part D.6). Null otherwise.
+   */
+  carried_from_visit_id: string | null;
 }
 
 /**
@@ -86,7 +91,24 @@ export async function loadTicket(sql: SqlExecutor, ticketId: string): Promise<Ti
                  and a.deleted_at is null
                  and a.upload_status <> 'failed'
             ) as has_after_photo,
-            ${ticketCatalogColumns('t')}
+            ${ticketCatalogColumns('t')},
+            -- The carry-over's origin (round 2c part D.6), derived exactly as
+            -- the visit routes derive it: the carrying transaction completes
+            -- the old visit, so that visit's actual_end_at IS the history
+            -- row's changed_at; a move made by hand matches nothing.
+            (select v_prev.id
+               from public.ticket_status_history h
+               join public.visits v_prev
+                 on v_prev.site_id = t.site_id
+                and v_prev.status = 'completed'
+                and v_prev.actual_end_at = h.changed_at
+                and v_prev.deleted_at is null
+              where h.ticket_id = t.id
+                and h.from_status = 'incomplete'
+                and h.to_status = 'assigned_to_visit'
+                and v_prev.id <> t.visit_id
+              order by h.changed_at desc
+              limit 1) as carried_from_visit_id
        from public.tickets t
        left join public.visits v on v.id = t.visit_id
       where t.id = $1 and t.deleted_at is null`,

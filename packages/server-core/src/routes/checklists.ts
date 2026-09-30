@@ -1,3 +1,4 @@
+import { resolveMarkedAt } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { ChecklistItemResult, SiteId } from '@argaman/shared-types';
 import {
@@ -59,6 +60,21 @@ interface TemplateRow {
   created_at: Date;
 }
 
+/**
+ * One item's outcome as stored. The `marked_*` fields are the signature every
+ * write has carried since round 2c (part ד.8): who marked the item and when —
+ * the device's time when plausible, the server's otherwise. Optional
+ * throughout, because rows written before the fields existed stay valid and
+ * are read back exactly as they were.
+ */
+interface StoredResultEntry {
+  result: ChecklistItemResult;
+  note?: string | null;
+  marked_by_employee_id?: string | null;
+  marked_by_name?: string | null;
+  marked_at?: string | null;
+}
+
 interface InstanceRow {
   id: string;
   visit_id: string;
@@ -66,7 +82,7 @@ interface InstanceRow {
   template_name: string;
   /** The items as they were when this visit's checklist was opened. */
   items: { key: string; label: string }[];
-  results: Record<string, { result: ChecklistItemResult; note?: string | null }>;
+  results: Record<string, StoredResultEntry>;
   completed_at: Date | null;
   completed_by_employee_id: string | null;
   version: number;
@@ -351,6 +367,28 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
     }
     const employeeId = context.actor.employeeId;
 
+    /*
+     * Every item written in THIS call is signed inside the results JSON
+     * (round 2c part ד.8): who marked it — id and the name as it reads
+     * today — and when. The time is the device's `client_timestamp` when it
+     * is plausible (`resolveMarkedAt`), the server's clock otherwise. Merge
+     * semantics are untouched: `results || $2::jsonb` still replaces exactly
+     * the keys this call carries, so items marked earlier keep their own
+     * signatures, and rows from before the fields existed stay as they are.
+     */
+    const markedAt = resolveMarkedAt(body.client_timestamp, context.now).toISOString();
+    const stampedResults = Object.fromEntries(
+      Object.entries(body.results).map(([key, entry]) => [
+        key,
+        {
+          ...entry,
+          marked_by_employee_id: employeeId,
+          marked_by_name: context.actor.fullName,
+          marked_at: markedAt,
+        },
+      ]),
+    );
+
     const templates = await database.query<{
       id: string;
       is_active: boolean;
@@ -409,7 +447,7 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
         [
           visit.id,
           body.template_id,
-          JSON.stringify(body.results),
+          JSON.stringify(stampedResults),
           body.completed ? context.now.toISOString() : null,
           body.completed ? employeeId : null,
           body.client_change_id ?? null,
@@ -446,7 +484,7 @@ export const recordVisitChecklistRoute: RouteDefinition<RecordChecklistInput, ne
         returning id`,
       [
         current.id,
-        JSON.stringify(body.results),
+        JSON.stringify(stampedResults),
         body.completed,
         context.now.toISOString(),
         employeeId,

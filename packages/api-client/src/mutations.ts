@@ -242,7 +242,12 @@ export interface DayVisit extends VisitSummary {
      * cached before then carries none.
      */
     created_by_employee_id?: string | null;
-    /** The earlier visit the item was carried from; shows "הועבר מביקור קודם". */
+    /**
+     * The visit this ticket was left unfinished on, when the completion of
+     * that visit carried it here automatically (round 2c part ד.6) — the app
+     * shows "הועבר מביקור קודם". Null for a ticket that was never carried;
+     * optional because a day cached before the field existed has none.
+     */
     carried_from_visit_id?: string | null;
   }[];
 }

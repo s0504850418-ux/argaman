@@ -9,6 +9,7 @@ import {
   createCustomerUser,
   createEmployee,
   createSite,
+  createSitePlan,
   truncateAll,
 } from '../helpers/factories.ts';
 
@@ -30,6 +31,8 @@ interface Template {
   monthly_price: string;
   sos_hourly_rate: string | null;
   is_active: boolean;
+  /** Sites whose plan in force today was made from this package (round 2c). */
+  linked_site_count?: number;
 }
 
 interface SitePlanVersionRead {
@@ -130,6 +133,36 @@ describe('the catalog', () => {
     expect(errorCode(await create({ ...WEEKLY, monthly_price: '2,400' }))).toBe(
       'VALIDATION_FAILED',
     );
+  });
+
+  it('counts the sites whose plan in force was made from each package (round 2c)', async () => {
+    const template = expectData<Template>(await create(WEEKLY));
+    expectData<Template>(await create({ ...WEEKLY, name: 'מסלול אחר' }));
+
+    const customerId = await createCustomer(pool, 'Counting customer');
+    const linkedSiteId = await createSite(pool, customerId, 'On the package');
+    await createSitePlan(pool, linkedSiteId, owner.employeeId, { templateId: template.id });
+    // A version that ended is not "on" the package any more...
+    const formerSiteId = await createSite(pool, customerId, 'Moved on');
+    await createSitePlan(pool, formerSiteId, owner.employeeId, {
+      templateId: template.id,
+      validFrom: '2026-01-01',
+      validTo: '2026-02-01',
+    });
+    // ...and one that has not started yet is not in force either.
+    const upcomingSiteId = await createSite(pool, customerId, 'Starting later');
+    await createSitePlan(pool, upcomingSiteId, owner.employeeId, {
+      templateId: template.id,
+      validFrom: '2030-01-01',
+    });
+    // A custom plan names no template and counts for nobody.
+    await createSitePlan(pool, siteId, owner.employeeId);
+
+    const byName = new Map(
+      (await list(owner.authUserId)).map((row) => [row.name, row.linked_site_count]),
+    );
+    expect(byName.get('שירות שבועי')).toBe(1);
+    expect(byName.get('מסלול אחר')).toBe(0);
   });
 });
 

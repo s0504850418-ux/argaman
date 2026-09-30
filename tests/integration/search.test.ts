@@ -122,6 +122,23 @@ describe('what it finds', () => {
     expect(results.sites[0]!.customer_name).toBe('מעדניית שמעון');
   });
 
+  it('finds a site by its customer name (round 2c: the office searches by the customer)', async () => {
+    const results = await search('מעדניית שמעון');
+
+    // Nothing in the site's own name or address matches; the customer does.
+    expect(results.sites.map((site) => site.name)).toEqual(['סניף תלפיות']);
+  });
+
+  it('finds a site by its customer legal name', async () => {
+    await pool.query(`update public.customers set legal_name = 'מאפיות הבוקר בע"מ' where id = $1`, [
+      bakeryId,
+    ]);
+
+    const results = await search('מאפיות הבוקר בע"מ');
+
+    expect(results.sites.map((site) => site.name)).toEqual(['סניף רחביה']);
+  });
+
   it('finds a ticket by its title and by its description', async () => {
     await createTicket(pool, bakerySiteId, {
       createdByEmployeeId: officeStaff.employeeId,

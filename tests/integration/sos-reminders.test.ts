@@ -211,6 +211,36 @@ describe('sweepSosReminders', () => {
     expect(await reminderRows(resolved)).toEqual([]);
   });
 
+  it('stays silent for a resolved call and for one closed without service (round 2c check)', async () => {
+    // The sweep's own select names only open and escalated; a terminal call —
+    // resolved, or closed administratively without service (DECISIONS.md
+    // section 33) — is not waiting for anybody and reminds nobody. Locked
+    // here so the select can never quietly widen.
+    const now = NOW;
+    const resolved = await requestWaitingFor(20, now);
+    await pool.query(
+      `update public.sos_requests
+          set status = 'resolved', claimed_by_employee_id = $2, claimed_at = now(),
+              resolved_at = now()
+        where id = $1`,
+      [resolved, technician.employeeId],
+    );
+    const closed = await requestWaitingFor(20, now);
+    await pool.query(
+      `update public.sos_requests
+          set status = 'closed_without_service', closed_at = now(),
+              closed_by_employee_id = $2, closure_reason = 'אין גישה לאתר'
+        where id = $1`,
+      [closed, owner.employeeId],
+    );
+
+    const summary = await sweepSosReminders(database, { now });
+
+    expect(summary).toMatchObject({ waiting: 0, reminders_sent: 0, recipients: 0 });
+    expect(await reminderRows(resolved)).toEqual([]);
+    expect(await reminderRows(closed)).toEqual([]);
+  });
+
   it('restarts the clock at an escalation, and logs the state it was waiting in', async () => {
     const now = NOW;
     const sosId = await requestWaitingFor(40, now);

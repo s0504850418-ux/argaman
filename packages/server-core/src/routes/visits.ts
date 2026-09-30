@@ -28,6 +28,7 @@ import { decodeCursor, encodeCursor } from '../pagination.ts';
 import { isAssignedToVisit, loadVisit } from '../repositories.ts';
 import type { VisitRecord } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
+import { carryTechnicianIncompleteTickets } from './tickets.ts';
 import {
   isLatestResponseSql,
   isUnresolvedResponseSql,
@@ -110,6 +111,8 @@ interface DayTicketRow {
   priority: string;
   version: number;
   has_after_photo: boolean;
+  /** The visit the ticket was left unfinished on, when it was carried here. */
+  carried_from_visit_id: string | null;
 }
 
 /**
@@ -128,7 +131,26 @@ const TICKETS_ON_VISITS_SQL = `
            select 1 from public.ticket_attachments a
             where a.ticket_id = t.id and a.tag = 'after'
               and a.deleted_at is null and a.upload_status <> 'failed'
-         ) as has_after_photo
+         ) as has_after_photo,
+         -- "הועבר מביקור קודם" (round 2c part ד.6): the visit this ticket was
+         -- left unfinished on, derived from its own status history. The
+         -- carry-over writes its history row in the same transaction that
+         -- completes the old visit, so that visit's actual_end_at IS the
+         -- history row's changed_at (both are the transaction's now()) -- an
+         -- office move made by hand matches no completed visit and stays null.
+         (select v_prev.id
+            from public.ticket_status_history h
+            join public.visits v_prev
+              on v_prev.site_id = t.site_id
+             and v_prev.status = 'completed'
+             and v_prev.actual_end_at = h.changed_at
+             and v_prev.deleted_at is null
+           where h.ticket_id = t.id
+             and h.from_status = 'incomplete'
+             and h.to_status = 'assigned_to_visit'
+             and v_prev.id <> t.visit_id
+           order by h.changed_at desc
+           limit 1) as carried_from_visit_id
     from public.tickets t
    where t.visit_id = any($1::uuid[])
      and t.deleted_at is null
@@ -144,6 +166,7 @@ function serialiseDayTicket(ticket: DayTicketRow) {
     priority: ticket.priority,
     version: ticket.version,
     has_after_photo: ticket.has_after_photo,
+    carried_from_visit_id: ticket.carried_from_visit_id,
   };
 }
 
@@ -631,6 +654,18 @@ export const updateVisitStatusRoute: RouteDefinition<UpdateVisitStatusInput, nev
         siteId: asBranded<SiteId>(visit.site_id),
         payload: { from: visit.status, to: body.status },
       });
+
+      // A completed visit hands the technician's unfinished tickets to the
+      // site's next scheduled visit (round 2c part ד.6) — same transaction,
+      // system-judged transition, history and audit as usual. No future
+      // visit, and the office-decision flow stays exactly as it was.
+      if (body.status === 'completed') {
+        await carryTechnicianIncompleteTickets(tx, context, {
+          visitId: visit.id,
+          siteId: visit.site_id,
+          today: businessDate(context.now),
+        });
+      }
 
       return row;
     });

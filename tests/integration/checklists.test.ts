@@ -41,7 +41,17 @@ interface Instance {
   template_id: string;
   template_name: string;
   items: { key: string; label: string }[];
-  results: Record<string, { result: string; note?: string | null }>;
+  results: Record<
+    string,
+    {
+      result: string;
+      note?: string | null;
+      /** The mark's signature (round 2c part ד.8); absent on old rows. */
+      marked_by_employee_id?: string | null;
+      marked_by_name?: string | null;
+      marked_at?: string | null;
+    }
+  >;
   completed_at: string | null;
   completed_by_employee_id: string | null;
   version: number;
@@ -227,7 +237,9 @@ describe('filling one in', () => {
     expect(response.status).toBe(201);
     const instance = expectData<Instance>(response);
     expect(instance.template_name).toBe('תחזוקת מקרר');
-    expect(instance.results['gas']).toEqual({ result: 'fail', note: 'לחץ נמוך' });
+    // Result and note as written; since round 2c every entry also carries its
+    // signature (marked_by/marked_at), asserted in its own describe below.
+    expect(instance.results['gas']).toMatchObject({ result: 'fail', note: 'לחץ נמוך' });
     expect(instance.completed_at).toBeNull();
     expect(instance.version).toBe(1);
   });
@@ -334,6 +346,79 @@ describe('filling one in', () => {
       { as: technician.authUserId },
     );
     expect(errorCode(started)).toBe('VALIDATION_FAILED');
+  });
+});
+
+describe('who marked an item, and when (round 2c part ד.8)', () => {
+  const SERVER_NOW = new Date('2026-09-30T10:00:00.000Z');
+
+  async function recordAt(body: Record<string, unknown>, now: Date = SERVER_NOW) {
+    return api.post(
+      `/visits/${visitId}/checklists`,
+      { template_id: templateId, ...body },
+      { as: technician.authUserId, now },
+    );
+  }
+
+  it('signs every item written in the call with the marker and the server time', async () => {
+    const response = await recordAt({
+      results: { filters: { result: 'pass' }, gas: { result: 'fail', note: 'לחץ נמוך' } },
+    });
+
+    const instance = expectData<Instance>(response);
+    for (const key of ['filters', 'gas']) {
+      expect(instance.results[key]).toMatchObject({
+        marked_by_employee_id: technician.employeeId,
+        marked_by_name: 'technician fixture',
+        marked_at: SERVER_NOW.toISOString(),
+      });
+    }
+  });
+
+  it('uses the device timestamp when it is plausible', async () => {
+    const device = new Date(SERVER_NOW.getTime() - 40 * 60_000).toISOString();
+
+    const instance = expectData<Instance>(
+      await recordAt({ results: { filters: { result: 'pass' } }, client_timestamp: device }),
+    );
+
+    // The mark was made on the phone forty minutes ago — offline, say — and
+    // that is the honest time of the mark.
+    expect(instance.results['filters']!.marked_at).toBe(device);
+  });
+
+  it('falls back to the server clock when the device timestamp is implausible', async () => {
+    const farFuture = new Date(SERVER_NOW.getTime() + 60 * 60_000).toISOString();
+    const tooOld = new Date(SERVER_NOW.getTime() - 45 * 24 * 3_600_000).toISOString();
+
+    const future = expectData<Instance>(
+      await recordAt({ results: { filters: { result: 'pass' } }, client_timestamp: farFuture }),
+    );
+    expect(future.results['filters']!.marked_at).toBe(SERVER_NOW.toISOString());
+
+    const stale = expectData<Instance>(
+      await recordAt({ results: { gas: { result: 'pass' } }, client_timestamp: tooOld }),
+    );
+    expect(stale.results['gas']!.marked_at).toBe(SERVER_NOW.toISOString());
+  });
+
+  it('signs only the items this call wrote, and leaves an old-style entry as it was', async () => {
+    await recordAt({ results: { filters: { result: 'pass' } } });
+    // A row written before the signature existed: exactly result and note.
+    await pool.query(
+      `update public.visit_checklist_instances
+          set results = results || '{"drain": {"result": "fail", "note": "ישן"}}'::jsonb
+        where visit_id = $1`,
+      [visitId],
+    );
+
+    const later = expectData<Instance>(await recordAt({ results: { gas: { result: 'pass' } } }));
+
+    // The item written now is signed; the old-style entry reads back
+    // untouched, with no invented signature.
+    expect(later.results['gas']!.marked_at).toBe(SERVER_NOW.toISOString());
+    expect(later.results['drain']).toEqual({ result: 'fail', note: 'ישן' });
+    expect(later.results['filters']!.marked_by_employee_id).toBe(technician.employeeId);
   });
 });
 

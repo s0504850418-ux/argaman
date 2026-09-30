@@ -79,6 +79,8 @@ interface SosRow {
   site_address: string;
   /** Null when the site had no visit history to route from. */
   assigned_employee_id: string | null;
+  /** The routed technician's name (round 2c part ו.2), null when unassigned. */
+  assigned_employee_name: string | null;
   claimed_by_employee_id: string | null;
   escalated_to_employee_id: string | null;
   status: SosStatus;
@@ -124,6 +126,7 @@ interface SosRow {
 
 const SOS_COLUMNS = `s.id, s.site_id, si.name as site_name, si.address as site_address,
         s.assigned_employee_id,
+        (select e.full_name from public.employees e where e.id = s.assigned_employee_id) as assigned_employee_name,
         s.claimed_by_employee_id, s.escalated_to_employee_id, s.status::text as status,
         s.description, s.requested_at, s.arrival_target_at, s.claimed_at, s.en_route_at,
         s.technician_arrived_at, s.escalated_at, s.resolved_at, s.compensation_due,
@@ -945,6 +948,9 @@ function serialiseSos(request: SosRow, audience: 'staff' | 'customer' = 'staff')
     site_name: request.site_name,
     site_address: request.site_address,
     assigned_employee_id: request.assigned_employee_id,
+    // The routed technician's name (round 2c part ו.2, the closed_by_name
+    // pattern): "שויכה ל" names a person, not an id. Null when unassigned.
+    assigned_employee_name: request.assigned_employee_name,
     claimed_by_employee_id: request.claimed_by_employee_id,
     escalated_to_employee_id: request.escalated_to_employee_id,
     status: request.status,

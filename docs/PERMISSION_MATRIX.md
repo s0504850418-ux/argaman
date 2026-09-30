@@ -25,7 +25,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `visits` (cancel) | ✔ | ✘ | ✔ | ✘ |
 | `visits` (resolve change request — mark the customer's latest change request handled, "טופל", with an optional note the portal shows the customer; `POST /visits/:id/change-request/resolve`; added 2026-09-29, round 2b item 8. Recorded append-only in `visit_change_request_resolutions`; resolving moves no visit) | ✔ | ✘ | ✔ | ✘ |
 | `tickets` (R) | ✔ | ✔ | ✔ | ✔* |
-| `tickets` (C on behalf of customer) | ✔ | ✘ | ✔ | ✘ |
+| `tickets` (C on behalf of customer; technician/senior own-scope added 2026-09-30 on the owner's instruction, round 2c part ד.6 — a field technician may open a ticket **only for the site of a visit assigned to them that is currently `in_progress`**, and the ticket attaches to that visit; modelled on the own-scope of `tickets` (U status). Any other site, or outside a running visit, stays refused) | ✔ | ✔* (own running visit's site only) | ✔ | ✔* (own running visit's site only) |
 | `tickets` (U status) | ✔ | ✔* (only on escalated-to-them tickets) | ✘ | ✔* (own assigned tickets) |
 | `tickets` (cancel, non-customer-initiated) | ✔ | ✘ | ✔ | ✘ |
 | `sos_requests` (R) | ✔ | ✔ | ✔ | ✔* |

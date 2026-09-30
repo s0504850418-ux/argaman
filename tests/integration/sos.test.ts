@@ -685,6 +685,31 @@ describe('reading', () => {
     );
     expect(open.items).toEqual([]);
   });
+
+  it('names the routed technician on the list and on the single call (round 2c)', async () => {
+    const sos = await openSos(accountOwner.authUserId);
+
+    // "שויכה ל" shows a person, not an id — the closed_by_name pattern.
+    const list = expectData<{ items: (SosRecord & { assigned_employee_name: string | null })[] }>(
+      await api.get('/sos', { as: officeStaff.authUserId }),
+    );
+    expect(list.items[0]!.assigned_employee_name).toBe('הטכנאי של האתר');
+
+    const single = expectData<SosRecord & { assigned_employee_name: string | null }>(
+      await api.get(`/sos/${sos.id}`, { as: officeStaff.authUserId }),
+    );
+    expect(single.assigned_employee_name).toBe('הטכנאי של האתר');
+  });
+
+  it('carries a null name for a call nobody was routed to', async () => {
+    const created = await openSos(accountOwner.authUserId, { site_id: bareSiteId });
+
+    const single = expectData<SosRecord & { assigned_employee_name: string | null }>(
+      await api.get(`/sos/${created.id}`, { as: officeStaff.authUserId }),
+    );
+    expect(single.assigned_employee_id).toBeNull();
+    expect(single.assigned_employee_name).toBeNull();
+  });
 });
 
 describe('the state machine', () => {

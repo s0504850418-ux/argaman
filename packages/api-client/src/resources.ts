@@ -270,10 +270,10 @@ export interface SiteSummary {
   /** False when the regular technician has since been disabled. */
   default_technician_active?: boolean;
   /**
-   * Sent only when the list was filtered by `plan_template_id` (round 2c):
-   * whether the site's current plan still matches that template's terms.
-   * Null when the server cannot say; absent on an unfiltered list or an
-   * older server.
+   * Present only when the list was filtered by `plan_template_id` (round 2c,
+   * the routes screen), display-only: whether the plan in force still equals
+   * the template's current terms (visits, hours, price, SOS rate). Null for
+   * the `custom` filter, where there is nothing to compare with.
    */
   plan_matches_template?: boolean | null;
 }
@@ -282,9 +282,10 @@ export interface ListSitesParams {
   customer_id?: string | undefined;
   status?: string | undefined;
   /**
-   * A plan template's id, or the word `custom` for sites whose plan was
-   * written by hand (`site_plans.based_on_template_id` null). Optional —
-   * round 2c asked the server for it; an older server ignores it.
+   * Staff only (round 2c, the routes screen): a plan template's id — sites
+   * whose plan in force today was made from it — or the literal `custom` for
+   * sites whose plan in force names no template. Each row then carries
+   * `plan_matches_template`.
    */
   plan_template_id?: string | undefined;
   cursor?: string | null | undefined;

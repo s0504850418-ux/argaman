@@ -1,5 +1,5 @@
 import { businessDate } from '@argaman/business-rules';
-import { asBranded } from '@argaman/shared-types';
+import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
 import type { RequestContext, SiteId } from '@argaman/shared-types';
 import {
   createSiteSchema,
@@ -12,6 +12,7 @@ import { AUDIT_ACTIONS, writeAuditEntry } from '../audit.ts';
 import { assertAuthorized, checkAuthorization } from '../authorization.ts';
 import { assertAssignableTechnician, setUpSiteWithCustomer } from '../customer-service.ts';
 import type { SqlExecutor } from '../database.ts';
+import { ApiError } from '../errors.ts';
 import { demoFilter } from '../demo.ts';
 import { success } from '../http.ts';
 import { decodeCursor, encodeCursor } from '../pagination.ts';
@@ -19,6 +20,7 @@ import { isTechnicianAtSite, loadSite } from '../repositories.ts';
 import type { RouteDefinition } from '../router.ts';
 import { replaceRegularTechnician } from '../scheduling-service.ts';
 import { canonicalServiceArea, listServiceAreas } from '../service-areas.ts';
+import { inEffectOnSql } from '../versions-sql.ts';
 
 /**
  * Sites — one resource, two audiences.
@@ -52,6 +54,8 @@ interface SiteListRow {
   default_technician_name: string | null;
   default_technician_active: boolean | null;
   sort_name: string;
+  /** Selected by the list query only, and only meaningful with its filter. */
+  plan_matches_template?: boolean | null;
 }
 
 const SITE_COLUMNS = `s.id, s.customer_id, c.name as customer_name, s.name, s.address,
@@ -85,10 +89,40 @@ export const listSitesRoute: RouteDefinition<never, ListSitesQuery> = {
       ownership: { isOwnRecord: true },
     });
 
+    /*
+     * The plan-template filter (round 2c, the routes screen) is a staff
+     * filter: which plan a site is on is `site_plans` territory, and the one
+     * customer role holding that row reads its own plan through the plan
+     * endpoint, not by comparing sites. "In force" is the one rule
+     * (`inEffectOnSql`, today's business date). `custom` means the plan in
+     * force names no template.
+     */
+    const templateFilter = query.plan_template_id ?? null;
+    if (templateFilter !== null && context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
+    }
+    const wantsCustom = templateFilter === 'custom';
+    const templateId = wantsCustom ? null : templateFilter;
+    const today = businessDate(context.now);
+
     const cursor = decodeCursor(query.cursor, 2);
 
     const rows = await database.query<SiteListRow>(
-      `select ${SITE_COLUMNS}
+      `select ${SITE_COLUMNS},
+              -- Display-only, asked for only with the filter: whether the
+              -- in-force plan's terms still equal the template's current
+              -- terms. Null for 'custom' (there is nothing to compare with).
+              case
+                when not $9::boolean or $10::boolean then null
+                else (select (p.visits_per_month = t.visits_per_month
+                          and p.hours_per_visit = t.hours_per_visit
+                          and p.monthly_price = t.monthly_price
+                          and p.sos_hourly_rate is not distinct from t.sos_hourly_rate)
+                        from public.site_plans p
+                        join public.plan_templates t on t.id = $11::uuid
+                       where p.site_id = s.id and ${inEffectOnSql('p', '$12::date')}
+                       limit 1)
+              end as plan_matches_template
          from ${SITE_FROM}
         where s.deleted_at is null${demoFilter(context, 's')}
           and ($1::uuid is null or s.customer_id = $1::uuid)
@@ -109,6 +143,19 @@ export const listSitesRoute: RouteDefinition<never, ListSitesQuery> = {
                  and v.deleted_at is null
             )
           )
+          -- The plan-template filter: the plan in force today links to the
+          -- named template, or ('custom') links to none.
+          and (
+            not $9::boolean
+            or exists (
+              select 1
+                from public.site_plans p
+               where p.site_id = s.id
+                 and ${inEffectOnSql('p', '$12::date')}
+                 and (($10::boolean and p.based_on_template_id is null)
+                   or (not $10::boolean and p.based_on_template_id = $11::uuid))
+            )
+          )
           -- Keyset pagination on the sort key, so a site inserted between two
           -- pages neither hides a row nor repeats one.
           and ($6::text is null or (lower(s.name), s.id::text) > ($6::text, $7::text))
@@ -123,6 +170,10 @@ export const listSitesRoute: RouteDefinition<never, ListSitesQuery> = {
         cursor?.[0] ?? null,
         cursor?.[1] ?? null,
         query.limit,
+        templateFilter !== null,
+        wantsCustom,
+        templateId,
+        today,
       ],
     );
 
@@ -136,7 +187,15 @@ export const listSitesRoute: RouteDefinition<never, ListSitesQuery> = {
       status: 200,
       body: {
         success: true,
-        data: { items: rows.map((row) => serialiseSite(row, context)) },
+        data: {
+          items: rows.map((row) => ({
+            ...serialiseSite(row, context),
+            // Only when the filter asked the question; null for 'custom'.
+            ...(templateFilter === null
+              ? {}
+              : { plan_matches_template: row.plan_matches_template ?? null }),
+          })),
+        },
         meta: { ...meta, next_cursor: nextCursor },
       },
     };

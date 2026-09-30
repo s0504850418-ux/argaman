@@ -117,8 +117,14 @@ export const globalSearchRoute: RouteDefinition<never, SearchQuery> = {
          from public.sites s
          join public.customers c on c.id = s.customer_id
         where s.deleted_at is null${demoFilter(context, 's')}
+          -- A branch is found by its own name and address, and since round 2c
+          -- (owner instruction, part ו.1, 2026-09-30) by its customer's name
+          -- and legal name too: "the office searches by the customer" was the
+          -- stated way people actually look for a site.
           and (position(lower($1) in lower(s.name)) > 0
-            or position(lower($1) in lower(s.address)) > 0)
+            or position(lower($1) in lower(s.address)) > 0
+            or position(lower($1) in lower(c.name)) > 0
+            or position(lower($1) in lower(coalesce(c.legal_name, ''))) > 0)
         order by s.name
         limit $2`,
       [term, limit],

@@ -1344,9 +1344,34 @@ const CASES: readonly RouteCase[] = [
   {
     route: 'POST /tickets',
     guards: [E('tickets', 'create_on_behalf'), C('tickets', 'create')],
-    allow: ['owner_admin', 'office_staff', 'primary_account_owner', 'site_employee'],
+    allow: [
+      'owner_admin',
+      'office_staff',
+      'technician',
+      'senior_technician',
+      'primary_account_owner',
+      'site_employee',
+    ],
     build: ({ t }) => ({ path: '/tickets', body: { site_id: t.siteId, title: 'ברז מטפטף' } }),
     cross: 'refused',
+    // The field roles' grant is own-scope (2026-09-30, round 2c part ד.6):
+    // only the site of a visit assigned to them that is in progress, and the
+    // ticket lands on that visit. Aimed at tenant B — where the technician
+    // holds nothing running — it must be refused.
+    technicianOwn: true,
+    prepare: async (client, w) => {
+      await client.query(
+        `update public.visits set status = 'in_progress', actual_start_at = now() where id = $1`,
+        [w.base.tenantA.visitId],
+      );
+      // The senior joins the running visit, so their own-scope positive case
+      // has a visit that is theirs; the technician is assigned by the fixture.
+      await client.query(
+        `insert into public.visit_assignments (visit_id, employee_id, role_on_visit)
+         values ($1, $2, 'assisting')`,
+        [w.base.tenantA.visitId, w.base.employees.senior_technician.employeeId],
+      );
+    },
   },
   {
     route: 'GET /tickets',

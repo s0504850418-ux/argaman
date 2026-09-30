@@ -235,10 +235,13 @@ describe('a checklist changed by two people (§5 field-level merge, §7 two tech
     const report = await harness.engine.drain();
 
     expect(report).toMatchObject({ applied: 1, conflicted: 0, rejected: 0 });
-    expect(await checklist()).toEqual({
-      results: { filters: pass(), gas: pass('לחץ תקין'), drain: fail('סתום') },
-      version: 3,
-    });
+    // Result and note per item; since round 2c the server also signs each
+    // entry (marked_by/marked_at), which the merge ignores by design.
+    const merged = await checklist();
+    expect(merged?.version).toBe(3);
+    expect(merged?.results['filters']).toMatchObject(pass());
+    expect(merged?.results['gas']).toMatchObject(pass('לחץ תקין'));
+    expect(merged?.results['drain']).toMatchObject(fail('סתום'));
     expect(await harness.store.listConflicts()).toEqual([]);
     // Resolved, and logged all the same.
     expect(harness.logs).toContainEqual(
@@ -257,7 +260,7 @@ describe('a checklist changed by two people (§5 field-level merge, §7 two tech
     const report = await harness.engine.drain();
 
     expect(report).toMatchObject({ applied: 0, conflicted: 1 });
-    expect((await checklist())?.results['filters']).toEqual({
+    expect((await checklist())?.results['filters']).toMatchObject({
       result: 'not_applicable',
       note: null,
     });
@@ -275,7 +278,7 @@ describe('a checklist changed by two people (§5 field-level merge, §7 two tech
 
     harness.setOnline(true);
     expect(await harness.engine.drain()).toMatchObject({ applied: 0, conflicted: 1 });
-    expect((await checklist())?.results['filters']).toEqual(pass('נוקה בלבד'));
+    expect((await checklist())?.results['filters']).toMatchObject(pass('נוקה בלבד'));
   });
 
   it('surfaces a change queued without its base rather than guessing', async () => {
@@ -301,10 +304,11 @@ describe('a checklist changed by two people (§5 field-level merge, §7 two tech
 
     harness.setOnline(true);
     expect(await harness.engine.drain()).toMatchObject({ applied: 2, conflicted: 0 });
-    expect(await checklist()).toEqual({
-      results: { filters: pass(), gas: fail(), drain: pass() },
-      version: 4,
-    });
+    const state = await checklist();
+    expect(state?.version).toBe(4);
+    expect(state?.results['filters']).toMatchObject(pass());
+    expect(state?.results['gas']).toMatchObject(fail());
+    expect(state?.results['drain']).toMatchObject(pass());
   });
 });
 
@@ -368,7 +372,7 @@ describe('what the technician decides about a surfaced conflict (§5, §8)', () 
     await keepChange(harness.store, (await harness.store.listChanges())[0]!.id);
     expect(await harness.engine.drain()).toMatchObject({ applied: 1, conflicted: 0 });
 
-    expect((await checklist())?.results['filters']).toEqual(fail());
+    expect((await checklist())?.results['filters']).toMatchObject(fail());
     expect(await harness.engine.pendingSummary()).toEqual({
       pendingChanges: 0,
       pendingPhotos: 0,

@@ -9,6 +9,7 @@ import {
   createCustomer,
   createCustomerUser,
   createEmployee,
+  createPlanTemplate,
   createSite,
   createSitePlan,
   createVisit,
@@ -115,6 +116,75 @@ describe('GET /sites — staff', () => {
     );
     expect(data.items).toHaveLength(1);
     expect(data.items[0]!.customer_name).toBe('Customer B');
+  });
+});
+
+describe('GET /sites — the plan-template filter (round 2c)', () => {
+  interface FilteredSite extends SiteSummary {
+    plan_matches_template?: boolean | null;
+  }
+
+  let templateId: string;
+
+  beforeEach(async () => {
+    templateId = await createPlanTemplate(pool, { name: 'מסלול הבדיקה' });
+    // Alpha is on the package, terms untouched. The factory's template and
+    // plan agree on visits, hours and price; the SOS rate is nulled to match
+    // the template's, which the factory never sets.
+    await createSitePlan(pool, siteA1, ownerAdmin.employeeId, {
+      templateId,
+      sosHourlyRate: null,
+    });
+    // Beta was made from the package but its price was negotiated away.
+    await createSitePlan(pool, siteA2, ownerAdmin.employeeId, {
+      templateId,
+      monthlyPrice: '9999.00',
+      sosHourlyRate: null,
+    });
+    // Gamma's plan names no template: a custom plan.
+    await createSitePlan(pool, siteB1, ownerAdmin.employeeId);
+  });
+
+  it('filters to the sites whose plan in force links to the template, and says which still match its terms', async () => {
+    const data = expectData<{ items: FilteredSite[] }>(
+      await api.get(`/sites?plan_template_id=${templateId}`, { as: officeStaff.authUserId }),
+    );
+
+    expect(data.items.map((site) => site.id).sort()).toEqual([siteA1, siteA2].sort());
+    const byId = new Map(data.items.map((site) => [site.id, site.plan_matches_template]));
+    expect(byId.get(siteA1)).toBe(true);
+    // Display-only: the terms drifted from the package, so the screen can say
+    // "מותאם אישית" beside the package name.
+    expect(byId.get(siteA2)).toBe(false);
+  });
+
+  it("filters to custom plans with the literal 'custom', where there is nothing to compare", async () => {
+    const data = expectData<{ items: FilteredSite[] }>(
+      await api.get('/sites?plan_template_id=custom', { as: officeStaff.authUserId }),
+    );
+
+    expect(data.items.map((site) => site.id)).toEqual([siteB1]);
+    expect(data.items[0]!.plan_matches_template).toBeNull();
+  });
+
+  it('emits no comparison field when the filter was not asked for', async () => {
+    const data = expectData<{ items: FilteredSite[] }>(
+      await api.get('/sites', { as: officeStaff.authUserId }),
+    );
+
+    for (const site of data.items) {
+      expect('plan_matches_template' in site).toBe(false);
+    }
+  });
+
+  it('refuses the filter to a customer: which plan a site is on is site_plans territory', async () => {
+    const accountOwner = await createCustomerUser(pool, customerA, 'primary_account_owner');
+
+    const response = await api.get(`/sites?plan_template_id=${templateId}`, {
+      as: accountOwner.authUserId,
+    });
+
+    expect(errorCode(response)).toBe('ROLE_NOT_PERMITTED');
   });
 });
 

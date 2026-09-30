@@ -13,9 +13,9 @@ States: `open` → `assigned_to_visit` → `in_progress` → `done` | `incomplet
 Allowed transitions:
 - `open` → `assigned_to_visit` (system, on creation — default visit assignment or customer's manual choice)
 - `assigned_to_visit` → `in_progress` (technician starts work)
-- `in_progress` → `done` (technician closes; **requires photo attachment**, business rule)
-- `in_progress` → `incomplete` (technician closes with `incomplete_reason` populated; requires management decision on next step — cancel / defer / move to next visit, per business rule)
-- `incomplete` → `assigned_to_visit` (management moves it to a future visit)
+- `in_progress` → `done` (technician closes; **requires closure evidence: an "after" photo attachment OR a non-empty closing note**, business rule — the note alternative added 2026-09-30 on the owner's decision, round 2c part ד.7; until then the photo alone. Enforced in the shared evaluator and backstopped in the database, which accepts the note through the same-transaction `ticket_status_history` row)
+- `in_progress` → `incomplete` (technician closes with `incomplete_reason` populated; requires management decision on next step — cancel / defer / move to next visit, per business rule. Since 2026-09-30 (round 2c part ד.6) a technician- or senior-created ticket left `incomplete` is moved **automatically, as the system**, to the site's next scheduled visit when its visit completes, keeping the technician's note; with no future scheduled visit, and for office- or customer-created tickets, the management-decision flow above is unchanged)
+- `incomplete` → `assigned_to_visit` (management moves it to a future visit; also the system's automatic carry-over above)
 - `incomplete` → `cancelled` (management cancels)
 - `open` | `assigned_to_visit` → `cancelled` (customer self-cancel, only allowed until: 1 day before visit, until 16:00 — enforced at API layer, not DB)
 - `assigned_to_visit` → `cancelled` (management/office cancel, any time)

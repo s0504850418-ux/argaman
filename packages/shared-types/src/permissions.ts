@@ -240,7 +240,14 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
   {
     resource: 'tickets',
     action: 'create_on_behalf',
-    scopes: { owner_admin: A, senior_technician: N, office_staff: A, technician: N },
+    scopes: { owner_admin: A, senior_technician: O, office_staff: A, technician: O },
+    note:
+      "technician/senior own-scope added 2026-09-30 on the owner's instruction (round 2c, part " +
+      'ד.6): a technician on site may open a ticket for work they meet mid-visit. "Own" here ' +
+      'means the site of a visit assigned to them that is currently in_progress, and the ticket ' +
+      'attaches to that visit — modelled on visits.update_status, which already scopes the ' +
+      'technician to the job they are standing on. Creating for any other site, or outside a ' +
+      'running visit, stays refused; the office and management are unchanged.',
   },
   {
     resource: 'tickets',

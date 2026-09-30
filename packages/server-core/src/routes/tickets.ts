@@ -73,6 +73,25 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
     const siteId = asBranded<SiteId>(body.site_id);
     await loadSite(database, siteId);
 
+    /*
+     * A technician's create is own-scope (owner instruction, round 2c part
+     * ד.6): they may open a ticket only for the site of a visit assigned to
+     * them that is running right now, and the ticket lands on that visit.
+     * "Own" is computed here — the visit, not the record, because the record
+     * does not exist yet — and fed to the same own-scope check every other
+     * technician grant goes through.
+     */
+    const fieldActor =
+      context.actor.kind === 'employee' &&
+      (context.actor.role === 'technician' || context.actor.role === 'senior_technician')
+        ? context.actor
+        : null;
+    const isFieldRole = fieldActor !== null;
+    const ownRunningVisit =
+      fieldActor === null
+        ? null
+        : await findOwnInProgressVisit(database, siteId, fieldActor.employeeId);
+
     // Staff create on behalf of a customer, which is a different matrix row
     // from a customer creating their own.
     assertAuthorized({
@@ -81,7 +100,16 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
       resource: 'tickets',
       action: context.actor.kind === 'employee' ? 'create_on_behalf' : 'create',
       siteId,
+      ...(isFieldRole ? { ownership: { isOwnRecord: ownRunningVisit !== null } } : {}),
     });
+
+    // A technician cannot aim the new ticket at some other visit: the one they
+    // are standing on is the only one their grant covers.
+    if (isFieldRole && body.visit_id != null && body.visit_id !== ownRunningVisit!.id) {
+      throw new ApiError(API_ERROR_CODES.FORBIDDEN, 'אין לך הרשאה לבצע פעולה זו.', {
+        cause: 'a technician may attach a new ticket only to their own visit in progress',
+      });
+    }
 
     const today = businessDate(context.now);
     // Planning against a tier is the office's and the technician's; a
@@ -92,11 +120,13 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
         : null;
 
     const ticket = await database.transaction(async (tx) => {
-      const visitId = await resolveVisitForNewTicket(tx, {
-        siteId,
-        requestedVisitId: body.visit_id ?? null,
-        today,
-      });
+      const visitId = isFieldRole
+        ? ownRunningVisit!.id
+        : await resolveVisitForNewTicket(tx, {
+            siteId,
+            requestedVisitId: body.visit_id ?? null,
+            today,
+          });
 
       const status: TicketStatus = visitId === null ? 'open' : 'assigned_to_visit';
 
@@ -215,6 +245,145 @@ async function resolveVisitForNewTicket(
   return next?.id ?? null;
 }
 
+/**
+ * The visit a technician's own ticket may attach to: one at this site,
+ * assigned to them, currently in progress. Their own-scope create (round 2c
+ * part ד.6) exists exactly while such a visit does.
+ */
+async function findOwnInProgressVisit(
+  sql: SqlExecutor,
+  siteId: SiteId,
+  employeeId: string,
+): Promise<{ id: string } | null> {
+  const rows = await sql.query<{ id: string }>(
+    `select v.id
+       from public.visits v
+       join public.visit_assignments va on va.visit_id = v.id
+      where v.site_id = $1
+        and v.status = 'in_progress'
+        and v.deleted_at is null
+        and va.employee_id = $2
+        and va.deleted_at is null
+      order by v.scheduled_date desc, v.scheduled_start_time desc
+      limit 1`,
+    [siteId, employeeId],
+  );
+  return rows[0] ?? null;
+}
+
+/**
+ * A completed visit hands the technician's unfinished tickets forward (owner
+ * instruction, round 2c part ד.6 continuation).
+ *
+ * Called by the visit status route inside the same transaction that completes
+ * the visit. Every ticket of that visit still `incomplete` whose creator is a
+ * technician or senior technician moves to the site's next scheduled visit —
+ * back to `assigned_to_visit`, keeping `incomplete_reason` (the technician's
+ * note) — judged by the shared transition machinery as a **system** actor:
+ * `incomplete -> assigned_to_visit` is management's move for a person, and
+ * this is not a person deciding but the flow the owner decided once. History
+ * and audit are written as for any status change. With no future scheduled
+ * visit the ticket stays exactly where today's office-decision flow has it;
+ * an office- or customer-created incomplete ticket is never touched.
+ *
+ * Idempotent by construction on top of the route's idempotency: a completed
+ * visit cannot complete again, and a ticket moved once is no longer
+ * `incomplete` on this visit.
+ */
+export async function carryTechnicianIncompleteTickets(
+  tx: SqlExecutor,
+  context: RequestContext,
+  input: { visitId: string; siteId: string; today: IsoDate },
+): Promise<number> {
+  const candidates = await tx.query<TicketRecord>(
+    `select t.id, t.site_id, t.visit_id, t.title, t.description, t.status, t.priority,
+            t.version, t.created_by_customer_user_id, t.created_by_employee_id,
+            t.incomplete_reason, t.created_at,
+            null::date as visit_scheduled_date,
+            null::time as visit_scheduled_start_time,
+            false as has_after_photo,
+            ${ticketCatalogColumns('t')}
+       from public.tickets t
+       join public.employees e on e.id = t.created_by_employee_id
+      where t.visit_id = $1
+        and t.deleted_at is null
+        and t.status = 'incomplete'
+        and e.role in ('technician', 'senior_technician')
+      order by t.created_at`,
+    [input.visitId],
+  );
+  if (candidates.length === 0) return 0;
+
+  const next = await findNextScheduledVisit(tx, input.siteId, input.today);
+  if (next === null) return 0;
+
+  let carried = 0;
+  for (const ticket of candidates) {
+    const verdict = evaluateTicketTransition({
+      from: ticket.status,
+      to: 'assigned_to_visit',
+      actor: { kind: 'system' },
+      hasAfterPhoto: ticket.has_after_photo,
+      incompleteReason: ticket.incomplete_reason,
+      visitDate: ticket.visit_scheduled_date,
+      targetVisitId: next.id,
+      now: context.now,
+    });
+    // Unreachable while the machine allows incomplete -> assigned_to_visit
+    // for the system; checked so a future rule change fails loudly here
+    // rather than writing a transition the machine no longer has.
+    if (!verdict.ok) {
+      throw new ApiError(verdict.code, verdict.message);
+    }
+
+    await tx.query(
+      `update public.tickets
+          set status = 'assigned_to_visit',
+              visit_id = $2
+        where id = $1 and deleted_at is null`,
+      [ticket.id, next.id],
+    );
+
+    await writeTicketStatusHistory(tx, context, {
+      ticketId: ticket.id,
+      fromStatus: ticket.status,
+      toStatus: 'assigned_to_visit',
+      // The technician's own note stays on the ticket (incomplete_reason);
+      // this line says why the ticket moved without anyone touching it.
+      note: 'הועברה אוטומטית לביקור הבא עם סגירת הביקור',
+    });
+
+    await writeAuditEntry(tx, context, {
+      action: AUDIT_ACTIONS.TICKET_STATUS_CHANGED,
+      entityType: 'tickets',
+      entityId: ticket.id,
+      siteId: asBranded<SiteId>(ticket.site_id),
+      previousValue: { status: ticket.status, visit_id: input.visitId },
+      newValue: {
+        status: 'assigned_to_visit',
+        visit_id: next.id,
+        carried_from_visit_id: input.visitId,
+        incomplete_reason: ticket.incomplete_reason,
+      },
+    });
+
+    await recordBusinessEvent(tx, {
+      type: 'ticket_assigned_to_visit',
+      relatedEntityType: 'tickets',
+      relatedEntityId: ticket.id,
+      siteId: asBranded<SiteId>(ticket.site_id),
+      payload: {
+        from: ticket.status,
+        to: 'assigned_to_visit',
+        carried_from_visit_id: input.visitId,
+      },
+    });
+
+    carried += 1;
+  }
+  return carried;
+}
+
 export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, never> = {
   method: 'PATCH',
   pattern: '/tickets/:id/status',
@@ -265,6 +434,10 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
       to: body.status,
       actor: transitionActor(context, isAttached),
       hasAfterPhoto: ticket.has_after_photo,
+      // A written summary closes a ticket as well as a photo does (owner
+      // decision 2026-09-30, round 2c part ד.7): the note on this very
+      // transition is the closure evidence the rule accepts.
+      hasClosureNote: (body.note ?? '').trim() !== '',
       incompleteReason: body.incomplete_reason ?? null,
       visitDate: ticket.visit_scheduled_date,
       targetVisitId,
@@ -295,6 +468,26 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
     }
 
     const updated = await database.transaction(async (tx) => {
+      /*
+       * History first, update second — deliberately, since round 2c part ד.7.
+       *
+       * The history table is append-only and the whole transaction commits or
+       * rolls back as one, so the order of the two writes inside it is an
+       * implementation detail — except to the database backstop: the BEFORE
+       * UPDATE trigger `enforce_ticket_completion_photo` accepts a close whose
+       * evidence is a note by looking for this transaction's history row
+       * (`to_status = 'done'`, non-empty note). Written after the update, the
+       * note would not exist yet when the trigger runs, and a legal note-only
+       * close would be refused at the database. A failed update below takes
+       * the history row down with it in the rollback.
+       */
+      await writeTicketStatusHistory(tx, context, {
+        ticketId: ticket.id,
+        fromStatus: ticket.status,
+        toStatus: body.status,
+        note: body.note ?? null,
+      });
+
       const rows = await tx.query<TicketRecord>(
         `update public.tickets
             -- Every use of $2 is cast explicitly: assigning it to an enum
@@ -346,13 +539,6 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
           },
         );
       }
-
-      await writeTicketStatusHistory(tx, context, {
-        ticketId: ticket.id,
-        fromStatus: ticket.status,
-        toStatus: body.status,
-        note: body.note ?? null,
-      });
 
       await writeAuditEntry(tx, context, {
         action:
@@ -711,6 +897,9 @@ function serialiseTicket(ticket: TicketRecord, audience: 'staff' | 'customer' = 
             quota_hours: ticket.tier_quota_hours,
           },
     actual_minutes: ticket.actual_minutes,
+    // Where unfinished work came from (round 2c part D.6) — the technician's
+    // "הועבר מביקור קודם" tag; internal history, not a customer's concern.
+    carried_from_visit_id: audience === 'staff' ? ticket.carried_from_visit_id : null,
     // Flagged to management; not a customer's concern.
     tier_gap_percent: audience === 'staff' ? (gap?.percent ?? null) : null,
     tier_gap_flagged: audience === 'staff' ? (gap?.flagged ?? false) : false,

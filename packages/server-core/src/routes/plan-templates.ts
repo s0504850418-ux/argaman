@@ -1,3 +1,4 @@
+import { businessDate } from '@argaman/business-rules';
 import { API_ERROR_CODES } from '@argaman/shared-types';
 import type { RequestContext } from '@argaman/shared-types';
 import { createPlanTemplateSchema, updatePlanTemplateSchema } from '@argaman/shared-validation';
@@ -10,6 +11,7 @@ import { ApiError } from '../errors.ts';
 import { success } from '../http.ts';
 import { toIsoString } from '../pagination.ts';
 import type { RouteDefinition } from '../router.ts';
+import { inEffectOnSql } from '../versions-sql.ts';
 
 /**
  * The plan catalog: the packages the business sells (DECISIONS.md §29).
@@ -106,18 +108,36 @@ export const listPlanTemplatesRoute: RouteDefinition<never, never> = {
       throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'אין לך הרשאה לבצע פעולה זו.');
     }
 
-    const rows = await database.query<TemplateRow>(
-      `select ${TEMPLATE_COLUMNS}
+    /*
+     * `linked_site_count` (round 2c, for the routes screen): the sites whose
+     * plan **in force today** — the one rule, `versionInEffectOn` as SQL
+     * (`inEffectOnSql`) — was made from this template. Not every version that
+     * ever named it: a site that moved on is not "on" the package any more,
+     * and an upcoming version is not in force yet.
+     */
+    const rows = await database.query<TemplateRow & { linked_site_count: string }>(
+      `select ${TEMPLATE_COLUMNS},
+              (select count(distinct p.site_id)::text
+                 from public.site_plans p
+                 join public.sites s on s.id = p.site_id and s.deleted_at is null
+                where p.based_on_template_id = plan_templates.id
+                  and ${inEffectOnSql('p', '$1::date')}) as linked_site_count
          from public.plan_templates
         where deleted_at is null
         order by is_active desc, monthly_price, name`,
+      [businessDate(context.now)],
     );
 
     return {
       status: 200,
       body: {
         success: true,
-        data: { items: rows.map(serialiseTemplate) },
+        data: {
+          items: rows.map((row) => ({
+            ...serialiseTemplate(row),
+            linked_site_count: Number(row.linked_site_count),
+          })),
+        },
         meta: { ...meta, next_cursor: null },
       },
     };

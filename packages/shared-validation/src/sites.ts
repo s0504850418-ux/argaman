@@ -24,6 +24,13 @@ import {
 export const listSitesQuerySchema = paginationSchema.extend({
   customer_id: uuidSchema.nullish(),
   status: z.enum(SITE_STATUSES).nullish(),
+  /**
+   * Staff filter (round 2c, the routes screen): sites whose plan in force
+   * today was made from this template — or, with the literal `custom`, sites
+   * whose plan in force names no template at all. When present, each row also
+   * carries `plan_matches_template`.
+   */
+  plan_template_id: uuidSchema.or(z.literal('custom')).nullish(),
 });
 
 export type ListSitesQuery = z.infer<typeof listSitesQuerySchema>;

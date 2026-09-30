@@ -58,6 +58,16 @@ export const recordChecklistSchema = z.object({
    */
   expected_version: z.number().int().min(1).nullish(),
   client_change_id: clientChangeIdSchema.nullish(),
+  /**
+   * When the marks were made on the device, as an ISO instant (round 2c part
+   * ד.8). The server stamps this call's items with it when it is plausible
+   * (parses; at most ten minutes ahead; at most thirty days old —
+   * `isPlausibleClientInstant` in @argaman/business-rules), and with its own
+   * clock otherwise. Optional: an older client never sends it.
+   */
+  client_timestamp: z.iso
+    .datetime({ offset: true, message: 'חותמת הזמן חייבת להיות תאריך ושעה תקינים.' })
+    .nullish(),
 });
 
 export type RecordChecklistInput = z.infer<typeof recordChecklistSchema>;
