@@ -33,8 +33,15 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 const WEB_ROOTS = ['apps/admin-web/src'];
 const MOBILE_ROOTS = ['apps/mobile-app/app', 'apps/mobile-app/src', 'packages/mobile-core/src'];
-/** Where the phone's field components themselves are built from `TextInput`. */
-const MOBILE_FIELD_COMPONENTS = 'packages/mobile-core/src/ui.tsx';
+/**
+ * Where the phone's field components themselves are built from `TextInput`:
+ * `NumberField` (ui.tsx) and, since round 2c, `DateField`/`TimeField` in the
+ * app's own picker (date-picker.tsx).
+ */
+const MOBILE_FIELD_COMPONENTS = [
+  'packages/mobile-core/src/ui.tsx',
+  'packages/mobile-core/src/date-picker.tsx',
+] as const;
 
 function* walk(dir: string): Generator<string> {
   for (const entry of readdirSync(dir)) {
@@ -370,9 +377,12 @@ describe('dates are picked and numbers get the digits keyboard (round 2a item 5)
   });
 
   it('no phone screen takes a date, an hour, an amount or a count in a free text box', () => {
-    const { offences, files, elements } = scan(MOBILE_ROOTS, MOBILE_TAGS, mobileOffences, [
+    const { offences, files, elements } = scan(
+      MOBILE_ROOTS,
+      MOBILE_TAGS,
+      mobileOffences,
       MOBILE_FIELD_COMPONENTS,
-    ]);
+    );
     expect(files).toBeGreaterThan(50);
     expect(elements).toBeGreaterThan(50);
     expect(offences, `\n${reportOf(offences)}\n`).toEqual([]);
@@ -383,12 +393,16 @@ describe('dates are picked and numbers get the digits keyboard (round 2a item 5)
     for (const name of ['DateField', 'TimeField', 'NumberField']) {
       expect(web).toContain(`export function ${name}(`);
     }
-    const mobile = readFileSync(join(repoRoot, MOBILE_FIELD_COMPONENTS), 'utf8');
-    for (const name of ['DateField', 'TimeField', 'NumberField']) {
-      expect(mobile).toContain(`export function ${name}(`);
+    const mobileUi = readFileSync(join(repoRoot, MOBILE_FIELD_COMPONENTS[0]), 'utf8');
+    expect(mobileUi).toContain('export function NumberField(');
+    expect(mobileUi).toContain("keyboardType={kind === 'decimal' ? 'decimal-pad' : 'number-pad'}");
+    // Round 2c: the date and hour come from the app's own sheet, never the
+    // system dialog (tests/unit/app-date-picker.test.ts bans the module).
+    const picker = readFileSync(join(repoRoot, MOBILE_FIELD_COMPONENTS[1]), 'utf8');
+    for (const name of ['DateField', 'TimeField', 'DatePickerSheet', 'TimePickerSheet']) {
+      expect(picker).toContain(`export function ${name}(`);
     }
-    expect(mobile).toContain("keyboardType={kind === 'decimal' ? 'decimal-pad' : 'number-pad'}");
-    expect(mobile).toContain('@react-native-community/datetimepicker');
+    expect(picker).not.toContain('@react-native-community/datetimepicker');
   });
 
   it('keeps "24:00" choosable for a contract day, which no time picker can show', () => {

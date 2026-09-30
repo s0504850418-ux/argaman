@@ -906,12 +906,22 @@ export function SelectField({
   name,
   label,
   options,
+  groups,
   defaultValue,
   required = false,
 }: {
   name: string;
   label: string;
-  options: readonly { value: string; label: string }[];
+  options?: readonly { value: string; label: string }[];
+  /**
+   * Grouped options (round 2c principle 2) — sites under their customer,
+   * record kinds under their subject — rendered as `<optgroup>`s after any
+   * flat `options` (the "all" choice usually leads).
+   */
+  groups?: readonly {
+    label: string;
+    options: readonly { value: string; label: string }[];
+  }[];
   defaultValue?: string;
   required?: boolean;
 }) {
@@ -930,10 +940,19 @@ export function SelectField({
         required={required}
         className={CONTROL_CLASS}
       >
-        {options.map((option) => (
+        {(options ?? []).map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
+        ))}
+        {(groups ?? []).map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
     </label>

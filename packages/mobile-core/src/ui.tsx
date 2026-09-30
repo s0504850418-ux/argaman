@@ -11,15 +11,12 @@ import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import type { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Eye, EyeOff } from 'lucide-react-native';
 
 import { fieldProfile, palette } from '@argaman/design-tokens';
@@ -380,230 +377,12 @@ export function PasswordField({
 
 /*
  * Dates and numbers (owner instruction, round 2a item 5, 2026-09-29): a date
- * is never typed. Every date field opens the phone's own calendar and every
- * amount or count opens the digits keyboard. The value on the wire stays
- * what it always was — `YYYY-MM-DD`, `HH:MM`, a decimal string — so no
- * screen's submit changes, only how the value is chosen.
+ * is never typed. Every date field opens a calendar and every amount or
+ * count opens the digits keyboard. Since round 2c the calendar is the app's
+ * own sheet — `DateField` and `TimeField` live in date-picker.tsx, exported
+ * from the same package index — and the wire stays `YYYY-MM-DD` / `HH:MM`.
  * tests/unit/date-number-fields.test.ts holds every screen to it.
  */
-
-/** A calendar date as the local midnight the picker works in. */
-function dateFromIso(iso: string): Date {
-  const [year, month, day] = iso.split('-').map(Number) as [number, number, number];
-  return new Date(year, month - 1, day);
-}
-
-function isoFromDate(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function isIsoDate(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value);
-}
-
-/** DD/MM/YYYY, the way the rest of the app shows a date. */
-function displayDate(iso: string): string {
-  const [year, month, day] = iso.split('-');
-  return `${day ?? ''}/${month ?? ''}/${year ?? ''}`;
-}
-
-function timeFromHhMm(value: string): Date {
-  const [hours, minutes] = value.split(':').map(Number) as [number, number];
-  const date = new Date();
-  date.setHours(hours, minutes, 0, 0);
-  return date;
-}
-
-function hhMmFromDate(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/**
- * A box that looks like every other field and opens the native picker.
- *
- * Android gets the system dialog (`DateTimePickerAndroid.open`); iOS, where
- * the picker is a view rather than a dialog, gets it inline under the box
- * until a value is chosen.
- */
-function PickerBox({
-  label,
-  shown,
-  placeholder,
-  error,
-  editable,
-  onOpen,
-  onClear,
-  children,
-}: {
-  label: string;
-  shown: string | null;
-  placeholder: string;
-  error?: string | null | undefined;
-  editable: boolean;
-  onOpen: () => void;
-  onClear?: (() => void) | undefined;
-  children?: ReactNode;
-}) {
-  const ui = useUi();
-  return (
-    <View style={ui['field']}>
-      <Text style={ui['fieldLabel']}>{label}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={shown === null ? label : `${label}: ${shown}`}
-        accessibilityState={{ disabled: !editable }}
-        disabled={!editable}
-        onPress={onOpen}
-        style={[
-          ui['input'],
-          ui['pickerBox'],
-          error == null || error === '' ? null : ui['inputError'],
-          editable ? null : ui['dimmed'],
-        ]}
-      >
-        <Text style={shown === null ? ui['pickerPlaceholder'] : ui['pickerValue']}>
-          {shown ?? placeholder}
-        </Text>
-      </Pressable>
-      {children}
-      {onClear !== undefined && shown !== null && editable ? (
-        <Pressable accessibilityRole="button" onPress={onClear}>
-          <Text style={ui['pickerClear']}>ניקוי</Text>
-        </Pressable>
-      ) : null}
-      {error == null || error === '' ? null : <Text style={ui['fieldError']}>{error}</Text>}
-    </View>
-  );
-}
-
-/**
- * A date, chosen from the phone's calendar. `value` is `YYYY-MM-DD` or ''.
- *
- * `clearable` offers "ניקוי" under a chosen date — for a filter, where empty
- * means "all" — so a date once picked can be taken back.
- */
-export function DateField({
-  label,
-  value,
-  onChange,
-  placeholder = 'בחרו תאריך',
-  minimumDate,
-  maximumDate,
-  clearable = false,
-  editable = true,
-  error,
-}: {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-  placeholder?: string;
-  /** `YYYY-MM-DD` bounds, when the rule has one (a plan's start, say). */
-  minimumDate?: string;
-  maximumDate?: string;
-  clearable?: boolean;
-  editable?: boolean;
-  error?: string | null;
-}) {
-  const [iosOpen, setIosOpen] = useState(false);
-  const current = isIsoDate(value) ? dateFromIso(value) : new Date();
-  const bounds = {
-    ...(minimumDate !== undefined && isIsoDate(minimumDate)
-      ? { minimumDate: dateFromIso(minimumDate) }
-      : {}),
-    ...(maximumDate !== undefined && isIsoDate(maximumDate)
-      ? { maximumDate: dateFromIso(maximumDate) }
-      : {}),
-  };
-  const chosen = (event: DateTimePickerEvent, date?: Date) => {
-    setIosOpen(false);
-    if (event.type === 'set' && date !== undefined) onChange(isoFromDate(date));
-  };
-  return (
-    <PickerBox
-      label={label}
-      shown={isIsoDate(value) ? displayDate(value) : null}
-      placeholder={placeholder}
-      error={error}
-      editable={editable}
-      onOpen={() => {
-        if (Platform.OS === 'android') {
-          DateTimePickerAndroid.open({ value: current, mode: 'date', onChange: chosen, ...bounds });
-        } else {
-          setIosOpen((open) => !open);
-        }
-      }}
-      onClear={
-        clearable
-          ? () => {
-              onChange('');
-            }
-          : undefined
-      }
-    >
-      {iosOpen ? (
-        <DateTimePicker
-          value={current}
-          mode="date"
-          display="inline"
-          onChange={chosen}
-          {...bounds}
-        />
-      ) : null}
-    </PickerBox>
-  );
-}
-
-/** An hour of the day, from the phone's clock picker, 24-hour. `value` is `HH:MM` or ''. */
-export function TimeField({
-  label,
-  value,
-  onChange,
-  placeholder = 'בחרו שעה',
-  editable = true,
-  error,
-}: {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-  placeholder?: string;
-  editable?: boolean;
-  error?: string | null;
-}) {
-  const [iosOpen, setIosOpen] = useState(false);
-  const valid = /^\d{2}:\d{2}$/.test(value);
-  const current = valid ? timeFromHhMm(value) : timeFromHhMm('08:00');
-  const chosen = (event: DateTimePickerEvent, date?: Date) => {
-    setIosOpen(false);
-    if (event.type === 'set' && date !== undefined) onChange(hhMmFromDate(date));
-  };
-  return (
-    <PickerBox
-      label={label}
-      shown={valid ? value : null}
-      placeholder={placeholder}
-      error={error}
-      editable={editable}
-      onOpen={() => {
-        if (Platform.OS === 'android') {
-          DateTimePickerAndroid.open({
-            value: current,
-            mode: 'time',
-            is24Hour: true,
-            onChange: chosen,
-          });
-        } else {
-          setIosOpen((open) => !open);
-        }
-      }}
-    >
-      {iosOpen ? (
-        <DateTimePicker value={current} mode="time" display="spinner" onChange={chosen} />
-      ) : null}
-    </PickerBox>
-  );
-}
 
 /**
  * An amount or a count: the digits keyboard, never the letters.

@@ -67,14 +67,24 @@ function ticket(overrides: Partial<Parameters<typeof evaluateTicketTransition>[0
 }
 
 describe('ticket completion requires evidence', () => {
-  it('refuses done with no after photo', () => {
+  it('refuses done with no after photo and no closing note', () => {
     const result = ticket({ hasAfterPhoto: false });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe('TICKET_PHOTO_REQUIRED');
+  });
+
+  it('refuses done when the closure note flag is explicitly false', () => {
+    const result = ticket({ hasAfterPhoto: false, hasClosureNote: false });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe('TICKET_PHOTO_REQUIRED');
   });
 
   it('accepts done once a photo is attached', () => {
     expect(ticket({ hasAfterPhoto: true }).ok).toBe(true);
+  });
+
+  it('accepts done on a closing note alone (owner decision 2026-09-30)', () => {
+    expect(ticket({ hasAfterPhoto: false, hasClosureNote: true }).ok).toBe(true);
   });
 
   it('refuses incomplete with no reason', () => {

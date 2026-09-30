@@ -184,6 +184,15 @@ export async function updateChecklistTemplate(
 export interface ChecklistResultEntry {
   result: ChecklistItemResult;
   note?: string | null;
+  /**
+   * Who marked this item and when (round 2c part ד.8): stamped by the server
+   * inside the results JSON at merge time — the device's action time when the
+   * write carried one, the server clock otherwise. Optional throughout:
+   * results written before the field existed simply do not have it.
+   */
+  marked_by_employee_id?: string | null;
+  marked_by_name?: string | null;
+  marked_at?: string | null;
 }
 
 export interface ChecklistInstance {
@@ -222,6 +231,13 @@ export interface RecordChecklistBody {
   completed?: boolean;
   expected_version?: number | null;
   client_change_id?: string | null;
+  /**
+   * When the marks were made on the device (round 2c part ד.8), an ISO
+   * instant. The server stamps the merged items' `marked_at` with it when
+   * present and plausible, with its own clock otherwise. Additive: an older
+   * client simply never sends it.
+   */
+  client_timestamp?: string | null;
 }
 
 export async function recordVisitChecklist(

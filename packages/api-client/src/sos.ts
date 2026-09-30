@@ -26,6 +26,12 @@ export interface SosSummary {
   site_address?: string;
   /** Null at a site with no visit history: the office routes it by hand. */
   assigned_employee_id: string | null;
+  /**
+   * The assigned technician's name (added 2026-09-30, round 2c part ו.2, the
+   * `closed_by_name` pattern), so "שויכה ל" shows a person rather than an id.
+   * Optional: an older server does not send it; absent or null reads "לא שויכה".
+   */
+  assigned_employee_name?: string | null;
   claimed_by_employee_id: string | null;
   escalated_to_employee_id: string | null;
   status: SosStatus;

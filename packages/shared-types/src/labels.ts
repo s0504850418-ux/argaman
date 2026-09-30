@@ -19,6 +19,7 @@ import type {
   TicketPriority,
   TicketStatus,
   VisitAssignmentRole,
+  VisitFrequency,
   VisitStatus,
 } from './enums.ts';
 import {
@@ -284,3 +285,92 @@ export const SURCHARGE_CHANNEL_LABELS: Readonly<Record<string, string>> = {
 export const SOS_TEST_CALL_LABEL = 'קריאת בדיקה';
 export const SOS_TEST_CALL_EXPLANATION =
   'קריאת בדיקה: כל ההתראות שלה נרשמות ביעד הבדיקה ואינן נשלחות לאף אדם.';
+
+// ---------------------------------------------------------------------------
+// Free-text and API-string vocabulary (round 2c, principle 13): values that
+// reach the screen as plain strings rather than typed enums. One table here,
+// read by the web and both phone surfaces, so no screen shows the raw value.
+// ---------------------------------------------------------------------------
+
+/**
+ * How a payment is entered from now on: a closed Hebrew list. The column
+ * itself stays free text — these are the values the entry field offers, and
+ * "אחר" opens a text box — so no migration and no API change ride on this.
+ */
+export const PAYMENT_METHOD_OPTIONS = [
+  'העברה בנקאית',
+  'מזומן',
+  'צ׳ק',
+  'כרטיס אשראי',
+  'אחר',
+] as const;
+
+/**
+ * Legacy machine-ish spellings already sitting in the data, mapped to the
+ * Hebrew the closed list uses. A value not in the table is shown as it is —
+ * most rows already hold Hebrew.
+ */
+export const PAYMENT_METHOD_LABELS: Readonly<Record<string, string>> = {
+  bank_transfer: 'העברה בנקאית',
+  wire: 'העברה בנקאית',
+  cash: 'מזומן',
+  check: 'צ׳ק',
+  cheque: 'צ׳ק',
+  credit_card: 'כרטיס אשראי',
+  card: 'כרטיס אשראי',
+  other: 'אחר',
+};
+
+/** The one call every payment-method cell goes through. */
+export function paymentMethodLabel(value: string | null | undefined): string {
+  if (value == null || value.trim() === '') return '—';
+  return labelFor(PAYMENT_METHOD_LABELS, value);
+}
+
+/**
+ * A stored file's kind, for people: an attachment row says "תמונה", never
+ * "image/jpeg". Anything that is not an image is simply a file.
+ */
+export function fileTypeLabel(mime: string | null | undefined): string {
+  if (mime == null || mime.trim() === '') return 'קובץ';
+  return mime.startsWith('image/') ? 'תמונה' : 'קובץ';
+}
+
+/** Where an import run came from (the CRM import's `external_source`). */
+export const IMPORT_SOURCE_LABELS: Readonly<Record<string, string>> = {
+  airtable: 'איירטייבל',
+};
+
+/**
+ * A user account's standing — customer users and site rows serialise it as a
+ * plain string in some payloads, so the table is by value, not by enum.
+ */
+export const ACCOUNT_STATUS_LABELS: Readonly<Record<string, string>> = {
+  active: 'פעיל',
+  disabled: 'מושבת',
+  frozen: 'מוקפא',
+  cancelled: 'בוטל',
+};
+
+export const VISIT_FREQUENCY_LABELS: Readonly<Record<VisitFrequency, string>> = {
+  weekly: 'שבועי',
+  biweekly: 'דו-שבועי',
+  custom: 'מותאם אישית',
+};
+
+/** Who acted, in the audit log, when the row names a type rather than a person. */
+export const AUDIT_ACTOR_TYPE_LABELS: Readonly<Record<string, string>> = {
+  employee: 'עובד',
+  customer_user: 'משתמש לקוח',
+  system: 'המערכת',
+};
+
+/**
+ * A count in working Hebrew (principle 13): "הוצאה אחת", not "1 הוצאות".
+ * `one` is the full singular phrase; `many` is the plural noun the number
+ * precedes. Zero reads as a number — a screen with a better empty sentence
+ * shows that instead of calling this.
+ */
+export function hebrewCount(count: number, one: string, many: string): string {
+  return count === 1 ? one : `${String(count)} ${many}`;
+}

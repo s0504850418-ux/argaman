@@ -82,6 +82,13 @@ export interface TicketTransitionInput {
   actor: TransitionActor;
   /** An "after" attachment record exists. The upload may still be queued. */
   hasAfterPhoto: boolean;
+  /**
+   * A non-empty closing note rides with the transition (owner decision
+   * 2026-09-30, round 2c): a photo OR a note is evidence enough to close.
+   * Optional so callers that predate the decision keep their behaviour —
+   * absent means no note.
+   */
+  hasClosureNote?: boolean;
   incompleteReason: string | null;
   /** The date of the visit this ticket is attached to, if any. */
   visitDate: IsoDate | null;
@@ -151,10 +158,10 @@ function ticketActorRule(input: TicketTransitionInput): RuleResult {
 }
 
 function ticketPreconditionRule(input: TicketTransitionInput): RuleResult {
-  if (input.to === 'done' && !input.hasAfterPhoto) {
+  if (input.to === 'done' && !input.hasAfterPhoto && input.hasClosureNote !== true) {
     return ruleFailure(
       API_ERROR_CODES.TICKET_PHOTO_REQUIRED,
-      'יש לצרף תמונה של העבודה שבוצעה לפני סגירת הקריאה.',
+      'יש לצרף תמונה של העבודה שבוצעה או הערת סיכום לפני סגירת הקריאה.',
       'attachments',
     );
   }
