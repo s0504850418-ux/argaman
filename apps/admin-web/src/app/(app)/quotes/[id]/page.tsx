@@ -5,6 +5,7 @@ import { approveQuote, getQuote, recordQuoteOutcome } from '@argaman/api-client'
 
 import {
   Badge,
+  CancelLink,
   Card,
   ErrorPanel,
   Field,
@@ -22,6 +23,7 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
+import { NavRow, NavRows } from '@/components/entity-ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant, formatMoney } from '@/lib/format';
@@ -62,7 +64,7 @@ async function approve(formData: FormData) {
 
   revalidatePath(quoteHref(id));
 
-  if (failure !== null) redirect(withError(quoteHref(id), failure));
+  if (failure !== null) redirect(withError(`${quoteHref(id)}?step=approve`, failure));
   redirect(withDone(quoteHref(id)));
 }
 
@@ -83,7 +85,7 @@ async function recordOutcome(formData: FormData) {
 
   revalidatePath(quoteHref(id));
 
-  if (failure !== null) redirect(withError(quoteHref(id), failure));
+  if (failure !== null) redirect(withError(`${quoteHref(id)}?step=outcome`, failure));
   redirect(withDone(quoteHref(id)));
 }
 
@@ -92,10 +94,11 @@ export default async function QuotePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; step?: string }>;
 }) {
   const { id } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, step: stepParam } = await searchParams;
+  const step = stepParam === undefined || stepParam === '' ? null : stepParam;
   const actor = await currentActor();
   const mayApprove = hasRole(actor, ['owner_admin']);
   const mayRecord = hasRole(actor, ['owner_admin', 'office_staff']);
@@ -175,8 +178,27 @@ export default async function QuotePage({
         </Card>
 
         <Section title="פעולות">
-          <div className="grid gap-3 lg:grid-cols-2">
-            {mayApprove && needsApproval && stillOpen && (
+          {step === null && (
+            <NavRows>
+              {mayApprove && needsApproval && stillOpen && (
+                <NavRow
+                  href={`${quoteHref(quote.id)}?step=approve`}
+                  title="אישור הנהלה למחיר מיוחד"
+                  explanation="בלי האישור לא ניתן לרשום את תוצאת ההצעה."
+                />
+              )}
+              {mayRecord && stillOpen && (
+                <NavRow
+                  href={`${quoteHref(quote.id)}?step=outcome`}
+                  title="רישום תוצאת ההצעה"
+                  explanation="מה השיב הלקוח בטלפון או בוואטסאפ."
+                />
+              )}
+            </NavRows>
+          )}
+
+          {step === 'approve' && mayApprove && needsApproval && stillOpen && (
+            <>
               <FormCard
                 title="אישור הנהלה למחיר מיוחד"
                 description="המשרד רושם את המחיר; ההנהלה מאשרת אותו. בלי האישור לא ניתן לרשום את תוצאת ההצעה."
@@ -186,9 +208,12 @@ export default async function QuotePage({
                 <TextAreaField name="note" label="הערה" rows={2} />
                 <SubmitButton label="אישור המחיר" />
               </FormCard>
-            )}
+              <CancelLink href={quoteHref(quote.id)} />
+            </>
+          )}
 
-            {mayRecord && stillOpen && (
+          {step === 'outcome' && mayRecord && stillOpen && (
+            <>
               <FormCard
                 title="רישום תוצאת ההצעה"
                 description="מה השיב הלקוח בטלפון או בוואטסאפ. הצעה שהתקבלה חייבת סכום, אחרת לא ניתן יהיה להנפיק ממנה חיוב."
@@ -214,8 +239,9 @@ export default async function QuotePage({
                 <TextAreaField name="note" label="הערה" rows={2} />
                 <SubmitButton label="רישום התוצאה" />
               </FormCard>
-            )}
-          </div>
+              <CancelLink href={quoteHref(quote.id)} />
+            </>
+          )}
 
           {!stillOpen && (
             <p className="mt-3 text-sm text-muted">

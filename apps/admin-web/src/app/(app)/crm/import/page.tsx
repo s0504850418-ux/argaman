@@ -6,9 +6,11 @@ import type { LeadImportRun } from '@argaman/api-client';
 
 import {
   Card,
+  CancelLink,
   DataTable,
   ErrorPanel,
   FormError,
+  LinkButton,
   PageHeader,
   RowLink,
   Section,
@@ -67,16 +69,18 @@ async function preview(formData: FormData) {
 
   revalidatePath(IMPORT);
 
-  if (failure !== null) redirect(withError(IMPORT, failure));
+  // A refusal reopens the upload step, so the reason is read beside it.
+  if (failure !== null) redirect(withError(`${IMPORT}?new=1`, failure));
   redirect(`${IMPORT}/${runId}`);
 }
 
 export default async function LeadImportPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; new?: string }>;
 }) {
   const params = await searchParams;
+  const adding = params.new === '1';
   const actor = await currentActor();
 
   if (!hasRole(actor, ['owner_admin'])) {
@@ -125,51 +129,56 @@ export default async function LeadImportPage({
         description="שני קבצי CSV, תצוגה מקדימה, ואישור. שום ליד אינו נכתב לפני שאדם ראה מה ייכתב."
         backHref="/crm"
         backLabel="חזרה ללידים"
+        {...(adding ? {} : { actions: <LinkButton href={`${IMPORT}?new=1`} label="ייבוא חדש" /> })}
       />
 
       <FormError code={params.error} />
 
-      <Section title="תצוגה מקדימה של ייבוא חדש">
-        {/*
-          Not a FormCard: this one needs multipart encoding to carry the files
-          themselves, and the kit's form helper does not set it.
-        */}
-        <form
-          action={preview}
-          encType="multipart/form-data"
-          className="space-y-3 rounded-lg border border-line bg-white p-4"
-        >
-          <h2 className="text-sm font-semibold">הקבצים מהייצוא</h2>
-          <p className="text-xs text-muted">
-            העמודות, הערכים והתאריכים מוגדרים ב־docs/TEMP_CRM_IMPORT_CONTRACT.md, ותבניות לדוגמה
-            נמצאות ב־docs/templates/temp-crm. עמודה שאינה בחוזה, מקור או שלב שאינם ברשימה, ותאריך
-            ללא אזור זמן — כולם נדחים עם מספר השורה, ולא מנוחשים.
-          </p>
+      {/* Opened from the button at the top — the round-2c step pattern. */}
+      {adding && (
+        <Section title="תצוגה מקדימה של ייבוא חדש">
+          {/*
+            Not a FormCard: this one needs multipart encoding to carry the files
+            themselves, and the kit's form helper does not set it.
+          */}
+          <form
+            action={preview}
+            encType="multipart/form-data"
+            className="space-y-3 rounded-lg border border-line bg-white p-4"
+          >
+            <h2 className="text-sm font-semibold">הקבצים מהייצוא</h2>
+            <p className="text-xs text-muted">
+              העמודות, הערכים והתאריכים מוגדרים ב־docs/TEMP_CRM_IMPORT_CONTRACT.md, ותבניות לדוגמה
+              נמצאות ב־docs/templates/temp-crm. עמודה שאינה בחוזה, מקור או שלב שאינם ברשימה, ותאריך
+              ללא אזור זמן — כולם נדחים עם מספר השורה, ולא מנוחשים.
+            </p>
 
-          <label className="block text-sm">
-            <span className="mb-1 block">leads.csv (חובה)</span>
-            <input
-              type="file"
-              name="leads"
-              accept=".csv,text/csv"
-              required
-              className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
-            />
-          </label>
+            <label className="block text-sm">
+              <span className="mb-1 block">leads.csv (חובה)</span>
+              <input
+                type="file"
+                name="leads"
+                accept=".csv,text/csv"
+                required
+                className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
+              />
+            </label>
 
-          <label className="block text-sm">
-            <span className="mb-1 block">activities.csv (לא חובה)</span>
-            <input
-              type="file"
-              name="activities"
-              accept=".csv,text/csv"
-              className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
-            />
-          </label>
+            <label className="block text-sm">
+              <span className="mb-1 block">activities.csv (לא חובה)</span>
+              <input
+                type="file"
+                name="activities"
+                accept=".csv,text/csv"
+                className="w-full rounded-md border border-sand bg-white px-3 py-2 text-sm"
+              />
+            </label>
 
-          <SubmitButton label="תצוגה מקדימה" />
-        </form>
-      </Section>
+            <SubmitButton label="תצוגה מקדימה" />
+          </form>
+          <CancelLink href={IMPORT} />
+        </Section>
+      )}
 
       <Section title="ריצות קודמות">
         <DataTable

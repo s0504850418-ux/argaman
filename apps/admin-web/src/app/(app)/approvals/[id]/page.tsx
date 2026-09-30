@@ -12,6 +12,7 @@ import { describeRaisedOverage, overageNextStep } from '@argaman/client-core';
 
 import {
   Badge,
+  CancelLink,
   Card,
   DataTable,
   ErrorPanel,
@@ -29,6 +30,7 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
+import { NavRow, NavRows } from '@/components/entity-ui';
 import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
@@ -75,7 +77,7 @@ async function recordDecision(formData: FormData) {
 
   revalidatePath(overageHref(id));
 
-  if (failure !== null) redirect(withError(overageHref(id), failure));
+  if (failure !== null) redirect(withError(`${overageHref(id)}?step=decision`, failure));
   redirect(withDone(overageHref(id)));
 }
 
@@ -92,7 +94,7 @@ async function handToManual(formData: FormData) {
 
   revalidatePath(overageHref(id));
 
-  if (failure !== null) redirect(withError(overageHref(id), failure));
+  if (failure !== null) redirect(withError(`${overageHref(id)}?step=manual`, failure));
   redirect(withDone(overageHref(id)));
 }
 
@@ -111,7 +113,7 @@ async function review(formData: FormData) {
 
   revalidatePath(overageHref(id));
 
-  if (failure !== null) redirect(withError(overageHref(id), failure));
+  if (failure !== null) redirect(withError(`${overageHref(id)}?step=review`, failure));
   redirect(withDone(overageHref(id)));
 }
 
@@ -120,10 +122,11 @@ export default async function OveragePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string; raised?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; raised?: string; step?: string }>;
 }) {
   const { id } = await params;
-  const { error, done, raised } = await searchParams;
+  const { error, done, raised, step: stepParam } = await searchParams;
+  const step = stepParam === undefined || stepParam === '' ? null : stepParam;
   const actor = await currentActor();
   const mayDecide = hasRole(actor, ['owner_admin', 'office_staff']);
   const mayReview = hasRole(actor, ['owner_admin']);
@@ -184,6 +187,21 @@ export default async function OveragePage({
             <Field label="בתוך הסבילות" value={overage.tolerance_applied ? 'כן' : 'לא'} />
             <Field label="המשך חירום" value={overage.emergency_proceed ? 'כן' : 'לא'} />
             <Field label="דווחה" value={formatInstant(overage.created_at)} />
+            {/* Who made the latest decision — the list column moved here in
+                round 2c. The suffixes are data phrasing and stay as they are. */}
+            {(overage.decided_by_name ?? null) !== null && (
+              <Field
+                label="הוחלט על ידי"
+                value={
+                  overage.decided_by_customer === true
+                    ? `${overage.decided_by_name ?? ''} (הלקוח, בפורטל)`
+                    : (overage.decided_by_name ?? '')
+                }
+              />
+            )}
+            {(overage.management_reviewed_by_name ?? null) !== null && (
+              <Field label="נבדק על ידי" value={overage.management_reviewed_by_name ?? ''} />
+            )}
             <Field label="סקירת הנהלה" value={formatInstant(overage.management_reviewed_at)} />
             <Field label="השלב הבא" value={overageNextStep(overage)} />
             <Field
@@ -229,8 +247,34 @@ export default async function OveragePage({
         </Section>
 
         <Section title="פעולות">
-          <div className="grid gap-3 lg:grid-cols-2">
-            {mayDecide && (
+          {step === null && (
+            <NavRows>
+              {mayDecide && (
+                <NavRow
+                  href={`${overageHref(overage.id)}?step=decision`}
+                  title="תיעוד תשובת הלקוח"
+                  explanation="לתשובה שהתקבלה בטלפון או בוואטסאפ. התיעוד חובה."
+                />
+              )}
+              {mayDecide && (
+                <NavRow
+                  href={`${overageHref(overage.id)}?step=manual`}
+                  title="העברה למסלול ידני"
+                  explanation="כשהלקוח אינו עונה לבקשה הדיגיטלית. אינה אישור."
+                />
+              )}
+              {mayReview && (
+                <NavRow
+                  href={`${overageHref(overage.id)}?step=review`}
+                  title="סקירת הנהלה"
+                  explanation="השער האחרון לפני הכספים: בלי סקירה אין חיוב."
+                />
+              )}
+            </NavRows>
+          )}
+
+          {step === 'decision' && mayDecide && (
+            <>
               <FormCard
                 title="תיעוד תשובת הלקוח"
                 description="לשימוש כאשר הלקוח ענה בטלפון או בוואטסאפ. התיעוד הוא שדה חובה: אישור שאי אפשר להתחקות אחריו אינו אישור."
@@ -250,9 +294,12 @@ export default async function OveragePage({
                 <TextAreaField name="note" label="כיצד התקבלה התשובה" required rows={3} />
                 <SubmitButton label="רישום ההחלטה" />
               </FormCard>
-            )}
+              <CancelLink href={overageHref(overage.id)} />
+            </>
+          )}
 
-            {mayDecide && (
+          {step === 'manual' && mayDecide && (
+            <>
               <FormCard
                 title="העברה למסלול ידני"
                 description="כאשר הלקוח אינו עונה לבקשה הדיגיטלית. זו אינה אישור: היא רק מעבירה את ההחלטה למשרד."
@@ -262,12 +309,15 @@ export default async function OveragePage({
                 <TextAreaField name="note" label="הערה" rows={2} />
                 <SubmitButton label="העברה למסלול ידני" />
               </FormCard>
-            )}
+              <CancelLink href={overageHref(overage.id)} />
+            </>
+          )}
 
-            {mayReview && (
+          {step === 'review' && mayReview && (
+            <>
               <FormCard
                 title="סקירת הנהלה"
-                description="חריגה שאושרה אינה הופכת לחיוב עד שההנהלה סוקרת אותה. זהו השער האחרון לפני הכספים."
+                description="בקשה שאושרה אינה הופכת לחיוב עד שההנהלה סוקרת אותה. זהו השער האחרון לפני הכספים."
                 action={review}
               >
                 <HiddenField name="overage_id" value={overage.id} />
@@ -275,8 +325,9 @@ export default async function OveragePage({
                 <TextAreaField name="note" label="הערת סקירה" rows={2} />
                 <SubmitButton label="סקירה ואישור להנפקת חיוב" />
               </FormCard>
-            )}
-          </div>
+              <CancelLink href={overageHref(overage.id)} />
+            </>
+          )}
 
           {waiting && (
             <p className="mt-3 text-sm text-muted">

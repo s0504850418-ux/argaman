@@ -12,7 +12,6 @@ import {
   CheckboxField,
   DataTable,
   ErrorPanel,
-  FilterTabs,
   FormCard,
   FormError,
   FormSuccess,
@@ -26,7 +25,8 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
-import type { Column, FilterOption } from '@/components/ui';
+import type { Column } from '@/components/ui';
+import { FilterPanel, SearchForm } from '@/components/entity-ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant, formatMoney } from '@/lib/format';
@@ -43,7 +43,10 @@ import { QUOTE_OUTCOME_LABELS, QUOTE_SOURCE_LABELS } from '@/lib/labels';
 export const dynamic = 'force-dynamic';
 
 /**
- * Quotes for work outside the plan.
+ * Quotes for work outside the plan, in the round-2c list language: one search
+ * box, one filter panel with the outcome closed, and the "הצעת מחיר חדשה"
+ * button on top — one of the allowed top actions (a quote is often written
+ * before the caller is a customer, so it has no site card to start from).
  *
  * Nothing is sent from here and nothing is accepted here. The deal is closed
  * by telephone or WhatsApp and written down afterwards, so a quote is a record
@@ -52,18 +55,28 @@ export const dynamic = 'force-dynamic';
 
 const PAGE_SIZE = 100;
 
-function isQuoteOutcome(value: string | undefined): value is QuoteOutcome {
-  return value !== undefined && (QUOTE_OUTCOMES as readonly string[]).includes(value);
+/**
+ * The one outcome choice of the filter panel: the three outcomes, plus
+ * "ממתינות" — the server's own `pending_only` view of the two waiting states.
+ */
+type OutcomeChoice = QuoteOutcome | 'waiting';
+
+function isOutcomeChoice(value: string | undefined): value is OutcomeChoice {
+  return (
+    value === 'waiting' ||
+    (value !== undefined && (QUOTE_OUTCOMES as readonly string[]).includes(value))
+  );
 }
 
 function quotesHref(params: {
-  outcome?: QuoteOutcome | undefined;
-  pendingOnly?: boolean;
+  choice?: OutcomeChoice | undefined;
+  q?: string | undefined;
   cursor?: string | undefined;
 }): string {
   const query = new URLSearchParams();
-  if (params.outcome !== undefined) query.set('outcome', params.outcome);
-  if (params.pendingOnly === true) query.set('waiting', '1');
+  if (params.q !== undefined && params.q !== '') query.set('q', params.q);
+  if (params.choice === 'waiting') query.set('waiting', '1');
+  else if (params.choice !== undefined) query.set('outcome', params.choice);
   if (params.cursor !== undefined) query.set('cursor', params.cursor);
   const text = query.toString();
   return text === '' ? '/quotes' : `/quotes?${text}`;
@@ -101,6 +114,7 @@ export default async function QuotesPage({
   searchParams: Promise<{
     outcome?: string;
     waiting?: string;
+    q?: string;
     cursor?: string;
     error?: string;
     done?: string;
@@ -109,8 +123,17 @@ export default async function QuotesPage({
 }) {
   const params = await searchParams;
   const adding = params.new === '1';
-  const outcome = isQuoteOutcome(params.outcome) ? params.outcome : undefined;
-  const pendingOnly = params.waiting === '1';
+  const choice: OutcomeChoice | undefined = isOutcomeChoice(params.outcome)
+    ? params.outcome
+    : params.waiting === '1'
+      ? 'waiting'
+      : undefined;
+  const outcome =
+    choice !== undefined && (QUOTE_OUTCOMES as readonly string[]).includes(choice)
+      ? (choice as QuoteOutcome)
+      : undefined;
+  const pendingOnly = choice === 'waiting';
+  const q = params.q === '' ? undefined : params.q;
   const client = serverApiClient();
   const actor = await currentActor();
   const mayCreate = hasRole(actor, ['owner_admin', 'office_staff']);
@@ -135,6 +158,18 @@ export default async function QuotesPage({
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
+
+  // The search narrows the fetched page on this side: `GET /quotes` takes no
+  // text query, and a person looking for a quote knows the business or the
+  // work, rarely which.
+  const shown =
+    q === undefined
+      ? quotes
+      : quotes.filter((quote) =>
+          `${quote.site_name ?? ''} ${quote.lead_business_name ?? ''} ${quote.description}`
+            .toLowerCase()
+            .includes(q.toLowerCase()),
+        );
 
   const columns: readonly Column<QuoteSummary>[] = [
     {
@@ -169,16 +204,6 @@ export default async function QuotesPage({
       ),
     },
     { header: 'נפתחה', cell: (quote) => formatInstant(quote.created_at) },
-  ];
-
-  const tabs: FilterOption[] = [
-    { href: quotesHref({}), label: 'הכול', active: outcome === undefined && !pendingOnly },
-    { href: quotesHref({ pendingOnly: true }), label: 'ממתינות', active: pendingOnly },
-    ...QUOTE_OUTCOMES.map((value) => ({
-      href: quotesHref({ outcome: value }),
-      label: QUOTE_OUTCOME_LABELS[value],
-      active: outcome === value,
-    })),
   ];
 
   return (
@@ -237,38 +262,63 @@ export default async function QuotesPage({
         </Section>
       )}
 
-      <FilterTabs options={tabs} />
+      <div className="mb-4 space-y-3">
+        <SearchForm
+          action="/quotes"
+          defaultValue={q ?? ''}
+          placeholder="חיפוש לפי עסק או עבודה"
+          hidden={
+            choice === 'waiting'
+              ? { waiting: '1' }
+              : choice !== undefined
+                ? { outcome: choice }
+                : {}
+          }
+        />
+
+        <FilterPanel
+          action="/quotes"
+          activeCount={choice !== undefined ? 1 : 0}
+          clearHref={quotesHref({ q })}
+          {...(q === undefined ? {} : { hidden: { q } })}
+        >
+          <div className="max-w-md">
+            <SelectField
+              name="outcome"
+              label="תוצאה"
+              defaultValue={choice ?? ''}
+              options={[
+                { value: '', label: 'הכול' },
+                { value: 'waiting', label: 'ממתינות' },
+                ...QUOTE_OUTCOMES.map((value) => ({
+                  value,
+                  label: QUOTE_OUTCOME_LABELS[value],
+                })),
+              ]}
+            />
+          </div>
+        </FilterPanel>
+      </div>
 
       <DataTable
         columns={columns}
-        rows={quotes}
+        rows={shown}
         rowKey={(quote) => quote.id}
         empty="אין הצעות מחיר שעונות על הסינון הזה."
       />
 
       {(nextCursor !== null || params.cursor !== undefined) && (
-        <FilterTabs
-          options={[
-            ...(params.cursor !== undefined
-              ? [
-                  {
-                    href: quotesHref({ outcome, pendingOnly }),
-                    label: 'חזרה לחדשות',
-                    active: false,
-                  },
-                ]
-              : []),
-            ...(nextCursor !== null
-              ? [
-                  {
-                    href: quotesHref({ outcome, pendingOnly, cursor: nextCursor }),
-                    label: 'להצעות ישנות יותר',
-                    active: false,
-                  },
-                ]
-              : []),
-          ]}
-        />
+        <p className="mt-4 flex flex-wrap gap-4 text-sm">
+          {params.cursor !== undefined && (
+            <RowLink href={quotesHref({ choice, q })} label="חזרה לחדשות" />
+          )}
+          {nextCursor !== null && (
+            <RowLink
+              href={quotesHref({ choice, q, cursor: nextCursor })}
+              label="להצעות ישנות יותר"
+            />
+          )}
+        </p>
       )}
     </>
   );

@@ -3,37 +3,34 @@ import { redirect } from 'next/navigation';
 
 import { createTicket, listSites, listTickets } from '@argaman/api-client';
 import type { SiteSummary, TicketSummary } from '@argaman/api-client';
-import { sosDescriptionFromTicket } from '@argaman/client-core';
+import { businessDate } from '@argaman/business-rules';
+import { groupRowsBySite, sosDescriptionFromTicket } from '@argaman/client-core';
 import { TICKET_PRIORITIES, TICKET_STATUSES } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 import { createTicketSchema } from '@argaman/shared-validation';
 
 import {
   CancelLink,
-  DataTable,
+  DateField,
+  EmptyState,
   ErrorPanel,
-  FilterTabs,
   FormCard,
   FormError,
   FormSuccess,
   HiddenField,
-  LinkButton,
   PageHeader,
-  ResponsiveList,
   RowLink,
   Section,
   SelectField,
-  StackedList,
   StatusBadge,
-  SubmitButton,
   TextAreaField,
   TextField,
 } from '@/components/ui';
-import type { Column, FilterOption } from '@/components/ui';
+import { FilterPanel, GroupHeading, SearchForm } from '@/components/entity-ui';
 import { TicketWhenField, TicketWhenSubmit } from '@/components/ticket-when-field';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDate, formatInstant, formatTime, orDash } from '@/lib/format';
+import { formatInstant } from '@/lib/format';
 import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
 import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from '@/lib/labels';
 import { newChangeId } from '@/lib/portal';
@@ -42,12 +39,15 @@ import { softRead } from '@/lib/soft-read';
 export const dynamic = 'force-dynamic';
 
 /**
- * Every ticket in the tenant, filtered the way the office thinks about them.
+ * Every ticket in the tenant, in the round-2c list language: one search box,
+ * one "סינון" panel of closed fields, and the rows nested business ← site
+ * (principle 9) with the open and urgent work first.
  *
  * A ticket carries `site_id` and no site name — the API deliberately keeps the
  * ticket payload to the ticket — so the sites are read once and joined here.
- * One extra request for the whole page beats a name-less list or a request per
- * row, and the site list is small enough that this stays honest.
+ * The join also powers the customer, service-area and regular-technician
+ * filters, which narrow the fetched page on this side because `GET /tickets`
+ * takes only a status and a site (no server change in this round).
  */
 
 const PAGE_SIZE = 50;
@@ -56,30 +56,56 @@ function isTicketStatus(value: string | undefined): value is TicketStatus {
   return value !== undefined && (TICKET_STATUSES as readonly string[]).includes(value);
 }
 
-/** A link back to this screen with the filters that are actually set. */
-function ticketsHref(params: {
+interface TicketFilters {
+  q?: string | undefined;
   status?: TicketStatus | undefined;
+  customer?: string | undefined;
   siteId?: string | undefined;
+  area?: string | undefined;
+  tech?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
   cursor?: string | undefined;
-}): string {
+}
+
+/** A link back to this screen with the filters that are actually set. */
+function ticketsHref(params: TicketFilters): string {
   const query = new URLSearchParams();
+  if (params.q !== undefined && params.q !== '') query.set('q', params.q);
   if (params.status !== undefined) query.set('status', params.status);
+  if (params.customer !== undefined && params.customer !== '')
+    query.set('customer', params.customer);
   if (params.siteId !== undefined && params.siteId !== '') query.set('site_id', params.siteId);
+  if (params.area !== undefined && params.area !== '') query.set('area', params.area);
+  if (params.tech !== undefined && params.tech !== '') query.set('tech', params.tech);
+  if (params.from !== undefined && params.from !== '') query.set('from', params.from);
+  if (params.to !== undefined && params.to !== '') query.set('to', params.to);
   if (params.cursor !== undefined) query.set('cursor', params.cursor);
   const text = query.toString();
   return text === '' ? '/tickets' : `/tickets?${text}`;
+}
+
+/** The set filters, as hidden inputs for the search form. */
+function hiddenFilters(filters: TicketFilters): Record<string, string> {
+  const hidden: Record<string, string> = {};
+  if (filters.status !== undefined) hidden['status'] = filters.status;
+  if (filters.customer !== undefined && filters.customer !== '')
+    hidden['customer'] = filters.customer;
+  if (filters.siteId !== undefined && filters.siteId !== '') hidden['site_id'] = filters.siteId;
+  if (filters.area !== undefined && filters.area !== '') hidden['area'] = filters.area;
+  if (filters.tech !== undefined && filters.tech !== '') hidden['tech'] = filters.tech;
+  if (filters.from !== undefined && filters.from !== '') hidden['from'] = filters.from;
+  if (filters.to !== undefined && filters.to !== '') hidden['to'] = filters.to;
+  return hidden;
 }
 
 /**
  * Opening a ticket on behalf of a customer.
  *
  * The matrix's own `tickets (C on behalf of customer)` row, held by the office
- * and management: a customer who telephones gets their ticket written down
- * here rather than being sent to the portal. The same schema the server
- * validates with, the same endpoint the portal posts to, and the same rendered
- * change id that makes a resubmission the same request rather than a second
- * ticket. The visit is not chosen: the server attaches the ticket to the
- * site's next scheduled visit, or leaves it open for the office to place.
+ * and management. Since round 2c the trigger lives on the site's card —
+ * creation happens in context (principle 10) — and this page keeps the step
+ * itself working for the links that open it: `/tickets?new=1&site_id=…`.
  */
 async function openTicket(formData: FormData) {
   'use server';
@@ -123,12 +149,24 @@ async function openTicket(formData: FormData) {
   redirect(withDone('/tickets'));
 }
 
+/** The still-open statuses, first on the board. */
+const OPEN_STATUSES: readonly TicketStatus[] = ['open', 'assigned_to_visit', 'in_progress'];
+
+/** Urgent before regular inside the open group. */
+const PRIORITY_RANK: Readonly<Record<string, number>> = { sos: 0, high: 1, normal: 2, low: 3 };
+
 export default async function TicketsPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    q?: string;
     status?: string;
+    customer?: string;
     site_id?: string;
+    area?: string;
+    tech?: string;
+    from?: string;
+    to?: string;
     cursor?: string;
     error?: string;
     done?: string;
@@ -137,22 +175,30 @@ export default async function TicketsPage({
 }) {
   const params = await searchParams;
   const adding = params.new === '1';
-  const status = isTicketStatus(params.status) ? params.status : undefined;
-  const siteId = params.site_id === '' ? undefined : params.site_id;
+  const filters: TicketFilters = {
+    q: params.q === '' ? undefined : params.q,
+    status: isTicketStatus(params.status) ? params.status : undefined,
+    customer: params.customer === '' ? undefined : params.customer,
+    siteId: params.site_id === '' ? undefined : params.site_id,
+    area: params.area === '' ? undefined : params.area,
+    tech: params.tech === '' ? undefined : params.tech,
+    from: params.from === '' ? undefined : params.from,
+    to: params.to === '' ? undefined : params.to,
+  };
   const client = serverApiClient();
 
   /*
    * Three reads in one round trip, and each may fail on its own. The site
-   * list is a join for the names and the filter; a role the matrix does not
-   * let list sites still gets its tickets, with the site column blank, rather
-   * than a refusal in place of the whole screen.
+   * list is a join for the names and the filters; a role the matrix does not
+   * let list sites still gets its tickets, with the site heading blank,
+   * rather than a refusal in place of the whole screen.
    */
   const [actor, ticketsRead, sitesRead] = await Promise.all([
     currentActor(),
     softRead(() =>
       listTickets(client, {
-        status,
-        site_id: siteId,
+        status: filters.status,
+        site_id: filters.siteId,
         cursor: params.cursor ?? null,
         limit: PAGE_SIZE,
       }),
@@ -171,87 +217,94 @@ export default async function TicketsPage({
   const nextCursor = ticketsRead.value?.meta.next_cursor ?? null;
   const sites: SiteSummary[] = sitesRead.value?.items ?? [];
 
-  const siteNames = new Map(sites.map((site) => [site.id, site.name]));
-  const siteOptions = sites.map((site) => ({
-    value: site.id,
-    label: `${site.customer_name} · ${site.name}`,
+  const siteById = new Map(sites.map((site) => [site.id, site]));
+
+  // The closed choice lists of the filter panel, all drawn from the one
+  // sites read: customers, sites grouped under their customer (principle 2),
+  // service areas, and the sites' regular technicians.
+  const customers = [...new Map(sites.map((site) => [site.customer_id, site.customer_name]))];
+  const siteGroups = customers.map(([customerId, customerName]) => ({
+    label: customerName,
+    options: sites
+      .filter((site) => site.customer_id === customerId)
+      .map((site) => ({ value: site.id, label: site.name })),
   }));
-
-  // Named one by one, because the phone rendering shows a subset of them
-  // under the row's link and must say the same thing the table says.
-  const titleColumn: Column<TicketSummary> = {
-    header: 'כותרת',
-    cell: (ticket) => <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />,
-  };
-  const siteColumn: Column<TicketSummary> = {
-    header: 'סניף',
-    cell: (ticket) => orDash(siteNames.get(ticket.site_id)),
-  };
-  const statusColumn: Column<TicketSummary> = {
-    header: 'סטטוס',
-    cell: (ticket) => (
-      <StatusBadge status={ticket.status} label={TICKET_STATUS_LABELS[ticket.status]} />
+  const areas = [
+    ...new Set(sites.map((site) => site.service_area).filter((area): area is string => !!area)),
+  ];
+  const technicians = [
+    ...new Map(
+      sites
+        .filter((site) => (site.default_technician_id ?? null) !== null)
+        .map((site) => [site.default_technician_id ?? '', site.default_technician_name ?? '']),
     ),
-  };
-  const priorityColumn: Column<TicketSummary> = {
-    header: 'דחיפות',
-    cell: (ticket) => (
-      <StatusBadge status={ticket.priority} label={TICKET_PRIORITY_LABELS[ticket.priority]} />
-    ),
-  };
-  const visitColumn: Column<TicketSummary> = {
-    header: 'הביקור',
-    cell: (ticket) =>
-      ticket.visit_scheduled_date === null
-        ? 'לא שויכה'
-        : `${formatDate(ticket.visit_scheduled_date)} ${formatTime(ticket.visit_scheduled_start_time)}`,
-  };
-  const openedColumn: Column<TicketSummary> = {
-    header: 'נפתחה',
-    cell: (ticket) => formatInstant(ticket.created_at),
-  };
-  const columns: readonly Column<TicketSummary>[] = [
-    titleColumn,
-    siteColumn,
-    statusColumn,
-    priorityColumn,
-    visitColumn,
-    openedColumn,
   ];
 
-  const tabs: FilterOption[] = [
-    { href: ticketsHref({ siteId }), label: 'הכול', active: status === undefined },
-    ...TICKET_STATUSES.map((value) => ({
-      href: ticketsHref({ status: value, siteId }),
-      label: TICKET_STATUS_LABELS[value],
-      active: status === value,
-    })),
-  ];
+  /** The joined filters this side of the API: text, customer, area, technician, dates. */
+  const matches = (ticket: TicketSummary): boolean => {
+    const site = siteById.get(ticket.site_id);
+    if (filters.customer !== undefined && site?.customer_id !== filters.customer) return false;
+    if (filters.area !== undefined && site?.service_area !== filters.area) return false;
+    if (filters.tech !== undefined && (site?.default_technician_id ?? null) !== filters.tech)
+      return false;
+    // The business date the ticket was opened on, compared as ISO strings.
+    const openedOn = businessDate(new Date(ticket.created_at));
+    if (filters.from !== undefined && openedOn < filters.from) return false;
+    if (filters.to !== undefined && openedOn > filters.to) return false;
+    if (filters.q !== undefined) {
+      const haystack =
+        `${ticket.title} ${ticket.description ?? ''} ${site?.name ?? ''} ${site?.customer_name ?? ''}`.toLowerCase();
+      if (!haystack.includes(filters.q.toLowerCase())) return false;
+    }
+    return true;
+  };
+
+  // Open and urgent first (principle 8): the still-open work leads, urgent
+  // before regular inside it, and the fetched order (newest first) breaks ties.
+  const shown = tickets
+    .filter(matches)
+    .map((ticket, index) => ({ ticket, index }))
+    .sort((left, right) => {
+      const leftOpen = OPEN_STATUSES.includes(left.ticket.status) ? 0 : 1;
+      const rightOpen = OPEN_STATUSES.includes(right.ticket.status) ? 0 : 1;
+      if (leftOpen !== rightOpen) return leftOpen - rightOpen;
+      if (leftOpen === 0) {
+        const byPriority =
+          (PRIORITY_RANK[left.ticket.priority] ?? 9) - (PRIORITY_RANK[right.ticket.priority] ?? 9);
+        if (byPriority !== 0) return byPriority;
+      }
+      return left.index - right.index;
+    })
+    .map((entry) => entry.ticket);
+
+  // Business ← site ← ticket (principle 9), the same shaping as the app's.
+  const grouped = groupRowsBySite(shown, (ticket) => {
+    const site = siteById.get(ticket.site_id);
+    return {
+      customerId: site?.customer_id ?? ticket.site_id,
+      customerName: site?.customer_name ?? '',
+      siteId: ticket.site_id,
+      siteName: site?.name ?? '',
+    };
+  });
+
+  const activeCount =
+    (filters.status !== undefined ? 1 : 0) +
+    (filters.customer !== undefined ? 1 : 0) +
+    (filters.siteId !== undefined ? 1 : 0) +
+    (filters.area !== undefined ? 1 : 0) +
+    (filters.tech !== undefined ? 1 : 0) +
+    (filters.from !== undefined || filters.to !== undefined ? 1 : 0);
 
   return (
     <>
-      <PageHeader
-        title="קריאות"
-        description="כל הקריאות במערכת, מהחדשה לישנה."
-        {...(mayOpen && !adding
-          ? {
-              actions: (
-                // A list filtered to one site opens the form with that site chosen.
-                <LinkButton
-                  href={
-                    siteId === undefined ? '/tickets?new=1' : `/tickets?site_id=${siteId}&new=1`
-                  }
-                  label="פתיחת קריאה"
-                />
-              ),
-            }
-          : {})}
-      />
+      <PageHeader title="קריאות" description="כל הקריאות במערכת. הפתוחות והדחופות קודם." />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'הקריאה נפתחה.' : undefined} />
 
-      {/* Opened from the button at the top (owner instruction, part F). */}
+      {/* Reached from the site card's "פתיחת קריאה" (`/tickets?new=1&site_id=…`,
+          principle 10). The page itself no longer offers a trigger. */}
       {mayOpen && adding && (
         <Section title="פתיחת קריאה על שם לקוח">
           {sitesRead.value === null ? (
@@ -270,8 +323,9 @@ export default async function TicketsPage({
                   name="site_id"
                   label="סניף"
                   required
-                  defaultValue={siteId ?? ''}
-                  options={[{ value: '', label: 'בחרו סניף' }, ...siteOptions]}
+                  defaultValue={filters.siteId ?? ''}
+                  options={[{ value: '', label: 'בחרו סניף' }]}
+                  groups={siteGroups}
                 />
                 <TextField
                   name="title"
@@ -294,56 +348,97 @@ export default async function TicketsPage({
               </div>
             </FormCard>
           )}
-          <CancelLink href={ticketsHref({ status, siteId })} />
+          <CancelLink href={ticketsHref(filters)} />
         </Section>
       )}
 
-      <FilterTabs options={tabs} />
+      <div className="mb-4 space-y-3">
+        <SearchForm
+          action="/tickets"
+          defaultValue={filters.q ?? ''}
+          hidden={hiddenFilters(filters)}
+        />
 
-      {/*
-        A plain GET form: the filter is in the address bar, so a filtered list
-        can be sent to a colleague and reopened tomorrow. The status travels as
-        a hidden field so choosing a site does not silently drop the tab. With
-        no site list there is nothing to choose from, so the form is left out.
-      */}
-      {sitesRead.value !== null && (
-        <form className="mb-4 flex flex-wrap items-end gap-3">
-          {status !== undefined && <input type="hidden" name="status" value={status} />}
-          <div className="min-w-64">
+        <FilterPanel
+          action="/tickets"
+          activeCount={activeCount}
+          clearHref={ticketsHref({ q: filters.q })}
+          {...(filters.q === undefined ? {} : { hidden: { q: filters.q } })}
+        >
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <SelectField
+              name="status"
+              label="סטטוס"
+              defaultValue={filters.status ?? ''}
+              options={[
+                { value: '', label: 'הכול' },
+                ...TICKET_STATUSES.map((value) => ({
+                  value,
+                  label: TICKET_STATUS_LABELS[value],
+                })),
+              ]}
+            />
+            <SelectField
+              name="customer"
+              label="לקוח"
+              defaultValue={filters.customer ?? ''}
+              options={[
+                { value: '', label: 'כל הלקוחות' },
+                ...customers.map(([id, name]) => ({ value: id, label: name })),
+              ]}
+            />
             <SelectField
               name="site_id"
-              label="סינון לפי סניף"
-              defaultValue={siteId ?? ''}
-              options={[{ value: '', label: 'כל הסניפים' }, ...siteOptions]}
+              label="סניף"
+              defaultValue={filters.siteId ?? ''}
+              options={[{ value: '', label: 'כל הסניפים' }]}
+              groups={siteGroups}
             />
+            <SelectField
+              name="area"
+              label="אזור שירות"
+              defaultValue={filters.area ?? ''}
+              options={[
+                { value: '', label: 'כל האזורים' },
+                ...areas.map((area) => ({ value: area, label: area })),
+              ]}
+            />
+            <SelectField
+              name="tech"
+              label="טכנאי קבוע"
+              defaultValue={filters.tech ?? ''}
+              options={[
+                { value: '', label: 'כל הטכנאים' },
+                ...technicians.map(([id, name]) => ({ value: id, label: name })),
+              ]}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <DateField name="from" label="מתאריך" defaultValue={filters.from ?? ''} />
+              <DateField name="to" label="עד תאריך" defaultValue={filters.to ?? ''} />
+            </div>
           </div>
-          <SubmitButton label="סינון" />
-        </form>
-      )}
+        </FilterPanel>
+      </div>
 
       {ticketsRead.value === null ? (
         <ErrorPanel error={ticketsRead.error} />
+      ) : grouped.length === 0 ? (
+        <EmptyState label="אין קריאות שעונות על הסינון הזה." />
       ) : (
-        <ResponsiveList
-          stacked={
-            <StackedList
-              rows={tickets}
-              rowKey={(ticket) => ticket.id}
-              title={titleColumn.cell}
-              lines={[siteColumn, priorityColumn, visitColumn, openedColumn]}
-              badge={statusColumn.cell}
-              empty="אין קריאות שעונות על הסינון הזה."
-            />
-          }
-          table={
-            <DataTable
-              columns={columns}
-              rows={tickets}
-              rowKey={(ticket) => ticket.id}
-              empty="אין קריאות שעונות על הסינון הזה."
-            />
-          }
-        />
+        <div className="space-y-1">
+          {grouped.map((business) => (
+            <div key={business.key}>
+              <GroupHeading title={business.title} level="business" />
+              {business.items !== undefined && <TicketRows tickets={business.items} />}
+              {(business.sections ?? []).map((section) => (
+                <div key={section.key}>
+                  <GroupHeading title={section.title} level="site" />
+                  <TicketRows tickets={section.items} />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
       )}
 
       {/*
@@ -353,23 +448,47 @@ export default async function TicketsPage({
         came back full.
       */}
       {(nextCursor !== null || params.cursor !== undefined) && (
-        <FilterTabs
-          options={[
-            ...(params.cursor !== undefined
-              ? [{ href: ticketsHref({ status, siteId }), label: 'חזרה לחדשות', active: false }]
-              : []),
-            ...(nextCursor !== null
-              ? [
-                  {
-                    href: ticketsHref({ status, siteId, cursor: nextCursor }),
-                    label: 'לקריאות ישנות יותר',
-                    active: false,
-                  },
-                ]
-              : []),
-          ]}
-        />
+        <p className="mt-4 flex flex-wrap gap-4 text-sm">
+          {params.cursor !== undefined && (
+            <RowLink href={ticketsHref(filters)} label="חזרה לחדשות" />
+          )}
+          {nextCursor !== null && (
+            <RowLink
+              href={ticketsHref({ ...filters, cursor: nextCursor })}
+              label="לקריאות ישנות יותר"
+            />
+          )}
+        </p>
       )}
     </>
+  );
+}
+
+/**
+ * The rows of one site: what identifies and selects, nothing else
+ * (principle 8) — the subject, one status tag, and when it was opened.
+ */
+function TicketRows({ tickets }: { tickets: readonly TicketSummary[] }) {
+  return (
+    <ul className="mt-1 mb-2 space-y-1">
+      {tickets.map((ticket) => (
+        <li
+          key={ticket.id}
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-line bg-white px-3.5 py-2"
+        >
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />
+            <StatusBadge status={ticket.status} label={TICKET_STATUS_LABELS[ticket.status]} />
+            {(ticket.priority === 'high' || ticket.priority === 'sos') && (
+              <StatusBadge
+                status={ticket.priority}
+                label={TICKET_PRIORITY_LABELS[ticket.priority]}
+              />
+            )}
+          </span>
+          <span className="text-xs text-placeholder">{formatInstant(ticket.created_at)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

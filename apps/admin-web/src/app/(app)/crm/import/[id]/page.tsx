@@ -27,6 +27,8 @@ import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant, orDash } from '@/lib/format';
+import { IMPORT_SOURCE_LABELS } from '@argaman/shared-types';
+
 import { runAction, textField, withDone, withError } from '@/lib/forms';
 import { IMPORT_STATUS_LABELS, labelFor } from '@/lib/labels';
 
@@ -154,7 +156,7 @@ export default async function LeadImportRunPage({
           <FieldGrid>
             <Field label="קובץ הלידים" value={orDash(run.leads_file_name)} />
             <Field label="קובץ הפעילויות" value={orDash(run.activities_file_name)} />
-            <Field label="מקור" value={run.external_source} />
+            <Field label="מקור" value={labelFor(IMPORT_SOURCE_LABELS, run.external_source)} />
             <Field label="הורץ" value={formatInstant(run.created_at)} />
             <Field label="יובא" value={formatInstant(run.imported_at)} />
             {(run.duplicate_confirmed_at ?? null) !== null && (

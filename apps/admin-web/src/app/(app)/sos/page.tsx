@@ -14,7 +14,8 @@ import type {
   SosArrivalCommitment,
   SosSummary,
 } from '@argaman/api-client';
-import { SOS_STATUSES, SOS_TEST_CALL_LABEL, isSosClosed } from '@argaman/shared-types';
+import { businessSiteTitle } from '@argaman/client-core';
+import { SOS_STATUSES, SOS_TEST_CALL_LABEL, hebrewCount, isSosClosed } from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import {
@@ -38,6 +39,7 @@ import {
   TextAreaField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
+import { FilterPanel } from '@/components/entity-ui';
 import { SosCommitmentNotice } from '@/components/sos-commitment-notice';
 import { SosFeeNotice } from '@/components/sos-fee-notice';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -60,9 +62,9 @@ export const dynamic = 'force-dynamic';
  *
  * One thing matters more than any other on this screen and it is the clock: an
  * SOS carries a three-hour arrival commitment, and a call whose target has
- * passed is the reason somebody is reading this. So lateness is a badge on the
- * row rather than a figure to work out, and the board opens on the calls that
- * are still open.
+ * passed is the reason somebody is reading this. So lateness is words on the
+ * row rather than a figure to work out, the calls that need a hand are sorted
+ * to the top, and the one quick pair is "פתוחות / הכול".
  *
  * No price appears anywhere. `compensation_due` (which keeps its name) is the
  * flag the system raises when arrival was late. It only tells management: a
@@ -71,20 +73,24 @@ export const dynamic = 'force-dynamic';
 
 const PAGE_SIZE = 100;
 
-function isSosStatus(value: string | undefined): value is SosStatus {
-  return value !== undefined && (SOS_STATUSES as readonly string[]).includes(value);
+/**
+ * The one status choice of the filter panel: the six machine statuses plus
+ * the two standing queues, composed from the query flags the server already
+ * takes (`unassigned`, `awaiting_billing_decision`) — no server change.
+ */
+type StatusChoice = SosStatus | 'unassigned' | 'decision';
+
+function isStatusChoice(value: string | undefined): value is StatusChoice {
+  return (
+    value === 'unassigned' ||
+    value === 'decision' ||
+    (value !== undefined && (SOS_STATUSES as readonly string[]).includes(value))
+  );
 }
 
-function sosHref(params: {
-  status?: SosStatus | undefined;
-  openOnly?: boolean;
-  unassigned?: boolean;
-  awaitingDecision?: boolean;
-}): string {
+function sosHref(params: { choice?: StatusChoice | undefined; openOnly?: boolean }): string {
   const query = new URLSearchParams();
-  if (params.status !== undefined) query.set('status', params.status);
-  if (params.unassigned === true) query.set('unassigned', '1');
-  if (params.awaitingDecision === true) query.set('decision', '1');
+  if (params.choice !== undefined) query.set('status', params.choice);
   // `open_only` is sent only when it is true: the server coerces the value and
   // any non-empty string, `false` included, coerces to true.
   if (params.openOnly === true) query.set('open', '1');
@@ -118,6 +124,13 @@ async function open(formData: FormData) {
   redirect(withDone('/sos'));
 }
 
+/** "חלף היעד ב־3 שעות" — how far past the target the clock is. */
+function lateBy(target: string, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - new Date(target).getTime()) / 60_000));
+  if (minutes < 60) return `חלף היעד ב־${hebrewCount(minutes, 'דקה אחת', 'דקות')}`;
+  return `חלף היעד ב־${hebrewCount(Math.floor(minutes / 60), 'שעה אחת', 'שעות')}`;
+}
+
 export default async function SosPage({
   searchParams,
 }: {
@@ -136,11 +149,23 @@ export default async function SosPage({
 }) {
   const params = await searchParams;
   const adding = params.new === '1';
-  const status = isSosStatus(params.status) ? params.status : undefined;
-  const openOnly = params.open === '1';
-  const unassignedOnly = params.unassigned === '1';
+  // The panel's one status choice, and the older flag links still honoured:
+  // `?unassigned=1` and `?decision=1` read as the matching choice.
+  const choice: StatusChoice | undefined = isStatusChoice(params.status)
+    ? params.status
+    : params.unassigned === '1'
+      ? 'unassigned'
+      : params.decision === '1'
+        ? 'decision'
+        : undefined;
+  const status =
+    choice !== undefined && (SOS_STATUSES as readonly string[]).includes(choice)
+      ? (choice as SosStatus)
+      : undefined;
+  const unassignedOnly = choice === 'unassigned';
   // Closed with an arrival and no departure: management decides (DECISIONS.md §39).
-  const awaitingDecision = params.decision === '1';
+  const awaitingDecision = choice === 'decision';
+  const openOnly = params.open === '1';
   const chosenSite =
     adding && params.site_id !== undefined && params.site_id !== '' ? params.site_id : null;
   const client = serverApiClient();
@@ -163,7 +188,8 @@ export default async function SosPage({
         awaiting_billing_decision: awaitingDecision ? true : undefined,
         limit: PAGE_SIZE,
       }),
-      mayOpen ? listSites(client, { limit: 200 }).catch(() => null) : Promise.resolve(null),
+      // The join for "העסק · הסניף" on every row, and the new-call form's list.
+      listSites(client, { limit: 200 }).catch(() => null),
       mayOpen
         ? listEmployees(client, { role: 'technician' }).catch(() => null)
         : Promise.resolve(null),
@@ -181,24 +207,59 @@ export default async function SosPage({
     return <ErrorPanel error={error} />;
   }
 
+  const siteById = new Map(sites.map((site) => [site.id, site]));
   const now = Date.now();
   const isLate = (call: SosSummary): boolean =>
     !isSosClosed(call.status) && new Date(call.arrival_target_at).getTime() < now;
+  const needsAction = (call: SosSummary): boolean =>
+    !isSosClosed(call.status) &&
+    ((call.manual_handling_required_at ?? null) !== null ||
+      isLate(call) ||
+      call.assigned_employee_id === null);
+
+  // The calls that need a hand first, then the rest of the open ones by how
+  // soon their target falls, then the closed ones as the API sent them.
+  const ordered = calls
+    .map((call, index) => ({ call, index }))
+    .sort((left, right) => {
+      const rank = (entry: { call: SosSummary }) =>
+        needsAction(entry.call) ? 0 : isSosClosed(entry.call.status) ? 2 : 1;
+      const byRank = rank(left) - rank(right);
+      if (byRank !== 0) return byRank;
+      if (rank(left) < 2) {
+        return (
+          new Date(left.call.arrival_target_at).getTime() -
+          new Date(right.call.arrival_target_at).getTime()
+        );
+      }
+      return left.index - right.index;
+    })
+    .map((entry) => entry.call);
 
   const columns: readonly Column<SosSummary>[] = [
     {
-      header: 'סניף',
-      cell: (call) => (
-        <>
-          <RowLink href={`/sos/${call.id}`} label={call.site_name} />
-          {call.test_mode === true && (
-            <>
-              {' '}
-              <Badge label={SOS_TEST_CALL_LABEL} tone="warning" />
-            </>
-          )}
-        </>
-      ),
+      header: 'קריאה',
+      cell: (call) => {
+        const site = siteById.get(call.site_id);
+        return (
+          <>
+            <RowLink
+              href={`/sos/${call.id}`}
+              label={
+                site === undefined
+                  ? call.site_name
+                  : businessSiteTitle(site.customer_name, call.site_name)
+              }
+            />
+            {call.test_mode === true && (
+              <>
+                {' '}
+                <Badge label={SOS_TEST_CALL_LABEL} tone="warning" />
+              </>
+            )}
+          </>
+        );
+      },
     },
     {
       header: 'סטטוס',
@@ -214,60 +275,31 @@ export default async function SosPage({
         </>
       ),
     },
-    { header: 'נפתחה', cell: (call) => formatInstant(call.requested_at) },
     {
       header: 'יעד הגעה',
-      cell: (call) => (
-        <>
-          {formatInstant(call.arrival_target_at)}
-          {isLate(call) && (
-            <>
-              {' '}
-              <Badge label="חלף היעד" tone="danger" />
-            </>
-          )}
-        </>
-      ),
+      cell: (call) =>
+        isSosClosed(call.status) ? (
+          '—'
+        ) : isLate(call) ? (
+          <Badge label={lateBy(call.arrival_target_at, now)} tone="warning" />
+        ) : (
+          `צפוי להגיע ב־${formatInstant(call.arrival_target_at).slice(11)}`
+        ),
     },
     {
-      header: 'שויכה ל',
+      header: 'טכנאי',
       cell: (call) =>
-        call.assigned_employee_id === null ? <Badge label="ממתינה לשיוך" tone="danger" /> : 'שויכה',
-    },
-    { header: 'הגעה בפועל', cell: (call) => formatInstant(call.technician_arrived_at) },
-    {
-      header: 'הגעה באיחור',
-      cell: (call) =>
-        call.compensation_due ? <Badge label="כן — לידיעת ההנהלה" tone="warning" /> : '—',
+        call.assigned_employee_id === null ? 'לא שויכה' : (call.assigned_employee_name ?? 'שויכה'),
     },
   ];
 
   const tabs: FilterOption[] = [
     {
-      href: sosHref({}),
-      label: 'הכול',
-      active: status === undefined && !openOnly && !unassignedOnly && !awaitingDecision,
+      href: sosHref({ openOnly: true }),
+      label: 'פתוחות',
+      active: openOnly && choice === undefined,
     },
-    { href: sosHref({ openOnly: true }), label: 'פתוחות', active: openOnly },
-    {
-      // The urgent assignment queue: an emergency at a site with no visit
-      // history is created unassigned rather than refused, and waits here.
-      href: sosHref({ unassigned: true }),
-      label: 'ממתינות לשיוך',
-      active: unassignedOnly,
-    },
-    {
-      // Closed without a departure signature: not billed until management
-      // records the departure that is billed, or waives it.
-      href: sosHref({ awaitingDecision: true }),
-      label: 'ממתינות להחלטת הנהלה',
-      active: awaitingDecision,
-    },
-    ...SOS_STATUSES.map((value) => ({
-      href: sosHref({ status: value }),
-      label: SOS_STATUS_LABELS[value],
-      active: status === value,
-    })),
+    { href: sosHref({}), label: 'הכול', active: !openOnly && choice === undefined },
   ];
 
   return (
@@ -369,9 +401,40 @@ export default async function SosPage({
 
       <FilterTabs options={tabs} />
 
+      <div className="mb-4">
+        <FilterPanel
+          action="/sos"
+          activeCount={choice !== undefined ? 1 : 0}
+          clearHref={sosHref({ openOnly })}
+          {...(openOnly ? { hidden: { open: '1' } } : {})}
+        >
+          <div className="max-w-md">
+            <SelectField
+              name="status"
+              label="סטטוס"
+              defaultValue={choice ?? ''}
+              options={[
+                { value: '', label: 'הכול' },
+                { value: 'open', label: SOS_STATUS_LABELS.open },
+                { value: 'unassigned', label: 'ממתינה לשיוך' },
+                { value: 'decision', label: 'ממתינה להחלטת הנהלה' },
+                { value: 'claimed', label: SOS_STATUS_LABELS.claimed },
+                { value: 'en_route', label: SOS_STATUS_LABELS.en_route },
+                { value: 'escalated', label: SOS_STATUS_LABELS.escalated },
+                { value: 'resolved', label: SOS_STATUS_LABELS.resolved },
+                {
+                  value: 'closed_without_service',
+                  label: SOS_STATUS_LABELS.closed_without_service,
+                },
+              ]}
+            />
+          </div>
+        </FilterPanel>
+      </div>
+
       <DataTable
         columns={columns}
-        rows={calls}
+        rows={ordered}
         rowKey={(call) => call.id}
         empty="אין קריאות חירום שעונות על הסינון הזה."
       />

@@ -23,6 +23,7 @@ import {
   RowLink,
   Section,
   SubmitButton,
+  buttonClass,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
@@ -250,6 +251,8 @@ export default async function NotificationsPage({
           }
         />
 
+        {/* The one action-row area of the screen: two named bulk actions —
+            actions, not selections — drawn in the button vocabulary. */}
         {inbox.unread_count > 0 && (
           <form
             id={BULK_FORM}
@@ -262,7 +265,7 @@ export default async function NotificationsPage({
               type="submit"
               name="mode"
               value="selected"
-              className="rounded-md bg-blue-deep px-3 py-1.5 font-medium text-white hover:bg-blue-press"
+              className={buttonClass('primary', 'sm')}
             >
               סימון הנבחרות כנקראו
             </button>
@@ -270,7 +273,7 @@ export default async function NotificationsPage({
               type="submit"
               name="mode"
               value="all"
-              className="rounded-md border border-sand px-3 py-1.5 hover:bg-base"
+              className={buttonClass('secondary', 'sm')}
             >
               {`סימון כל ${String(inbox.unread_count)} שלא נקראו כנקראו`}
             </button>

@@ -13,10 +13,16 @@ import {
 } from '@argaman/api-client';
 import type { EmployeeSummary, TicketAttachmentSummary, VisitDetail } from '@argaman/api-client';
 import { canRaiseOverage } from '@argaman/client-core';
-import { TICKET_STATUSES } from '@argaman/shared-types';
+import {
+  ATTACHMENT_TAG_LABELS,
+  TICKET_STATUSES,
+  fileTypeLabel,
+  labelFor,
+} from '@argaman/shared-types';
 
 import {
   Badge,
+  CancelLink,
   Card,
   CheckboxField,
   DataTable,
@@ -35,6 +41,7 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
+import { NavRow, NavRows } from '@/components/entity-ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
 import type { Column } from '@/components/ui';
 import { SurchargesSection } from '@/components/surcharges-section';
@@ -55,8 +62,10 @@ import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, VISIT_STATUS_LABELS } fro
 export const dynamic = 'force-dynamic';
 
 /**
- * One ticket, with the two things the office does to it: move it along, and
- * put technicians on the visit it sits on.
+ * One ticket, in the round-2c entity language: the facts first, then rows
+ * that each open one step (`?step=…`) with one form — never a wall of open
+ * forms (principle 7). The confirmation pattern is the query-param second
+ * step of scheduling/change-requests.
  *
  * The state machine is not repeated here. Every status is offered and the
  * server decides which move is legal, because STATE_MACHINES.md §1 is enforced
@@ -67,6 +76,9 @@ export const dynamic = 'force-dynamic';
 function ticketHref(id: string): string {
   return `/tickets/${id}`;
 }
+
+/** The steps of the actions section; the others belong to the catalog and surcharges. */
+const ACTION_STEPS: readonly string[] = ['status', 'assign', 'overage', 'cancel'];
 
 async function changeStatus(formData: FormData) {
   'use server';
@@ -88,7 +100,7 @@ async function changeStatus(formData: FormData) {
 
   revalidatePath(ticketHref(ticketId));
 
-  if (failure !== null) redirect(withError(ticketHref(ticketId), failure));
+  if (failure !== null) redirect(withError(`${ticketHref(ticketId)}?step=status`, failure));
   redirect(withDone(ticketHref(ticketId)));
 }
 
@@ -105,7 +117,7 @@ async function cancel(formData: FormData) {
 
   revalidatePath(ticketHref(ticketId));
 
-  if (failure !== null) redirect(withError(ticketHref(ticketId), failure));
+  if (failure !== null) redirect(withError(`${ticketHref(ticketId)}?step=cancel`, failure));
   redirect(withDone(ticketHref(ticketId)));
 }
 
@@ -125,7 +137,7 @@ async function assign(formData: FormData) {
   const employeeIds = multiField(formData, 'employee_id');
 
   if (visitId === '' || employeeIds.length === 0) {
-    redirect(withError(ticketHref(ticketId), 'VALIDATION_FAILED'));
+    redirect(withError(`${ticketHref(ticketId)}?step=assign`, 'VALIDATION_FAILED'));
   }
 
   const failure = await runAction(async () => {
@@ -139,7 +151,7 @@ async function assign(formData: FormData) {
 
   revalidatePath(ticketHref(ticketId));
 
-  if (failure !== null) redirect(withError(ticketHref(ticketId), failure));
+  if (failure !== null) redirect(withError(`${ticketHref(ticketId)}?step=assign`, failure));
   redirect(withDone(ticketHref(ticketId)));
 }
 
@@ -148,10 +160,11 @@ export default async function TicketPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; step?: string }>;
 }) {
   const { id } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, step: stepParam } = await searchParams;
+  const step = stepParam === undefined || stepParam === '' ? null : stepParam;
   const client = serverApiClient();
 
   try {
@@ -177,6 +190,9 @@ export default async function TicketPage({
     // A technician's ticket read is own-scope: the API returned this ticket
     // only because they are on its visit, so for them this is their own work.
     const mayRaiseOverage = canRaiseOverage(actor, { isOwnWork: true });
+
+    const here = ticketHref(ticket.id);
+    const stepHref = (name: string) => `${here}?step=${name}`;
 
     return (
       <>
@@ -229,11 +245,12 @@ export default async function TicketPage({
 
         <TicketCatalogSection
           ticket={ticket}
-          back={`/tickets/${ticket.id}`}
+          back={here}
           mayPlan={
             hasRole(actor, ['owner_admin', 'office_staff']) ||
             hasRole(actor, ['technician', 'senior_technician'])
           }
+          step={step}
         />
 
         <Section title="קבצים מצורפים">
@@ -246,83 +263,133 @@ export default async function TicketPage({
           </Section>
         )}
 
-        <Section title="פעולות">
-          <div className="grid gap-3 lg:grid-cols-2">
-            <FormCard
-              title="שינוי סטטוס"
-              description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
-              action={changeStatus}
-            >
-              <HiddenField name="ticket_id" value={ticket.id} />
-              <HiddenField name="expected_version" value={String(ticket.version)} />
-              <SelectField
-                name="status"
-                label="סטטוס חדש"
-                required
-                defaultValue={ticket.status}
-                options={TICKET_STATUSES.map((value) => ({
-                  value,
-                  label: TICKET_STATUS_LABELS[value],
-                }))}
-              />
-              <TextAreaField
-                name="incomplete_reason"
-                label="סיבת אי-השלמה (נדרשת רק כאשר הקריאה לא הושלמה)"
-                rows={2}
-              />
-              <TextAreaField name="note" label="הערה לתיעוד" rows={2} />
-              <SubmitButton label="שמירת המצב" />
-            </FormCard>
-
-            {visit === null && (
-              <Card>
-                <p className="text-sm text-muted">
-                  הקריאה אינה משויכת לביקור, ולכן אין למי לשבץ טכנאים. שיוך לביקור מתבצע בעת פתיחת
-                  הקריאה או בלוח הביקורים.
-                </p>
-              </Card>
-            )}
-
-            {visit !== null && technicians.length > 0 && (
-              <FormCard
-                title={`שיבוץ טכנאים לביקור ב־${formatDateLong(visit.scheduled_date)}`}
-                description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
-                action={assign}
-              >
-                <HiddenField name="ticket_id" value={ticket.id} />
-                <HiddenField name="visit_id" value={visit.id} />
-                {technicians.map((technician) => (
-                  <CheckboxField
-                    key={technician.id}
-                    name="employee_id"
-                    value={technician.id}
-                    label={technician.full_name}
+        {/* The actions: rows while nothing is open, the one open step's form
+            otherwise. While another section's step is open, the whole section
+            steps aside — one thing at a time. */}
+        {(step === null || ACTION_STEPS.includes(step)) && (
+          <Section title="פעולות">
+            {step === null && (
+              <NavRows>
+                <NavRow
+                  href={stepHref('status')}
+                  title="שינוי סטטוס"
+                  explanation="בחירת המצב החדש של הקריאה, עם הערה לתיעוד."
+                />
+                {visit !== null && technicians.length > 0 && (
+                  <NavRow
+                    href={stepHref('assign')}
+                    title="שיבוץ טכנאים"
+                    explanation="מי יהיה בביקור שהקריאה משויכת אליו."
                   />
-                ))}
-                <SubmitButton label="שיבוץ" />
-              </FormCard>
+                )}
+                {mayRaiseOverage && (
+                  <NavRow
+                    href={stepHref('overage')}
+                    title="בקשת זמן נוסף"
+                    explanation="מעבר לשעות המסלול · הלקוח מאשר לפני שמחויב."
+                  />
+                )}
+                <NavRow
+                  href={stepHref('cancel')}
+                  title="ביטול הקריאה"
+                  explanation="הקריאה תיסגר כמבוטלת. הסיבה נשמרת ביומן."
+                  danger
+                />
+              </NavRows>
             )}
 
-            <FormCard
-              title="ביטול הקריאה"
-              description="אם אי אפשר לבטל את הקריאה, תופיע הודעה שמסבירה למה."
-              action={cancel}
-            >
-              <HiddenField name="ticket_id" value={ticket.id} />
-              <TextAreaField name="reason" label="סיבת הביטול" rows={2} />
-              <SubmitButton label="ביטול הקריאה" tone="danger" />
-            </FormCard>
+            {step === null && visit === null && (
+              <p className="mt-3 text-sm text-muted">
+                הקריאה אינה משויכת לביקור, ולכן אין למי לשבץ טכנאים. שיוך לביקור מתבצע בעת פתיחת
+                הקריאה או בלוח הביקורים.
+              </p>
+            )}
 
-            {mayRaiseOverage && <RaiseOverageForm kind="ticket" sourceId={ticket.id} />}
-          </div>
-        </Section>
+            {step === 'status' && (
+              <>
+                <FormCard
+                  title="שינוי סטטוס"
+                  description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
+                  action={changeStatus}
+                >
+                  <HiddenField name="ticket_id" value={ticket.id} />
+                  <HiddenField name="expected_version" value={String(ticket.version)} />
+                  <SelectField
+                    name="status"
+                    label="סטטוס חדש"
+                    required
+                    defaultValue={ticket.status}
+                    options={TICKET_STATUSES.map((value) => ({
+                      value,
+                      label: TICKET_STATUS_LABELS[value],
+                    }))}
+                  />
+                  <TextAreaField
+                    name="incomplete_reason"
+                    label="סיבת אי-השלמה (נדרשת רק כאשר הקריאה לא הושלמה)"
+                    rows={2}
+                  />
+                  <TextAreaField name="note" label="הערה לתיעוד" rows={2} />
+                  <SubmitButton label="שמירת המצב" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
+
+            {step === 'assign' && visit !== null && technicians.length > 0 && (
+              <>
+                <FormCard
+                  title={`שיבוץ טכנאים לביקור ב־${formatDateLong(visit.scheduled_date)}`}
+                  description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
+                  action={assign}
+                >
+                  <HiddenField name="ticket_id" value={ticket.id} />
+                  <HiddenField name="visit_id" value={visit.id} />
+                  {technicians.map((technician) => (
+                    <CheckboxField
+                      key={technician.id}
+                      name="employee_id"
+                      value={technician.id}
+                      label={technician.full_name}
+                    />
+                  ))}
+                  <SubmitButton label="שיבוץ" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
+
+            {step === 'overage' && (
+              <>
+                {mayRaiseOverage && <RaiseOverageForm kind="ticket" sourceId={ticket.id} />}
+                <CancelLink href={here} />
+              </>
+            )}
+
+            {step === 'cancel' && (
+              <>
+                <FormCard
+                  title="ביטול הקריאה"
+                  description="אם אי אפשר לבטל את הקריאה, תופיע הודעה שמסבירה למה."
+                  action={cancel}
+                >
+                  <HiddenField name="ticket_id" value={ticket.id} />
+                  <TextAreaField name="reason" label="סיבת הביטול" rows={2} />
+                  <SubmitButton label="ביטול הקריאה" tone="danger" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
+          </Section>
+        )}
 
         <SurchargesSection
           kind="ticket"
           sourceId={ticket.id}
-          back={`/tickets/${ticket.id}`}
+          back={here}
           actor={actor}
           isOwnWork
+          step={step}
         />
       </>
     );
@@ -333,8 +400,10 @@ export default async function TicketPage({
 
 function Attachments({ attachments }: { attachments: TicketAttachmentSummary[] }) {
   const columns: readonly Column<TicketAttachmentSummary>[] = [
-    { header: 'סוג', cell: (attachment) => attachment.tag },
-    { header: 'קובץ', cell: (attachment) => attachment.file_type },
+    // Values through the label tables (principle 13): the tag and the MIME
+    // type are internal identifiers, never shown raw.
+    { header: 'סוג', cell: (attachment) => labelFor(ATTACHMENT_TAG_LABELS, attachment.tag) },
+    { header: 'קובץ', cell: (attachment) => fileTypeLabel(attachment.file_type) },
     {
       header: 'מצב העלאה',
       cell: (attachment) =>

@@ -91,12 +91,21 @@ describe('the sidebar', () => {
 });
 
 describe('the two work lists', () => {
+  /*
+   * Round 2c: the boards became nested business ← site groups of compact rows
+   * (groupRowsBySite + GroupHeading, principle 9) — one rendering whose rows
+   * wrap, so it fits a phone and a desk alike and the double
+   * ResponsiveList/StackedList rendering left these two pages. The rule the
+   * pages must keep is the one this suite always proved: usable at phone
+   * width, with nothing that only works wide.
+   */
   for (const page of ['app/(app)/scheduling/page.tsx', 'app/(app)/tickets/page.tsx']) {
-    it(`${page}: stacked rows below md, the table from md up`, () => {
+    it(`${page}: grouped compact rows that wrap on a phone`, () => {
       const source = read(page);
-      expect(source).toContain('<ResponsiveList');
-      expect(source).toContain('<StackedList');
-      expect(source).toContain('<DataTable');
+      expect(source).toContain('groupRowsBySite');
+      expect(source).toContain('<GroupHeading');
+      expect(source).toMatch(/flex flex-wrap/);
+      expect(source).not.toContain('<ResponsiveList');
     });
   }
 

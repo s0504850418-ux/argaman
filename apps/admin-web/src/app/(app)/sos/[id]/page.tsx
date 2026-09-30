@@ -13,11 +13,17 @@ import {
 } from '@argaman/api-client';
 import type { SosEvent } from '@argaman/api-client';
 import { canRaiseOverage } from '@argaman/client-core';
-import { SOS_BILLING_STATUS_LABELS, SOS_STATUSES, isSosClosed } from '@argaman/shared-types';
+import {
+  SOS_BILLING_STATUS_LABELS,
+  SOS_STATUSES,
+  hebrewCount,
+  isSosClosed,
+} from '@argaman/shared-types';
 import type { SosStatus } from '@argaman/shared-types';
 
 import {
   Badge,
+  CancelLink,
   Card,
   DataTable,
   DateTimeField,
@@ -36,6 +42,7 @@ import {
   SubmitButton,
   TextAreaField,
 } from '@/components/ui';
+import { CollapsedSection, NavRow, NavRows } from '@/components/entity-ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
 import { SosTestCallNotice } from '@/components/sos-test-call-notice';
 import { SurchargesSection } from '@/components/surcharges-section';
@@ -50,11 +57,15 @@ import { SOS_STATUS_LABELS, labelFor } from '@/lib/labels';
 export const dynamic = 'force-dynamic';
 
 /**
- * One emergency call, with everything that happened to it.
+ * One emergency call, in the round-2c entity language: the facts, the folded
+ * journal, and rows that each open one step (`?step=…`) with one form —
+ * never a wall of open forms (principle 7).
  *
  * The escalation journal is the point of the screen. An SOS is the one flow
  * where the question afterwards is always "when did somebody know", and the
  * log answers it line by line: raised, reminded, escalated, claimed, resolved.
+ * The reminders are said once — how many, and when the last one went — and
+ * every other event keeps its own row; nothing is dropped from the record.
  *
  * Arrival is stamped separately from status because it is not a state. Section
  * 3 of the state machines has no arrived state, and yet the three-hour
@@ -84,6 +95,18 @@ function sosHref(id: string): string {
   return `/sos/${id}`;
 }
 
+/** The steps of the actions section; `bill`/`waive` belong to the billing card. */
+const ACTION_STEPS: readonly string[] = [
+  'assign',
+  'claim',
+  'arrive',
+  'depart',
+  'escalate',
+  'status',
+  'overage',
+  'close',
+];
+
 /**
  * Routing an emergency by hand.
  *
@@ -106,7 +129,7 @@ async function assign(formData: FormData) {
 
   revalidatePath(sosHref(id));
 
-  if (failure !== null) redirect(withError(sosHref(id), failure));
+  if (failure !== null) redirect(withError(`${sosHref(id)}?step=assign`, failure));
   redirect(withDone(sosHref(id)));
 }
 
@@ -120,7 +143,7 @@ async function claim(formData: FormData) {
 
   revalidatePath(sosHref(id));
 
-  if (failure !== null) redirect(withError(sosHref(id), failure));
+  if (failure !== null) redirect(withError(`${sosHref(id)}?step=claim`, failure));
   redirect(withDone(sosHref(id)));
 }
 
@@ -134,7 +157,7 @@ async function escalate(formData: FormData) {
 
   revalidatePath(sosHref(id));
 
-  if (failure !== null) redirect(withError(sosHref(id), failure));
+  if (failure !== null) redirect(withError(`${sosHref(id)}?step=escalate`, failure));
   redirect(withDone(sosHref(id)));
 }
 
@@ -148,7 +171,7 @@ async function markArrived(formData: FormData) {
 
   revalidatePath(sosHref(id));
 
-  if (failure !== null) redirect(withError(sosHref(id), failure));
+  if (failure !== null) redirect(withError(`${sosHref(id)}?step=arrive`, failure));
   redirect(withDone(sosHref(id)));
 }
 
@@ -176,7 +199,7 @@ async function close(formData: FormData) {
 
   revalidatePath(sosHref(id));
 
-  if (failure !== null) redirect(withError(sosHref(id), failure));
+  if (failure !== null) redirect(withError(`${sosHref(id)}?step=close`, failure));
   redirect(withDone(sosHref(id)));
 }
 
@@ -196,7 +219,7 @@ async function changeStatus(formData: FormData) {
 
   revalidatePath(sosHref(id));
 
-  if (failure !== null) redirect(withError(sosHref(id), failure));
+  if (failure !== null) redirect(withError(`${sosHref(id)}?step=status`, failure));
   redirect(withDone(sosHref(id)));
 }
 
@@ -205,14 +228,15 @@ export default async function SosDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; done?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; step?: string }>;
 }) {
   const { id } = await params;
-  const { error, done } = await searchParams;
+  const { error, done, step: stepParam } = await searchParams;
+  const step = stepParam === undefined || stepParam === '' ? null : stepParam;
 
   try {
     const client = serverApiClient();
-    const [call, technicians, actor] = await Promise.all([
+    const [call, employees, actor] = await Promise.all([
       getSos(client, id),
       // Any active technician, senior included: an emergency at a site nobody
       // has visited is routed by a person choosing, not by a rule.
@@ -242,6 +266,36 @@ export default async function SosDetailPage({
       !isSosClosed(call.status) &&
       (hasRole(actor, ['owner_admin']) || (actor !== null && actor.id === currentHandler));
     const manual = call.manual_handling_required_at ?? null;
+    const mayDepart =
+      call.technician_arrived_at !== null &&
+      call.technician_departed_at == null &&
+      !isSosClosed(call.status);
+
+    const here = sosHref(call.id);
+    const stepHref = (name: string) => `${here}?step=${name}`;
+
+    // The technician choice, closed and grouped (principle 2): the regular
+    // technicians, then the seniors an escalation would go to anyway.
+    const technicianGroups = [
+      {
+        label: 'טכנאים',
+        options: employees
+          .filter((employee) => employee.role === 'technician')
+          .map((employee) => ({ value: employee.id, label: employee.full_name })),
+      },
+      {
+        label: 'טכנאים בכירים',
+        options: employees
+          .filter((employee) => employee.role === 'senior_technician')
+          .map((employee) => ({ value: employee.id, label: employee.full_name })),
+      },
+    ].filter((group) => group.options.length > 0);
+
+    // The journal, reminders said once: how many went out and when the last
+    // one did; every other event keeps its own row. Nothing leaves the data.
+    const reminders = call.events.filter((event) => event.event_type === 'reminder_sent');
+    const lastReminder = reminders[reminders.length - 1] ?? null;
+    const substantial = call.events.filter((event) => event.event_type !== 'reminder_sent');
 
     const eventColumns: readonly Column<SosEvent>[] = [
       { header: 'מתי', cell: (event) => formatInstant(event.occurred_at) },
@@ -405,157 +459,283 @@ export default async function SosDetailPage({
               . שעת הסגירה היא פעולה מנהלית ואינה נחשבת זמן עבודה.
             </p>
             {hasRole(actor, ['owner_admin']) && (
-              <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                <FormCard
-                  title="חיוב עד מועד יציאה"
-                  description="המועד שממנו מחושב החיוב: בין ההגעה לסגירה, שעון ישראל. החיוב מופק מיד, בתעריף של הקריאה."
-                  action={decideSosBillingAction}
-                >
-                  <HiddenField name="back" value={sosHref(call.id)} />
-                  <HiddenField name="sos_id" value={call.id} />
-                  <HiddenField name="decision" value="bill" />
-                  <DateTimeField name="departed_at_local" label="מועד היציאה" hint="שעון ישראל" />
-                  <TextAreaField name="reason" label="על מה ההחלטה מבוססת" required rows={2} />
-                  <SubmitButton label="חיוב עד המועד הזה" />
-                </FormCard>
-                <FormCard
-                  title="ללא חיוב"
-                  description="הקריאה לא תחויב. הסיבה נרשמת ביומן הקריאה ובמעקב השינויים."
-                  action={decideSosBillingAction}
-                >
-                  <HiddenField name="back" value={sosHref(call.id)} />
-                  <HiddenField name="sos_id" value={call.id} />
-                  <HiddenField name="decision" value="waive" />
-                  <TextAreaField name="reason" label="הסיבה" required rows={2} />
-                  <SubmitButton label="החלטה: ללא חיוב" tone="danger" />
-                </FormCard>
+              <div className="mt-3 space-y-3">
+                {step === null && (
+                  <NavRows>
+                    <NavRow
+                      href={stepHref('bill')}
+                      title="חיוב עד מועד יציאה"
+                      explanation="קביעת המועד שממנו מחושב החיוב, בין ההגעה לסגירה."
+                    />
+                    <NavRow
+                      href={stepHref('waive')}
+                      title="ללא חיוב"
+                      explanation="הקריאה לא תחויב. הסיבה נרשמת ביומן ובמעקב השינויים."
+                      danger
+                    />
+                  </NavRows>
+                )}
+                {step === 'bill' && (
+                  <>
+                    <FormCard
+                      title="חיוב עד מועד יציאה"
+                      description="המועד שממנו מחושב החיוב: בין ההגעה לסגירה, שעון ישראל. החיוב מופק מיד, בתעריף של הקריאה."
+                      action={decideSosBillingAction}
+                    >
+                      <HiddenField name="back" value={here} />
+                      <HiddenField name="sos_id" value={call.id} />
+                      <HiddenField name="decision" value="bill" />
+                      <DateTimeField
+                        name="departed_at_local"
+                        label="מועד היציאה"
+                        hint="שעון ישראל"
+                      />
+                      <TextAreaField name="reason" label="על מה ההחלטה מבוססת" required rows={2} />
+                      <SubmitButton label="חיוב עד המועד הזה" />
+                    </FormCard>
+                    <CancelLink href={here} />
+                  </>
+                )}
+                {step === 'waive' && (
+                  <>
+                    <FormCard
+                      title="ללא חיוב"
+                      description="הקריאה לא תחויב. הסיבה נרשמת ביומן הקריאה ובמעקב השינויים."
+                      action={decideSosBillingAction}
+                    >
+                      <HiddenField name="back" value={here} />
+                      <HiddenField name="sos_id" value={call.id} />
+                      <HiddenField name="decision" value="waive" />
+                      <TextAreaField name="reason" label="הסיבה" required rows={2} />
+                      <SubmitButton label="החלטה: ללא חיוב" tone="danger" />
+                    </FormCard>
+                    <CancelLink href={here} />
+                  </>
+                )}
               </div>
             )}
           </Card>
         )}
 
-        <Section title="יומן הקריאה" description="מה קרה, ומתי. היומן אינו ניתן לעריכה.">
-          <DataTable
-            columns={eventColumns}
-            rows={call.events}
-            rowKey={(event) => `${event.occurred_at}-${event.event_type}`}
-            empty="אין רישומים ליומן הזה."
-          />
-        </Section>
-
-        <Section title="פעולות">
-          <div className="grid gap-3 lg:grid-cols-2">
-            {mayClose && (
-              <FormCard
-                title="סגירה מנהלית ללא ביצוע"
-                description="לקריאה שלא תטופל בשטח — כפילות, בוטלה על ידי הלקוח, טופלה בטלפון. הסיבה חובה ונרשמת ביומן. הקריאה לא תחויב, ואם יעד ההגעה כבר עבר — זה יישאר רשום."
-                action={close}
-              >
-                <HiddenField name="sos_id" value={call.id} />
-                <HiddenField name="expected_version" value={String(call.version)} />
-                <TextAreaField name="reason" label="סיבת הסגירה" required rows={2} />
-                <SubmitButton label="סגירה מנהלית" tone="danger" />
-              </FormCard>
+        <CollapsedSection summary={`יומן אירועים (${String(call.events.length)})`}>
+          <div className="space-y-2 py-1.5">
+            <p className="text-xs text-muted">מה קרה, ומתי. היומן אינו ניתן לעריכה.</p>
+            {reminders.length > 0 && (
+              <p className="text-sm">
+                {reminders.length === 1
+                  ? `נשלחה תזכורת אחת, ב־${formatInstant(lastReminder?.occurred_at)}`
+                  : `נשלחו ${hebrewCount(reminders.length, 'תזכורת אחת', 'תזכורות')}, האחרונה ${formatInstant(lastReminder?.occurred_at)}`}
+              </p>
             )}
-            {!isSosClosed(call.status) && (
-              <FormCard
-                title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
-                description={
-                  call.assigned_employee_id === null
-                    ? 'הקריאה נפתחה בלי טכנאי, כי בסניף עוד לא היה ביקור. בחרו מי יוצא.'
-                    : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
-                }
-                action={assign}
-              >
-                <HiddenField name="sos_id" value={call.id} />
-                <SelectField
-                  name="assigned_employee_id"
-                  label="טכנאי"
-                  required
-                  options={[
-                    { value: '', label: 'בחרו טכנאי' },
-                    ...technicians
-                      .filter(
-                        (employee) =>
-                          employee.role === 'technician' || employee.role === 'senior_technician',
-                      )
-                      .map((employee) => ({ value: employee.id, label: employee.full_name })),
-                  ]}
+            <DataTable
+              columns={eventColumns}
+              rows={substantial}
+              rowKey={(event) => `${event.occurred_at}-${event.event_type}`}
+              empty="אין רישומים ליומן הזה."
+            />
+          </div>
+        </CollapsedSection>
+
+        {/* The actions: rows while nothing is open, the one open step's form
+            otherwise. While a billing or surcharge step is open, the whole
+            section steps aside — one thing at a time. */}
+        {(step === null || ACTION_STEPS.includes(step)) && (
+          <Section title="פעולות">
+            {step === null && (
+              <NavRows>
+                {!isSosClosed(call.status) && (
+                  <NavRow
+                    href={stepHref('assign')}
+                    title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
+                    explanation={
+                      call.assigned_employee_id === null
+                        ? 'הקריאה נפתחה בלי טכנאי. בחרו מי יוצא.'
+                        : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
+                    }
+                  />
+                )}
+                <NavRow
+                  href={stepHref('claim')}
+                  title="לקיחת הקריאה"
+                  explanation="הטכנאי שלוקח את הקריאה הופך לאחראי עליה."
                 />
-                <TextAreaField name="note" label="הערה ליומן" rows={2} />
-                <SubmitButton label="שיוך" />
-              </FormCard>
+                <NavRow
+                  href={stepHref('arrive')}
+                  title="רישום הגעה"
+                  explanation="שעת ההגעה נרשמת ברגע האישור, ונמדדת מול יעד שלוש השעות."
+                />
+                {mayDepart && (
+                  <NavRow
+                    href={stepHref('depart')}
+                    title="רישום יציאה"
+                    explanation="שעת היציאה נרשמת ברגע האישור. החיוב נמדד מההגעה עד היציאה."
+                  />
+                )}
+                <NavRow
+                  href={stepHref('escalate')}
+                  title="הסלמה"
+                  explanation="העברת הקריאה לטכנאי בכיר, עם סיבה ליומן."
+                />
+                <NavRow
+                  href={stepHref('status')}
+                  title="שינוי סטטוס"
+                  explanation="בחירת המצב החדש. מעבר שאינו אפשרי יוסבר."
+                />
+                {mayRaiseOverage && (
+                  <NavRow
+                    href={stepHref('overage')}
+                    title="בקשת זמן נוסף"
+                    explanation="מעבר לשעות המסלול · הלקוח מאשר לפני שמחויב."
+                  />
+                )}
+                {mayClose && (
+                  <NavRow
+                    href={stepHref('close')}
+                    title="סגירה מנהלית ללא ביצוע"
+                    explanation="לקריאה שלא תטופל בשטח. הסיבה חובה, והקריאה לא תחויב."
+                    danger
+                  />
+                )}
+              </NavRows>
             )}
 
-            <FormCard
-              title="לקיחת הקריאה"
-              description="הטכנאי שלוקח את הקריאה הופך לאחראי עליה."
-              action={claim}
-            >
-              <HiddenField name="sos_id" value={call.id} />
-              <SubmitButton label="לקיחה" />
-            </FormCard>
+            {step === 'assign' && !isSosClosed(call.status) && (
+              <>
+                <FormCard
+                  title={call.assigned_employee_id === null ? 'שיוך טכנאי' : 'שיוך מחדש'}
+                  description={
+                    call.assigned_employee_id === null
+                      ? 'הקריאה נפתחה בלי טכנאי, כי בסניף עוד לא היה ביקור. בחרו מי יוצא.'
+                      : 'העברת הקריאה לטכנאי אחר. אינה מחליפה לקיחה או הסלמה.'
+                  }
+                  action={assign}
+                >
+                  <HiddenField name="sos_id" value={call.id} />
+                  <SelectField
+                    name="assigned_employee_id"
+                    label="טכנאי"
+                    required
+                    options={[{ value: '', label: 'בחרו טכנאי' }]}
+                    groups={technicianGroups}
+                  />
+                  <TextAreaField name="note" label="הערה ליומן" rows={2} />
+                  <SubmitButton label="שיוך" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
 
-            <FormCard
-              title="רישום הגעה"
-              description="שעת ההגעה נרשמת אוטומטית ברגע הלחיצה, ונמדדת מול יעד שלוש השעות."
-              action={markArrived}
-            >
-              <HiddenField name="sos_id" value={call.id} />
-              <SubmitButton label="הגעתי לסניף" />
-            </FormCard>
+            {step === 'claim' && (
+              <>
+                <FormCard
+                  title="לקיחת הקריאה"
+                  description="הטכנאי שלוקח את הקריאה הופך לאחראי עליה."
+                  action={claim}
+                >
+                  <HiddenField name="sos_id" value={call.id} />
+                  <SubmitButton label="לקיחה" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
 
-            {call.technician_arrived_at !== null &&
-              call.technician_departed_at == null &&
-              !isSosClosed(call.status) && (
+            {step === 'arrive' && (
+              <>
+                <FormCard
+                  title="רישום הגעה"
+                  description="שעת ההגעה נרשמת אוטומטית ברגע הלחיצה, ונמדדת מול יעד שלוש השעות."
+                  action={markArrived}
+                >
+                  <HiddenField name="sos_id" value={call.id} />
+                  <SubmitButton label="הגעתי לסניף" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
+
+            {step === 'depart' && mayDepart && (
+              <>
                 <FormCard
                   title="רישום יציאה"
                   description="שעת היציאה נרשמת ברגע הלחיצה. החיוב נמדד מההגעה עד היציאה; סגירת הקריאה אינה מחייבת."
                   action={markSosDepartedAction}
                 >
-                  <HiddenField name="back" value={sosHref(call.id)} />
+                  <HiddenField name="back" value={here} />
                   <HiddenField name="sos_id" value={call.id} />
                   <SubmitButton label="יצאתי מהסניף" />
                 </FormCard>
-              )}
+                <CancelLink href={here} />
+              </>
+            )}
 
-            <FormCard title="הסלמה" description="העברת הקריאה לטכנאי בכיר." action={escalate}>
-              <HiddenField name="sos_id" value={call.id} />
-              <TextAreaField name="reason" label="סיבת ההסלמה" rows={2} />
-              <SubmitButton label="הסלמה" tone="danger" />
-            </FormCard>
+            {step === 'escalate' && (
+              <>
+                <FormCard title="הסלמה" description="העברת הקריאה לטכנאי בכיר." action={escalate}>
+                  <HiddenField name="sos_id" value={call.id} />
+                  <TextAreaField name="reason" label="סיבת ההסלמה" rows={2} />
+                  <SubmitButton label="הסלמה" tone="danger" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
 
-            <FormCard
-              title="שינוי סטטוס"
-              description="אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
-              action={changeStatus}
-            >
-              <HiddenField name="sos_id" value={call.id} />
-              <HiddenField name="expected_version" value={String(call.version)} />
-              <SelectField
-                name="status"
-                label="סטטוס חדש"
-                required
-                defaultValue={call.status}
-                options={SOS_STATUSES.filter((value) => value !== 'closed_without_service').map(
-                  (value) => ({
-                    value,
-                    label: SOS_STATUS_LABELS[value],
-                  }),
-                )}
-              />
-              <TextAreaField name="note" label="הערה ליומן" rows={2} />
-              <SubmitButton label="שמירת המצב" />
-            </FormCard>
+            {step === 'status' && (
+              <>
+                <FormCard
+                  title="שינוי סטטוס"
+                  description="אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
+                  action={changeStatus}
+                >
+                  <HiddenField name="sos_id" value={call.id} />
+                  <HiddenField name="expected_version" value={String(call.version)} />
+                  <SelectField
+                    name="status"
+                    label="סטטוס חדש"
+                    required
+                    defaultValue={call.status}
+                    options={SOS_STATUSES.filter((value) => value !== 'closed_without_service').map(
+                      (value) => ({
+                        value,
+                        label: SOS_STATUS_LABELS[value],
+                      }),
+                    )}
+                  />
+                  <TextAreaField name="note" label="הערה ליומן" rows={2} />
+                  <SubmitButton label="שמירת המצב" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
 
-            {mayRaiseOverage && <RaiseOverageForm kind="sos_request" sourceId={call.id} />}
-          </div>
-        </Section>
+            {step === 'overage' && (
+              <>
+                {mayRaiseOverage && <RaiseOverageForm kind="sos_request" sourceId={call.id} />}
+                <CancelLink href={here} />
+              </>
+            )}
+
+            {step === 'close' && mayClose && (
+              <>
+                <FormCard
+                  title="סגירה מנהלית ללא ביצוע"
+                  description="לקריאה שלא תטופל בשטח — כפילות, בוטלה על ידי הלקוח, טופלה בטלפון. הסיבה חובה ונרשמת ביומן. הקריאה לא תחויב, ואם יעד ההגעה כבר עבר — זה יישאר רשום."
+                  action={close}
+                >
+                  <HiddenField name="sos_id" value={call.id} />
+                  <HiddenField name="expected_version" value={String(call.version)} />
+                  <TextAreaField name="reason" label="סיבת הסגירה" required rows={2} />
+                  <SubmitButton label="סגירה מנהלית" tone="danger" />
+                </FormCard>
+                <CancelLink href={here} />
+              </>
+            )}
+          </Section>
+        )}
 
         <SurchargesSection
           kind="sos"
           sourceId={call.id}
-          back={sosHref(call.id)}
+          back={here}
           actor={actor}
           isOwnWork={
             actor !== null &&
@@ -565,6 +745,7 @@ export default async function SosDetailPage({
               call.escalated_to_employee_id,
             ].includes(actor.id)
           }
+          step={step}
         />
       </>
     );

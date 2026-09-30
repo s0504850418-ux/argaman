@@ -1,26 +1,32 @@
 import { listOverages, listSites } from '@argaman/api-client';
 import type { OverageSummary, SiteSummary } from '@argaman/api-client';
+import { businessSiteTitle } from '@argaman/client-core';
 import { OVERAGE_STATUSES } from '@argaman/shared-types';
 import type { OverageStatus } from '@argaman/shared-types';
 
 import {
-  Badge,
   DataTable,
   ErrorPanel,
   FilterTabs,
   PageHeader,
   RowLink,
+  SelectField,
   StatusBadge,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
+import { FilterPanel } from '@/components/entity-ui';
 import { serverApiClient } from '@/lib/api';
-import { formatInstant, formatMinutes, formatMoney, orDash } from '@/lib/format';
+import { formatMinutes, formatMoney } from '@/lib/format';
 import { OVERAGE_STATUS_LABELS } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * The overage queue: extra time on a job, and who has agreed to pay for it.
+ * The queue of requests for extra time, in the round-2c list language: the
+ * quick pair "ממתינות / הכול", one filter panel with the status closed, and
+ * rows that carry what identifies and selects (principle 8) — the business
+ * and site, the two figures, and one status tag. Everything else waits on
+ * the request's own page.
  *
  * The cost is the technician's estimate and is never recomputed. No hourly
  * rate exists anywhere in the schema, and the figure the customer approved is
@@ -79,26 +85,27 @@ export default async function ApprovalsPage({
     return <ErrorPanel error={error} />;
   }
 
-  const siteNames = new Map(sites.map((site) => [site.id, site.name]));
+  const siteById = new Map(sites.map((site) => [site.id, site]));
 
   const columns: readonly Column<OverageSummary>[] = [
     {
-      header: 'סניף',
-      cell: (overage) => (
-        <RowLink
-          href={`/approvals/${overage.id}`}
-          label={siteNames.get(overage.site_id) ?? 'פתיחת החריגה'}
-        />
-      ),
+      header: 'הבקשה',
+      cell: (overage) => {
+        const site = siteById.get(overage.site_id);
+        return (
+          <RowLink
+            href={`/approvals/${overage.id}`}
+            label={
+              site === undefined ? 'פתיחת הבקשה' : businessSiteTitle(site.customer_name, site.name)
+            }
+          />
+        );
+      },
     },
     {
-      header: 'זמן נוסף',
-      cell: (overage) => formatMinutes(overage.estimated_extra_minutes),
-      numeric: true,
-    },
-    {
-      header: 'עלות מוערכת',
-      cell: (overage) => formatMoney(overage.estimated_extra_cost),
+      header: 'זמן ועלות',
+      cell: (overage) =>
+        `${formatMinutes(overage.estimated_extra_minutes)} · ${formatMoney(overage.estimated_extra_cost)}`,
       numeric: true,
     },
     {
@@ -107,83 +114,69 @@ export default async function ApprovalsPage({
         <StatusBadge status={overage.status} label={OVERAGE_STATUS_LABELS[overage.status]} />
       ),
     },
-    {
-      header: 'סימונים',
-      cell: (overage) => (
-        <>
-          {overage.tolerance_applied && <Badge label="בתוך הסבילות" tone="neutral" />}{' '}
-          {overage.emergency_proceed && <Badge label="המשך חירום" tone="warning" />}
-          {!overage.tolerance_applied && !overage.emergency_proceed && '—'}
-        </>
-      ),
-    },
-    {
-      header: 'אושר על ידי',
-      cell: (overage) => {
-        const name = overage.decided_by_name ?? null;
-        if (name === null) return '—';
-        const decider = overage.decided_by_customer === true ? `${name} (הלקוח, בפורטל)` : name;
-        const reviewer = overage.management_reviewed_by_name ?? null;
-        return reviewer === null ? decider : `${decider} · נבדק: ${reviewer}`;
-      },
-    },
-    { header: 'הסיבה', cell: (overage) => orDash(overage.reason) },
-    { header: 'דווחה', cell: (overage) => formatInstant(overage.created_at) },
   ];
 
   const tabs: FilterOption[] = [
     {
-      href: approvalsHref({}),
-      label: 'הכול',
-      active: status === undefined && !pendingOnly,
+      href: approvalsHref({ pendingOnly: true }),
+      label: 'ממתינות',
+      active: pendingOnly && status === undefined,
     },
-    { href: approvalsHref({ pendingOnly: true }), label: 'ממתינות', active: pendingOnly },
-    ...OVERAGE_STATUSES.map((value) => ({
-      href: approvalsHref({ status: value }),
-      label: OVERAGE_STATUS_LABELS[value],
-      active: status === value,
-    })),
+    { href: approvalsHref({}), label: 'הכול', active: !pendingOnly && status === undefined },
   ];
 
   return (
     <>
       <PageHeader
         title="אישורי זמן נוסף"
-        description="בקשה לזמן נוסף אינה הופכת לחיוב מעצמה: היא זקוקה להחלטת לקוח ולסקירת הנהלה."
+        description="בקשה לזמן נוסף מחויבת רק אחרי החלטת לקוח וסקירת הנהלה."
       />
 
       <FilterTabs options={tabs} />
+
+      <div className="mb-4">
+        <FilterPanel
+          action="/approvals"
+          activeCount={status !== undefined ? 1 : 0}
+          clearHref={approvalsHref({ pendingOnly })}
+          {...(pendingOnly ? { hidden: { waiting: '1' } } : {})}
+        >
+          <div className="max-w-md">
+            <SelectField
+              name="status"
+              label="סטטוס"
+              defaultValue={status ?? ''}
+              options={[
+                { value: '', label: 'הכול' },
+                ...OVERAGE_STATUSES.map((value) => ({
+                  value,
+                  label: OVERAGE_STATUS_LABELS[value],
+                })),
+              ]}
+            />
+          </div>
+        </FilterPanel>
+      </div>
 
       <DataTable
         columns={columns}
         rows={overages}
         rowKey={(overage) => overage.id}
-        empty="אין חריגות שעונות על הסינון הזה."
+        empty="אין בקשות שעונות על הסינון הזה."
       />
 
       {(nextCursor !== null || params.cursor !== undefined) && (
-        <FilterTabs
-          options={[
-            ...(params.cursor !== undefined
-              ? [
-                  {
-                    href: approvalsHref({ status, pendingOnly }),
-                    label: 'חזרה לחדשות',
-                    active: false,
-                  },
-                ]
-              : []),
-            ...(nextCursor !== null
-              ? [
-                  {
-                    href: approvalsHref({ status, pendingOnly, cursor: nextCursor }),
-                    label: 'לחריגות ישנות יותר',
-                    active: false,
-                  },
-                ]
-              : []),
-          ]}
-        />
+        <p className="mt-4 flex flex-wrap gap-4 text-sm">
+          {params.cursor !== undefined && (
+            <RowLink href={approvalsHref({ status, pendingOnly })} label="חזרה לחדשות" />
+          )}
+          {nextCursor !== null && (
+            <RowLink
+              href={approvalsHref({ status, pendingOnly, cursor: nextCursor })}
+              label="לבקשות ישנות יותר"
+            />
+          )}
+        </p>
       )}
     </>
   );

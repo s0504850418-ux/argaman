@@ -44,6 +44,7 @@ import {
   TextAreaField,
   TextField,
 } from '@/components/ui';
+import { NavRow, NavRows } from '@/components/entity-ui';
 import { RaiseOverageForm } from '@/components/raise-overage-form';
 import { SurchargesSection } from '@/components/surcharges-section';
 import { VisitCustomerResponseCard } from '@/components/visit-change-requests';
@@ -120,7 +121,9 @@ async function recordChecklist(formData: FormData) {
 
   revalidatePath(visitHref(visitId));
 
-  if (failure !== null) redirect(withError(visitHref(visitId), failure));
+  // A refusal reopens the step the form was on, so the reason is read beside it.
+  const step = textField(formData, 'step');
+  if (failure !== null) redirect(withError(`${visitHref(visitId)}?step=${step}`, failure));
   redirect(withDone(visitHref(visitId)));
 }
 
@@ -130,6 +133,9 @@ function visitHref(visitId: string): string {
   return `/scheduling/${visitId}`;
 }
 
+/** The steps of the actions section; the others belong to the checklists and surcharges. */
+const ACTION_STEPS: readonly string[] = ['assign', 'status', 'overage', 'cancel'];
+
 async function assign(formData: FormData) {
   'use server';
 
@@ -137,7 +143,7 @@ async function assign(formData: FormData) {
   const employeeIds = multiField(formData, 'employee_id');
 
   if (employeeIds.length === 0) {
-    redirect(withError(visitHref(visitId), 'VALIDATION_FAILED'));
+    redirect(withError(`${visitHref(visitId)}?step=assign`, 'VALIDATION_FAILED'));
   }
 
   const failure = await runAction(async () => {
@@ -151,7 +157,7 @@ async function assign(formData: FormData) {
 
   revalidatePath(visitHref(visitId));
 
-  if (failure !== null) redirect(withError(visitHref(visitId), failure));
+  if (failure !== null) redirect(withError(`${visitHref(visitId)}?step=assign`, failure));
   redirect(withDone(visitHref(visitId)));
 }
 
@@ -170,7 +176,7 @@ async function changeStatus(formData: FormData) {
 
   revalidatePath(visitHref(visitId));
 
-  if (failure !== null) redirect(withError(visitHref(visitId), failure));
+  if (failure !== null) redirect(withError(`${visitHref(visitId)}?step=status`, failure));
   redirect(withDone(visitHref(visitId)));
 }
 
@@ -187,7 +193,7 @@ async function cancel(formData: FormData) {
 
   revalidatePath(visitHref(visitId));
 
-  if (failure !== null) redirect(withError(visitHref(visitId), failure));
+  if (failure !== null) redirect(withError(`${visitHref(visitId)}?step=cancel`, failure));
   redirect(withDone(visitHref(visitId)));
 }
 
@@ -218,10 +224,11 @@ export default async function VisitPage({
   searchParams,
 }: {
   params: Promise<{ visitId: string }>;
-  searchParams: Promise<{ error?: string; done?: string; resolve?: string }>;
+  searchParams: Promise<{ error?: string; done?: string; resolve?: string; step?: string }>;
 }) {
   const { visitId } = await params;
-  const { error, done, resolve } = await searchParams;
+  const { error, done, resolve, step: stepParam } = await searchParams;
+  const step = stepParam === undefined || stepParam === '' ? null : stepParam;
   const client = serverApiClient();
   const actor = await currentActor();
   const mayDispatch = hasRole(actor, ['owner_admin', 'office_staff', 'senior_technician']);
@@ -351,65 +358,117 @@ export default async function VisitPage({
             checklists={checklists}
             templates={templates}
             mayFill={actor?.actor_type === 'employee'}
+            step={step}
           />
         </Section>
 
-        <Section title="פעולות">
-          <div className="grid gap-3 lg:grid-cols-2">
-            {mayDispatch && technicians.length > 0 && (
-              <FormCard
-                title="שיבוץ טכנאים"
-                description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
-                action={assign}
-              >
-                <HiddenField name="visit_id" value={visit.id} />
-                {technicians.map((technician) => (
-                  <CheckboxField
-                    key={technician.id}
-                    name="employee_id"
-                    value={technician.id}
-                    label={technician.full_name}
+        {/* The actions: rows while nothing is open, the one open step's form
+            otherwise. While a checklist or surcharge step is open, the whole
+            section steps aside — one thing at a time. */}
+        {(step === null || ACTION_STEPS.includes(step)) && (
+          <Section title="פעולות">
+            {step === null && (
+              <NavRows>
+                {mayDispatch && technicians.length > 0 && (
+                  <NavRow
+                    href={`${visitHref(visit.id)}?step=assign`}
+                    title="שיבוץ טכנאים"
+                    explanation="מי יהיה בביקור. הסרה של סימון מסירה מהביקור."
                   />
-                ))}
-                <SubmitButton label="שיבוץ" />
-              </FormCard>
+                )}
+                <NavRow
+                  href={`${visitHref(visit.id)}?step=status`}
+                  title="שינוי סטטוס הביקור"
+                  explanation="בחירת המצב החדש. מעבר שאינו אפשרי יוסבר."
+                />
+                {mayRaiseOverage && (
+                  <NavRow
+                    href={`${visitHref(visit.id)}?step=overage`}
+                    title="בקשת זמן נוסף"
+                    explanation="מעבר לשעות המסלול · הלקוח מאשר לפני שמחויב."
+                  />
+                )}
+                {mayCancel && (
+                  <NavRow
+                    href={`${visitHref(visit.id)}?step=cancel`}
+                    title="ביטול הביקור"
+                    explanation="הסיבה נשמרת בביקור וביומן; הלקוח רואה שהביקור בוטל, לא את הסיבה."
+                    danger
+                  />
+                )}
+              </NavRows>
             )}
 
-            <FormCard
-              title="שינוי סטטוס הביקור"
-              description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
-              action={changeStatus}
-            >
-              <HiddenField name="visit_id" value={visit.id} />
-              <HiddenField name="expected_version" value={String(visit.version)} />
-              <SelectField
-                name="status"
-                label="סטטוס חדש"
-                required
-                defaultValue={visit.status}
-                options={VISIT_STATUSES.map((value) => ({
-                  value,
-                  label: VISIT_STATUS_LABELS[value],
-                }))}
-              />
-              <SubmitButton label="שמירת המצב" />
-            </FormCard>
-
-            {mayCancel && (
-              <FormCard
-                title="ביטול הביקור"
-                description="המשרד יכול לבטל ביקור בכל עת. הסיבה נשמרת בביקור ומופיעה בו וביומן הפעולות; הלקוח רואה שהביקור בוטל, לא את הסיבה."
-                action={cancel}
-              >
-                <HiddenField name="visit_id" value={visit.id} />
-                <TextAreaField name="reason" label="סיבת הביטול" rows={2} />
-                <SubmitButton label="ביטול הביקור" tone="danger" />
-              </FormCard>
+            {step === 'assign' && mayDispatch && technicians.length > 0 && (
+              <>
+                <FormCard
+                  title="שיבוץ טכנאים"
+                  description="סמנו את כל הטכנאים שיהיו בביקור. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
+                  action={assign}
+                >
+                  <HiddenField name="visit_id" value={visit.id} />
+                  {technicians.map((technician) => (
+                    <CheckboxField
+                      key={technician.id}
+                      name="employee_id"
+                      value={technician.id}
+                      label={technician.full_name}
+                    />
+                  ))}
+                  <SubmitButton label="שיבוץ" />
+                </FormCard>
+                <CancelLink href={visitHref(visit.id)} />
+              </>
             )}
 
-            {mayRaiseOverage && <RaiseOverageForm kind="visit" sourceId={visit.id} />}
-          </div>
-        </Section>
+            {step === 'status' && (
+              <>
+                <FormCard
+                  title="שינוי סטטוס הביקור"
+                  description="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
+                  action={changeStatus}
+                >
+                  <HiddenField name="visit_id" value={visit.id} />
+                  <HiddenField name="expected_version" value={String(visit.version)} />
+                  <SelectField
+                    name="status"
+                    label="סטטוס חדש"
+                    required
+                    defaultValue={visit.status}
+                    options={VISIT_STATUSES.map((value) => ({
+                      value,
+                      label: VISIT_STATUS_LABELS[value],
+                    }))}
+                  />
+                  <SubmitButton label="שמירת המצב" />
+                </FormCard>
+                <CancelLink href={visitHref(visit.id)} />
+              </>
+            )}
+
+            {step === 'overage' && (
+              <>
+                {mayRaiseOverage && <RaiseOverageForm kind="visit" sourceId={visit.id} />}
+                <CancelLink href={visitHref(visit.id)} />
+              </>
+            )}
+
+            {step === 'cancel' && mayCancel && (
+              <>
+                <FormCard
+                  title="ביטול הביקור"
+                  description="המשרד יכול לבטל ביקור בכל עת. הסיבה נשמרת בביקור ומופיעה בו וביומן הפעולות; הלקוח רואה שהביקור בוטל, לא את הסיבה."
+                  action={cancel}
+                >
+                  <HiddenField name="visit_id" value={visit.id} />
+                  <TextAreaField name="reason" label="סיבת הביטול" rows={2} />
+                  <SubmitButton label="ביטול הביקור" tone="danger" />
+                </FormCard>
+                <CancelLink href={visitHref(visit.id)} />
+              </>
+            )}
+          </Section>
+        )}
 
         <SurchargesSection
           kind="visit"
@@ -417,6 +476,7 @@ export default async function VisitPage({
           back={`/scheduling/${visit.id}`}
           actor={actor}
           isOwnWork
+          step={step}
         />
       </>
     );
@@ -460,11 +520,14 @@ function ChecklistSection({
   checklists,
   templates,
   mayFill,
+  step,
 }: {
   visitId: string;
   checklists: ChecklistInstance[] | null;
   templates: ChecklistTemplate[];
   mayFill: boolean;
+  /** The page's open step, or null: each form here waits behind its row. */
+  step: string | null;
 }) {
   if (checklists === null) {
     return (
@@ -520,66 +583,94 @@ function ChecklistSection({
               empty="לתבנית זו אין סעיפים."
             />
 
-            {mayFill && rows.length > 0 && (
-              <FormCard
-                title="סימון סעיפים"
-                description="נשלחים רק הסעיפים שסומנו כאן; השאר נשארים כפי שהם. „לא רלוונטי” עם הערה הוא הדרך לרשום סעיף שלא בוצע ולמה."
-                action={recordChecklist}
-              >
-                <HiddenField name="visit_id" value={visitId} />
-                <HiddenField name="template_id" value={instance.template_id} />
-                <HiddenField name="expected_version" value={String(instance.version)} />
-                {rows.map((row) => (
-                  <div
-                    key={row.key}
-                    className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_minmax(0,1fr)] sm:items-end"
-                  >
-                    <div className="text-sm">{row.label}</div>
-                    <SelectField
-                      name={`result:${row.key}`}
-                      label="ביצוע"
-                      defaultValue={row.result ?? NO_RESULT}
-                      options={[
-                        { value: NO_RESULT, label: 'ללא שינוי' },
-                        ...CHECKLIST_ITEM_RESULTS.map((value) => ({
-                          value,
-                          label: CHECKLIST_RESULT_LABELS[value],
-                        })),
-                      ]}
-                    />
-                    <TextField
-                      name={`note:${row.key}`}
-                      label="תוצאה / הערה"
-                      defaultValue={row.note ?? ''}
-                    />
-                  </div>
-                ))}
-                <SubmitButton label="שמירת הסימונים" />
-              </FormCard>
+            {mayFill && rows.length > 0 && step === null && (
+              <NavRows>
+                <NavRow
+                  href={`${visitHref(visitId)}?step=checklist-${instance.template_id}`}
+                  title="סימון סעיפים"
+                  explanation="נשלחים רק הסעיפים שיסומנו; השאר נשארים כפי שהם."
+                />
+              </NavRows>
+            )}
+
+            {mayFill && rows.length > 0 && step === `checklist-${instance.template_id}` && (
+              <>
+                <FormCard
+                  title="סימון סעיפים"
+                  description="נשלחים רק הסעיפים שסומנו כאן; השאר נשארים כפי שהם. „לא רלוונטי” עם הערה הוא הדרך לרשום סעיף שלא בוצע ולמה."
+                  action={recordChecklist}
+                >
+                  <HiddenField name="visit_id" value={visitId} />
+                  <HiddenField name="template_id" value={instance.template_id} />
+                  <HiddenField name="expected_version" value={String(instance.version)} />
+                  <HiddenField name="step" value={`checklist-${instance.template_id}`} />
+                  {rows.map((row) => (
+                    <div
+                      key={row.key}
+                      className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_minmax(0,1fr)] sm:items-end"
+                    >
+                      <div className="text-sm">{row.label}</div>
+                      <SelectField
+                        name={`result:${row.key}`}
+                        label="ביצוע"
+                        defaultValue={row.result ?? NO_RESULT}
+                        options={[
+                          { value: NO_RESULT, label: 'ללא שינוי' },
+                          ...CHECKLIST_ITEM_RESULTS.map((value) => ({
+                            value,
+                            label: CHECKLIST_RESULT_LABELS[value],
+                          })),
+                        ]}
+                      />
+                      <TextField
+                        name={`note:${row.key}`}
+                        label="תוצאה / הערה"
+                        defaultValue={row.note ?? ''}
+                      />
+                    </div>
+                  ))}
+                  <SubmitButton label="שמירת הסימונים" />
+                </FormCard>
+                <CancelLink href={visitHref(visitId)} />
+              </>
             )}
           </div>
         );
       })}
 
-      {mayFill && openable.length > 0 && (
-        <FormCard
-          title="פתיחת בדיקות תחזוקה בביקור"
-          description="בוחרים תבנית; הסעיפים שלה יופיעו כאן למילוי, כל אחד בנפרד."
-          action={recordChecklist}
-        >
-          <HiddenField name="visit_id" value={visitId} />
-          <HiddenField name="expected_version" value="" />
-          <SelectField
-            name="template_id"
-            label="תבנית"
-            required
-            options={openable.map((template) => ({
-              value: template.id,
-              label: `${template.name} · ${String(template.items.length)} סעיפים`,
-            }))}
+      {mayFill && openable.length > 0 && step === null && (
+        <NavRows>
+          <NavRow
+            href={`${visitHref(visitId)}?step=checklist-new`}
+            title="פתיחת בדיקות תחזוקה בביקור"
+            explanation="בוחרים תבנית; הסעיפים שלה יופיעו כאן למילוי, כל אחד בנפרד."
           />
-          <SubmitButton label="פתיחה" />
-        </FormCard>
+        </NavRows>
+      )}
+
+      {mayFill && openable.length > 0 && step === 'checklist-new' && (
+        <>
+          <FormCard
+            title="פתיחת בדיקות תחזוקה בביקור"
+            description="בוחרים תבנית; הסעיפים שלה יופיעו כאן למילוי, כל אחד בנפרד."
+            action={recordChecklist}
+          >
+            <HiddenField name="visit_id" value={visitId} />
+            <HiddenField name="expected_version" value="" />
+            <HiddenField name="step" value="checklist-new" />
+            <SelectField
+              name="template_id"
+              label="תבנית"
+              required
+              options={openable.map((template) => ({
+                value: template.id,
+                label: `${template.name} · ${String(template.items.length)} סעיפים`,
+              }))}
+            />
+            <SubmitButton label="פתיחה" />
+          </FormCard>
+          <CancelLink href={visitHref(visitId)} />
+        </>
       )}
     </div>
   );

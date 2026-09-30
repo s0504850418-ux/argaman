@@ -9,6 +9,7 @@ import {
 
 import {
   Badge,
+  CancelLink,
   DataTable,
   FormCard,
   HiddenField,
@@ -19,6 +20,7 @@ import {
   TextAreaField,
   TextField,
 } from '@/components/ui';
+import { NavRow, NavRows } from '@/components/entity-ui';
 import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
 import {
@@ -44,6 +46,7 @@ export async function SurchargesSection({
   back,
   actor,
   isOwnWork,
+  step,
 }: {
   kind: 'ticket' | 'visit' | 'sos';
   sourceId: string;
@@ -51,6 +54,13 @@ export async function SurchargesSection({
   actor: CurrentActor | null;
   /** The technician is on this work (the matrix's own scope). */
   isOwnWork: boolean;
+  /**
+   * The staff pages' round-2c second step (the page's `step` query value, or
+   * null when none is open). When given, each form waits behind a NavRow that
+   * opens `?step=…`, one at a time; without it — the portal — the customer's
+   * own approval forms render as before.
+   */
+  step?: string | null;
 }) {
   const client = serverApiClient();
   const filter =
@@ -80,6 +90,12 @@ export async function SurchargesSection({
   const items = page.items;
   const pending = items.filter((item) => item.status === 'pending_approval');
   const surcharges = (catalog?.surcharges ?? []).filter((line) => line.is_active);
+
+  // Round 2c: the staff detail pages pass their `step` query value, and every
+  // form here waits behind a row until its step is open.
+  const stepped = step !== undefined;
+  const openStep = step ?? null;
+  const stepHref = (name: string) => `${back}?step=${name}`;
 
   const columns: readonly Column<SurchargeApplication>[] = [
     { header: 'תוספת', cell: (item) => item.name },
@@ -121,105 +137,227 @@ export async function SurchargesSection({
         empty="אין תוספות לעבודה הזו."
       />
 
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        {mayRequest && surcharges.length > 0 && (
-          <FormCard
-            title="הצעת עבודה נוספת"
-            description="מהמחירון · הלקוח מאשר לפני · מע״מ בנפרד. בעל החשבון מקבל הודעה באפליקציה."
-            action={requestSurchargeAction}
-          >
-            <HiddenField name="back" value={back} />
-            <HiddenField name="source_kind" value={kind} />
-            <HiddenField name="source_id" value={sourceId} />
-            <HiddenField name="client_change_id" value={crypto.randomUUID()} />
-            <SelectField
-              name="surcharge_id"
-              label="התוספת"
-              required
-              options={[
-                { value: '', label: 'בחרו תוספת' },
-                ...surcharges.map((line) => ({
-                  value: line.id,
-                  label: `${line.name} · ${formatMoney(line.amount)} לפני מע״מ`,
-                })),
-              ]}
-            />
-            <TextAreaField name="note" label="הערה" rows={2} />
-            <SubmitButton label="שליחה לאישור הלקוח" />
-          </FormCard>
-        )}
+      {stepped ? (
+        <div className="mt-3 space-y-3">
+          {/* The round-2c second step: rows that open one form at a time. */}
+          {openStep === null && (
+            <NavRows>
+              {mayRequest && surcharges.length > 0 && (
+                <NavRow
+                  href={stepHref('surcharge-new')}
+                  title="הצעת עבודה נוספת"
+                  explanation="מהמחירון · הלקוח מאשר לפני · מע״מ בנפרד. בעל החשבון מקבל הודעה באפליקציה."
+                />
+              )}
+              {mayRecord &&
+                pending.map((item) => (
+                  <NavRow
+                    key={item.id}
+                    href={stepHref(`surcharge-decide-${item.id}`)}
+                    title={`רישום החלטת הלקוח · ${item.name}`}
+                    explanation="לאישור שהתקבל בטלפון, בוואטסאפ, בדוא״ל או פנים אל פנים."
+                  />
+                ))}
+              {mayRequest &&
+                pending.map((item) => (
+                  <NavRow
+                    key={`cancel-${item.id}`}
+                    href={stepHref(`surcharge-cancel-${item.id}`)}
+                    title={`ביטול ההצעה · ${item.name}`}
+                    explanation="ההצעה תבוטל ולא תישלח ללקוח. אישור בשלב הבא."
+                    danger
+                  />
+                ))}
+            </NavRows>
+          )}
 
-        {mayRecord &&
-          pending.map((item) => (
+          {openStep === 'surcharge-new' && mayRequest && surcharges.length > 0 && (
+            <>
+              <FormCard
+                title="הצעת עבודה נוספת"
+                description="מהמחירון · הלקוח מאשר לפני · מע״מ בנפרד. בעל החשבון מקבל הודעה באפליקציה."
+                action={requestSurchargeAction}
+              >
+                <HiddenField name="back" value={back} />
+                <HiddenField name="source_kind" value={kind} />
+                <HiddenField name="source_id" value={sourceId} />
+                <HiddenField name="client_change_id" value={crypto.randomUUID()} />
+                <SelectField
+                  name="surcharge_id"
+                  label="התוספת"
+                  required
+                  options={[
+                    { value: '', label: 'בחרו תוספת' },
+                    ...surcharges.map((line) => ({
+                      value: line.id,
+                      label: `${line.name} · ${formatMoney(line.amount)} לפני מע״מ`,
+                    })),
+                  ]}
+                />
+                <TextAreaField name="note" label="הערה" rows={2} />
+                <SubmitButton label="שליחה לאישור הלקוח" />
+              </FormCard>
+              <CancelLink href={back} />
+            </>
+          )}
+
+          {mayRecord &&
+            pending
+              .filter((item) => openStep === `surcharge-decide-${item.id}`)
+              .map((item) => (
+                <div key={item.id}>
+                  <FormCard
+                    title={`רישום החלטת הלקוח · ${item.name}`}
+                    description="לאישור שהתקבל בטלפון, בוואטסאפ, בדוא״ל או פנים אל פנים. שם המאשר נשמר עם ההחלטה."
+                    action={recordSurchargeDecisionAction}
+                  >
+                    <HiddenField name="back" value={back} />
+                    <HiddenField name="surcharge_application_id" value={item.id} />
+                    <SelectField
+                      name="decision"
+                      label="ההחלטה"
+                      required
+                      options={[
+                        { value: 'approved', label: 'אושרה' },
+                        { value: 'declined', label: 'נדחתה' },
+                      ]}
+                    />
+                    <SelectField
+                      name="channel"
+                      label="באיזה אמצעי"
+                      required
+                      options={(['phone', 'whatsapp', 'email', 'in_person'] as const).map(
+                        (channel) => ({
+                          value: channel,
+                          label: SURCHARGE_CHANNEL_LABELS[channel] ?? channel,
+                        }),
+                      )}
+                    />
+                    <TextField name="approver_name" label="מי החליט (שם)" required />
+                    <TextAreaField name="reason" label="הערה" rows={2} />
+                    <SubmitButton label="רישום ההחלטה" />
+                  </FormCard>
+                  <CancelLink href={back} />
+                </div>
+              ))}
+
+          {mayRequest &&
+            pending
+              .filter((item) => openStep === `surcharge-cancel-${item.id}`)
+              .map((item) => (
+                <div key={`cancel-${item.id}`}>
+                  <FormCard title={`ביטול ההצעה · ${item.name}`} action={cancelSurchargeAction}>
+                    <HiddenField name="back" value={back} />
+                    <HiddenField name="surcharge_application_id" value={item.id} />
+                    <SubmitButton label="ביטול" tone="danger" />
+                  </FormCard>
+                  <CancelLink href={back} />
+                </div>
+              ))}
+        </div>
+      ) : (
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          {mayRequest && surcharges.length > 0 && (
             <FormCard
-              key={item.id}
-              title={`רישום החלטת הלקוח · ${item.name}`}
-              description="לאישור שהתקבל בטלפון, בוואטסאפ, בדוא״ל או פנים אל פנים. שם המאשר נשמר עם ההחלטה."
-              action={recordSurchargeDecisionAction}
+              title="הצעת עבודה נוספת"
+              description="מהמחירון · הלקוח מאשר לפני · מע״מ בנפרד. בעל החשבון מקבל הודעה באפליקציה."
+              action={requestSurchargeAction}
             >
               <HiddenField name="back" value={back} />
-              <HiddenField name="surcharge_application_id" value={item.id} />
+              <HiddenField name="source_kind" value={kind} />
+              <HiddenField name="source_id" value={sourceId} />
+              <HiddenField name="client_change_id" value={crypto.randomUUID()} />
               <SelectField
-                name="decision"
-                label="ההחלטה"
+                name="surcharge_id"
+                label="התוספת"
                 required
                 options={[
-                  { value: 'approved', label: 'אושרה' },
-                  { value: 'declined', label: 'נדחתה' },
+                  { value: '', label: 'בחרו תוספת' },
+                  ...surcharges.map((line) => ({
+                    value: line.id,
+                    label: `${line.name} · ${formatMoney(line.amount)} לפני מע״מ`,
+                  })),
                 ]}
               />
-              <SelectField
-                name="channel"
-                label="באיזה אמצעי"
-                required
-                options={(['phone', 'whatsapp', 'email', 'in_person'] as const).map((channel) => ({
-                  value: channel,
-                  label: SURCHARGE_CHANNEL_LABELS[channel] ?? channel,
-                }))}
-              />
-              <TextField name="approver_name" label="מי החליט (שם)" required />
-              <TextAreaField name="reason" label="הערה" rows={2} />
-              <SubmitButton label="רישום ההחלטה" />
+              <TextAreaField name="note" label="הערה" rows={2} />
+              <SubmitButton label="שליחה לאישור הלקוח" />
             </FormCard>
-          ))}
+          )}
 
-        {customerOwner &&
-          pending.map((item) => (
-            <FormCard
-              key={item.id}
-              title={`${item.name} · ${formatMoney(item.amount)} לפני מע״מ`}
-              description="התוספת תחויב בנפרד, מע״מ מעליה, רק אם תאשרו. העבודה תתבצע לאחר האישור."
-              action={customerSurchargeDecisionAction}
-            >
-              <HiddenField name="back" value={back} />
-              <HiddenField name="surcharge_application_id" value={item.id} />
-              <SelectField
-                name="decision"
-                label="ההחלטה שלכם"
-                required
-                options={[
-                  { value: 'approved', label: 'מאשר/ת' },
-                  { value: 'declined', label: 'לא מאשר/ת' },
-                ]}
-              />
-              <TextAreaField name="reason" label="הערה (לא חובה)" rows={2} />
-              <SubmitButton label="שליחת ההחלטה" />
-            </FormCard>
-          ))}
+          {mayRecord &&
+            pending.map((item) => (
+              <FormCard
+                key={item.id}
+                title={`רישום החלטת הלקוח · ${item.name}`}
+                description="לאישור שהתקבל בטלפון, בוואטסאפ, בדוא״ל או פנים אל פנים. שם המאשר נשמר עם ההחלטה."
+                action={recordSurchargeDecisionAction}
+              >
+                <HiddenField name="back" value={back} />
+                <HiddenField name="surcharge_application_id" value={item.id} />
+                <SelectField
+                  name="decision"
+                  label="ההחלטה"
+                  required
+                  options={[
+                    { value: 'approved', label: 'אושרה' },
+                    { value: 'declined', label: 'נדחתה' },
+                  ]}
+                />
+                <SelectField
+                  name="channel"
+                  label="באיזה אמצעי"
+                  required
+                  options={(['phone', 'whatsapp', 'email', 'in_person'] as const).map(
+                    (channel) => ({
+                      value: channel,
+                      label: SURCHARGE_CHANNEL_LABELS[channel] ?? channel,
+                    }),
+                  )}
+                />
+                <TextField name="approver_name" label="מי החליט (שם)" required />
+                <TextAreaField name="reason" label="הערה" rows={2} />
+                <SubmitButton label="רישום ההחלטה" />
+              </FormCard>
+            ))}
 
-        {mayRequest &&
-          pending.map((item) => (
-            <FormCard
-              key={`cancel-${item.id}`}
-              title={`ביטול ההצעה · ${item.name}`}
-              action={cancelSurchargeAction}
-            >
-              <HiddenField name="back" value={back} />
-              <HiddenField name="surcharge_application_id" value={item.id} />
-              <SubmitButton label="ביטול" tone="danger" />
-            </FormCard>
-          ))}
-      </div>
+          {customerOwner &&
+            pending.map((item) => (
+              <FormCard
+                key={item.id}
+                title={`${item.name} · ${formatMoney(item.amount)} לפני מע״מ`}
+                description="התוספת תחויב בנפרד, מע״מ מעליה, רק אם תאשרו. העבודה תתבצע לאחר האישור."
+                action={customerSurchargeDecisionAction}
+              >
+                <HiddenField name="back" value={back} />
+                <HiddenField name="surcharge_application_id" value={item.id} />
+                <SelectField
+                  name="decision"
+                  label="ההחלטה שלכם"
+                  required
+                  options={[
+                    { value: 'approved', label: 'מאשר/ת' },
+                    { value: 'declined', label: 'לא מאשר/ת' },
+                  ]}
+                />
+                <TextAreaField name="reason" label="הערה (לא חובה)" rows={2} />
+                <SubmitButton label="שליחת ההחלטה" />
+              </FormCard>
+            ))}
+
+          {mayRequest &&
+            pending.map((item) => (
+              <FormCard
+                key={`cancel-${item.id}`}
+                title={`ביטול ההצעה · ${item.name}`}
+                action={cancelSurchargeAction}
+              >
+                <HiddenField name="back" value={back} />
+                <HiddenField name="surcharge_application_id" value={item.id} />
+                <SubmitButton label="ביטול" tone="danger" />
+              </FormCard>
+            ))}
+        </div>
+      )}
       {mayRequest && surcharges.length === 0 && <Note>אין תוספות פעילות במחירון האחזקה.</Note>}
     </Section>
   );

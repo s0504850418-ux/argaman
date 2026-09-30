@@ -4,30 +4,27 @@ import { redirect } from 'next/navigation';
 import { generateVisits, listSites, listVisits } from '@argaman/api-client';
 import type { SiteSummary, VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
+import { groupRowsBySite } from '@argaman/client-core';
 import { VISIT_STATUSES } from '@argaman/shared-types';
 import type { VisitStatus } from '@argaman/shared-types';
 
 import {
   CancelLink,
   Card,
-  DataTable,
   DateField,
+  EmptyState,
   ErrorPanel,
-  FilterTabs,
   FormCard,
   FormError,
   FormSuccess,
-  LinkButton,
   PageHeader,
-  ResponsiveList,
   RowLink,
   Section,
   SelectField,
-  StackedList,
   StatusBadge,
   SubmitButton,
 } from '@/components/ui';
-import type { Column, FilterOption } from '@/components/ui';
+import { FilterPanel, GroupHeading } from '@/components/entity-ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDateLong, formatMinutes, formatTime } from '@/lib/format';
@@ -37,8 +34,9 @@ import { VISIT_STATUS_LABELS } from '@/lib/labels';
 export const dynamic = 'force-dynamic';
 
 /**
- * The visit board: a window of days, the work in each of them, and the job
- * that keeps the window full.
+ * The visit board, read as a calendar: a heading per day, and inside each day
+ * the businesses and their sites (principle 9) with the visits under them.
+ * Cancelled visits stay off the board unless asked for by the status filter.
  *
  * Two weeks is the default because that is the horizon the office works to;
  * the window is in the address bar, so a different one can be sent to a
@@ -53,26 +51,24 @@ function isVisitStatus(value: string | undefined): value is VisitStatus {
   return value !== undefined && (VISIT_STATUSES as readonly string[]).includes(value);
 }
 
-function schedulingHref(params: {
-  from: string;
-  to: string;
-  siteId?: string | undefined;
-  status?: VisitStatus | undefined;
-}): string {
-  const query = new URLSearchParams({ from: params.from, to: params.to });
-  if (params.siteId !== undefined && params.siteId !== '') query.set('site_id', params.siteId);
-  if (params.status !== undefined) query.set('status', params.status);
-  return `/scheduling?${query.toString()}`;
+/** The preset windows of the date filter. `default` is the rolling two weeks. */
+type RangeChoice = 'default' | 'today' | 'week' | 'next_week' | 'custom';
+
+function isRangeChoice(value: string | undefined): value is RangeChoice {
+  return (
+    value === 'default' ||
+    value === 'today' ||
+    value === 'week' ||
+    value === 'next_week' ||
+    value === 'custom'
+  );
 }
 
-/**
- * Fills the rolling six-month window.
- *
- * Doc 2 §11 requires this to be safe to run twice, and it is: the generator is
- * deterministic and is told which dates already exist, so a second run creates
- * nothing and says so. The counts come back in the address bar because a
- * server action has no other way to tell a server-rendered page what happened.
- */
+/** The weekday of a business date, Sunday 0, read in UTC on purpose. */
+function weekdayOf(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
 async function generate(formData: FormData) {
   'use server';
 
@@ -100,7 +96,11 @@ export default async function SchedulingPage({
   searchParams: Promise<{
     from?: string;
     to?: string;
+    range?: string;
     site_id?: string;
+    customer?: string;
+    area?: string;
+    tech?: string;
     status?: string;
     error?: string;
     done?: string;
@@ -112,9 +112,34 @@ export default async function SchedulingPage({
   const params = await searchParams;
   const generating = params.generate === '1';
   const today = businessDate(new Date());
-  const from = params.from ?? today;
-  const to = params.to ?? addDaysToIsoDate(today, DEFAULT_WINDOW_DAYS);
+  const range = isRangeChoice(params.range) ? params.range : undefined;
+
+  // The window the presets stand for. A plain `?from=…&to=…` deep link (the
+  // dashboard's "today", a bookmarked window) keeps working with no `range`.
+  let from: string;
+  let to: string;
+  if (range === 'today') {
+    from = today;
+    to = today;
+  } else if (range === 'week') {
+    from = today;
+    to = addDaysToIsoDate(today, 6 - weekdayOf(today));
+  } else if (range === 'next_week') {
+    const nextSunday = addDaysToIsoDate(today, 7 - weekdayOf(today));
+    from = nextSunday;
+    to = addDaysToIsoDate(nextSunday, 6);
+  } else if (range === 'default') {
+    from = today;
+    to = addDaysToIsoDate(today, DEFAULT_WINDOW_DAYS);
+  } else {
+    from = params.from ?? today;
+    to = params.to ?? addDaysToIsoDate(today, DEFAULT_WINDOW_DAYS);
+  }
+
   const siteId = params.site_id === '' ? undefined : params.site_id;
+  const customer = params.customer === '' ? undefined : params.customer;
+  const area = params.area === '' ? undefined : params.area;
+  const tech = params.tech === '' ? undefined : params.tech;
   const status = isVisitStatus(params.status) ? params.status : undefined;
 
   const client = serverApiClient();
@@ -141,76 +166,84 @@ export default async function SchedulingPage({
     return <ErrorPanel error={error} />;
   }
 
-  // Day first, then time within the day: the board is read as a calendar, and
-  // the API orders by date but says nothing about the order inside one.
-  const ordered = [...visits].sort((left, right) => {
-    const byDate = left.scheduled_date.localeCompare(right.scheduled_date);
-    return byDate !== 0
-      ? byDate
-      : left.scheduled_start_time.localeCompare(right.scheduled_start_time);
-  });
+  const siteById = new Map(sites.map((site) => [site.id, site]));
 
-  // Named one by one, because the phone rendering shows a subset of them
-  // under the row's link and must say the same thing the table says.
-  const dayColumn: Column<VisitSummary> = {
-    header: 'יום',
-    cell: (visit) => formatDateLong(visit.scheduled_date),
-  };
-  const timeColumn: Column<VisitSummary> = {
-    header: 'שעה',
-    cell: (visit) => formatTime(visit.scheduled_start_time),
-    numeric: true,
-  };
-  const siteColumn: Column<VisitSummary> = {
-    header: 'סניף',
-    cell: (visit) => <RowLink href={`/scheduling/${visit.id}`} label={visit.site_name} />,
-  };
-  const addressColumn: Column<VisitSummary> = {
-    header: 'כתובת',
-    cell: (visit) => visit.site_address,
-  };
-  const durationColumn: Column<VisitSummary> = {
-    header: 'משך',
-    cell: (visit) => formatMinutes(visit.planned_duration_minutes),
-  };
-  const statusColumn: Column<VisitSummary> = {
-    header: 'סטטוס',
-    cell: (visit) => (
-      <StatusBadge status={visit.status} label={VISIT_STATUS_LABELS[visit.status]} />
+  // The closed choice lists of the filter panel, from the one sites read.
+  const customers = [...new Map(sites.map((site) => [site.customer_id, site.customer_name]))];
+  const siteGroups = customers.map(([customerId, customerName]) => ({
+    label: customerName,
+    options: sites
+      .filter((site) => site.customer_id === customerId)
+      .map((site) => ({ value: site.id, label: site.name })),
+  }));
+  const areas = [
+    ...new Set(sites.map((site) => site.service_area).filter((value): value is string => !!value)),
+  ];
+  const technicians = [
+    ...new Map(
+      sites
+        .filter((site) => (site.default_technician_id ?? null) !== null)
+        .map((site) => [site.default_technician_id ?? '', site.default_technician_name ?? '']),
     ),
-  };
-  const columns: readonly Column<VisitSummary>[] = [
-    dayColumn,
-    timeColumn,
-    siteColumn,
-    addressColumn,
-    durationColumn,
-    statusColumn,
   ];
 
-  const here = schedulingHref({ from, to, siteId, status });
+  // Day first, then time within the day, and the joined filters this side of
+  // the API. Cancelled visits leave the default board (principle 8: the board
+  // is the work still standing); the status filter brings them back.
+  const shown = visits
+    .filter((visit) => {
+      if (status === undefined && visit.status === 'cancelled') return false;
+      const site = siteById.get(visit.site_id);
+      if (customer !== undefined && site?.customer_id !== customer) return false;
+      if (area !== undefined && site?.service_area !== area) return false;
+      if (tech !== undefined && (site?.default_technician_id ?? null) !== tech) return false;
+      return true;
+    })
+    .sort((left, right) => {
+      const byDate = left.scheduled_date.localeCompare(right.scheduled_date);
+      return byDate !== 0
+        ? byDate
+        : left.scheduled_start_time.localeCompare(right.scheduled_start_time);
+    });
 
-  const tabs: FilterOption[] = [
-    {
-      href: schedulingHref({ from, to, siteId }),
-      label: 'הכול',
-      active: status === undefined,
-    },
-    ...VISIT_STATUSES.map((value) => ({
-      href: schedulingHref({ from, to, siteId, status: value }),
-      label: VISIT_STATUS_LABELS[value],
-      active: status === value,
-    })),
-  ];
+  // One entry per day, in order — the board's headings.
+  const days: { date: string; visits: VisitSummary[] }[] = [];
+  for (const visit of shown) {
+    const last = days[days.length - 1];
+    if (last?.date === visit.scheduled_date) last.visits.push(visit);
+    else days.push({ date: visit.scheduled_date, visits: [visit] });
+  }
+
+  const activeCount =
+    (status !== undefined ? 1 : 0) +
+    (customer !== undefined ? 1 : 0) +
+    (siteId !== undefined ? 1 : 0) +
+    (area !== undefined ? 1 : 0) +
+    (tech !== undefined ? 1 : 0) +
+    (range !== undefined && range !== 'default'
+      ? 1
+      : range === undefined && (params.from !== undefined || params.to !== undefined)
+        ? 1
+        : 0);
+
+  const hereQuery = new URLSearchParams();
+  if (range !== undefined) hereQuery.set('range', range);
+  else if (params.from !== undefined || params.to !== undefined) {
+    hereQuery.set('from', from);
+    hereQuery.set('to', to);
+  }
+  if (siteId !== undefined) hereQuery.set('site_id', siteId);
+  if (customer !== undefined) hereQuery.set('customer', customer);
+  if (area !== undefined) hereQuery.set('area', area);
+  if (tech !== undefined) hereQuery.set('tech', tech);
+  if (status !== undefined) hereQuery.set('status', status);
+  const here = hereQuery.toString() === '' ? '/scheduling' : `/scheduling?${hereQuery.toString()}`;
 
   return (
     <>
       <PageHeader
         title="לוח ביקורים"
         description={`${formatDateLong(from)} עד ${formatDateLong(to)}`}
-        {...(mayGenerate && !generating
-          ? { actions: <LinkButton href={`${here}&generate=1`} label="יצירת ביקורים" /> }
-          : {})}
       />
 
       <FormError code={params.error} />
@@ -222,7 +255,8 @@ export default async function SchedulingPage({
         }
       />
 
-      {/* Opened from the button at the top (owner instruction, part F). */}
+      {/* Reached from the site's plan page (`/scheduling?generate=1`,
+          principle 10). The board itself no longer offers a trigger. */}
       {mayGenerate && generating && (
         <Section title="יצירת ביקורים קדימה">
           <FormCard
@@ -235,13 +269,8 @@ export default async function SchedulingPage({
               name="site_id"
               label="סניף"
               defaultValue={siteId ?? ''}
-              options={[
-                { value: '', label: 'כל הסניפים' },
-                ...sites.map((site) => ({
-                  value: site.id,
-                  label: `${site.customer_name} · ${site.name}`,
-                })),
-              ]}
+              options={[{ value: '', label: 'כל הסניפים' }]}
+              groups={siteGroups}
             />
             <SubmitButton label="יצירת ביקורים" />
           </FormCard>
@@ -249,49 +278,113 @@ export default async function SchedulingPage({
         </Section>
       )}
 
-      <form className="mb-4 flex flex-wrap items-end gap-3">
-        <DateField name="from" label="מתאריך" defaultValue={from} />
-        <DateField name="to" label="עד תאריך" defaultValue={to} />
-        <div className="min-w-64">
-          <SelectField
-            name="site_id"
-            label="סניף"
-            defaultValue={siteId ?? ''}
-            options={[
-              { value: '', label: 'כל הסניפים' },
-              ...sites.map((site) => ({
-                value: site.id,
-                label: `${site.customer_name} · ${site.name}`,
-              })),
-            ]}
-          />
+      <div className="mb-4">
+        <FilterPanel action="/scheduling" activeCount={activeCount} clearHref="/scheduling">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <SelectField
+              name="area"
+              label="אזור שירות"
+              defaultValue={area ?? ''}
+              options={[
+                { value: '', label: 'כל האזורים' },
+                ...areas.map((value) => ({ value, label: value })),
+              ]}
+            />
+            <SelectField
+              name="customer"
+              label="לקוח"
+              defaultValue={customer ?? ''}
+              options={[
+                { value: '', label: 'כל הלקוחות' },
+                ...customers.map(([id, name]) => ({ value: id, label: name })),
+              ]}
+            />
+            <SelectField
+              name="site_id"
+              label="סניף"
+              defaultValue={siteId ?? ''}
+              options={[{ value: '', label: 'כל הסניפים' }]}
+              groups={siteGroups}
+            />
+            <SelectField
+              name="status"
+              label="סטטוס"
+              defaultValue={status ?? ''}
+              options={[
+                { value: '', label: 'הכול מלבד ביקורים שבוטלו' },
+                ...VISIT_STATUSES.map((value) => ({
+                  value,
+                  label: VISIT_STATUS_LABELS[value],
+                })),
+              ]}
+            />
+            <SelectField
+              name="tech"
+              label="טכנאי קבוע"
+              defaultValue={tech ?? ''}
+              options={[
+                { value: '', label: 'כל הטכנאים' },
+                ...technicians.map(([id, name]) => ({ value: id, label: name })),
+              ]}
+            />
+            <div className="group space-y-3">
+              <SelectField
+                name="range"
+                label="טווח תאריכים"
+                defaultValue={
+                  range ??
+                  (params.from !== undefined || params.to !== undefined ? 'custom' : 'default')
+                }
+                options={[
+                  { value: 'default', label: 'השבועיים הקרובים' },
+                  { value: 'today', label: 'היום' },
+                  { value: 'week', label: 'השבוע' },
+                  { value: 'next_week', label: 'השבוע הבא' },
+                  { value: 'custom', label: 'טווח מותאם' },
+                ]}
+              />
+              <div className="hidden grid-cols-2 gap-3 group-has-[option[value=custom]:checked]:grid">
+                <DateField name="from" label="מתאריך" defaultValue={from} />
+                <DateField name="to" label="עד תאריך" defaultValue={to} />
+              </div>
+            </div>
+          </div>
+        </FilterPanel>
+      </div>
+
+      {days.length === 0 ? (
+        <EmptyState label="אין ביקורים בטווח התאריכים הזה." />
+      ) : (
+        <div className="space-y-2">
+          {days.map((day) => (
+            <section key={day.date}>
+              <h2 className="mt-4 mb-1 border-b border-line pb-1 font-heading text-base font-bold text-blue-deep">
+                {formatDateLong(day.date)}
+              </h2>
+              {groupRowsBySite(day.visits, (visit) => {
+                const site = siteById.get(visit.site_id);
+                return {
+                  customerId: site?.customer_id ?? visit.site_id,
+                  customerName: site?.customer_name ?? '',
+                  siteId: visit.site_id,
+                  siteName: visit.site_name,
+                };
+              }).map((business) => (
+                <div key={business.key}>
+                  <GroupHeading title={business.title} level="business" />
+                  {business.items !== undefined && <VisitRows visits={business.items} />}
+                  {(business.sections ?? []).map((section) => (
+                    <div key={section.key}>
+                      <GroupHeading title={section.title} level="site" />
+                      <VisitRows visits={section.items} />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </section>
+          ))}
         </div>
-        {status !== undefined && <input type="hidden" name="status" value={status} />}
-        <SubmitButton label="הצגה" />
-      </form>
-
-      <FilterTabs options={tabs} />
-
-      <ResponsiveList
-        stacked={
-          <StackedList
-            rows={ordered}
-            rowKey={(visit) => visit.id}
-            title={siteColumn.cell}
-            lines={[dayColumn, timeColumn, addressColumn, durationColumn]}
-            badge={statusColumn.cell}
-            empty="אין ביקורים בטווח התאריכים הזה."
-          />
-        }
-        table={
-          <DataTable
-            columns={columns}
-            rows={ordered}
-            rowKey={(visit) => visit.id}
-            empty="אין ביקורים בטווח התאריכים הזה."
-          />
-        }
-      />
+      )}
 
       {siteId !== undefined && (
         <Section title="המסלול של הסניף">
@@ -303,5 +396,34 @@ export default async function SchedulingPage({
         </Section>
       )}
     </>
+  );
+}
+
+/**
+ * The visits of one site inside one day: the hour (the link into the visit),
+ * the planned length, and the status tag — what identifies and selects,
+ * nothing else (principle 8). The date is the day's heading, never repeated.
+ */
+function VisitRows({ visits }: { visits: readonly VisitSummary[] }) {
+  return (
+    <ul className="mt-1 mb-2 space-y-1">
+      {visits.map((visit) => (
+        <li
+          key={visit.id}
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-line bg-white px-3.5 py-2"
+        >
+          <span className="flex min-w-0 flex-wrap items-center gap-3">
+            <RowLink
+              href={`/scheduling/${visit.id}`}
+              label={formatTime(visit.scheduled_start_time)}
+            />
+            <span className="text-xs text-muted">
+              {formatMinutes(visit.planned_duration_minutes)}
+            </span>
+          </span>
+          <StatusBadge status={visit.status} label={VISIT_STATUS_LABELS[visit.status]} />
+        </li>
+      ))}
+    </ul>
   );
 }

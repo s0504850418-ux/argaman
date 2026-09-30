@@ -4,6 +4,7 @@ import { TIER_QUOTA_FALLBACK_MINUTES } from '@argaman/shared-types';
 
 import {
   Badge,
+  CancelLink,
   Field,
   FieldGrid,
   FormCard,
@@ -12,6 +13,7 @@ import {
   SelectField,
   SubmitButton,
 } from '@/components/ui';
+import { NavRow, NavRows } from '@/components/entity-ui';
 import { serverApiClient } from '@/lib/api';
 import { setTicketTierAction } from '@/lib/catalog-work-actions';
 import { formatMinutes } from '@/lib/format';
@@ -38,11 +40,19 @@ export async function TicketCatalogSection({
   ticket,
   back,
   mayPlan,
+  step,
 }: {
   ticket: TicketSummary;
   back: string;
   /** The office, management, or the technician working the ticket. */
   mayPlan: boolean;
+  /**
+   * The staff ticket page's round-2c second step (its `step` query value, or
+   * null when none is open). When given, the choice form waits behind a
+   * NavRow that opens `?step=tier`; without it the portal renders as before
+   * (a customer never plans, so no form appears there anyway).
+   */
+  step?: string | null;
 }) {
   const closed = ['done', 'incomplete', 'cancelled'].includes(ticket.status);
   const catalog =
@@ -111,29 +121,45 @@ export async function TicketCatalogSection({
 
       {catalog !== null && (
         <div className="mt-3">
-          <FormCard
-            title="בחירת עבודה מהמחירון"
-            description="מסווג את העבודה; אינו אישור לקוח"
-            action={setTicketTierAction}
-          >
-            <HiddenField name="back" value={back} />
-            <HiddenField name="ticket_id" value={ticket.id} />
-            <SelectField
-              name="maintenance_tier_id"
-              label="עבודה מהמחירון"
-              defaultValue={tier?.id ?? ''}
-              options={[
-                { value: '', label: 'לא נבחר' },
-                ...catalog.tiers
-                  .filter((row) => row.is_active)
-                  .map((row) => ({
-                    value: row.id,
-                    label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? TIER_QUOTA_FALLBACK_MINUTES)}`,
-                  })),
-              ]}
-            />
-            <SubmitButton label="שמירת הבחירה מהמחירון" />
-          </FormCard>
+          {step !== undefined && step !== 'tier' ? (
+            // The round-2c second step: the form waits behind its row.
+            step === null && (
+              <NavRows>
+                <NavRow
+                  href={`${back}?step=tier`}
+                  title="בחירת עבודה מהמחירון"
+                  explanation="מסווג את העבודה לפי המחירון; אינו אישור לקוח."
+                />
+              </NavRows>
+            )
+          ) : (
+            <>
+              <FormCard
+                title="בחירת עבודה מהמחירון"
+                description="מסווג את העבודה; אינו אישור לקוח"
+                action={setTicketTierAction}
+              >
+                <HiddenField name="back" value={back} />
+                <HiddenField name="ticket_id" value={ticket.id} />
+                <SelectField
+                  name="maintenance_tier_id"
+                  label="עבודה מהמחירון"
+                  defaultValue={tier?.id ?? ''}
+                  options={[
+                    { value: '', label: 'לא נבחר' },
+                    ...catalog.tiers
+                      .filter((row) => row.is_active)
+                      .map((row) => ({
+                        value: row.id,
+                        label: `${row.name} · בערך ${formatMinutes(hoursToMinutes(row.quota_hours) ?? TIER_QUOTA_FALLBACK_MINUTES)}`,
+                      })),
+                  ]}
+                />
+                <SubmitButton label="שמירת הבחירה מהמחירון" />
+              </FormCard>
+              {step === 'tier' && <CancelLink href={back} />}
+            </>
+          )}
         </div>
       )}
     </Section>
