@@ -224,6 +224,12 @@ describe('every list is bounded', () => {
         "the customer's own sites, each with one charge read for its balance, not a list of charges",
       'src/components/catalog-work.tsx':
         'the surcharges on one ticket, visit or call: a handful per piece of work, read with the work (DECISIONS.md §40)',
+      'app/staff/finance/charges.tsx':
+        'the cross-customer unpaid sweep (round 2c): one page of charges per debtor site, fanned over the 25 largest debts with the cap said on screen — no cross-site charges endpoint exists to page through',
+      'app/staff/finance/customers/[customerId].tsx':
+        "one customer's sites with a balance line each, bounded by their contract, as the portal's finance home is",
+      'app/staff/finance/sites/[siteId]/index.tsx':
+        "the site money hub (round 2c): one page of the site's charges feeds the facts and the row counts; the full lists page properly behind the חיובים and תקבולים rows",
     };
 
     const calls = new RegExp(`\\b(${paginated.join('|')})\\(`);
