@@ -11,8 +11,8 @@ import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 
-import { ApiClient, getMe } from '@argaman/api-client';
-import type { CurrentActor } from '@argaman/api-client';
+import { ApiClient, getMe, startDisplayMode, stopDisplayMode } from '@argaman/api-client';
+import type { CurrentActor, DisplayUserType, DisplayedUser } from '@argaman/api-client';
 import { SIGN_OUT_SCOPE } from '@argaman/shared-types';
 
 import {
@@ -136,6 +136,19 @@ export interface SessionValue {
   signOutEverywhere: () => Promise<void>;
   /** Asks the server again. Also what a regained connection triggers. */
   reloadActor: () => void;
+  /**
+   * Display mode (finding 20): who the owner is displaying as, in memory
+   * only. The offline layer turns itself off while it is set, and nothing
+   * of it is ever persisted.
+   */
+  displayAs: DisplayedUser | null;
+  /** Enters (or directly switches) display mode; the server validates and audits. */
+  startDisplayAs: (target: {
+    user_type: DisplayUserType;
+    user_id: string;
+  }) => Promise<DisplayedUser>;
+  /** Leaves it, audited, and re-asks the server who we are. */
+  stopDisplayAs: () => Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -186,6 +199,12 @@ export function SessionProvider(props: SessionProviderProps) {
   // Set once the state below exists: a refused session re-asks the server.
   const onSessionRefused = useRef<() => void>(() => undefined);
 
+  // Display mode (finding 20): the ref is what the api reads per request;
+  // the state is what renders the bar. In memory only, by design.
+  const [displayAs, setDisplayAs] = useState<DisplayedUser | null>(null);
+  const displayValueRef = useRef<string | null>(null);
+  const displayedRef = useRef<DisplayedUser | null>(null);
+
   const api = useMemo(
     () =>
       new ApiClient({
@@ -195,6 +214,10 @@ export function SessionProvider(props: SessionProviderProps) {
         // A token that cannot be refreshed for want of a network is reported
         // as the network failure it is, never as an absent token.
         getAccessToken: () => accessTokenFor(supabase.auth),
+        // Display mode (finding 20): the one header that makes the server
+        // answer as the displayed user - and re-verify the owner behind it.
+        extraHeaders: () =>
+          displayValueRef.current === null ? {} : { 'X-Display-As': displayValueRef.current },
         // React Native does not guarantee globalThis.crypto.randomUUID, and a
         // missing idempotency key is a rejected request rather than a
         // degraded one.
@@ -393,6 +416,18 @@ export function SessionProvider(props: SessionProviderProps) {
     let active = true;
 
     const resolve = async (): Promise<void> => {
+      if (displayValueRef.current !== null) {
+        // Display mode (finding 20): the displayed identity is asked of the
+        // server and held in memory only. The device's own field record is
+        // never rewritten by a mask, and no cached identity may stand in -
+        // the mode does not exist without a network.
+        const me = await getMe(api);
+        if (!active) return;
+        setActor(me);
+        setIdentitySource('server');
+        setActorError(null);
+        return;
+      }
       const result = await resolveLaunchIdentity({
         auth: supabase.auth,
         storage: authStorage,
@@ -514,6 +549,50 @@ export function SessionProvider(props: SessionProviderProps) {
     setActorAttempt((value) => value + 1);
   }, []);
 
+  const startDisplayAs = useCallback(
+    async (target: { user_type: DisplayUserType; user_id: string }): Promise<DisplayedUser> => {
+      // Entering always speaks as the owner: the previous mask comes off
+      // (audited off, best effort) before the next is asked for.
+      const previous = displayedRef.current;
+      displayValueRef.current = null;
+      displayedRef.current = null;
+      if (previous !== null) {
+        await stopDisplayMode(api, { user_type: previous.user_type, user_id: previous.id }).catch(
+          () => undefined,
+        );
+      }
+      const grant = await startDisplayMode(api, target);
+      displayValueRef.current = grant.value;
+      displayedRef.current = grant.displayed_user;
+      setDisplayAs(grant.displayed_user);
+      reloadActor();
+      return grant.displayed_user;
+    },
+    [api, reloadActor],
+  );
+
+  const stopDisplayAs = useCallback(async () => {
+    const current = displayedRef.current;
+    displayValueRef.current = null;
+    displayedRef.current = null;
+    setDisplayAs(null);
+    if (current !== null) {
+      await stopDisplayMode(api, { user_type: current.user_type, user_id: current.id }).catch(
+        () => undefined,
+      );
+    }
+    reloadActor();
+  }, [api, reloadActor]);
+
+  // A session that ends takes the mask with it.
+  useEffect(() => {
+    if (status !== 'signed_in') {
+      displayValueRef.current = null;
+      displayedRef.current = null;
+      setDisplayAs(null);
+    }
+  }, [status]);
+
   const value = useMemo<SessionValue>(
     () => ({
       status,
@@ -529,6 +608,9 @@ export function SessionProvider(props: SessionProviderProps) {
       signOut,
       signOutEverywhere,
       reloadActor,
+      displayAs,
+      startDisplayAs,
+      stopDisplayAs,
     }),
     [
       status,
@@ -544,6 +626,9 @@ export function SessionProvider(props: SessionProviderProps) {
       signOut,
       signOutEverywhere,
       reloadActor,
+      displayAs,
+      startDisplayAs,
+      stopDisplayAs,
     ],
   );
 

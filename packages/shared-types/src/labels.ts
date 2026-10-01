@@ -507,6 +507,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'maintenance_plan.row_enabled': 'הופעלה מחדש שורת תחזוקה מונעת',
   'maintenance_plan.row_completed': 'סומן ביצוע תחזוקה מונעת בביקור',
   'salary.recorded': 'נרשמה רשומת שכר לעובד',
+  'impersonation.started': 'נכנס למצב הצגה כמשתמש אחר',
+  'impersonation.ended': 'יצא ממצב הצגה',
 };
 
 /**

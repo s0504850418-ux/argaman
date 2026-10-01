@@ -152,6 +152,10 @@ export const AUDIT_ACTIONS = {
   MAINTENANCE_PLAN_ROW_COMPLETED: 'maintenance_plan.row_completed',
   /** A salary record written (finding 19, 2026-10-01). The entry names who and when, never the amounts. */
   SALARY_RECORDED: 'salary.recorded',
+  /** The owner entered display mode as another user (finding 20, 2026-10-01). */
+  IMPERSONATION_STARTED: 'impersonation.started',
+  /** And left it. */
+  IMPERSONATION_ENDED: 'impersonation.ended',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -181,13 +185,38 @@ export async function writeAuditEntry(
   context: RequestContext | JobActorContext,
   entry: AuditEntry,
 ): Promise<void> {
-  const actorType = context.actor === null ? null : context.actor.kind;
+  /*
+   * Display mode (finding 20): the context's actor is the DISPLAYED user,
+   * but the person acting is the owner — and an audit trail that named the
+   * mask would lie. So the actor columns carry the owner, and the entry is
+   * marked in the owner's approved words with who was displayed.
+   */
+  const impersonation = 'impersonation' in context ? context.impersonation : undefined;
+  const actorType =
+    impersonation !== undefined ? 'employee' : context.actor === null ? null : context.actor.kind;
   const employeeId =
-    context.actor !== null && context.actor.kind === 'employee' ? context.actor.employeeId : null;
+    impersonation !== undefined
+      ? impersonation.ownerEmployeeId
+      : context.actor !== null && context.actor.kind === 'employee'
+        ? context.actor.employeeId
+        : null;
   const customerUserId =
-    context.actor !== null && context.actor.kind === 'customer_user'
-      ? context.actor.customerUserId
-      : null;
+    impersonation !== undefined
+      ? null
+      : context.actor !== null && context.actor.kind === 'customer_user'
+        ? context.actor.customerUserId
+        : null;
+  const newValue =
+    impersonation === undefined
+      ? entry.newValue
+      : {
+          ...(typeof entry.newValue === 'object' && entry.newValue !== null
+            ? (entry.newValue as Record<string, unknown>)
+            : entry.newValue === undefined
+              ? {}
+              : { value: entry.newValue }),
+          display_mode: `בוצע על ידי הבעלים במצב הצגה כ-${impersonation.displayedName}`,
+        };
   // The tenant-boundary override was removed (owner decision, 2026-09-24,
   // DECISIONS.md section 35): it opened nothing, since only management could
   // carry it and management already sees the whole tenant, so marking an entry
@@ -209,7 +238,7 @@ export async function writeAuditEntry(
       entry.entityId,
       entry.siteId ?? null,
       entry.previousValue === undefined ? null : JSON.stringify(entry.previousValue),
-      entry.newValue === undefined ? null : JSON.stringify(entry.newValue),
+      newValue === undefined ? null : JSON.stringify(newValue),
       context.requestId,
       overrideUsed,
     ],

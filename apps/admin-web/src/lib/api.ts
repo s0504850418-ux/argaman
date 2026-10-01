@@ -1,5 +1,6 @@
 import { ApiClient } from '@argaman/api-client';
 
+import { displayModeState } from '@/lib/display-mode';
 import { publicEnv } from '@/lib/env';
 import { currentAccessToken } from '@/lib/supabase/server';
 
@@ -12,6 +13,27 @@ import { currentAccessToken } from '@/lib/supabase/server';
  * it since the last one.
  */
 export function serverApiClient(): ApiClient {
+  return new ApiClient({
+    baseUrl: publicEnv().NEXT_PUBLIC_API_BASE_URL,
+    getAccessToken: () => currentAccessToken(),
+    // Display mode (finding 20): with the cookie set, every page and action
+    // reads and writes as the displayed user — and the server re-checks the
+    // owner behind it on every request.
+    extraHeaders: async () => {
+      const mode = await displayModeState();
+      return mode === null ? {} : { 'X-Display-As': mode.value };
+    },
+  });
+}
+
+/**
+ * The owner's own client, display mode ignored.
+ *
+ * For the two acts that must come from the owner himself whatever is
+ * displayed: entering display mode (the server refuses a start made as the
+ * mask) and leaving it.
+ */
+export function ownerApiClient(): ApiClient {
   return new ApiClient({
     baseUrl: publicEnv().NEXT_PUBLIC_API_BASE_URL,
     getAccessToken: () => currentAccessToken(),

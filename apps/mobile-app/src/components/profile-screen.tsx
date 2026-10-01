@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { ScrollView, Text } from 'react-native';
+import { useRouter } from 'expo-router';
 
-import { requestOwnPasswordReset, updateOwnProfile } from '@argaman/api-client';
+import {
+  listCustomerUsers,
+  listEmployees,
+  requestOwnPasswordReset,
+  updateOwnProfile,
+} from '@argaman/api-client';
 import { isAccountOwner } from '@argaman/client-core';
 import { nativeFonts, palette } from '@argaman/design-tokens';
 import {
@@ -9,6 +15,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  ClosedSelect,
   ConfirmDialog,
   ErrorPanel,
   Field,
@@ -48,6 +55,7 @@ export function ProfileScreen() {
   // The app's own window (round 2b item 5), asking with the act's own name:
   // null when closed, otherwise whether the exit is from every device.
   const [confirming, setConfirming] = useState<{ everywhere: boolean } | null>(null);
+  const [displayPicker, setDisplayPicker] = useState(false);
   const [editing, setEditing] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [fullName, setFullName] = useState('');
@@ -141,6 +149,18 @@ export function ProfileScreen() {
 
       {employee === null ? null : <DemoDataSwitch />}
 
+      {/* Display mode (finding 20): the owner's door into any user's
+          interface. Hidden while displaying - the actor is the mask then,
+          and the way back is the constant strip under the header. */}
+      {employee?.role === 'owner_admin' ? (
+        <ActionRow
+          title="הצגה כ…"
+          explanation="כניסה לממשק של משתמש אחר לבדיקת זרימות · כל פעולה נבדקת מול ההרשאות שלו ונרשמת ביומן על שמך"
+          onPress={() => setDisplayPicker(true)}
+        />
+      ) : null}
+      {displayPicker ? <DisplayAsSheet onClose={() => setDisplayPicker(false)} /> : null}
+
       <Button label="יציאה" tone="secondary" onPress={() => confirm(false)} />
       <Text style={hintStyle}>יציאה — מהמכשיר הזה בלבד.</Text>
       {/* The answer to a lost phone: every session the account holds ends, so
@@ -212,5 +232,115 @@ export function ProfileScreen() {
         }}
       />
     </ScrollView>
+  );
+}
+
+/**
+ * The display-mode picker (finding 20): a role, then a person — the server
+ * validates, audits and answers with the exact identity, and the surface
+ * switches whole. Live-only by the owner's own words: without a network the
+ * start simply fails in words, and the offline layer stays off for as long
+ * as the mode is on.
+ */
+const DISPLAY_ROLE_OPTIONS = [
+  { value: 'technician', label: 'טכנאי' },
+  { value: 'senior_technician', label: 'טכנאי בכיר' },
+  { value: 'office_staff', label: 'משרד' },
+  { value: 'primary_account_owner', label: 'בעל חשבון ראשי (לקוח)' },
+  { value: 'site_employee', label: 'עובד סניף (לקוח)' },
+] as const;
+
+function DisplayAsSheet({ onClose }: { onClose: () => void }) {
+  const { api, startDisplayAs } = useSession();
+  const router = useRouter();
+  const action = useAction();
+  const [role, setRole] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [people, setPeople] = useState<{ value: string; label: string }[]>([]);
+  const [loadingPeople, setLoadingPeople] = useState(false);
+
+  const customerRole = role === 'primary_account_owner' || role === 'site_employee';
+
+  const chooseRole = (next: string) => {
+    setRole(next);
+    setUserId(null);
+    setPeople([]);
+    setLoadingPeople(true);
+    const load = async () => {
+      if (next === 'primary_account_owner' || next === 'site_employee') {
+        const users = await listCustomerUsers(api);
+        return users
+          .filter((user) => user.role === next && user.status === 'active')
+          .map((user) => ({ value: user.id, label: `${user.full_name} · ${user.customer_name}` }));
+      }
+      const employees = await listEmployees(api, { role: next });
+      return employees.map((person) => ({ value: person.id, label: person.full_name }));
+    };
+    load()
+      .then(setPeople)
+      .catch(() => {
+        setPeople([]);
+      })
+      .finally(() => {
+        setLoadingPeople(false);
+      });
+  };
+
+  const enter = () => {
+    if (userId === null) return;
+    action.run(async () => {
+      const displayed = await startDisplayAs({
+        user_type: customerRole ? 'customer_user' : 'employee',
+        user_id: userId,
+      });
+      onClose();
+      router.replace(
+        displayed.user_type === 'customer_user'
+          ? '/portal'
+          : displayed.role === 'technician' || displayed.role === 'senior_technician'
+            ? '/field'
+            : '/staff',
+      );
+    });
+  };
+
+  return (
+    <BottomSheet
+      visible
+      title="הצגה כ…"
+      explanation="הממשק יתחלף במלואו לזה של המשתמש הנבחר. חזרה — בפס העליון, בלחיצה אחת. הפעולות נבדקות מול ההרשאות שלו ונרשמות ביומן על שמך."
+      submitLabel="כניסה למצב הצגה"
+      cancelLabel="חזרה"
+      busy={action.busy}
+      submitDisabled={userId === null}
+      onSubmit={enter}
+      onClose={onClose}
+    >
+      <ClosedSelect
+        label="תפקיד"
+        value={role}
+        onChange={chooseRole}
+        options={DISPLAY_ROLE_OPTIONS.map((option) => ({
+          value: option.value,
+          label: option.label,
+        }))}
+      />
+      {role === null ? null : (
+        <ClosedSelect
+          label="משתמש"
+          value={userId}
+          onChange={setUserId}
+          options={people}
+          searchable
+          placeholder={loadingPeople ? 'טוען…' : 'בחירת משתמש'}
+        />
+      )}
+      {role !== null && !loadingPeople && people.length === 0 ? (
+        <Note>אין משתמשים פעילים בתפקיד הזה.</Note>
+      ) : null}
+      {action.error === null ? null : (
+        <ErrorPanel message={action.error} reference={action.reference} />
+      )}
+    </BottomSheet>
   );
 }

@@ -49,10 +49,26 @@ export interface TenantContext {
   customerId: CustomerId | null;
 }
 
+/**
+ * Display mode (finding 20, 2026-10-01): the context belongs to the
+ * DISPLAYED user — actor, tenant, demo switch — and this names the owner
+ * actually acting, for the audit trail and the write gates. Present only
+ * when the router honoured the display header for an authenticated owner.
+ */
+export interface ImpersonationContext {
+  ownerEmployeeId: EmployeeId;
+  ownerName: string;
+  displayedName: string;
+  /** A customer user of a demonstration customer: writable even in production. */
+  displayedIsDemo: boolean;
+}
+
 export interface RequestContext {
   requestId: string;
   actor: Actor;
   tenant: TenantContext;
+  /** Set while the owner displays as another user (finding 20). */
+  impersonation?: ImpersonationContext;
   /** Server clock at the moment the request entered the API layer, UTC. */
   now: Date;
   idempotencyKey: string | null;

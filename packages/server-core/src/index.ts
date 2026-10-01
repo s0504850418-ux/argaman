@@ -15,6 +15,7 @@ export * from './device-tokens.ts';
 export * from './errors.ts';
 export * from './events.ts';
 export * from './health.ts';
+export * from './impersonation.ts';
 export * from './http.ts';
 export * from './idempotency.ts';
 export * from './identity.ts';

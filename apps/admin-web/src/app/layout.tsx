@@ -3,6 +3,8 @@ import { Assistant, Heebo } from 'next/font/google';
 
 import './globals.css';
 
+import { DisplayModeBar } from '@/components/display-mode-bar';
+
 /**
  * The two families of the design language (Main.html): Heebo carries
  * headings, buttons, labels and numbers; Assistant carries body text. Loaded
@@ -36,7 +38,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="he" dir="rtl" className={`${heebo.variable} ${assistant.variable}`}>
-      <body>{children}</body>
+      <body>
+        {/* Display mode's constant mark (finding 20): above every surface. */}
+        <DisplayModeBar />
+        {children}
+      </body>
     </html>
   );
 }

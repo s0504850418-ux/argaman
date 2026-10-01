@@ -267,6 +267,8 @@ export interface ApiClientOptions {
   idempotencyKey?: string | null;
   /** Overrides the server clock, for testing cancellation windows and SLAs. */
   now?: Date;
+  /** Display mode (finding 20): the X-Display-As value this request carries. */
+  displayAs?: string;
 }
 
 export interface ApiCall {
@@ -339,6 +341,11 @@ export interface TestApiOptions {
    * suite's default is Staging's.
    */
   mfaRequiredRoles?: readonly MfaRole[];
+  /**
+   * Which deployment the router believes it is - display mode (finding 20)
+   * is read-only when this says 'production'. Absent: writable, like Staging.
+   */
+  environment?: string;
   /**
    * A different identity adapter for the router — the Edge Function's real
    * Supabase adapter over the fake auth server, say. `identity` on the
@@ -418,6 +425,7 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
       const token = bearerTokenOf(headers);
       return Promise.resolve(token === null ? 'aal1' : assuranceFromAccessToken(token));
     },
+    ...(options.environment === undefined ? {} : { environment: options.environment }),
     ...(options.mfaRequiredRoles === undefined
       ? {}
       : { mfaRequiredRoles: options.mfaRequiredRoles }),
@@ -451,6 +459,7 @@ export function createTestApi(pool: Pool, options: TestApiOptions = {}): TestApi
     if (options.idempotencyKey !== undefined && options.idempotencyKey !== null) {
       headers.set('Idempotency-Key', options.idempotencyKey);
     }
+    if (options.displayAs !== undefined) headers.set('X-Display-As', options.displayAs);
 
     const response = await router.handle({
       method,

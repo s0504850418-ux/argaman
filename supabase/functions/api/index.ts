@@ -372,6 +372,9 @@ const router = new Router({
   authenticate,
   assurance,
   mfaRequiredRoles: MFA_REQUIRED.roles,
+  // Display mode (finding 20) is read-only in production; the router reads
+  // the deployment from configuration, never from the client.
+  environment: ENVIRONMENT,
   newRequestId: () => crypto.randomUUID(),
   log: (entry) => {
     // Structured, single-line, and already redacted by the router. Supabase

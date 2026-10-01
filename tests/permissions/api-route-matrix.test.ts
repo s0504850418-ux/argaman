@@ -1334,6 +1334,26 @@ const CASES: readonly RouteCase[] = [
     }),
   },
 
+  // --- display mode (finding 20, 2026-10-01): entering is the owner's alone ---
+  {
+    route: 'POST /impersonation/start',
+    guards: [E('impersonation', 'create')],
+    allow: OWNER,
+    build: ({ w }) => ({
+      path: '/impersonation/start',
+      body: { user_type: 'employee', user_id: w.base.employees.technician.employeeId },
+    }),
+  },
+  {
+    route: 'POST /impersonation/stop',
+    guards: [E('impersonation', 'create')],
+    allow: OWNER,
+    build: ({ w }) => ({
+      path: '/impersonation/stop',
+      body: { user_type: 'employee', user_id: w.base.employees.technician.employeeId },
+    }),
+  },
+
   // --- expenses --------------------------------------------------------------------------------
   {
     route: 'GET /expenses/totals',

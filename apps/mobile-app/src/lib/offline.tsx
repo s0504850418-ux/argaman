@@ -130,10 +130,23 @@ interface OpenStore {
 const OfflineContext = createContext<OfflineValue | null>(null);
 
 export function OfflineProvider({ children }: { children: ReactNode }) {
-  const { api, supabase, actor, status, authUserId, identitySource, signOut, signOutEverywhere } =
-    useSession();
+  const {
+    api,
+    supabase,
+    actor,
+    status,
+    authUserId,
+    identitySource,
+    signOut,
+    signOutEverywhere,
+    displayAs,
+  } = useSession();
 
-  const enabled = offlineEnabledFor(actor);
+  // Display mode (finding 20) is live-only by the owner's own words: while
+  // a mask is on, the offline layer is off, so nothing of the displayed
+  // user ever enters this device's store and nothing mixes with the
+  // owner's. The sync machinery itself is untouched.
+  const enabled = offlineEnabledFor(actor) && displayAs === null;
 
   const [opened, setOpened] = useState<OpenStore | null>(null);
   // The handle the lifecycle acts on. State is what renders; the ref is what a

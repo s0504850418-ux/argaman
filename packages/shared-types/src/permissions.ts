@@ -64,6 +64,12 @@ export const PERMISSION_RESOURCES = [
    * the money tables: it records and displays, nothing more.
    */
   'employee_salaries',
+  /**
+   * Display mode (finding 20, 2026-10-01): entering "הצגה כ…". The mode
+   * itself changes no permission - every request in it is checked against
+   * the DISPLAYED user's own rows - and only the owner may enter.
+   */
+  'impersonation',
   'internal_notes',
   'employees',
   /**
@@ -601,6 +607,12 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     action: 'create',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
     note: 'a change is a new record with its own effective date; nothing is edited or deleted',
+  },
+  {
+    resource: 'impersonation',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'display mode (finding 20): one account, the owner’s, walking a flow as another user; every request inside it is checked against the displayed user’s own rows',
   },
   {
     resource: 'ops_summary',

@@ -98,6 +98,8 @@
     "POST /expenses/import/:id/confirm",
     "POST /expenses/import/:id/parse",
     "POST /expenses/import/:id/preview",
+    "POST /impersonation/start",
+    "POST /impersonation/stop",
     "POST /lead-imports",
     "POST /lead-imports/:id/confirm",
     "POST /leads",

@@ -33,6 +33,7 @@ import { portalRoutes } from './portal.ts';
 import { quoteRoutes } from './quotes.ts';
 import { schedulingRoutes } from './scheduling.ts';
 import { searchRoutes } from './search.ts';
+import { impersonationRoutes } from './impersonation.ts';
 import { salaryRoutes } from './salaries.ts';
 import { siteRoutes } from './sites.ts';
 import { staffRecordRoutes } from './staff-records.ts';
@@ -72,6 +73,7 @@ export * from './plan-templates.ts';
 export * from './plans.ts';
 export * from './portal.ts';
 export * from './quotes.ts';
+export * from './impersonation.ts';
 export * from './salaries.ts';
 export * from './scheduling.ts';
 export * from './search.ts';
@@ -88,6 +90,7 @@ export * from './visits.ts';
 export const allRoutes = [
   ...meRoutes,
   ...profileRoutes,
+  ...impersonationRoutes,
   ...mfaRoutes,
   ...siteRoutes,
   ...customerRoutes,

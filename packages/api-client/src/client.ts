@@ -95,6 +95,12 @@ export interface ApiClientOptions {
    * running twice.
    */
   timeoutMs?: number;
+  /**
+   * Headers added to every request - display mode's X-Display-As (finding
+   * 20) rides here. A function, read per request, so entering and leaving
+   * the mode needs no new client.
+   */
+  extraHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
 }
 
 export interface RequestOptions {
@@ -195,6 +201,9 @@ export class ApiClient {
     const token = await this.options.getAccessToken();
 
     const headers: Record<string, string> = { Accept: 'application/json' };
+    for (const [name, value] of Object.entries((await this.options.extraHeaders?.()) ?? {})) {
+      headers[name] = value;
+    }
     if (token !== null && token !== '') headers['Authorization'] = `Bearer ${token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 

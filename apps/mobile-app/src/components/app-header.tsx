@@ -5,8 +5,11 @@ import { Image, Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, Eye, EyeOff, Menu } from 'lucide-react-native';
 
+import { useRouter } from 'expo-router';
+
 import { setShowDemoData } from '@argaman/api-client';
 import { nativeFonts, palette, radii } from '@argaman/design-tokens';
+import { CUSTOMER_USER_ROLE_LABELS, EMPLOYEE_ROLE_LABELS, labelFor } from '@argaman/shared-types';
 import { useSession, useUiProfile } from '@argaman/mobile-core';
 
 import { useSideMenu } from '@/components/side-menu';
@@ -128,69 +131,136 @@ export function AppHeader({ surface, props }: { surface: MenuSurface; props: Sur
   const canGoBack = props.back !== undefined;
 
   return (
-    <View
-      style={{
-        paddingTop: insets.top + 6,
-        paddingBottom: 10,
-        paddingHorizontal: 12,
-        backgroundColor: dark ? palette.bluePress : palette.base,
-        borderBottomWidth: dark ? 0 : 1,
-        borderBottomColor: palette.sand,
-        flexDirection: 'row-reverse',
-        alignItems: 'center',
-        gap: 8,
-      }}
-    >
-      <HeaderButton label="תפריט" onPress={open} dark={dark}>
-        <Menu color={iconColor} size={24} />
-      </HeaderButton>
-
-      {/* Android relies on the phone's own back; only iOS has none. */}
-      {Platform.OS === 'ios' && canGoBack && !isHome ? (
-        <HeaderButton
-          label="חזרה"
-          dark={dark}
-          onPress={() => {
-            props.navigation.goBack();
-          }}
-        >
-          <ChevronRight color={iconColor} size={24} />
+    <>
+      <View
+        style={{
+          paddingTop: insets.top + 6,
+          paddingBottom: 10,
+          paddingHorizontal: 12,
+          backgroundColor: dark ? palette.bluePress : palette.base,
+          borderBottomWidth: dark ? 0 : 1,
+          borderBottomColor: palette.sand,
+          flexDirection: 'row-reverse',
+          alignItems: 'center',
+          gap: 8,
+        }}
+      >
+        <HeaderButton label="תפריט" onPress={open} dark={dark}>
+          <Menu color={iconColor} size={24} />
         </HeaderButton>
-      ) : null}
 
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        {isHome ? (
-          <Image
-            source={logo}
-            accessibilityLabel="ארגמן"
-            style={{
-              height: 38,
-              width: 110,
-              resizeMode: 'contain',
-              ...(dark
-                ? {
-                    backgroundColor: palette.white,
-                    borderRadius: radii.sm + 2,
-                    paddingHorizontal: 6,
-                  }
-                : {}),
-            }}
-          />
-        ) : (
-          <Text
-            numberOfLines={1}
-            style={{
-              fontSize: profile.text.cardTitle,
-              fontFamily: nativeFonts.heading.bold,
-              color: dark ? palette.white : palette.ink,
+        {/* Android relies on the phone's own back; only iOS has none. */}
+        {Platform.OS === 'ios' && canGoBack && !isHome ? (
+          <HeaderButton
+            label="חזרה"
+            dark={dark}
+            onPress={() => {
+              props.navigation.goBack();
             }}
           >
-            {title}
-          </Text>
-        )}
-      </View>
+            <ChevronRight color={iconColor} size={24} />
+          </HeaderButton>
+        ) : null}
 
-      <DemoToggle dark={dark} />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          {isHome ? (
+            <Image
+              source={logo}
+              accessibilityLabel="ארגמן"
+              style={{
+                height: 38,
+                width: 110,
+                resizeMode: 'contain',
+                ...(dark
+                  ? {
+                      backgroundColor: palette.white,
+                      borderRadius: radii.sm + 2,
+                      paddingHorizontal: 6,
+                    }
+                  : {}),
+              }}
+            />
+          ) : (
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: profile.text.cardTitle,
+                fontFamily: nativeFonts.heading.bold,
+                color: dark ? palette.white : palette.ink,
+              }}
+            >
+              {title}
+            </Text>
+          )}
+        </View>
+
+        <DemoToggle dark={dark} />
+      </View>
+      <DisplayModeStrip />
+    </>
+  );
+}
+
+/**
+ * Display mode's constant mark (finding 20): under the header on every
+ * screen of every surface - who is displayed, and the one-press way back,
+ * with no sign-out and no second sign-in. Nothing at all when the mode is
+ * off.
+ */
+function DisplayModeStrip() {
+  const { displayAs, stopDisplayAs } = useSession();
+  const router = useRouter();
+  const profile = useUiProfile();
+  if (displayAs === null) return null;
+  const roleLabel = labelFor(
+    displayAs.user_type === 'employee' ? EMPLOYEE_ROLE_LABELS : CUSTOMER_USER_ROLE_LABELS,
+    displayAs.role,
+  );
+  return (
+    <View
+      style={{
+        flexDirection: 'row-reverse',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        backgroundColor: palette.sky,
+        borderBottomWidth: 1,
+        borderBottomColor: palette.skyBorder,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={{
+          flexShrink: 1,
+          fontSize: profile.text.help,
+          fontFamily: nativeFonts.body.semibold,
+          color: palette.blueDeep,
+        }}
+      >
+        {`מצב הצגה: ${displayAs.full_name} · ${roleLabel}`}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="חזרה לבעלים"
+        onPress={() => {
+          void stopDisplayAs().finally(() => {
+            router.replace('/staff');
+          });
+        }}
+      >
+        <Text
+          style={{
+            fontSize: profile.text.help,
+            fontFamily: nativeFonts.body.semibold,
+            color: palette.blueDeep,
+            textDecorationLine: 'underline',
+          }}
+        >
+          חזרה לבעלים
+        </Text>
+      </Pressable>
     </View>
   );
 }

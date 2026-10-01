@@ -9,6 +9,7 @@ import { type z } from 'zod';
 
 import type { Database } from './database.ts';
 import { buildRequestContext } from './context.ts';
+import { DISPLAY_AS_HEADER, displayModeRefusal, resolveDisplayContext } from './impersonation.ts';
 import { ApiError } from './errors.ts';
 import { watchNotificationQueue } from './events.ts';
 import { redact, success, toErrorResponse } from './http.ts';
@@ -140,6 +141,13 @@ export interface RouterOptions {
   assurance?: (headers: Headers) => Promise<AuthAssuranceLevel>;
   /** Roles this deployment requires to enrol a second factor (`mfaRequiredRolesFor`). */
   mfaRequiredRoles?: readonly MfaRole[];
+  /**
+   * Which deployment this is ('production', 'staging'...), for the display
+   * mode's write gate (finding 20): production is read-only in display mode
+   * except for demonstration customers. From configuration, never from the
+   * client.
+   */
+  environment?: string;
   newRequestId: () => string;
   /** Structured logging sink. Never receives a raw body for an auth endpoint. */
   log?: (entry: Record<string, unknown>) => void;
@@ -257,7 +265,7 @@ export class Router {
         });
       }
 
-      const context = await buildRequestContext(this.options.database, {
+      const realContext = await buildRequestContext(this.options.database, {
         authUserId: caller.authUserId,
         sessionId: caller.sessionId,
         requestId,
@@ -269,6 +277,28 @@ export class Router {
           access: definition.mfa,
         },
       });
+
+      /*
+       * Display mode (finding 20): with the header on, every check from here
+       * asks about the DISPLAYED user — and only an authenticated owner gets
+       * that far (impersonation.ts refuses anyone else, which the forged-
+       * header test pins). The rate limit below still charges the real
+       * caller: the owner is the one acting.
+       */
+      const displayHeader = request.headers.get(DISPLAY_AS_HEADER);
+      const context =
+        displayHeader === null || displayHeader === ''
+          ? realContext
+          : await resolveDisplayContext(this.options.database, realContext, displayHeader);
+
+      const displayRefusal = displayModeRefusal(context, {
+        method: request.method,
+        pattern: definition.pattern,
+        environment: this.options.environment,
+      });
+      if (displayRefusal !== null) {
+        throw new ApiError(API_ERROR_CODES.FORBIDDEN, displayRefusal);
+      }
 
       /*
        * Throttling, after identity and before anything is done.
@@ -292,7 +322,7 @@ export class Router {
         if (policy === null) return;
         const verdict = await consumeRateLimit(this.options.database, {
           policy,
-          subject: subjectOf(context),
+          subject: subjectOf(realContext),
           now: context.now,
         });
         if (!verdict.allowed) {
