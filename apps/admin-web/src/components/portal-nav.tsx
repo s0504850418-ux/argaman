@@ -42,6 +42,25 @@ export async function PortalNavLinks({
   return (
     <>
       {portalNavigationFor(owner).map((group) => {
+        // "בית" is a button and "התראות" a main row of its own — neither is
+        // a heading with children (fix run 2026-10-01, findings 5 and 9).
+        if (group.key === 'home' || group.key === 'notifications') {
+          const label = group.key === 'home' ? 'בית' : 'התראות';
+          const active = group.key === 'home' ? path === '/portal' : isActivePath(path, group.href);
+          return (
+            <Link
+              key={group.key}
+              href={group.href}
+              aria-current={active ? 'page' : undefined}
+              className={`mb-2 flex items-center gap-2 ${
+                active ? MENU_LINK_ACTIVE_CLASS : MENU_LINK_CLASS
+              }`}
+            >
+              <CategoryIcon category={group.key} />
+              {label}
+            </Link>
+          );
+        }
         // "/portal" is the home screen alone, not every portal address; the
         // category is also open on its own hub page.
         const isActiveCategory =

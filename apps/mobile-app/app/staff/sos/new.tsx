@@ -16,9 +16,9 @@ import {
 import { SOS_TEST_CALL_LABEL } from '@argaman/shared-types';
 
 import { SosCommitmentNotice, SosReasonPicker, useSosCommitment } from '@/components/catalog-work';
+import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { SosFeeNoticeCard } from '@/components/sos-fee-notice';
 import { OwnerOnly } from '@/components/staff-ui';
-import { siteSelectGroups } from '@/lib/filters';
 import { useAction, useSites } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -57,6 +57,7 @@ function NewSosForm() {
   const changeId = useMemo(() => newClientChangeId(), []);
 
   const [siteId, setSiteId] = useState<string | null>(params.site_id ?? null);
+  const [customerId, setCustomerId] = useState<string | null>(null);
   const [description, setDescription] = useState(params.description ?? '');
   const [technicianId, setTechnicianId] = useState<string | null>(null);
   const [reasonId, setReasonId] = useState<string | null>(null);
@@ -93,13 +94,14 @@ function NewSosForm() {
         ותמתין לשיוך ידני.
       </Text>
 
-      <ClosedSelect
-        label="סניף"
-        groups={siteSelectGroups(sites.data ?? [])}
-        value={siteId}
-        onChange={setSiteId}
-        placeholder="בחירת סניף"
-        searchable
+      <CustomerSitePicker
+        sites={sites.data ?? []}
+        customerId={customerId}
+        siteId={siteId}
+        onPick={(next) => {
+          setCustomerId(next.customerId);
+          setSiteId(next.siteId);
+        }}
         disabled={action.busy}
       />
 

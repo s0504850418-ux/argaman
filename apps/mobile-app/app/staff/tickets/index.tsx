@@ -23,14 +23,9 @@ import { TICKET_STATUSES, TICKET_STATUS_LABELS, labelFor } from '@argaman/shared
 import type { TicketPriority, TicketStatus } from '@argaman/shared-types';
 import type { ChipTone } from '@argaman/design-tokens';
 
+import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { OwnerOnly } from '@/components/staff-ui';
-import {
-  customerOptions,
-  serviceAreaOptions,
-  siteRowRefFrom,
-  siteSelectGroups,
-  technicianOptions,
-} from '@/lib/filters';
+import { serviceAreaOptions, siteRowRefFrom, technicianOptions } from '@/lib/filters';
 import { PAGE_LIMIT, useSites } from '@/lib/staff';
 
 import { palette } from '@argaman/design-tokens';
@@ -219,23 +214,13 @@ function TicketsList() {
           onChange={(next) => edit({ status: next })}
           placeholder="הכול"
         />
-        <ClosedSelect
-          label="לקוח"
-          options={[{ value: '', label: 'כל הלקוחות' }, ...customerOptions(siteList)]}
-          value={draft.customerId}
-          onChange={(next) => edit({ customerId: next })}
-          placeholder="כל הלקוחות"
-        />
-        <ClosedSelect
-          label="סניף"
-          groups={[
-            { label: '', options: [{ value: '', label: 'כל הסניפים' }] },
-            ...siteSelectGroups(siteList),
-          ]}
-          value={draft.siteId}
-          onChange={(next) => edit({ siteId: next })}
-          placeholder="כל הסניפים"
-          searchable
+        <CustomerSitePicker
+          sites={siteList}
+          customerId={draft.customerId === '' ? null : draft.customerId}
+          siteId={draft.siteId === '' ? null : draft.siteId}
+          onPick={(next) => edit({ customerId: next.customerId ?? '', siteId: next.siteId ?? '' })}
+          allLabel="כל הלקוחות"
+          branchAllLabel="כל הסניפים"
         />
         <ClosedSelect
           label="אזור שירות"

@@ -27,12 +27,14 @@ import {
   TextAreaField,
 } from '@/components/ui';
 import type { Column, FilterOption } from '@/components/ui';
+import { CustomerSiteFormField } from '@/components/customer-site-field';
 import { FilterPanel, SearchForm } from '@/components/entity-ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant, formatMoney } from '@/lib/format';
 import {
   booleanField,
+  customerSiteField,
   optionalMoneyField,
   runAction,
   textField,
@@ -90,7 +92,7 @@ async function open(formData: FormData) {
 
   const failure = await runAction(async () => {
     await createQuote(serverApiClient(), {
-      site_id: textField(formData, 'site_id'),
+      site_id: customerSiteField(formData),
       source:
         textField(formData, 'source') === 'customer_requested'
           ? 'customer_requested'
@@ -235,18 +237,7 @@ export default async function QuotesPage({
             description="מחיר מיוחד — כלומר שאינו לפי המחירון — יידרש לאישור הנהלה לפני שאפשר יהיה לרשום את תוצאתו."
             action={open}
           >
-            <SelectField
-              name="site_id"
-              label="סניף"
-              required
-              options={[
-                { value: '', label: 'בחרו סניף' },
-                ...sites.map((site) => ({
-                  value: site.id,
-                  label: `${site.customer_name} · ${site.name}`,
-                })),
-              ]}
-            />
+            <CustomerSiteFormField sites={sites} required />
             <SelectField
               name="source"
               label="מקור ההצעה"

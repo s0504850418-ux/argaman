@@ -139,6 +139,7 @@ export default async function SosPage({
     open?: string;
     unassigned?: string;
     decision?: string;
+    customer_id?: string;
     site_id?: string;
     error?: string;
     done?: string;
@@ -166,6 +167,10 @@ export default async function SosPage({
   // Closed with an arrival and no departure: management decides (DECISIONS.md §39).
   const awaitingDecision = choice === 'decision';
   const openOnly = params.open === '1';
+  // Finding 15: the business is chosen first; a single-branch business IS
+  // its branch, and only a multi-branch one is asked for the branch.
+  const pickedCustomer =
+    params.customer_id === undefined || params.customer_id === '' ? null : params.customer_id;
   const chosenSite =
     adding && params.site_id !== undefined && params.site_id !== '' ? params.site_id : null;
   const client = serverApiClient();
@@ -206,6 +211,18 @@ export default async function SosPage({
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
+
+  const pickedCustomerSites =
+    pickedCustomer === null ? [] : sites.filter((site) => site.customer_id === pickedCustomer);
+  const effectiveSite =
+    chosenSite ??
+    (adding && pickedCustomerSites.length === 1 ? (pickedCustomerSites[0]?.id ?? null) : null);
+  if (preview === null && mayOpen && effectiveSite !== null && effectiveSite !== chosenSite) {
+    preview = await getSosArrivalCommitment(client, effectiveSite).catch(() => null);
+  }
+  const customerChoices = [
+    ...new Map(sites.map((site) => [site.customer_id, site.customer_name])),
+  ].map(([id, name]) => ({ id, name }));
 
   const siteById = new Map(sites.map((site) => [site.id, site]));
   const now = Date.now();
@@ -320,39 +337,59 @@ export default async function SosPage({
       {/* Opened from the button at the top (owner instruction, part F). */}
       {mayOpen && adding && (
         <Section title="פתיחת קריאת חירום">
-          {chosenSite === null ? (
+          {effectiveSite === null ? (
             <form className="flex flex-wrap items-end gap-3" method="get" action="/sos">
               <input type="hidden" name="new" value="1" />
               {params.description !== undefined && (
                 <input type="hidden" name="description" value={params.description} />
               )}
-              <div className="min-w-72">
-                <SelectField
-                  name="site_id"
-                  label="סניף"
-                  required
-                  options={[
-                    { value: '', label: 'בחרו סניף' },
-                    ...sites.map((site) => ({
-                      value: site.id,
-                      label: `${site.customer_name} · ${site.name}`,
-                    })),
-                  ]}
-                />
-              </div>
+              {pickedCustomer !== null && pickedCustomerSites.length > 1 ? (
+                <>
+                  <input type="hidden" name="customer_id" value={pickedCustomer} />
+                  <div className="min-w-72">
+                    <SelectField
+                      name="site_id"
+                      label="סניף"
+                      required
+                      options={[
+                        { value: '', label: 'בחרו סניף' },
+                        ...pickedCustomerSites.map((site) => ({
+                          value: site.id,
+                          label: site.name,
+                        })),
+                      ]}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="min-w-72">
+                  <SelectField
+                    name="customer_id"
+                    label="לקוח (עסק)"
+                    required
+                    options={[
+                      { value: '', label: 'בחרו לקוח' },
+                      ...customerChoices.map((entry) => ({
+                        value: entry.id,
+                        label: entry.name,
+                      })),
+                    ]}
+                  />
+                </div>
+              )}
               <SubmitButton label="המשך — הצגת יעד ההגעה" />
             </form>
           ) : (
             <FormCard
               title={`קריאה חדשה · ${
-                sites.find((site) => site.id === chosenSite)?.name ?? 'הסניף שנבחר'
+                sites.find((site) => site.id === effectiveSite)?.name ?? 'הסניף שנבחר'
               }`}
               description="השאירו את הטכנאי ריק כדי לנתב את הקריאה לטכנאי הקבוע של הסניף. בסניף שטרם היה בו ביקור אין טכנאי קבוע להסיק ממנו — הקריאה תיפתח כרגיל, השעון יתחיל לרוץ, והיא תמתין לשיוך ידני ברשימה 'ממתינות לשיוך'."
               action={open}
             >
               {preview !== null && <SosCommitmentNotice preview={preview} />}
-              {actor !== null && <SosFeeNotice siteId={chosenSite} actor={actor} />}
-              <HiddenField name="site_id" value={chosenSite} />
+              {actor !== null && <SosFeeNotice siteId={effectiveSite} actor={actor} />}
+              <HiddenField name="site_id" value={effectiveSite} />
               {(preview?.reasons ?? []).length > 0 && (
                 <SelectField
                   name="sos_trigger_reason_id"
@@ -393,7 +430,7 @@ export default async function SosPage({
             </FormCard>
           )}
           <div className="mt-2 flex gap-3">
-            {chosenSite !== null && <RowLink href="/sos?new=1" label="החלפת סניף" />}
+            {effectiveSite !== null && <RowLink href="/sos?new=1" label="החלפת לקוח או סניף" />}
             <CancelLink href="/sos" />
           </div>
         </Section>

@@ -91,6 +91,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     description: 'כל הלקוחות; כל לקוח נפתח לכרטיס עם הסניפים שלו.',
     roles: OFFICE_AND_SENIOR,
   },
+  // Beside the customer list (fix run 2026-10-01, finding 9): customer-side
+  // people belong with the customers, not with Argaman's own team.
+  {
+    href: '/customer-users',
+    label: 'משתמשי לקוח',
+    category: 'customers',
+    description: 'מי מטעם הלקוחות משתמש במערכת, ולאילו סניפים יש לו גישה.',
+    roles: OFFICE,
+  },
 
   // 📈 מכירות
   {
@@ -221,22 +230,17 @@ export const NAV_ITEMS: readonly NavItem[] = [
     description: 'העובדים הפעילים של ארגמן ותפקידיהם.',
     roles: OFFICE_AND_SENIOR,
   },
-  {
-    href: '/customer-users',
-    label: 'משתמשי לקוח',
-    category: 'team',
-    description: 'מי מטעם הלקוחות משתמש במערכת, ולאילו סניפים יש לו גישה.',
-    roles: OFFICE,
-  },
 
-  // ⚙️ מערכת
+  // 🔔 התראות — a standalone main item (fix run 2026-10-01, finding 5).
   {
     href: '/notifications',
     label: 'התראות',
-    category: 'system',
+    category: 'notifications',
     description: 'ההתראות שנשלחו אליכם בתוך המערכת, מהחדשה לישנה.',
     roles: OFFICE_AND_SENIOR,
   },
+
+  // ⚙️ מערכת
   {
     href: '/audit',
     label: 'יומן פעולות',
@@ -279,6 +283,7 @@ function firstScreenFor(role: EmployeeRole | undefined): string {
  */
 export function categoryHref(key: NavCategoryKey, role?: EmployeeRole): string {
   if (key === 'home') return firstScreenFor(role);
+  if (key === 'notifications') return '/notifications';
   if (key === 'customers') return '/customers';
   return `/areas/${key}`;
 }

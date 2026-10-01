@@ -24,11 +24,12 @@ import {
   StatusBadge,
   SubmitButton,
 } from '@/components/ui';
+import { CustomerSiteFormField } from '@/components/customer-site-field';
 import { FilterPanel, GroupHeading } from '@/components/entity-ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDateLong, formatMinutes, formatTime } from '@/lib/format';
-import { optionalTextField, runAction, withDone, withError } from '@/lib/forms';
+import { customerSiteField, optionalTextField, runAction, withDone, withError } from '@/lib/forms';
 import { VISIT_STATUS_LABELS } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -72,7 +73,8 @@ function weekdayOf(date: string): number {
 async function generate(formData: FormData) {
   'use server';
 
-  const siteId = optionalTextField(formData, 'site_id');
+  const resolved = customerSiteField(formData);
+  const siteId = resolved === '' ? null : resolved;
   const back = optionalTextField(formData, 'back') ?? '/scheduling';
 
   let created = 0;
@@ -175,12 +177,10 @@ export default async function SchedulingPage({
 
   // The closed choice lists of the filter panel, from the one sites read.
   const customers = [...new Map(sites.map((site) => [site.customer_id, site.customer_name]))];
-  const siteGroups = customers.map(([customerId, customerName]) => ({
-    label: customerName,
-    options: sites
-      .filter((site) => site.customer_id === customerId)
-      .map((site) => ({ value: site.id, label: site.name })),
-  }));
+  const panelCustomer =
+    customer ?? (siteId === undefined ? undefined : siteById.get(siteId)?.customer_id);
+  const panelCustomerSites =
+    panelCustomer === undefined ? [] : sites.filter((site) => site.customer_id === panelCustomer);
   const areas = [
     ...new Set(sites.map((site) => site.service_area).filter((value): value is string => !!value)),
   ];
@@ -269,12 +269,10 @@ export default async function SchedulingPage({
             action={generate}
           >
             <input type="hidden" name="back" value={here} />
-            <SelectField
-              name="site_id"
-              label="סניף"
-              defaultValue={siteId ?? ''}
-              options={[{ value: '', label: 'כל הסניפים' }]}
-              groups={siteGroups}
+            <CustomerSiteFormField
+              sites={sites}
+              defaultSiteId={siteId ?? null}
+              customerEmptyLabel="כל הלקוחות — כל המסלולים"
             />
             <SubmitButton label="יצירת ביקורים" />
           </FormCard>
@@ -296,20 +294,24 @@ export default async function SchedulingPage({
             />
             <SelectField
               name="customer"
-              label="לקוח"
-              defaultValue={customer ?? ''}
+              label="לקוח (עסק)"
+              defaultValue={panelCustomer ?? ''}
               options={[
                 { value: '', label: 'כל הלקוחות' },
                 ...customers.map(([id, name]) => ({ value: id, label: name })),
               ]}
             />
-            <SelectField
-              name="site_id"
-              label="סניף"
-              defaultValue={siteId ?? ''}
-              options={[{ value: '', label: 'כל הסניפים' }]}
-              groups={siteGroups}
-            />
+            {panelCustomerSites.length > 1 ? (
+              <SelectField
+                name="site_id"
+                label="סניף"
+                defaultValue={siteId ?? ''}
+                options={[
+                  { value: '', label: 'כל הסניפים' },
+                  ...panelCustomerSites.map((site) => ({ value: site.id, label: site.name })),
+                ]}
+              />
+            ) : null}
             <SelectField
               name="status"
               label="סטטוס"

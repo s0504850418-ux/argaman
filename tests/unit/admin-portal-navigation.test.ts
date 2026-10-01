@@ -29,7 +29,9 @@ const BEFORE: Readonly<Record<string, { label: string; ownerOnly: boolean }>> = 
   '/portal/tickets': { label: 'התקלות שלי', ownerOnly: false },
   '/portal/visits': { label: 'ביקורים', ownerOnly: false },
   '/portal/sos': { label: 'קריאות חירום', ownerOnly: false },
-  '/portal/notifications': { label: 'הודעות', ownerOnly: false },
+  // Renamed and made a standalone main item in the fix run of 2026-10-01
+  // (finding 5).
+  '/portal/notifications': { label: 'התראות', ownerOnly: false },
   '/portal/approvals': { label: 'אישורי תוספת זמן', ownerOnly: true },
   '/portal/finance': { label: 'חיובים ויתרה', ownerOnly: true },
   '/portal/plan': { label: 'המסלול שלי', ownerOnly: true },
@@ -59,10 +61,10 @@ const SITE_EMPLOYEE_BEFORE = [
 /** The owner's categories and what goes under each, in order. */
 const CATEGORY_ITEMS: Readonly<Partial<Record<NavCategoryKey, readonly string[]>>> = {
   home: ['/portal'],
+  notifications: ['/portal/notifications'],
   work: ['/portal/tickets', '/portal/visits', '/portal/sos', '/portal/approvals'],
   finance: ['/portal/finance', '/portal/plan'],
   team: ['/portal/team'],
-  system: ['/portal/notifications'],
 };
 
 const sorted = (values: Iterable<string>) => [...values].sort();
@@ -115,8 +117,8 @@ describe('the portal menu under the seven categories', () => {
     // A site employee has nothing under money or colleagues, so no such heading.
     expect(portalNavigationFor(false).map((group) => group.key)).toEqual([
       'home',
+      'notifications',
       'work',
-      'system',
     ]);
   });
 
@@ -124,7 +126,11 @@ describe('the portal menu under the seven categories', () => {
     for (const owner of [true, false]) {
       for (const group of portalNavigationFor(owner)) {
         expect(group.href, group.key).toBe(
-          group.key === 'home' ? '/portal' : `/portal/areas/${group.key}`,
+          group.key === 'home'
+            ? '/portal'
+            : group.key === 'notifications'
+              ? '/portal/notifications'
+              : `/portal/areas/${group.key}`,
         );
         expect(portalCategoryHref(group.key)).toBe(group.href);
       }
@@ -163,7 +169,9 @@ describe('every portal heading and item', () => {
       for (const group of portalNavigationFor(owner)) {
         const heading = pageFileFor(group.href);
         expect(heading, group.href).not.toBeNull();
-        if (group.key !== 'home') expect(heading, group.href).toBe(HUB);
+        if (group.key !== 'home' && group.key !== 'notifications') {
+          expect(heading, group.href).toBe(HUB);
+        }
 
         for (const item of group.items) {
           const page = pageFileFor(item.href);

@@ -26,12 +26,20 @@ import {
   TextAreaField,
   TextField,
 } from '@/components/ui';
+import { CustomerSiteFormField } from '@/components/customer-site-field';
 import { FilterPanel, GroupHeading, SearchForm } from '@/components/entity-ui';
 import { TicketWhenField, TicketWhenSubmit } from '@/components/ticket-when-field';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatInstant } from '@/lib/format';
-import { optionalTextField, runAction, textField, withDone, withError } from '@/lib/forms';
+import {
+  customerSiteField,
+  optionalTextField,
+  runAction,
+  textField,
+  withDone,
+  withError,
+} from '@/lib/forms';
 import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from '@/lib/labels';
 import { newChangeId } from '@/lib/portal';
 import { softRead } from '@/lib/soft-read';
@@ -112,7 +120,7 @@ async function openTicket(formData: FormData) {
   'use server';
 
   const parsed = createTicketSchema.safeParse({
-    site_id: textField(formData, 'site_id'),
+    site_id: customerSiteField(formData),
     title: textField(formData, 'title'),
     description: optionalTextField(formData, 'description') ?? undefined,
     priority: textField(formData, 'priority'),
@@ -227,12 +235,11 @@ export default async function TicketsPage({
   // read; the technicians from the employees read, because since round 2d the
   // filter asks about actual assignment, not the site's regular technician.
   const customers = [...new Map(sites.map((site) => [site.customer_id, site.customer_name]))];
-  const siteGroups = customers.map(([customerId, customerName]) => ({
-    label: customerName,
-    options: sites
-      .filter((site) => site.customer_id === customerId)
-      .map((site) => ({ value: site.id, label: site.name })),
-  }));
+  const panelCustomer =
+    filters.customer ??
+    (filters.siteId === undefined ? undefined : siteById.get(filters.siteId)?.customer_id);
+  const panelCustomerSites =
+    panelCustomer === undefined ? [] : sites.filter((site) => site.customer_id === panelCustomer);
   const areas = [
     ...new Set(sites.map((site) => site.service_area).filter((area): area is string => !!area)),
   ];
@@ -317,13 +324,10 @@ export default async function TicketsPage({
             >
               <HiddenField name="client_change_id" value={newChangeId()} />
               <div className="group space-y-3">
-                <SelectField
-                  name="site_id"
-                  label="סניף"
+                <CustomerSiteFormField
+                  sites={sites}
                   required
-                  defaultValue={filters.siteId ?? ''}
-                  options={[{ value: '', label: 'בחרו סניף' }]}
-                  groups={siteGroups}
+                  defaultSiteId={filters.siteId ?? null}
                 />
                 <TextField
                   name="title"
@@ -378,20 +382,24 @@ export default async function TicketsPage({
             />
             <SelectField
               name="customer"
-              label="לקוח"
-              defaultValue={filters.customer ?? ''}
+              label="לקוח (עסק)"
+              defaultValue={panelCustomer ?? ''}
               options={[
                 { value: '', label: 'כל הלקוחות' },
                 ...customers.map(([id, name]) => ({ value: id, label: name })),
               ]}
             />
-            <SelectField
-              name="site_id"
-              label="סניף"
-              defaultValue={filters.siteId ?? ''}
-              options={[{ value: '', label: 'כל הסניפים' }]}
-              groups={siteGroups}
-            />
+            {panelCustomerSites.length > 1 ? (
+              <SelectField
+                name="site_id"
+                label="סניף"
+                defaultValue={filters.siteId ?? ''}
+                options={[
+                  { value: '', label: 'כל הסניפים' },
+                  ...panelCustomerSites.map((site) => ({ value: site.id, label: site.name })),
+                ]}
+              />
+            ) : null}
             <SelectField
               name="area"
               label="אזור שירות"

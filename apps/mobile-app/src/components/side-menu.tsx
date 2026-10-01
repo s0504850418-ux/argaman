@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LucideIcon } from 'lucide-react-native';
 import {
+  Bell,
   ChevronDown,
   ChevronUp,
   CreditCard,
@@ -57,6 +58,7 @@ import type { MenuItem, MenuSurface } from '@/lib/navigation';
 
 const CATEGORY_ICONS: Readonly<Record<NavCategoryKey, LucideIcon>> = {
   home: House,
+  notifications: Bell,
   customers: Users,
   sales: TrendingUp,
   work: Wrench,
@@ -115,6 +117,10 @@ function SideMenuPanel({
 
   const employee = actor?.actor_type === 'employee' ? actor : null;
   const role = employee?.role ?? null;
+  // The technician's whole menu is flat rows — no category headings (fix run
+  // 2026-10-01, finding 6). A senior technician on the same surface keeps
+  // the grouped menu, like every other role.
+  const flatMenu = surface === 'field' && role === 'technician';
 
   const sections: readonly NavSection<MenuItem>[] =
     surface === 'field'
@@ -241,6 +247,66 @@ function SideMenuPanel({
               {sections.map((section) => {
                 const Icon = CATEGORY_ICONS[section.category.key];
                 const openNow = openKeys.includes(section.category.key);
+                // "התראות" is a main row of its own, never a heading with
+                // children (finding 5); the technician's menu is all main
+                // rows (finding 6).
+                if (flatMenu || section.category.key === 'notifications') {
+                  return (
+                    <View key={section.category.key}>
+                      {section.items.map((item) => (
+                        <Pressable
+                          key={item.href}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            go(item.href);
+                          }}
+                          style={({ pressed }) => ({
+                            minHeight: 48,
+                            flexDirection: 'row-reverse',
+                            alignItems: 'center',
+                            gap: 10,
+                            paddingHorizontal: 18,
+                            backgroundColor: pressed ? palette.sky : palette.white,
+                          })}
+                        >
+                          <Icon color={palette.muted} size={19} />
+                          <Text
+                            style={{
+                              ...rowFont,
+                              textAlign: 'right',
+                              color: item.tone === 'danger' ? palette.errText : palette.body,
+                            }}
+                          >
+                            {item.label}
+                          </Text>
+                          {item.href === inbox && unread > 0 ? (
+                            <View
+                              style={{
+                                minWidth: 20,
+                                height: 20,
+                                borderRadius: radii.pill,
+                                backgroundColor: palette.blue,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                paddingHorizontal: 5,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: text.caption,
+                                  fontFamily: nativeFonts.heading.bold,
+                                  color: palette.white,
+                                }}
+                              >
+                                {unread > 99 ? '99+' : String(unread)}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </Pressable>
+                      ))}
+                    </View>
+                  );
+                }
                 return (
                   <View key={section.category.key} style={{ marginTop: 8 }}>
                     <Pressable

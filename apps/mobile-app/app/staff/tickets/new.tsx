@@ -23,8 +23,8 @@ import {
 } from '@argaman/client-core';
 import type { TicketWhen } from '@argaman/client-core';
 
+import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { OwnerOnly } from '@/components/staff-ui';
-import { siteSelectGroups } from '@/lib/filters';
 import { optional, useAction, useSites } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -61,6 +61,7 @@ function NewTicketForm() {
   const [siteId, setSiteId] = useState<string | null>(
     typeof params.site_id === 'string' && params.site_id !== '' ? params.site_id : null,
   );
+  const [customerId, setCustomerId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TicketPriority>('normal');
@@ -112,13 +113,14 @@ function NewTicketForm() {
         ללקוח שהתקשר. התקלה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה.
       </Text>
 
-      <ClosedSelect
-        label="סניף"
-        groups={siteSelectGroups(sites.data ?? [])}
-        value={siteId}
-        onChange={setSiteId}
-        placeholder="בחירת סניף"
-        searchable
+      <CustomerSitePicker
+        sites={sites.data ?? []}
+        customerId={customerId}
+        siteId={siteId}
+        onPick={(next) => {
+          setCustomerId(next.customerId);
+          setSiteId(next.siteId);
+        }}
         disabled={action.busy}
       />
 

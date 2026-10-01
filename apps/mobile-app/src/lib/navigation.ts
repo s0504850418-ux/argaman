@@ -71,6 +71,14 @@ export const OWNER_MENU: readonly MenuItem[] = [
     label: 'רשימת לקוחות',
     description: 'כל לקוח נפתח עם הסניפים שלו',
   },
+  // Beside the customer list (fix run 2026-10-01, finding 9): customer-side
+  // people belong with the customers, not with Argaman's own team.
+  {
+    category: 'customers',
+    href: '/staff/customer-users',
+    label: 'משתמשי לקוח',
+    description: 'מי מטעם הלקוחות משתמש במערכת',
+  },
   {
     category: 'sales',
     href: '/staff/crm',
@@ -162,13 +170,7 @@ export const OWNER_MENU: readonly MenuItem[] = [
     description: 'פרטי עובד, איפוסי סיסמה והשבתה',
   },
   {
-    category: 'team',
-    href: '/staff/customer-users',
-    label: 'משתמשי לקוח',
-    description: 'מי מטעם הלקוחות משתמש במערכת',
-  },
-  {
-    category: 'system',
+    category: 'notifications',
     href: '/staff/notifications',
     label: 'התראות',
     description: 'מה שהמערכת שלחה אליך',
@@ -212,9 +214,9 @@ export const OFFICE_MENU: readonly OfficeMenuItem[] = [
     description: 'רשימת הטלפונים של צוות ארגמן',
   },
   {
-    category: 'system',
+    category: 'notifications',
     href: '/staff/notifications',
-    label: 'הודעות',
+    label: 'התראות',
     tone: 'primary',
     description: 'מה שהמערכת שלחה אליך',
   },
@@ -249,7 +251,7 @@ export const FIELD_MENU: readonly MenuItem[] = [
     description: 'רשימת הטלפונים של צוות ארגמן',
   },
   {
-    category: 'system',
+    category: 'notifications',
     href: '/field/notifications',
     label: 'התראות',
     description: 'מה שהמערכת שלחה אליך',
@@ -303,9 +305,9 @@ export const PORTAL_MENU: readonly PortalMenuItem[] = [
     description: 'מי מהעסק שלך רואה אילו סניפים',
   },
   {
-    category: 'system',
+    category: 'notifications',
     href: '/portal/notifications',
-    label: 'הודעות',
+    label: 'התראות',
     description: 'מה שהמערכת שלחה אליך',
   },
 ];
@@ -362,11 +364,6 @@ export function menuSection(
 ): NavSection<MenuItem> | null {
   if (key === undefined || !isNavCategoryKey(key)) return null;
   return sections.find((section) => section.category.key === key) ?? null;
-}
-
-/** The inbox button's label: its name, and the unread count when there is one. */
-export function inboxLabel(unread: number): string {
-  return unread > 0 ? `הודעות (${String(unread)})` : 'הודעות';
 }
 
 /** The surface's inbox route — the row the drawer wears the unread count on. */

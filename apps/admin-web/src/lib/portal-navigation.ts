@@ -98,12 +98,12 @@ export const PORTAL_NAV_ITEMS: readonly PortalNavItem[] = [
     ownerOnly: true,
   },
 
-  // ⚙️ מערכת
+  // 🔔 התראות — a standalone main item (fix run 2026-10-01, finding 5).
   {
     href: '/portal/notifications',
-    label: 'הודעות',
-    category: 'system',
-    description: 'ההודעות שנשלחו אליכם במערכת.',
+    label: 'התראות',
+    category: 'notifications',
+    description: 'ההתראות שנשלחו אליכם במערכת.',
   },
 ];
 
@@ -112,7 +112,9 @@ export const PORTAL_NAV_ITEMS: readonly PortalNavItem[] = [
  * category to its hub (owner instruction, 2026-09-27, evening).
  */
 export function portalCategoryHref(key: NavCategoryKey): string {
-  return key === 'home' ? '/portal' : `/portal/areas/${key}`;
+  if (key === 'home') return '/portal';
+  if (key === 'notifications') return '/portal/notifications';
+  return `/portal/areas/${key}`;
 }
 
 /**

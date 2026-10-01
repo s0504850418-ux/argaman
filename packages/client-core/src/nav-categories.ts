@@ -1,8 +1,9 @@
 /**
- * The seven categories every menu is organised by (owner instruction,
- * 2026-09-27, evening): the web's staff and portal sidebars, and the phone's
- * staff, field and portal surfaces. One list, so the order and the names
- * cannot drift between a browser and a phone.
+ * The categories every menu is organised by (owner instruction, 2026-09-27,
+ * evening; order and the standalone "התראות" fixed by the owner in the fix
+ * run of 2026-10-01, findings 5 and 9): the web's staff and portal sidebars,
+ * and the phone's staff, field and portal surfaces. One list, so the order
+ * and the names cannot drift between a browser and a phone.
  *
  * A category organises; it grants nothing. Which items a role is offered is
  * still decided item by item, exactly as it was before the menus were
@@ -13,9 +14,10 @@
 
 export const NAV_CATEGORY_KEYS = [
   'home',
-  'customers',
-  'sales',
+  'notifications',
   'work',
+  'sales',
+  'customers',
   'finance',
   'team',
   'system',
@@ -38,9 +40,12 @@ export interface NavCategory {
 
 export const NAV_CATEGORIES: readonly NavCategory[] = [
   { key: 'home', name: 'הבית', label: 'הבית' },
-  { key: 'customers', name: 'לקוחות', label: 'לקוחות' },
-  { key: 'sales', name: 'מכירות', label: 'מכירות' },
+  // Not a heading with children: every menu renders this category's one item
+  // as a main row of its own (fix run 2026-10-01, finding 5).
+  { key: 'notifications', name: 'התראות', label: 'התראות' },
   { key: 'work', name: 'עבודה', label: 'עבודה' },
+  { key: 'sales', name: 'מכירות', label: 'מכירות' },
+  { key: 'customers', name: 'לקוחות', label: 'לקוחות' },
   { key: 'finance', name: 'כספים', label: 'כספים' },
   { key: 'team', name: 'צוות', label: 'צוות' },
   { key: 'system', name: 'מערכת', label: 'מערכת' },

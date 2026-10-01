@@ -15,9 +15,9 @@ import {
 import { QUOTE_SOURCES } from '@argaman/shared-types';
 import type { QuoteSource } from '@argaman/shared-types';
 
+import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { OwnerOnly } from '@/components/staff-ui';
 import { QUOTE_SOURCE_LABELS } from '@/lib/quote-labels';
-import { siteSelectGroups } from '@/lib/filters';
 import { useAction, useSites } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
@@ -46,6 +46,7 @@ function NewQuoteForm() {
   const sites = useSites(api);
   const action = useAction();
 
+  const [customerId, setCustomerId] = useState<string | null>(null);
   const [siteId, setSiteId] = useState<string | null>(null);
   const [source, setSource] = useState<QuoteSource>('technician_identified');
   const [description, setDescription] = useState('');
@@ -75,13 +76,14 @@ function NewQuoteForm() {
         מחיר מיוחד — שאינו לפי המחירון — יידרש לאישור הנהלה לפני רישום התוצאה.
       </Text>
 
-      <ClosedSelect
-        label="סניף"
-        groups={siteSelectGroups(sites.data ?? [])}
-        value={siteId}
-        onChange={setSiteId}
-        placeholder="בחירת סניף"
-        searchable
+      <CustomerSitePicker
+        sites={sites.data ?? []}
+        customerId={customerId}
+        siteId={siteId}
+        onPick={(next) => {
+          setCustomerId(next.customerId);
+          setSiteId(next.siteId);
+        }}
         disabled={action.busy}
       />
 

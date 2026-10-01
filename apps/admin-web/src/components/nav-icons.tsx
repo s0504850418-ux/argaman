@@ -1,5 +1,14 @@
 import type { LucideIcon } from 'lucide-react';
-import { CreditCard, HardHat, House, Settings, TrendingUp, Users, Wrench } from 'lucide-react';
+import {
+  Bell,
+  CreditCard,
+  HardHat,
+  House,
+  Settings,
+  TrendingUp,
+  Users,
+  Wrench,
+} from 'lucide-react';
 
 import type { NavCategoryKey } from '@argaman/client-core';
 
@@ -11,6 +20,7 @@ import type { NavCategoryKey } from '@argaman/client-core';
  */
 export const CATEGORY_ICONS: Readonly<Record<NavCategoryKey, LucideIcon>> = {
   home: House,
+  notifications: Bell,
   customers: Users,
   sales: TrendingUp,
   work: Wrench,

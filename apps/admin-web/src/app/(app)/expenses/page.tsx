@@ -18,6 +18,7 @@ import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import { expenseClassificationLabel, hebrewCount } from '@argaman/shared-types';
 import type { ExpenseCostClass, ExpenseFixedKind } from '@argaman/shared-types';
 
+import { CustomerSiteFormField } from '@/components/customer-site-field';
 import { FilterPanel, NavRow, NavRows, SearchForm } from '@/components/entity-ui';
 import {
   Badge,
@@ -48,6 +49,7 @@ import { serverApiClient } from '@/lib/api';
 import { formatDate, formatInstant, formatMoney } from '@/lib/format';
 import {
   booleanField,
+  customerSiteField,
   moneyField,
   optionalTextField,
   runAction,
@@ -153,7 +155,10 @@ async function record(formData: FormData) {
         ? {}
         : { cost_class: classification.costClass, fixed_kind: classification.fixedKind }),
       customer_id: optionalTextField(formData, 'customer_id'),
-      site_id: optionalTextField(formData, 'site_id'),
+      site_id: (() => {
+        const resolved = customerSiteField(formData);
+        return resolved === '' ? null : resolved;
+      })(),
       visit_id: optionalTextField(formData, 'visit_id'),
     });
   });
@@ -402,26 +407,17 @@ export default async function ExpensesPage({
               hint="מספר עשרוני בשקלים, למשל 1250.40"
             />
             <TextAreaField name="description" label="תיאור" rows={2} />
-            <SelectField
-              name="customer_id"
-              label="שיוך ללקוח (הוצאה ישירה)"
-              defaultValue=""
-              options={[
-                { value: '', label: 'ללא שיוך' },
-                ...customers.map((customer) => ({ value: customer.id, label: customer.name })),
-              ]}
-            />
-            <SelectField
-              name="site_id"
-              label="שיוך לסניף (הוצאה ישירה)"
-              defaultValue=""
-              options={[
-                { value: '', label: 'ללא שיוך' },
-                ...sites.map((site) => ({
-                  value: site.id,
-                  label: `${site.customer_name} · ${site.name}`,
-                })),
-              ]}
+            {/* Finding 15, with the attribution nuance kept: an expense may
+                attach at customer level, so the branch stays an explicit
+                choice even for a single-branch business. */}
+            <CustomerSiteFormField
+              sites={sites}
+              customers={customers}
+              customerLabel="שיוך ללקוח (עסק) — הוצאה ישירה"
+              customerEmptyLabel="ללא שיוך"
+              branchLabel="שיוך לסניף"
+              branchEmptyLabel="שיוך ברמת הלקוח — ללא סניף"
+              branchOptional
             />
             <SelectField
               name="visit_id"

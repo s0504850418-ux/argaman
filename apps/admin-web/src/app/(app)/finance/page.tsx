@@ -9,6 +9,7 @@ import { balanceDisplay, groupRowsBySite, isChargeOverdue } from '@argaman/clien
 import { CHARGE_TYPES, paymentMethodLabel } from '@argaman/shared-types';
 import type { ChargeType } from '@argaman/shared-types';
 
+import { CustomerSiteFormField } from '@/components/customer-site-field';
 import { FilterPanel, GroupHeading, NavRow, NavRows } from '@/components/entity-ui';
 import {
   Badge,
@@ -35,7 +36,7 @@ import type { Column } from '@/components/ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
 import { formatDate, formatInstant, formatMoney, formatMonth } from '@/lib/format';
-import { optionalTextField, runAction, withDone, withError } from '@/lib/forms';
+import { customerSiteField, optionalTextField, runAction, withDone, withError } from '@/lib/forms';
 import {
   CHARGE_STATUS_LABELS,
   CHARGE_TYPE_LABELS,
@@ -137,9 +138,10 @@ async function bill(formData: FormData) {
   let problems = 0;
 
   const failure = await runAction(async () => {
+    const resolvedSite = customerSiteField(formData);
     const result = await runBilling(serverApiClient(), {
       period_start: optionalTextField(formData, 'period_start'),
-      site_id: optionalTextField(formData, 'site_id'),
+      site_id: resolvedSite === '' ? null : resolvedSite,
     });
     issued = result.charges_issued;
     already = result.already_billed;
@@ -459,12 +461,13 @@ export default async function FinancePage({
     ].filter((value) => value !== undefined && value !== '').length;
 
     const customers = [...new Map(sites.map((site) => [site.customer_id, site.customer_name]))];
-    const siteGroups = new Map<string, { value: string; label: string }[]>();
-    for (const site of sites) {
-      const bucket = siteGroups.get(site.customer_name) ?? [];
-      bucket.push({ value: site.id, label: site.name });
-      siteGroups.set(site.customer_name, bucket);
-    }
+    const panelCustomer =
+      customerFilter ??
+      (siteFilter === undefined
+        ? undefined
+        : sites.find((site) => site.id === siteFilter)?.customer_id);
+    const panelCustomerSites =
+      panelCustomer === undefined ? [] : sites.filter((site) => site.customer_id === panelCustomer);
 
     const chargeRow = (charge: CrossChargeSummary) => (
       <div
@@ -532,20 +535,24 @@ export default async function FinancePage({
             />
             <SelectField
               name="customer_id"
-              label="לקוח"
-              defaultValue={customerFilter ?? ''}
+              label="לקוח (עסק)"
+              defaultValue={panelCustomer ?? ''}
               options={[
                 { value: '', label: 'כל הלקוחות' },
                 ...customers.map(([value, label]) => ({ value, label })),
               ]}
             />
-            <SelectField
-              name="site_id"
-              label="סניף"
-              defaultValue={siteFilter ?? ''}
-              options={[{ value: '', label: 'כל הסניפים' }]}
-              groups={[...siteGroups.entries()].map(([label, options]) => ({ label, options }))}
-            />
+            {panelCustomerSites.length > 1 ? (
+              <SelectField
+                name="site_id"
+                label="סניף"
+                defaultValue={siteFilter ?? ''}
+                options={[
+                  { value: '', label: 'כל הסניפים' },
+                  ...panelCustomerSites.map((site) => ({ value: site.id, label: site.name })),
+                ]}
+              />
+            ) : null}
           </FilterPanel>
         </div>
 
@@ -660,17 +667,10 @@ export default async function FinancePage({
               label="חודש החיוב"
               hint="כל תאריך בתוך החודש המבוקש. ריק = החודש הנוכחי."
             />
-            <SelectField
-              name="site_id"
-              label="סניף"
-              defaultValue={runSiteId}
-              options={[
-                { value: '', label: 'כל הסניפים' },
-                ...sites.map((site) => ({
-                  value: site.id,
-                  label: `${site.customer_name} · ${site.name}`,
-                })),
-              ]}
+            <CustomerSiteFormField
+              sites={sites}
+              defaultSiteId={runSiteId === '' ? null : runSiteId}
+              customerEmptyLabel="כל הלקוחות — הרצה מלאה"
             />
             <SubmitButton label="הרצת חיובים" />
           </FormCard>

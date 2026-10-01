@@ -21,6 +21,7 @@ import {
 import type { ClosedSelectGroup } from '@argaman/mobile-core';
 import { AUDIT_ACTOR_TYPE_LABELS, labelFor } from '@argaman/shared-types';
 
+import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { Heading, OwnerOnly, PagedList } from '@/components/staff-ui';
 import { AUDIT_ACTION_LABELS, AUDIT_ENTITY_LABELS } from '@/lib/audit-labels';
 import { PAGE_LIMIT, usePagedList, useSites } from '@/lib/staff';
@@ -151,6 +152,7 @@ export default function StaffAuditScreen() {
 interface DraftFilters {
   actorEmployeeId: string | null;
   entityType: string | null;
+  customerId: string | null;
   siteId: string | null;
   range: RangeKind | null;
   from: string;
@@ -161,6 +163,7 @@ interface DraftFilters {
 const NO_FILTERS: DraftFilters = {
   actorEmployeeId: null,
   entityType: null,
+  customerId: null,
   siteId: null,
   range: null,
   from: '',
@@ -210,27 +213,6 @@ function AuditLog() {
     [api, applied],
   );
 
-  // The sites, under their customers, for the one closed select.
-  const siteGroups: ClosedSelectGroup[] = useMemo(() => {
-    const order: string[] = [];
-    const byCustomer = new Map<string, ClosedSelectGroup['options'][number][]>();
-    for (const site of sites.data ?? []) {
-      let bucket = byCustomer.get(site.customer_name);
-      if (bucket === undefined) {
-        bucket = [];
-        byCustomer.set(site.customer_name, bucket);
-        order.push(site.customer_name);
-      }
-      bucket.push({
-        value: site.id,
-        label: site.name,
-        detail: site.address,
-        search: site.customer_name,
-      });
-    }
-    return order.map((customer) => ({ label: customer, options: byCustomer.get(customer)! }));
-  }, [sites.data]);
-
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>
@@ -277,12 +259,19 @@ function AuditLog() {
           placeholder="כל הסוגים"
           groups={ENTITY_GROUPS}
         />
-        <ClosedSelect
-          label="סניף"
-          value={draft.siteId}
-          onChange={(next) => setDraft((current) => ({ ...current, siteId: next }))}
-          placeholder="כל הסניפים"
-          groups={siteGroups}
+        <CustomerSitePicker
+          sites={sites.data ?? []}
+          customerId={draft.customerId}
+          siteId={draft.siteId}
+          onPick={(next) =>
+            setDraft((current) => ({
+              ...current,
+              customerId: next.customerId,
+              siteId: next.siteId,
+            }))
+          }
+          allLabel="כל הלקוחות"
+          branchAllLabel="כל הסניפים"
         />
         <ClosedSelect
           label="טווח תאריכים"

@@ -32,6 +32,7 @@ import {
   labelFor,
 } from '@argaman/shared-types';
 
+import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { Loaded, OwnerOnly } from '@/components/staff-ui';
 import { optional, siteLabel, useAction, useSites } from '@/lib/staff';
 
@@ -361,7 +362,10 @@ function BillingRunSheet({
   const { api } = useSession();
   const sites = useSites(api);
   const [periodStart, setPeriodStart] = useState('');
+  const [customerId, setCustomerId] = useState<string | null>(null);
   const [siteId, setSiteId] = useState<string | null>(initialSiteId);
+  // A multi-branch business picked without its branch must not run as "all".
+  const scopeUnresolved = customerId !== null && siteId === null;
 
   const run = () => {
     action.run(async () => {
@@ -383,7 +387,7 @@ function BillingRunSheet({
       submitLabel="הרצת חיובים"
       cancelLabel="חזרה לכספים"
       busy={action.busy}
-      submitDisabled={periodStart !== '' && !isValidIsoDate(periodStart)}
+      submitDisabled={(periodStart !== '' && !isValidIsoDate(periodStart)) || scopeUnresolved}
       onSubmit={run}
       onClose={onClose}
     >
@@ -396,14 +400,15 @@ function BillingRunSheet({
         clearable
         editable={!action.busy}
       />
-      <ClosedSelect
-        label="סניף"
-        value={siteId ?? 'all'}
-        onChange={(next) => setSiteId(next === 'all' ? null : next)}
-        options={[
-          { value: 'all', label: 'כל הסניפים' },
-          ...(sites.data ?? []).map((site) => ({ value: site.id, label: siteLabel(site) })),
-        ]}
+      <CustomerSitePicker
+        sites={sites.data ?? []}
+        customerId={customerId}
+        siteId={siteId}
+        onPick={(next) => {
+          setCustomerId(next.customerId);
+          setSiteId(next.siteId);
+        }}
+        allLabel="כל הלקוחות — הרצה מלאה"
         disabled={action.busy}
       />
       <Note>מקור שלא ניתן היה לחייב מדווח בסיכום ההרצה ואינו נעלם בשקט.</Note>

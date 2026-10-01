@@ -102,3 +102,16 @@ export function withDone(path: string): string {
   const separator = path.includes('?') ? '&' : '?';
   return `${path}${separator}done=1`;
 }
+
+/**
+ * Finding 15 (fix run 2026-10-01): a CustomerSiteFormField submits
+ * `customer_id` plus one `site_id__<customerId>` field per business, and
+ * only the branch of the submitted business counts — every other branch
+ * field is inert. '' when no business was chosen, or when a multi-branch
+ * business was chosen without its branch; the API's own validation answers
+ * those exactly as it answered an empty `site_id`.
+ */
+export function customerSiteField(formData: FormData): string {
+  const customer = textField(formData, 'customer_id');
+  return customer === '' ? '' : textField(formData, `site_id__${customer}`);
+}

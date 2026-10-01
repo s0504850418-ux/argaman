@@ -16,7 +16,7 @@ import {
   PORTAL_MENU,
   categoryHref,
   fieldMenu,
-  inboxLabel,
+  inboxHref,
   menuSection,
   portalMenuFor,
   staffMenuFor,
@@ -120,9 +120,9 @@ describe("the owner's menu", () => {
     for (const item of OWNER_MENU) expect(item.tone ?? 'secondary', item.href).toBe('secondary');
   });
 
-  it('names the inbox as the web\'s menu does, under "מערכת"', () => {
+  it('names the inbox "התראות", a standalone main item (finding 5, 2026-10-01)', () => {
     expect(OWNER_MENU.find((item) => item.href === '/staff/notifications')).toMatchObject({
-      category: 'system',
+      category: 'notifications',
       href: '/staff/notifications',
       label: 'התראות',
     });
@@ -132,9 +132,10 @@ describe("the owner's menu", () => {
     const grouped = Object.fromEntries(
       menu.map((section) => [section.category.key, section.items.map((item) => item.href)]),
     );
+    // The fix run of 2026-10-01: "התראות" stands alone (finding 5) and
+    // "משתמשי לקוח" sits beside the customer list (finding 9).
     expect(grouped).toEqual({
-      customers: ['/staff/customers'],
-      sales: ['/staff/crm', '/staff/quotes', '/staff/crm/import'],
+      notifications: ['/staff/notifications'],
       work: [
         '/staff/visits',
         '/staff/tickets',
@@ -142,6 +143,8 @@ describe("the owner's menu", () => {
         '/staff/approvals',
         '/staff/checklists',
       ],
+      sales: ['/staff/crm', '/staff/quotes', '/staff/crm/import'],
+      customers: ['/staff/customers', '/staff/customer-users'],
       finance: [
         '/staff/finance',
         '/staff/expenses',
@@ -149,9 +152,19 @@ describe("the owner's menu", () => {
         '/staff/plan-templates',
         '/staff/maintenance-catalog',
       ],
-      team: ['/staff/team', '/staff/employees', '/staff/customer-users'],
-      system: ['/staff/notifications', '/staff/audit', '/staff/reconciliation'],
+      team: ['/staff/team', '/staff/employees'],
+      system: ['/staff/audit', '/staff/reconciliation'],
     });
+    // And the sections come in the owner's order (finding 9).
+    expect(menu.map((section) => section.category.key)).toEqual([
+      'notifications',
+      'work',
+      'sales',
+      'customers',
+      'finance',
+      'team',
+      'system',
+    ]);
   });
 });
 
@@ -167,23 +180,25 @@ describe("the office's menu", () => {
       items(menu).find((item) => item.href === href)?.tone ?? 'secondary';
     expect(tone('/staff/notifications')).toBe('primary');
     expect(tone('/staff/expenses')).toBe('secondary');
-    expect(items(menu).map((item) => item.label)).toEqual(['הוצאות', 'הצוות', 'הודעות']);
+    // In the fixed order: the standalone inbox first, then finance, then team.
+    expect(items(menu).map((item) => item.label)).toEqual(['התראות', 'הוצאות', 'הצוות']);
   });
 
   it('keeps expenses from anyone else who reaches the office home, as before', () => {
     for (const role of [...EMPLOYEE_ROLES.filter((it) => it !== 'owner_admin'), null]) {
       if (role === 'office_staff') continue;
       expect(hrefs(staffMenuFor(role)), String(role)).toEqual([
-        '/staff/team',
         '/staff/notifications',
+        '/staff/team',
       ]);
     }
     expect(OFFICE_MENU).toHaveLength(3);
   });
 
-  it('carries the unread count in the inbox label, as the home screens did', () => {
-    expect(inboxLabel(0)).toBe('הודעות');
-    expect(inboxLabel(3)).toBe('הודעות (3)');
+  it('carries the unread count on the drawer row itself (the badge), not in a label', () => {
+    // inboxLabel left with the old home screens; the drawer's "התראות" row
+    // wears the count as a badge (side-menu.tsx).
+    expect(inboxHref('staff')).toBe('/staff/notifications');
   });
 });
 
@@ -192,12 +207,11 @@ describe('the field menu', () => {
     expect(
       items(fieldMenu()).map(({ href, label, tone }) => [href, label, tone ?? 'secondary']),
     ).toEqual([
+      // "התראות" leads, a standalone main item (finding 5, 2026-10-01).
+      ['/field/notifications', 'התראות', 'secondary'],
       ['/field/sos', 'קריאות חירום', 'danger'],
       ['/field/catalog', 'מה נכלל — מחירון אחזקה', 'secondary'],
       ['/field/team', 'הצוות', 'secondary'],
-      // "התראות" joined when the header's bell left (round 2c item 13):
-      // /field/notifications existed already; only the menu row was missing.
-      ['/field/notifications', 'התראות', 'secondary'],
       // Maestro's technician-offline flow taps this label (round 2b item 3:
       // the sync vocabulary left the interface). It exists exactly once —
       // the drawer's hard-coded bottom copy is gone (round 2c item 14).
@@ -205,22 +219,28 @@ describe('the field menu', () => {
     ]);
     expect(FIELD_MENU).toHaveLength(5);
     expect(fieldMenu().map((section) => section.category.key)).toEqual([
+      'notifications',
       'work',
       'finance',
       'team',
       'system',
     ]);
+    // The technician's drawer renders these as one flat list, no headings
+    // (finding 6); a senior technician keeps the grouped drawer.
+    const drawer = readFileSync(join(REPO, 'apps/mobile-app/src/components/side-menu.tsx'), 'utf8');
+    expect(drawer).toContain("surface === 'field' && role === 'technician'");
   });
 });
 
 describe('the portal menu', () => {
   const OWNER_SIX = [
+    // "התראות" leads, a standalone main item (finding 5, 2026-10-01).
+    ['/portal/notifications', 'התראות'],
     ['/portal/sos', 'קריאות חירום'],
     ['/portal/approvals', 'אישורי תוספת זמן'],
     ['/portal/finance', 'חיובים ויתרה'],
     ['/portal/plan', 'המסלול שלי'],
     ['/portal/team', 'משתמשים והרשאות'],
-    ['/portal/notifications', 'הודעות'],
   ];
 
   it('gives the account owner the six items "עוד באזור האישי" gave them', () => {

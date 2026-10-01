@@ -251,14 +251,17 @@ const OFFERED_BEFORE: Readonly<Record<EmployeeRole, readonly string[]>> = {
 };
 
 /** The owner's seven categories and what goes under each, in order. */
+// The fix run of 2026-10-01: "התראות" stands alone (finding 5) and
+// "משתמשי לקוח" sits beside the customer list (finding 9).
 const CATEGORY_ITEMS: Readonly<Record<NavCategoryKey, readonly string[]>> = {
   home: ['/in-the-app', '/dashboard'],
-  customers: ['/customers'],
-  sales: ['/crm', '/quotes', '/crm/import'],
+  notifications: ['/notifications'],
   work: ['/scheduling', '/tickets', '/sos', '/approvals', '/checklists'],
+  sales: ['/crm', '/quotes', '/crm/import'],
+  customers: ['/customers', '/customer-users'],
   finance: ['/finance', '/expenses', '/plan-templates', '/maintenance-catalog'],
-  team: ['/team', '/employees', '/customer-users'],
-  system: ['/notifications', '/audit', '/reconciliation'],
+  team: ['/team', '/employees'],
+  system: ['/audit', '/reconciliation'],
 };
 
 const sorted = (values: Iterable<string>) => [...values].sort();
@@ -352,11 +355,11 @@ describe('the categories', () => {
     expect(keysFor('office_staff')).toEqual([...NAV_CATEGORY_KEYS]);
     expect(keysFor('senior_technician')).toEqual([
       'home',
-      'customers',
+      'notifications',
       'work',
+      'customers',
       'finance',
       'team',
-      'system',
     ]);
     expect(keysFor('technician')).toEqual(['home']);
   });
@@ -367,9 +370,11 @@ describe('the categories', () => {
         const expected =
           group.key === 'home'
             ? landingPathFor(employee(role))
-            : group.key === 'customers'
-              ? '/customers'
-              : `/areas/${group.key}`;
+            : group.key === 'notifications'
+              ? '/notifications'
+              : group.key === 'customers'
+                ? '/customers'
+                : `/areas/${group.key}`;
         expect(group.href, `${role} ${group.key}`).toBe(expected);
         expect(categoryHref(group.key, role)).toBe(expected);
       }

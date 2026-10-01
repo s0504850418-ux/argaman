@@ -48,15 +48,29 @@ test.describe('the office works a ticket', () => {
     // (round 2b item 10ז). Staging seeds seven such sites; none in the list
     // means the seed or the office account's demo switch is broken, and that
     // deserves a loud failure rather than a ticket on a real customer.
-    const siteSelect = form.getByLabel('סניף', { exact: true });
-    await expect(siteSelect).toBeVisible();
-    const demoOptions = siteSelect.locator('option[value^="de000002-"]');
+    // Since the fix run of 2026-10-01 (finding 15) the WHERE is two stages:
+    // "לקוח (עסק)" first, and the branch only for a multi-branch business —
+    // a single-branch business rides a hidden site_id__<customerId> field.
+    const customerSelect = form.getByLabel('לקוח (עסק)');
+    await expect(customerSelect).toBeVisible();
+    const demoOptions = form.locator(
+      'select[name^="site_id__"] option[value^="de000002-"], input[name^="site_id__"][value^="de000002-"]',
+    );
     expect(
       await demoOptions.count(),
       'no demonstration site (id prefix de000002-) offered by the form',
     ).toBeGreaterThan(0);
-    const demoSiteId = await demoOptions.first().getAttribute('value');
-    await siteSelect.selectOption(demoSiteId!);
+    const demoHolder = demoOptions.first();
+    const demoSiteId = await demoHolder.getAttribute('value');
+    const holderName = await demoHolder.evaluate(
+      (el) => (el.closest('select') ?? el).getAttribute('name') ?? '',
+    );
+    const demoCustomerId = holderName.replace('site_id__', '');
+    await customerSelect.selectOption(demoCustomerId);
+    // The branch select appears (CSS alone) only when the business has more
+    // than one branch; a hidden single-branch field needs no second pick.
+    const branchSelect = form.locator(`select[name="site_id__${demoCustomerId}"]`);
+    if ((await branchSelect.count()) > 0) await branchSelect.selectOption(demoSiteId!);
     await form.getByRole('button', { name: 'פתיחת תקלה' }).click();
 
     // A server action redirects back to the list on success. The list is a

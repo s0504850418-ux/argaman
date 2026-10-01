@@ -160,6 +160,7 @@ export default async function AuditPage({
   searchParams: Promise<{
     entity_type?: string;
     entity_id?: string;
+    customer_id?: string;
     site_id?: string;
     action?: string;
     actor_employee_id?: string;
@@ -193,49 +194,74 @@ export default async function AuditPage({
 
   let entries: AuditEntry[];
   let nextCursor: string | null;
-  let siteGroups: { label: string; options: { value: string; label: string }[] }[];
-  let siteKnown: boolean;
+  let customerChoices: { value: string; label: string }[];
+  let panelCustomer: string | undefined;
+  let panelCustomerSites: { value: string; label: string }[];
   let employeeOptions: { value: string; label: string }[];
 
   try {
     const client = serverApiClient();
-    const [page, sites, employees] = await Promise.all([
-      listAuditLog(client, {
-        entity_type: params.entity_type === '' ? undefined : params.entity_type,
-        entity_id: params.entity_id === '' ? undefined : params.entity_id,
-        site_id: params.site_id === '' ? undefined : params.site_id,
-        action: params.action === '' ? undefined : params.action,
-        actor_employee_id: params.actor_employee_id === '' ? undefined : params.actor_employee_id,
-        from: timeWindow.from,
-        to: timeWindow.to,
-        // The search runs on the server since round 2d (item 1.3): the whole
-        // journal answers, not the loaded page.
-        q: term === '' ? undefined : term,
-        cursor: params.cursor ?? null,
-        limit: PAGE_SIZE,
-      }),
-      // For the two lists. A list that fails to load leaves its filter empty
-      // rather than taking the whole journal down with it.
+    // The lists come first: the business->branch filter (finding 15) resolves
+    // a single-branch business to its one site before the journal is asked.
+    const [sites, employees] = await Promise.all([
       listSites(client, { limit: 200 }).catch(() => ({ items: [], meta: {} })),
       listEmployees(client).catch(() => []),
     ]);
+
+    const customerParam = params.customer_id === '' ? undefined : params.customer_id;
+    const siteParam = params.site_id === '' ? undefined : params.site_id;
+    const ownSites =
+      customerParam === undefined
+        ? []
+        : sites.items.filter((site) => site.customer_id === customerParam);
+    // A branch of some OTHER business is a stale leftover of switching the
+    // business in the panel, and must not narrow. A site the 200-item list
+    // does not know (a deep link) is trusted as it always was.
+    const siteBelongs =
+      siteParam !== undefined &&
+      (customerParam === undefined ||
+        ownSites.some((site) => site.id === siteParam) ||
+        !sites.items.some((site) => site.id === siteParam));
+    const effectiveSiteId =
+      siteParam !== undefined && siteBelongs
+        ? siteParam
+        : ownSites.length === 1
+          ? ownSites[0]?.id
+          : undefined;
+
+    const page = await listAuditLog(client, {
+      entity_type: params.entity_type === '' ? undefined : params.entity_type,
+      entity_id: params.entity_id === '' ? undefined : params.entity_id,
+      site_id: effectiveSiteId,
+      action: params.action === '' ? undefined : params.action,
+      actor_employee_id: params.actor_employee_id === '' ? undefined : params.actor_employee_id,
+      from: timeWindow.from,
+      to: timeWindow.to,
+      // The search runs on the server since round 2d (item 1.3): the whole
+      // journal answers, not the loaded page.
+      q: term === '' ? undefined : term,
+      cursor: params.cursor ?? null,
+      limit: PAGE_SIZE,
+    });
     entries = page.items;
     nextCursor = page.meta.next_cursor ?? null;
 
-    // Sites under their customer (principle 2), sorted the way people read.
-    const byCustomer = new Map<string, { value: string; label: string }[]>();
-    for (const site of [...sites.items].sort((a, b) =>
-      `${a.customer_name} ${a.name}`.localeCompare(`${b.customer_name} ${b.name}`, 'he'),
-    )) {
-      const bucket = byCustomer.get(site.customer_name) ?? [];
-      bucket.push({ value: site.id, label: site.name });
-      byCustomer.set(site.customer_name, bucket);
-    }
-    siteGroups = [...byCustomer.entries()].map(([label, options]) => ({ label, options }));
-    siteKnown =
-      params.site_id === undefined ||
-      params.site_id === '' ||
-      sites.items.some((site) => site.id === params.site_id);
+    customerChoices = [
+      ...new Map(sites.items.map((site) => [site.customer_id, site.customer_name])),
+    ]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'he'));
+    panelCustomer =
+      customerParam ??
+      (siteParam === undefined
+        ? undefined
+        : sites.items.find((site) => site.id === siteParam)?.customer_id);
+    panelCustomerSites =
+      panelCustomer === undefined
+        ? []
+        : sites.items
+            .filter((site) => site.customer_id === panelCustomer)
+            .map((site) => ({ value: site.id, label: site.name }));
 
     employeeOptions = employees
       .map((employee) => ({ value: employee.id, label: employee.full_name }))
@@ -253,7 +279,7 @@ export default async function AuditPage({
   const activeCount = [
     params.action,
     params.entity_type,
-    params.site_id,
+    params.customer_id ?? params.site_id,
     params.actor_employee_id,
     params.entity_id,
     timeWindow.from ?? timeWindow.to,
@@ -265,6 +291,7 @@ export default async function AuditPage({
   for (const key of [
     'action',
     'entity_type',
+    'customer_id',
     'site_id',
     'actor_employee_id',
     'entity_id',
@@ -335,19 +362,19 @@ export default async function AuditPage({
             ]}
           />
           <SelectField
-            name="site_id"
-            label="סניף"
-            defaultValue={params.site_id ?? ''}
-            options={
-              siteKnown
-                ? [{ value: '', label: 'כל הסניפים' }]
-                : [
-                    { value: '', label: 'כל הסניפים' },
-                    { value: params.site_id ?? '', label: 'סניף שנבחר מקישור' },
-                  ]
-            }
-            groups={siteGroups}
+            name="customer_id"
+            label="לקוח (עסק)"
+            defaultValue={panelCustomer ?? ''}
+            options={[{ value: '', label: 'כל הלקוחות' }, ...customerChoices]}
           />
+          {panelCustomerSites.length > 1 ? (
+            <SelectField
+              name="site_id"
+              label="סניף"
+              defaultValue={params.site_id ?? ''}
+              options={[{ value: '', label: 'כל הסניפים' }, ...panelCustomerSites]}
+            />
+          ) : null}
           <SelectField
             name="range"
             label="טווח תאריכים"

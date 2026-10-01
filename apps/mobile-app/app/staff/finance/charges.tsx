@@ -25,6 +25,7 @@ import {
 } from '@argaman/shared-types';
 import type { ChargeType } from '@argaman/shared-types';
 
+import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { OwnerOnly } from '@/components/staff-ui';
 import { PAGE_LIMIT, orDash, useSites } from '@/lib/staff';
 
@@ -102,14 +103,6 @@ function AllCharges() {
     [api, applied],
   );
 
-  const customerOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const site of sites.data ?? []) {
-      if (!seen.has(site.customer_id)) seen.set(site.customer_id, site.customer_name);
-    }
-    return [...seen.entries()].map(([value, label]) => ({ value, label }));
-  }, [sites.data]);
-
   const apply = () => {
     setApplied(draft);
     setSheetOpen(false);
@@ -168,27 +161,15 @@ function AllCharges() {
             { value: 'all', label: 'הכול' },
           ]}
         />
-        <ClosedSelect
-          label="לקוח"
-          value={draft.customerId ?? 'all'}
-          onChange={(next) =>
-            setDraft({ ...draft, customerId: next === 'all' ? null : next, siteId: null })
+        <CustomerSitePicker
+          sites={sites.data ?? []}
+          customerId={draft.customerId}
+          siteId={draft.siteId}
+          onPick={(next) =>
+            setDraft({ ...draft, customerId: next.customerId, siteId: next.siteId })
           }
-          options={[{ value: 'all', label: 'כל הלקוחות' }, ...customerOptions]}
-        />
-        <ClosedSelect
-          label="סניף"
-          value={draft.siteId ?? 'all'}
-          onChange={(next) => setDraft({ ...draft, siteId: next === 'all' ? null : next })}
-          options={[
-            { value: 'all', label: 'כל הסניפים' },
-            ...(sites.data ?? []).map((site) => ({
-              value: site.id,
-              label: site.name,
-              detail: site.customer_name,
-              search: site.customer_name,
-            })),
-          ]}
+          allLabel="כל הלקוחות"
+          branchAllLabel="כל הסניפים"
         />
       </FilterSheet>
 

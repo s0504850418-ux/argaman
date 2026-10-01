@@ -493,12 +493,17 @@ function RecordExpenseSheet({
         {direct ? (
           <>
             <Text style={styles.hint}>
-              שיוך הוצאה ישירה — לא חובה. ביקור ממלא את הסניף והלקוח; סניף ממלא את הלקוח.
+              שיוך הוצאה ישירה — לא חובה. בוחרים קודם לקוח (עסק); שדה הסניף מוצג כשנבחר לקוח, וביקור
+              ממלא את הסניף והלקוח.
             </Text>
             <ClosedSelect
-              label="לקוח"
+              label="לקוח (עסק)"
               value={customerId ?? 'none'}
-              onChange={(next) => setCustomerId(next === 'none' ? null : next)}
+              onChange={(next) => {
+                setCustomerId(next === 'none' ? null : next);
+                setSiteId(null);
+                setVisitId(null);
+              }}
               options={[
                 { value: 'none', label: 'ללא שיוך' },
                 ...(customers.data ?? []).map((customer) => ({
@@ -506,25 +511,26 @@ function RecordExpenseSheet({
                   label: customer.name,
                 })),
               ]}
+              searchable
               disabled={action.busy}
             />
-            <ClosedSelect
-              label="סניף"
-              value={siteId ?? 'none'}
-              onChange={(next) => {
-                setSiteId(next === 'none' ? null : next);
-                setVisitId(null);
-              }}
-              options={[
-                { value: 'none', label: 'ללא שיוך' },
-                ...(sites.data ?? []).map((site) => ({
-                  value: site.id,
-                  label: siteLabel(site),
-                  search: site.customer_name,
-                })),
-              ]}
-              disabled={action.busy}
-            />
+            {customerId === null ? null : (
+              <ClosedSelect
+                label="סניף"
+                value={siteId ?? 'none'}
+                onChange={(next) => {
+                  setSiteId(next === 'none' ? null : next);
+                  setVisitId(null);
+                }}
+                options={[
+                  { value: 'none', label: 'שיוך ברמת הלקוח — ללא סניף' },
+                  ...(sites.data ?? [])
+                    .filter((site) => site.customer_id === customerId)
+                    .map((site) => ({ value: site.id, label: site.name })),
+                ]}
+                disabled={action.busy}
+              />
+            )}
             {siteId === null ? null : (
               <ClosedSelect
                 label={`ביקור שהושלם (${String(VISIT_PICKER_DAYS)} הימים האחרונים)`}

@@ -62,6 +62,24 @@ export async function StaffNavLinks({ employee }: { employee: CurrentEmployee | 
       )}
 
       {navigationFor(employee?.role).map((group) => {
+        // "בית" is a button and "התראות" a main row of its own — neither is
+        // a heading with children (fix run 2026-10-01, findings 5 and 9).
+        if (group.key === 'home' || group.key === 'notifications') {
+          const label = group.key === 'home' ? 'בית' : 'התראות';
+          return (
+            <Link
+              key={group.key}
+              href={group.href}
+              aria-current={isActivePath(path, group.href) ? 'page' : undefined}
+              className={`mb-2 flex items-center gap-2 ${
+                isActivePath(path, group.href) ? MENU_LINK_ACTIVE_CLASS : MENU_LINK_CLASS
+              }`}
+            >
+              <CategoryIcon category={group.key} />
+              {label}
+            </Link>
+          );
+        }
         // The category holding the screen being rendered — its own hub page
         // counts — arrives open; every other category arrives folded.
         const isActiveCategory =
