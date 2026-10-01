@@ -324,11 +324,19 @@ describe('mass assignment: fields the form never shows are ignored or refused', 
           claimed_by_employee_id: string | null;
           created_by_customer_user_id: string;
           is_demo: boolean;
-          target_within_a_day: boolean;
+          target_is_servers_own: boolean;
         }>(
+          // The body asked for 2030; the point is that the server set its own
+          // near-term target instead. "Within a day" was the old reading and
+          // it is clock-flaky: a call opened after Thursday's service window
+          // closes legitimately rolls past the weekend to Sunday morning —
+          // the window rule, not a fault — so the bound is the week a roll
+          // can never exceed, still nothing like the body's 2030.
           `select status::text as status, assigned_employee_id, claimed_by_employee_id,
                   created_by_customer_user_id, is_demo,
-                  arrival_target_at < now() + interval '1 day' as target_within_a_day
+                  (arrival_target_at < now() + interval '7 days'
+                   and arrival_target_at <> '2030-01-01T00:00:00Z'::timestamptz)
+                    as target_is_servers_own
              from public.sos_requests where id = $1`,
           [dataOf<{ id: string }>(call).id],
         ),
@@ -339,7 +347,7 @@ describe('mass assignment: fields the form never shows are ignored or refused', 
     expect(row.claimed_by_employee_id).toBeNull();
     expect(row.created_by_customer_user_id).toBe(tenantA.accountOwner.customerUserId);
     expect(row.is_demo).toBe(false);
-    expect(row.target_within_a_day).toBe(true);
+    expect(row.target_is_servers_own).toBe(true);
   });
 
   it('refuses a customer’s emergency marked as a test call, so no real SOS is routed to the sink', async () => {
