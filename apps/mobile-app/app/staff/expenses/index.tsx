@@ -47,7 +47,7 @@ import type { ExpenseCostClass, ExpenseFixedKind } from '@argaman/shared-types';
 
 import { Heading, Loaded, PagedList } from '@/components/staff-ui';
 import { ToggleRow } from '@/components/toggle-row';
-import { PAGE_LIMIT, optional, orDash, siteLabel, useAction, useSites } from '@/lib/staff';
+import { PAGE_LIMIT, optional, orDash, useAction, useSites } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 

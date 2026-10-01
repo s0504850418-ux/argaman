@@ -10,7 +10,6 @@ import {
   ActionRow,
   BottomSheet,
   Button,
-  ClosedSelect,
   CollapsedRow,
   DateField,
   ErrorPanel,
@@ -34,7 +33,7 @@ import {
 
 import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { Loaded, OwnerOnly } from '@/components/staff-ui';
-import { optional, siteLabel, useAction, useSites } from '@/lib/staff';
+import { optional, useAction, useSites } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 

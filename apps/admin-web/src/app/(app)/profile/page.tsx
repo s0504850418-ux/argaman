@@ -14,7 +14,7 @@ export default async function StaffProfilePage({
   const params = await searchParams;
   const actor = await currentActor();
 
-  if (actor === null || actor.actor_type !== 'employee') {
+  if (actor?.actor_type !== 'employee') {
     return (
       <>
         <PageHeader title="פרופיל" />

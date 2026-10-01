@@ -14,7 +14,7 @@ export default async function PortalProfilePage({
   const params = await searchParams;
   const actor = await currentActor();
 
-  if (actor === null || actor.actor_type !== 'customer_user') {
+  if (actor?.actor_type !== 'customer_user') {
     return (
       <>
         <PageHeader title="פרופיל" />
