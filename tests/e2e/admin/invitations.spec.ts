@@ -99,29 +99,25 @@ test.describe('invitations', () => {
     await signIn(page, 'owner');
 
     for (const entry of CUSTOMER_ROLES) {
+      // Finding 21 (fix run 2026-10-01): the first screen is the businesses;
+      // the invitation lives inside the business's own screen, with the
+      // business already chosen.
+      const customerName = TEST_CUSTOMER_NAME;
       await page.goto('/customer-users');
-      // The invitation opens from the button at the top of the list (part F).
+      await page.getByRole('searchbox').fill(customerName);
+      await page.getByRole('searchbox').press('Enter');
+      await page.getByRole('link', { name: new RegExp(escapeRegExp(customerName)) }).first().click();
       await page.getByRole('link', { name: 'הזמנת משתמש לקוח' }).click();
       const form = inviteForm(page, 'שליחת הזמנה');
-
-      const customer = form.getByLabel('לקוח');
-      // Named explicitly, not "whichever sorts first" (see the header comment):
-      // the owner-mailbox test accounts belong to one specific customer, and a
-      // site-employee invite below must tick that customer's own site.
-      const customerName = TEST_CUSTOMER_NAME;
-      await customer.selectOption({ label: customerName });
 
       await form.getByLabel('שם מלא').fill(`בדיקה ${entry.label}`);
       await form.getByLabel('דוא״ל').fill(plusAddress(entry.role.replace(/_/g, '-')));
       await form.getByLabel('תפקיד').selectOption(entry.role);
 
       if (entry.role === 'site_employee') {
-        // A site employee reaches only the sites ticked here; the label is
-        // `<customer> · <site>`, so the first box of the chosen customer.
-        await form
-          .getByRole('checkbox', { name: new RegExp(`^${escapeRegExp(customerName)} · `) })
-          .first()
-          .check();
+        // A site employee reaches only the sites ticked here; the form now
+        // lists only the chosen business's own sites, by branch name.
+        await form.getByRole('checkbox').first().check();
       }
 
       await form.getByRole('button', { name: 'שליחת הזמנה' }).click();

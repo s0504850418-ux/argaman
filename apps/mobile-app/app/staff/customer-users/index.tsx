@@ -1,196 +1,111 @@
-import { Fragment, useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { listCustomerUsers } from '@argaman/api-client';
+import { listCustomerUsers, listCustomers } from '@argaman/api-client';
 import type { CustomerUserSummary } from '@argaman/api-client';
-import { businessSiteTitle } from '@argaman/client-core';
 import {
-  Button,
-  ClosedSelect,
   Empty,
   ErrorPanel,
-  FilterButton,
-  FilterSheet,
   ListRow,
   Loading,
   SearchField,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { CUSTOMER_USER_ROLES, CUSTOMER_USER_ROLE_LABELS, labelFor } from '@argaman/shared-types';
+import { CUSTOMER_USER_ROLE_LABELS, hebrewCount, labelFor } from '@argaman/shared-types';
 
-import { Heading, OwnerOnly } from '@/components/staff-ui';
+import { OwnerOnly } from '@/components/staff-ui';
 import { STATUS_LABELS } from '@/lib/customer-users';
+import { PAGE_LIMIT } from '@/lib/staff';
 
 import { fieldProfile, nativeFonts, palette } from '@argaman/design-tokens';
 
 const T = fieldProfile.text;
 /**
- * The people on the customer's side, as Argaman manages them: the web's
- * `/customer-users`, on the phone (DECISIONS.md section 18; reshaped round
- * 2c item 6).
- *
- * A grouped list, customer ← user (principle 9's flattening applied to
- * people): a customer with several users is a heading with a compact row
- * per user; a customer with ONE user is one row, "לקוח · משתמש", joined the
- * way businessSiteTitle joins. Each row carries only what identifies —
- * name, the role in the account, the active/disabled tag — and pressing it
- * opens the user's own screen, where the state, the sites and the reset
- * link live.
- *
- * One search box, one filter button (customer, role, active/disabled as
- * closed selects). The list endpoint answers everything with no cursor, so
- * the narrowing is done here, over what was read once.
- *
- * Inviting a user is its own screen (`/staff/customer-users/new`): a guided
- * form is a complex flow, not a sheet.
+ * The people on the customer's side — reshaped in the fix run of 2026-10-01
+ * (finding 21): this first screen is the BUSINESSES alone (name, how many
+ * users, a chevron; one row per business even with one user, and a business
+ * with nobody says so), a business opens to its own users, and a user opens
+ * to the existing per-user screen unchanged. The search here finds a
+ * business and a user alike — name, email or telephone — and opens straight
+ * into either. Inviting a user is an action inside the business's screen.
  */
 export default function StaffCustomerUsersScreen() {
   return (
     <OwnerOnly>
-      <CustomerUsersList />
+      <BusinessList />
     </OwnerOnly>
   );
 }
 
-interface Filters {
-  customerId: string | null;
-  role: string | null;
-  status: string | null;
-}
-
-const NO_FILTERS: Filters = { customerId: null, role: null, status: null };
-
-function activeCount(filters: Filters): number {
-  return [filters.customerId, filters.role, filters.status].filter((it) => it !== null).length;
-}
-
-function CustomerUsersList() {
+function BusinessList() {
   const { api } = useSession();
   const router = useRouter();
 
-  const load = useCallback(() => listCustomerUsers(api), [api]);
-  const state = useAsync(load, [api]);
-
-  const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [draft, setDraft] = useState<Filters>(NO_FILTERS);
-
-  const users = state.data ?? [];
-
-  // One entry per customer, from the users themselves, for the filter.
-  const customerOptions = useMemo(
+  const load = useCallback(
     () =>
-      [...new Map(users.map((user) => [user.customer_id, user.customer_name]))].map(
-        ([value, label]) => ({ value, label }),
-      ),
-    [users],
+      Promise.all([
+        listCustomerUsers(api),
+        listCustomers(api, { limit: PAGE_LIMIT }).then((page) => page.items),
+      ]),
+    [api],
   );
+  const state = useAsync(load, [api]);
+  const [query, setQuery] = useState('');
+
+  const users = state.data?.[0] ?? [];
+  const customers = state.data?.[1] ?? [];
+
+  const businesses = useMemo(() => {
+    const rows = [...customers]
+      .sort((a, b) => a.name.localeCompare(b.name, 'he'))
+      .map((customer) => ({
+        id: customer.id,
+        name: customer.name,
+        count: users.filter((user) => user.customer_id === customer.id).length,
+      }));
+    // A business only the user list knows still gets its row rather than
+    // losing its people.
+    for (const user of users) {
+      if (!rows.some((row) => row.id === user.customer_id)) {
+        rows.push({
+          id: user.customer_id,
+          name: user.customer_name,
+          count: users.filter((candidate) => candidate.customer_id === user.customer_id).length,
+        });
+      }
+    }
+    return rows;
+  }, [customers, users]);
 
   const needle = query.trim();
-  const shown = users.filter((user) => {
-    if (filters.customerId !== null && user.customer_id !== filters.customerId) return false;
-    if (filters.role !== null && user.role !== filters.role) return false;
-    if (filters.status !== null && user.status !== filters.status) return false;
-    if (needle === '') return true;
-    return (
-      user.full_name.includes(needle) ||
-      user.customer_name.includes(needle) ||
-      (user.email ?? '').includes(needle) ||
-      (user.phone ?? '').includes(needle)
-    );
-  });
+  const matchingBusinesses =
+    needle === '' ? businesses : businesses.filter((business) => business.name.includes(needle));
+  const matchingUsers =
+    needle === ''
+      ? []
+      : users.filter(
+          (user) =>
+            user.full_name.includes(needle) ||
+            (user.email ?? '').includes(needle) ||
+            (user.phone ?? '').includes(needle),
+        );
 
-  // Customer ← users, in the rows' own order; one user flattens to one row.
-  const groups = useMemo(() => {
-    const order: string[] = [];
-    const byCustomer = new Map<string, { name: string; users: CustomerUserSummary[] }>();
-    for (const user of shown) {
-      let bucket = byCustomer.get(user.customer_id);
-      if (bucket === undefined) {
-        bucket = { name: user.customer_name, users: [] };
-        byCustomer.set(user.customer_id, bucket);
-        order.push(user.customer_id);
-      }
-      bucket.users.push(user);
-    }
-    return order.map((customerId) => {
-      const bucket = byCustomer.get(customerId)!;
-      return { customerId, name: bucket.name, users: bucket.users };
-    });
-  }, [shown]);
-
-  const openUser = (user: CustomerUserSummary) => {
-    router.push(`/staff/customer-users/${user.id}`);
-  };
-
-  const userRow = (user: CustomerUserSummary, title: string) => (
+  const userRow = (user: CustomerUserSummary) => (
     <ListRow
       key={user.id}
-      title={title}
+      title={`${user.customer_name} · ${user.full_name}`}
       badge={labelFor(STATUS_LABELS, user.status)}
       badgeTone={user.status === 'active' ? 'done' : 'cancelled'}
       line2={labelFor(CUSTOMER_USER_ROLE_LABELS, user.role)}
-      onPress={() => openUser(user)}
+      onPress={() => router.push(`/staff/customer-users/${user.id}`)}
     />
   );
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Button label="הזמנת משתמש לקוח" onPress={() => router.push('/staff/customer-users/new')} />
-
-      <SearchField value={query} onChangeText={setQuery} />
-      <FilterButton
-        activeCount={activeCount(filters)}
-        onPress={() => {
-          setDraft(filters);
-          setSheetOpen(true);
-        }}
-      />
-      <FilterSheet
-        visible={sheetOpen}
-        activeCount={activeCount(filters)}
-        onApply={() => {
-          setFilters(draft);
-          setSheetOpen(false);
-        }}
-        onClear={() => {
-          setDraft(NO_FILTERS);
-          setFilters(NO_FILTERS);
-          setSheetOpen(false);
-        }}
-        onClose={() => setSheetOpen(false)}
-      >
-        <ClosedSelect
-          label="לקוח"
-          value={draft.customerId}
-          onChange={(next) => setDraft((current) => ({ ...current, customerId: next }))}
-          placeholder="כל הלקוחות"
-          options={customerOptions}
-        />
-        <ClosedSelect
-          label="תפקיד בחשבון"
-          value={draft.role}
-          onChange={(next) => setDraft((current) => ({ ...current, role: next }))}
-          placeholder="כל התפקידים"
-          options={CUSTOMER_USER_ROLES.map((value) => ({
-            value,
-            label: CUSTOMER_USER_ROLE_LABELS[value],
-          }))}
-        />
-        <ClosedSelect
-          label="מצב החשבון"
-          value={draft.status}
-          onChange={(next) => setDraft((current) => ({ ...current, status: next }))}
-          placeholder="כל המצבים"
-          options={[
-            { value: 'active', label: 'פעיל' },
-            { value: 'disabled', label: 'מושבת' },
-          ]}
-        />
-      </FilterSheet>
+      <SearchField value={query} onChangeText={setQuery} placeholder="חיפוש עסק או משתמש" />
 
       {state.data === null ? (
         state.loading ? (
@@ -202,32 +117,56 @@ function CustomerUsersList() {
             onRetry={state.reload}
           />
         )
-      ) : shown.length === 0 ? (
-        <Empty label="אין משתמשי לקוח שעונים על הסינון הזה." />
+      ) : needle === '' ? (
+        matchingBusinesses.length === 0 ? (
+          <Empty label="אין עסקים להצגה." />
+        ) : (
+          matchingBusinesses.map((business) => (
+            <ListRow
+              key={business.id}
+              title={business.name}
+              line2={
+                business.count === 0
+                  ? 'אין משתמשים'
+                  : hebrewCount(business.count, 'משתמש אחד', 'משתמשים')
+              }
+              onPress={() => router.push(`/staff/customer-users/c/${business.id}`)}
+            />
+          ))
+        )
+      ) : matchingBusinesses.length === 0 && matchingUsers.length === 0 ? (
+        <Empty label="אין עסק או משתמש שעונים על החיפוש." />
       ) : (
-        groups.map((group) => {
-          const only = group.users.length === 1 ? group.users[0] : undefined;
-          if (only !== undefined) {
-            // One user: one row, "לקוח · משתמש" — no heading of one.
-            return userRow(only, businessSiteTitle(group.name, only.full_name));
-          }
-          return (
-            <Fragment key={group.customerId}>
+        <>
+          {matchingBusinesses.length > 0 ? (
+            <>
               <Text style={styles.groupTitle} accessibilityRole="header">
-                {group.name}
+                עסקים
               </Text>
-              {group.users.map((user) => userRow(user, user.full_name))}
-            </Fragment>
-          );
-        })
+              {matchingBusinesses.map((business) => (
+                <ListRow
+                  key={business.id}
+                  title={business.name}
+                  line2={
+                    business.count === 0
+                      ? 'אין משתמשים'
+                      : hebrewCount(business.count, 'משתמש אחד', 'משתמשים')
+                  }
+                  onPress={() => router.push(`/staff/customer-users/c/${business.id}`)}
+                />
+              ))}
+            </>
+          ) : null}
+          {matchingUsers.length > 0 ? (
+            <>
+              <Text style={styles.groupTitle} accessibilityRole="header">
+                משתמשים
+              </Text>
+              {matchingUsers.map(userRow)}
+            </>
+          ) : null}
+        </>
       )}
-
-      <Heading title="בעל חשבון ראשי" />
-      <Text style={styles.hint}>
-        בעל החשבון הראשי רואה את כל סניפי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת סניפים ואי
-        אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות הסניפים של עובדי הלקוח מטעמו, באפליקציית
-        הלקוח.
-      </Text>
     </ScrollView>
   );
 }
@@ -241,5 +180,4 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginTop: 6,
   },
-  hint: { fontSize: T.help, textAlign: 'right', opacity: 0.7, lineHeight: 19 },
 });

@@ -1,19 +1,22 @@
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { ChevronLeft } from 'lucide-react';
 
 import {
   inviteCustomerUser,
   listCustomerUsers,
+  listCustomers,
   listSites,
   sendCustomerUserPasswordReset,
   updateCustomerUser,
 } from '@argaman/api-client';
-import type { CustomerUserSummary, SiteSummary } from '@argaman/api-client';
+import type { CustomerSummary, CustomerUserSummary, SiteSummary } from '@argaman/api-client';
 import { CUSTOMER_USER_ROLES } from '@argaman/shared-types';
 import type { CustomerUserRole } from '@argaman/shared-types';
+import { hebrewCount } from '@argaman/shared-types';
 
-import { FilterPanel, GroupHeading, NavRow, NavRows, SearchForm } from '@/components/entity-ui';
+import { GroupHeading, NavRow, NavRows, SearchForm } from '@/components/entity-ui';
 import {
   Badge,
   CancelLink,
@@ -52,13 +55,14 @@ import { CUSTOMER_USER_ROLE_LABELS, STATUS_LABELS, labelFor } from '@/lib/labels
 export const dynamic = 'force-dynamic';
 
 /**
- * The people on the customer's side, as Argaman manages them.
- *
- * Round 2c: the list is compact rows grouped customer ← user (a single-user
- * customer collapses to one line), with the one search box and the one
- * "סינון" panel on top. Everything done TO a user — the account state, the
- * site list, the reset link — lives in a per-user step (`?user=<id>`) rather
- * than as live forms inside table cells.
+ * The people on the customer's side, as Argaman manages them — reshaped in
+ * the fix run of 2026-10-01 (finding 21): the first screen is the BUSINESSES
+ * alone (name, how many users, a chevron; one row per business even with
+ * one user), a business opens to its own users, and a user opens to the
+ * existing per-user step exactly as it was. The search on the first screen
+ * finds a business and a user alike (name or email) and opens straight into
+ * either. Inviting a user is an action inside the business's screen, with
+ * the business already chosen.
  *
  * Two rules the screen has to make visible rather than merely obey. An account
  * owner reaches every site of their customer through the customer itself, so
@@ -76,38 +80,22 @@ export const dynamic = 'force-dynamic';
 
 const BASE = '/customer-users';
 
-function usersHref(params: {
-  site_id?: string | undefined;
-  customer_id?: string | undefined;
-  role?: string | undefined;
-  status?: string | undefined;
-  q?: string | undefined;
-  user?: string | undefined;
-  step?: string | undefined;
-}): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') query.set(key, value);
-  }
-  const text = query.toString();
-  return text === '' ? BASE : `${BASE}?${text}`;
+function businessHref(customerId: string, extra?: Record<string, string>): string {
+  const query = new URLSearchParams({ customer_id: customerId, ...(extra ?? {}) });
+  return `${BASE}?${query.toString()}`;
 }
 
-/**
- * Creating a customer-side account.
- *
- * The site list only means anything for a site_employee: an account owner
- * reaches every site of their customer through the customer itself, so ticking
- * boxes for them would create a second, divergent answer to the same question.
- * The server ignores them for that role, and this form says so rather than
- * relying on it.
- */
+function userHref(userId: string): string {
+  return `${BASE}?user=${userId}`;
+}
+
 async function invite(formData: FormData) {
   'use server';
 
+  const customerId = textField(formData, 'customer_id');
   const failure = await runAction(async () => {
     await inviteCustomerUser(serverApiClient(), {
-      customer_id: textField(formData, 'customer_id'),
+      customer_id: customerId,
       email: textField(formData, 'email'),
       full_name: textField(formData, 'full_name'),
       role: textField(formData, 'role') as CustomerUserRole,
@@ -119,8 +107,8 @@ async function invite(formData: FormData) {
   revalidatePath(BASE);
 
   // A refusal reopens the invitation, so the reason is read beside it.
-  if (failure !== null) redirect(withError('/customer-users?new=1', failure));
-  redirect(withDone(BASE));
+  if (failure !== null) redirect(withError(businessHref(customerId, { new: '1' }), failure));
+  redirect(withDone(businessHref(customerId)));
 }
 
 /** A reset link, to the address on the record and to no other. */
@@ -172,10 +160,7 @@ export default async function CustomerUsersPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    site_id?: string;
     customer_id?: string;
-    role?: string;
-    status?: string;
     q?: string;
     user?: string;
     step?: string;
@@ -185,12 +170,8 @@ export default async function CustomerUsersPage({
   }>;
 }) {
   const params = await searchParams;
-  const adding = params.new === '1';
   const term = (params.q ?? '').trim();
-  const siteFilter = params.site_id === '' ? undefined : params.site_id;
-  const customerFilter = params.customer_id === '' ? undefined : params.customer_id;
-  const roleFilter = params.role === '' ? undefined : params.role;
-  const statusFilter = params.status === '' ? undefined : params.status;
+  const customerParam = params.customer_id === '' ? undefined : params.customer_id;
   const actor = await currentActor();
   const mayManage = hasRole(actor, ['owner_admin', 'office_staff']);
 
@@ -208,28 +189,44 @@ export default async function CustomerUsersPage({
   const client = serverApiClient();
   let users: CustomerUserSummary[];
   let sites: SiteSummary[] = [];
+  let customers: CustomerSummary[] = [];
 
   try {
-    const [userList, sitePage] = await Promise.all([
-      listCustomerUsers(client, { site_id: siteFilter }),
+    const [userList, sitePage, customerPage] = await Promise.all([
+      listCustomerUsers(client),
       listSites(client, { limit: 200 }).catch(() => null),
+      listCustomers(client, { limit: 200 }).catch(() => null),
     ]);
     users = userList;
     sites = sitePage?.items ?? [];
+    customers = customerPage?.items ?? [];
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
 
-  const filters = {
-    site_id: siteFilter,
-    customer_id: customerFilter,
-    role: roleFilter,
-    status: statusFilter,
-    q: term === '' ? undefined : term,
-  };
-  const here = usersHref(filters);
-  const customers = [...new Map(sites.map((site) => [site.customer_id, site.customer_name]))].map(
-    ([value, label]) => ({ value, label }),
+  const usersOf = (customerId: string) =>
+    users
+      .filter((user) => user.customer_id === customerId)
+      .sort((a, b) => a.full_name.localeCompare(b.full_name, 'he'));
+
+  const userRow = (user: CustomerUserSummary, title: string) => (
+    <Link
+      key={user.id}
+      href={userHref(user.id)}
+      className="flex min-h-[52px] items-center justify-between gap-3 rounded-md border border-line bg-white px-3.5 py-2 hover:bg-base"
+    >
+      <span className="min-w-0">
+        <span className="block font-heading text-sm font-bold text-ink">{title}</span>
+        <span className="block text-xs text-placeholder">
+          {CUSTOMER_USER_ROLE_LABELS[user.role]}
+        </span>
+      </span>
+      {user.status === 'disabled' ? (
+        <Badge label={labelFor(STATUS_LABELS, 'disabled')} tone="neutral" />
+      ) : (
+        <Badge label={labelFor(STATUS_LABELS, user.status)} tone="positive" />
+      )}
+    </Link>
   );
 
   // ------------------------------------------------------------------
@@ -242,13 +239,14 @@ export default async function CustomerUsersPage({
     if (opened === undefined) {
       return (
         <>
-          <PageHeader title="משתמשי לקוח" backHref={here} backLabel="חזרה לרשימת המשתמשים" />
+          <PageHeader title="משתמשי לקוח" backHref={BASE} backLabel="חזרה לרשימת העסקים" />
           <EmptyState label="המשתמש לא נמצא." />
         </>
       );
     }
 
-    const stepHref = usersHref({ ...filters, user: opened.id });
+    const businessBack = businessHref(opened.customer_id);
+    const stepHref = userHref(opened.id);
     const customerSites = sites.filter((site) => site.customer_id === opened.customer_id);
     const isOwnerRole = opened.role === 'primary_account_owner';
 
@@ -257,8 +255,8 @@ export default async function CustomerUsersPage({
         <PageHeader
           title={opened.full_name}
           description={opened.customer_name}
-          backHref={here}
-          backLabel="חזרה לרשימת המשתמשים"
+          backHref={businessBack}
+          backLabel={`חזרה אל ${opened.customer_name}`}
         />
 
         <FormError code={params.error} />
@@ -355,51 +353,146 @@ export default async function CustomerUsersPage({
   }
 
   // ------------------------------------------------------------------
-  // The list: grouped customer ← user, with search and one filter panel.
+  // The business screen: one customer's users, and the invitation.
   // ------------------------------------------------------------------
-  const shown = users.filter(
-    (user) =>
-      matches(user, term) &&
-      (customerFilter === undefined || user.customer_id === customerFilter) &&
-      (roleFilter === undefined || user.role === roleFilter) &&
-      (statusFilter === undefined ||
-        (statusFilter === 'disabled' ? user.status === 'disabled' : user.status !== 'disabled')),
-  );
+  if (customerParam !== undefined) {
+    const business =
+      customers.find((customer) => customer.id === customerParam) ??
+      (() => {
+        const fromUsers = users.find((user) => user.customer_id === customerParam);
+        return fromUsers === undefined
+          ? undefined
+          : ({ id: customerParam, name: fromUsers.customer_name } as CustomerSummary);
+      })();
 
-  const byCustomer = new Map<string, { name: string; users: CustomerUserSummary[] }>();
-  for (const user of [...shown].sort(
-    (a, b) =>
-      a.customer_name.localeCompare(b.customer_name, 'he') ||
-      a.full_name.localeCompare(b.full_name, 'he'),
-  )) {
-    const bucket = byCustomer.get(user.customer_id) ?? { name: user.customer_name, users: [] };
-    bucket.users.push(user);
-    byCustomer.set(user.customer_id, bucket);
+    if (business === undefined) {
+      return (
+        <>
+          <PageHeader title="משתמשי לקוח" backHref={BASE} backLabel="חזרה לרשימת העסקים" />
+          <EmptyState label="העסק לא נמצא." />
+        </>
+      );
+    }
+
+    const businessUsers = usersOf(business.id);
+    const businessSites = sites.filter((site) => site.customer_id === business.id);
+    const adding = params.new === '1';
+
+    return (
+      <>
+        <PageHeader
+          title={business.name}
+          description="המשתמשים מטעם העסק, והזמנת משתמש חדש."
+          backHref={BASE}
+          backLabel="חזרה לרשימת העסקים"
+          {...(!adding
+            ? {
+                actions: (
+                  <LinkButton
+                    href={businessHref(business.id, { new: '1' })}
+                    label="הזמנת משתמש לקוח"
+                  />
+                ),
+              }
+            : {})}
+        />
+
+        <FormError code={params.error} />
+        <FormSuccess message={params.done === '1' ? 'העדכון נשמר.' : undefined} />
+
+        {adding && (
+          <Section
+            title="הזמנת משתמש לקוח"
+            description="ההזמנה נשלחת בדוא״ל והמשתמש בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
+          >
+            <FormCard title={`משתמש חדש אצל ${business.name}`} action={invite}>
+              <HiddenField name="customer_id" value={business.id} />
+              <TextField name="full_name" label="שם מלא" required />
+              <TextField name="email" label="דוא״ל" type="email" required />
+              <TextField name="phone" label="טלפון" />
+              <SelectField
+                name="role"
+                label="תפקיד"
+                required
+                options={CUSTOMER_USER_ROLES.map((value) => ({
+                  value,
+                  label: CUSTOMER_USER_ROLE_LABELS[value],
+                }))}
+              />
+              <div className="space-y-1">
+                <span className="block text-sm">סניפים — לעובד בסניף בלבד</span>
+                {businessSites.map((site) => (
+                  <CheckboxField key={site.id} name="site_ids" value={site.id} label={site.name} />
+                ))}
+              </div>
+              <SubmitButton label="שליחת הזמנה" />
+            </FormCard>
+            <CancelLink href={businessHref(business.id)} />
+          </Section>
+        )}
+
+        <Section>
+          {businessUsers.length === 0 ? (
+            <EmptyState label="אין משתמשים." />
+          ) : (
+            <div className="space-y-2">
+              {businessUsers.map((user) => userRow(user, user.full_name))}
+            </div>
+          )}
+        </Section>
+
+        <Section title="בעל חשבון ראשי">
+          <p className="text-sm text-muted">
+            בעל החשבון הראשי רואה את כל סניפי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת סניפים ואי
+            אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות הסניפים של עובדי הלקוח מטעמו, באפליקציית
+            הלקוח.
+          </p>
+        </Section>
+      </>
+    );
   }
 
-  const activeCount = [customerFilter, roleFilter, statusFilter, siteFilter].filter(
-    (value) => value !== undefined,
-  ).length;
+  // ------------------------------------------------------------------
+  // The first screen: the businesses alone, and one search across both.
+  // ------------------------------------------------------------------
+  const businessList = [...customers]
+    .sort((a, b) => a.name.localeCompare(b.name, 'he'))
+    .map((customer) => ({
+      id: customer.id,
+      name: customer.name,
+      count: users.filter((user) => user.customer_id === customer.id).length,
+    }));
+  // A business only the user list knows (its customer fell off the 200-item
+  // page) still gets its row rather than losing its people.
+  for (const user of users) {
+    if (!businessList.some((business) => business.id === user.customer_id)) {
+      businessList.push({
+        id: user.customer_id,
+        name: user.customer_name,
+        count: users.filter((candidate) => candidate.customer_id === user.customer_id).length,
+      });
+    }
+  }
 
-  const siteGroups = [...byCustomerSites(sites)].map(([label, options]) => ({ label, options }));
+  const matchingBusinesses =
+    term === '' ? businessList : businessList.filter((business) => business.name.includes(term));
+  const matchingUsers = term === '' ? [] : users.filter((user) => matches(user, term));
 
-  const userRow = (user: CustomerUserSummary, title: string) => (
+  const businessRow = (business: { id: string; name: string; count: number }) => (
     <Link
-      key={user.id}
-      href={usersHref({ ...filters, user: user.id })}
+      key={business.id}
+      href={businessHref(business.id)}
       className="flex min-h-[52px] items-center justify-between gap-3 rounded-md border border-line bg-white px-3.5 py-2 hover:bg-base"
     >
       <span className="min-w-0">
-        <span className="block font-heading text-sm font-bold text-ink">{title}</span>
+        <span className="block font-heading text-sm font-bold text-ink">{business.name}</span>
         <span className="block text-xs text-placeholder">
-          {CUSTOMER_USER_ROLE_LABELS[user.role]}
+          {business.count === 0
+            ? 'אין משתמשים'
+            : hebrewCount(business.count, 'משתמש אחד', 'משתמשים')}
         </span>
       </span>
-      {user.status === 'disabled' ? (
-        <Badge label={labelFor(STATUS_LABELS, 'disabled')} tone="neutral" />
-      ) : (
-        <Badge label={labelFor(STATUS_LABELS, user.status)} tone="positive" />
-      )}
+      <ChevronLeft aria-hidden="true" size={16} className="shrink-0 text-placeholder" />
     </Link>
   );
 
@@ -407,165 +500,50 @@ export default async function CustomerUsersPage({
     <>
       <PageHeader
         title="משתמשי לקוח"
-        description="מי מטעם הלקוחות משתמש במערכת, ולאילו סניפים יש לו גישה."
-        {...(!adding
-          ? {
-              actions: <LinkButton href="/customer-users?new=1" label="הזמנת משתמש לקוח" />,
-            }
-          : {})}
+        description="מי מטעם הלקוחות משתמש במערכת. כל עסק נפתח למשתמשים שלו."
       />
 
       <FormError code={params.error} />
       <FormSuccess message={params.done === '1' ? 'העדכון נשמר.' : undefined} />
 
-      {/* The invitation opens from the button at the top (owner instruction, part F). */}
-      {adding && (
-        <Section
-          title="הזמנת משתמש לקוח"
-          description="ההזמנה נשלחת בדוא״ל והמשתמש בוחר סיסמה בעצמו. המערכת אינה מייצרת סיסמה, אינה מציגה אחת ואינה שומרת אחת."
-        >
-          <FormCard title="משתמש חדש" action={invite}>
-            <SelectField
-              name="customer_id"
-              label="לקוח"
-              required
-              options={[
-                { value: '', label: 'בחרו לקוח' },
-                ...[...new Map(sites.map((site) => [site.customer_id, site.customer_name]))].map(
-                  ([value, label]) => ({ value, label }),
-                ),
-              ]}
-            />
-            <TextField name="full_name" label="שם מלא" required />
-            <TextField name="email" label="דוא״ל" type="email" required />
-            <TextField name="phone" label="טלפון" />
-            <SelectField
-              name="role"
-              label="תפקיד"
-              required
-              options={CUSTOMER_USER_ROLES.map((value) => ({
-                value,
-                label: CUSTOMER_USER_ROLE_LABELS[value],
-              }))}
-            />
-            <div className="space-y-1">
-              <span className="block text-sm">סניפים — לעובד בסניף בלבד</span>
-              {sites.map((site) => (
-                <CheckboxField
-                  key={site.id}
-                  name="site_ids"
-                  value={site.id}
-                  label={`${site.customer_name} · ${site.name}`}
-                />
-              ))}
-            </div>
-            <SubmitButton label="שליחת הזמנה" />
-          </FormCard>
-          <CancelLink href={BASE} />
-        </Section>
-      )}
-
-      <div className="space-y-3">
-        <SearchForm
-          action={BASE}
-          defaultValue={term}
-          placeholder="חיפוש משתמש או לקוח"
-          hidden={Object.fromEntries(
-            Object.entries({
-              site_id: siteFilter,
-              customer_id: customerFilter,
-              role: roleFilter,
-              status: statusFilter,
-            }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-          )}
-        />
-
-        <FilterPanel
-          action={BASE}
-          activeCount={activeCount}
-          clearHref={usersHref({ q: term === '' ? undefined : term })}
-          {...(term === '' ? {} : { hidden: { q: term } })}
-        >
-          <SelectField
-            name="customer_id"
-            label="לקוח"
-            defaultValue={customerFilter ?? ''}
-            options={[{ value: '', label: 'כל הלקוחות' }, ...customers]}
-          />
-          <SelectField
-            name="role"
-            label="תפקיד בחשבון"
-            defaultValue={roleFilter ?? ''}
-            options={[
-              { value: '', label: 'כל התפקידים' },
-              ...CUSTOMER_USER_ROLES.map((value) => ({
-                value,
-                label: CUSTOMER_USER_ROLE_LABELS[value],
-              })),
-            ]}
-          />
-          <SelectField
-            name="status"
-            label="מצב החשבון"
-            defaultValue={statusFilter ?? ''}
-            options={[
-              { value: '', label: 'פעילים ומושבתים' },
-              { value: 'active', label: 'פעיל' },
-              { value: 'disabled', label: 'מושבת' },
-            ]}
-          />
-          <SelectField
-            name="site_id"
-            label="סניף"
-            defaultValue={siteFilter ?? ''}
-            options={[{ value: '', label: 'כל הסניפים' }]}
-            groups={siteGroups}
-          />
-        </FilterPanel>
+      <div className="mb-4">
+        <SearchForm action={BASE} defaultValue={term} placeholder="חיפוש עסק או משתמש" />
       </div>
 
-      <Section>
-        {shown.length === 0 ? (
-          <EmptyState label="אין משתמשי לקוח שעונים על הסינון הזה." />
-        ) : (
-          <div className="space-y-2">
-            {[...byCustomer.entries()].map(([customerId, group]) =>
-              group.users.length === 1 ? (
-                // A single-user customer collapses to one line: "לקוח · משתמש".
-                userRow(group.users[0]!, `${group.name} · ${group.users[0]!.full_name}`)
-              ) : (
-                <div key={customerId}>
-                  <GroupHeading title={group.name} level="business" />
-                  <div className="space-y-2">
-                    {group.users.map((user) => userRow(user, user.full_name))}
-                  </div>
-                </div>
-              ),
+      {term === '' ? (
+        <Section>
+          {matchingBusinesses.length === 0 ? (
+            <EmptyState label="אין עסקים להצגה." />
+          ) : (
+            <div className="space-y-2">{matchingBusinesses.map(businessRow)}</div>
+          )}
+        </Section>
+      ) : (
+        <>
+          <Section>
+            {matchingBusinesses.length === 0 && matchingUsers.length === 0 ? (
+              <EmptyState label="אין עסק או משתמש שעונים על החיפוש." />
+            ) : (
+              <div className="space-y-2">
+                {matchingBusinesses.length > 0 && (
+                  <>
+                    <GroupHeading title="עסקים" level="business" />
+                    {matchingBusinesses.map(businessRow)}
+                  </>
+                )}
+                {matchingUsers.length > 0 && (
+                  <>
+                    <GroupHeading title="משתמשים" level="business" />
+                    {matchingUsers.map((user) =>
+                      userRow(user, `${user.customer_name} · ${user.full_name}`),
+                    )}
+                  </>
+                )}
+              </div>
             )}
-          </div>
-        )}
-      </Section>
-
-      <Section title="בעל חשבון ראשי">
-        <p className="text-sm text-muted">
-          בעל החשבון הראשי רואה את כל סניפי הלקוח שלו דרך הלקוח עצמו, ולכן אין לו רשימת סניפים ואי
-          אפשר להגדיר לו אחת. הוא גם זה שמנהל את הרשאות הסניפים של עובדי הלקוח מטעמו, באפליקציית
-          הלקוח.
-        </p>
-      </Section>
+          </Section>
+        </>
+      )}
     </>
   );
-}
-
-/** Sites under their customer, for the grouped select (principle 2). */
-function byCustomerSites(
-  sites: readonly SiteSummary[],
-): Map<string, { value: string; label: string }[]> {
-  const groups = new Map<string, { value: string; label: string }[]>();
-  for (const site of sites) {
-    const bucket = groups.get(site.customer_name) ?? [];
-    bucket.push({ value: site.id, label: site.name });
-    groups.set(site.customer_name, bucket);
-  }
-  return groups;
 }

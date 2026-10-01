@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { inviteCustomerUser } from '@argaman/api-client';
@@ -42,10 +42,15 @@ export default function NewCustomerUserScreen() {
 function InviteForm() {
   const { api } = useSession();
   const router = useRouter();
+  // The business screen opens this form with its business already chosen
+  // (fix run 2026-10-01, finding 21).
+  const params = useLocalSearchParams<{ customer_id?: string }>();
   const sites = useSites(api);
   const action = useAction();
 
-  const [customerId, setCustomerId] = useState<string | null>(null);
+  const [customerId, setCustomerId] = useState<string | null>(
+    typeof params.customer_id === 'string' && params.customer_id !== '' ? params.customer_id : null,
+  );
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');

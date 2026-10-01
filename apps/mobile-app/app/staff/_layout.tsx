@@ -52,6 +52,7 @@ export default function StaffLayout() {
               options={{ title: 'תוכנית תחזוקה מונעת' }}
             />
             <Stack.Screen name="customer-users/index" options={{ title: 'משתמשי לקוח' }} />
+            <Stack.Screen name="customer-users/c/[customerId]" options={{ title: 'משתמשי העסק' }} />
             <Stack.Screen name="customer-users/new" options={{ title: 'הזמנת משתמש לקוח' }} />
             <Stack.Screen name="customer-users/[userId]" options={{ title: 'משתמש לקוח' }} />
             <Stack.Screen name="employees/index" options={{ title: 'עובדי ארגמן' }} />
