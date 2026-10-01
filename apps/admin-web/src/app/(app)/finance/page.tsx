@@ -2,7 +2,13 @@ import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { getFinancialDashboard, listAllCharges, listSites, runBilling } from '@argaman/api-client';
+import {
+  getFinancialDashboard,
+  listAllCharges,
+  listSites,
+  previewBilling,
+  runBilling,
+} from '@argaman/api-client';
 import type { CrossChargeSummary, FinancialDashboard, SiteSummary } from '@argaman/api-client';
 import { businessDate } from '@argaman/business-rules';
 import { balanceDisplay, groupRowsBySite, isChargeOverdue } from '@argaman/client-core';
@@ -120,10 +126,30 @@ function isChargeType(value: string | undefined): value is ChargeType {
 }
 
 /**
- * Issues the charges for a month.
+ * Step one of the run (finding 14, owner approval 2026-10-01): resolve the
+ * scope and land on the confirm card, which previews the exact charges. The
+ * action issues nothing — it only turns the picked business and branch into
+ * one site id, the same resolution the run itself used before.
+ */
+async function askBilling(formData: FormData) {
+  'use server';
+
+  // A server action must be async though this one only re-routes to the
+  // confirm card; the await keeps the lint rule's promise honest.
+  await Promise.resolve();
+  const resolvedSite = customerSiteField(formData);
+  const period = optionalTextField(formData, 'period_start');
+  const query = new URLSearchParams({ run: '1', confirm: '1' });
+  if (period != null) query.set('period_start', period);
+  if (resolvedSite !== '') query.set('site_id', resolvedSite);
+  redirect(`${PAGE_PATH}?${query.toString()}`);
+}
+
+/**
+ * Issues the charges for a month, from the confirm card only.
  *
  * Safe to repeat: the run reports what it skipped as already billed rather
- * than silently doing nothing, and the counts come back through the address
+ * than silently doing nothing, and the figures come back through the address
  * bar because a server action cannot hand a value to a server-rendered page.
  * `problems` is carried the same way as a count — the detail of each one is
  * read from the run's own log, and the screen says so rather than pretending
@@ -136,9 +162,13 @@ async function bill(formData: FormData) {
   let issued = 0;
   let already = 0;
   let problems = 0;
+  let period = '';
+  let amount = '0.00';
+  let withVat = '0.00';
 
   const failure = await runAction(async () => {
-    const resolvedSite = customerSiteField(formData);
+    // The confirm card carries the already-resolved site id.
+    const resolvedSite = optionalTextField(formData, 'site_id') ?? '';
     const result = await runBilling(serverApiClient(), {
       period_start: optionalTextField(formData, 'period_start'),
       site_id: resolvedSite === '' ? null : resolvedSite,
@@ -146,14 +176,22 @@ async function bill(formData: FormData) {
     issued = result.charges_issued;
     already = result.already_billed;
     problems = result.problems.length;
+    period = result.period.start;
+    amount = result.total_amount ?? '0.00';
+    withVat = result.total_with_vat ?? '0.00';
   });
 
   revalidatePath(PAGE_PATH);
 
   if (failure !== null) redirect(withError(back, failure));
   redirect(
-    `${withDone(back)}&issued=${String(issued)}&already=${String(already)}&problems=${String(problems)}`,
+    `${withDone(back)}&issued=${String(issued)}&already=${String(already)}&problems=${String(problems)}&period=${period}&amount=${amount}&withvat=${withVat}`,
   );
+}
+
+/** 2026-11-01 reads 11/2026 on the screen. */
+function monthOf(periodStart: string): string {
+  return `${periodStart.slice(5, 7)}/${periodStart.slice(0, 4)}`;
 }
 
 export default async function FinancePage({
@@ -168,7 +206,12 @@ export default async function FinancePage({
     issued?: string;
     already?: string;
     problems?: string;
+    period?: string;
+    amount?: string;
+    withvat?: string;
     run?: string;
+    confirm?: string;
+    period_start?: string;
     site_id?: string;
     customer_id?: string;
     type?: string;
@@ -178,6 +221,7 @@ export default async function FinancePage({
 }) {
   const params = await searchParams;
   const running = params.run === '1';
+  const confirming = running && params.confirm === '1';
   const view = params.view;
   // A row of the owner's "not billed" list opens the run with its site chosen
   // (owner instruction, 2026-09-27, evening); nothing is issued until sent.
@@ -316,12 +360,18 @@ export default async function FinancePage({
   ];
 
   const expectedColumns: readonly Column<ExpectedRow>[] = [
+    // The business, then its branch (finding 3.2): a row names who is billed.
+    { header: 'לקוח', cell: (row) => row.customer_name ?? '—' },
     {
       header: 'סניף',
       cell: (row) => <RowLink href={`/customers/${row.site_id}`} label={row.site_name} />,
     },
     { header: 'סוג המסלול', cell: (row) => (row.plan_type === 'frozen' ? 'מוקפא' : 'רגיל') },
-    { header: 'מחיר חודשי', cell: (row) => formatMoney(row.monthly_price), numeric: true },
+    {
+      header: 'מחיר חודשי לפני מע״מ',
+      cell: (row) => formatMoney(row.monthly_price),
+      numeric: true,
+    },
     { header: 'בתוקף מ־', cell: (row) => formatDate(row.valid_from) },
     { header: 'נספר', cell: (row) => (row.billable ? 'כן' : 'לא — מחיר אפס') },
   ];
@@ -401,7 +451,7 @@ export default async function FinancePage({
         />
         <Stat
           label={`צפי ל${formatMonth(next.period_start)}`}
-          value={formatMoney(next.monthly_total)}
+          value={`${formatMoney(next.monthly_total)} לפני מע״מ`}
           hint={`${String(next.plan_count)} מסלולים שיהיו בתוקף בראשון לחודש`}
         />
         <Section title="לפי סניף">
@@ -648,20 +698,22 @@ export default async function FinancePage({
       <FormSuccess
         message={
           params.done === '1'
-            ? `הרצת החיובים הסתיימה: ${params.issued ?? '0'} חיובים חדשים, ${params.already ?? '0'} מקורות שכבר חויבו, ${params.problems ?? '0'} מקורות שלא ניתן היה לחייב.`
+            ? `הרצת החיובים לתקופה ${monthOf(params.period ?? '')} הסתיימה: ${params.issued ?? '0'} חיובים בסך ${formatMoney(params.amount ?? '0.00')} לפני מע"מ (${formatMoney(params.withvat ?? '0.00')} כולל מע"מ), ${params.already ?? '0'} מקורות שכבר חויבו, ${params.problems ?? '0'} מקורות שלא ניתן היה לחייב.`
             : undefined
         }
       />
 
-      {/* Opened from the button at the top (owner instruction, part F). */}
-      {running && (
+      {/* Opened from the button at the top (owner instruction, part F). Two
+          steps since finding 14 (2026-10-01): the form resolves the scope,
+          and the confirm card previews — through the run itself, rolled back
+          server-side — exactly what will be issued before anything is. */}
+      {running && !confirming && (
         <Section title="הרצת חיובים">
           <FormCard
             title="הנפקת חיובים לחודש"
-            description="אם לא בוחרים חודש — החודש הנוכחי. אפשר להריץ שוב בלי חשש: מה שכבר חויב לא יחויב פעמיים."
-            action={bill}
+            description="אם לא בוחרים חודש — החודש הנוכחי. לפני ההנפקה יוצג בדיוק מה יונפק, לאישור."
+            action={askBilling}
           >
-            <input type="hidden" name="back" value={here} />
             <DateField
               name="period_start"
               label="חודש החיוב"
@@ -672,7 +724,7 @@ export default async function FinancePage({
               defaultSiteId={runSiteId === '' ? null : runSiteId}
               customerEmptyLabel="כל הלקוחות — הרצה מלאה"
             />
-            <SubmitButton label="הרצת חיובים" />
+            <SubmitButton label="המשך לאישור" />
           </FormCard>
 
           <p className="mt-3 text-sm text-muted">{SOS_BILLING_EXPLANATION}</p>
@@ -682,6 +734,50 @@ export default async function FinancePage({
           <CancelLink href={here} />
         </Section>
       )}
+
+      {confirming &&
+        (await (async () => {
+          try {
+            const previewed = await previewBilling(serverApiClient(), {
+              period_start: params.period_start ?? null,
+              site_id: params.site_id ?? null,
+            });
+            if (previewed.charges_issued === 0) {
+              return (
+                <Section title="אישור הרצת חיובים">
+                  <p className="text-sm">אין חיובים להנפקה.</p>
+                  <CancelLink href={`${PAGE_PATH}?run=1`} />
+                </Section>
+              );
+            }
+            return (
+              <Section title="אישור הרצת חיובים">
+                <FormCard
+                  title={`להנפיק חיובים עבור ${monthOf(previewed.period.start)}?`}
+                  description={`יונפקו ${String(previewed.charges_issued)} חיובים בסך ${formatMoney(previewed.total_amount ?? '0.00')} לפני מע"מ (${formatMoney(previewed.total_with_vat ?? '0.00')} כולל מע"מ). הפעולה לא ניתנת לביטול כאן.`}
+                  action={bill}
+                >
+                  <input type="hidden" name="back" value={PAGE_PATH} />
+                  {params.period_start !== undefined && (
+                    <input type="hidden" name="period_start" value={params.period_start} />
+                  )}
+                  {params.site_id !== undefined && (
+                    <input type="hidden" name="site_id" value={params.site_id} />
+                  )}
+                  <SubmitButton label="אישור והנפקה" />
+                </FormCard>
+                <CancelLink href={`${PAGE_PATH}?run=1`} />
+              </Section>
+            );
+          } catch {
+            return (
+              <Section title="אישור הרצת חיובים">
+                <p className="text-sm">לא ניתן היה לחשב את התצוגה המקדימה. נסו שוב.</p>
+                <CancelLink href={`${PAGE_PATH}?run=1`} />
+              </Section>
+            );
+          }
+        })())}
 
       <div className="mb-4">{periodFilter}</div>
 
@@ -708,7 +804,7 @@ export default async function FinancePage({
         />
         <Stat
           label="צפי חיובים חודשי"
-          value={formatMoney(dashboard.expected_billing.next_period.monthly_total)}
+          value={`${formatMoney(dashboard.expected_billing.next_period.monthly_total)} לפני מע״מ`}
           hint={`ל${formatMonth(dashboard.expected_billing.next_period.period_start)} · ${String(dashboard.expected_billing.next_period.plan_count)} מסלולים שיהיו בתוקף בראשון לחודש · בלי לידים והצעות`}
           href={financeHref({ view: 'expected', ...period })}
         />

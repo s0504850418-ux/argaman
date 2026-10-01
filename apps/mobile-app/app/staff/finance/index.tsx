@@ -2,8 +2,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
-import { getBusinessSummary, getFinancialDashboard, runBilling } from '@argaman/api-client';
-import type { FinancialDashboard, SiteSummary } from '@argaman/api-client';
+import {
+  getBusinessSummary,
+  getFinancialDashboard,
+  previewBilling,
+  runBilling,
+} from '@argaman/api-client';
+import type { BillingPreviewResult, FinancialDashboard, SiteSummary } from '@argaman/api-client';
 import { compare, isValidIsoDate, isZero, sum, toMoneyString } from '@argaman/business-rules';
 import { balanceDisplay } from '@argaman/client-core';
 import {
@@ -11,6 +16,7 @@ import {
   BottomSheet,
   Button,
   CollapsedRow,
+  ConfirmDialog,
   DateField,
   ErrorPanel,
   FilterButton,
@@ -18,6 +24,8 @@ import {
   ListRow,
   Note,
   SectionTitle,
+  displayMessage,
+  errorReference,
   formatIsoDate,
   formatMoney,
   formatMonth,
@@ -343,9 +351,13 @@ function FinanceDashboard() {
 }
 
 /**
- * Issues the charges for a month, from its sheet. Safe to repeat: the run
- * reports what it skipped as already billed rather than silently doing
- * nothing, and nothing money-side changed in this rework.
+ * Issues the charges for a month, from its sheet — after showing exactly what
+ * would be issued (finding 14, owner approval 2026-10-01). The button first
+ * reads GET /billing/preview, which is the run itself rolled back, and puts
+ * its numbers in a ConfirmDialog; only the confirmation issues anything, and
+ * nothing to issue is said in words instead of an empty run. Safe to repeat:
+ * the run reports what it skipped as already billed. The automatic monthly
+ * run does not pass through here.
  */
 function BillingRunSheet({
   action,
@@ -363,10 +375,35 @@ function BillingRunSheet({
   const [periodStart, setPeriodStart] = useState('');
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [siteId, setSiteId] = useState<string | null>(initialSiteId);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewReference, setPreviewReference] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<BillingPreviewResult | null>(null);
+  const [nothingToIssue, setNothingToIssue] = useState(false);
   // A multi-branch business picked without its branch must not run as "all".
   const scopeUnresolved = customerId !== null && siteId === null;
 
-  const run = () => {
+  const askFirst = () => {
+    setPreviewBusy(true);
+    setPreviewError(null);
+    setPreviewReference(null);
+    setNothingToIssue(false);
+    previewBilling(api, { period_start: optional(periodStart) ?? null, site_id: siteId })
+      .then((previewed) => {
+        if (previewed.charges_issued === 0) setNothingToIssue(true);
+        else setConfirming(previewed);
+      })
+      .catch((thrown: unknown) => {
+        setPreviewError(displayMessage(thrown));
+        setPreviewReference(errorReference(thrown));
+      })
+      .finally(() => {
+        setPreviewBusy(false);
+      });
+  };
+
+  const confirmRun = () => {
+    setConfirming(null);
     action.run(async () => {
       const result = await runBilling(api, {
         period_start: optional(periodStart),
@@ -374,7 +411,7 @@ function BillingRunSheet({
       });
       onClose();
       onDone();
-      return `הרצת החיובים הסתיימה: ${String(result.charges_issued)} חיובים חדשים, ${String(result.already_billed)} מקורות שכבר חויבו, ${String(result.problems.length)} מקורות שלא ניתן היה לחייב.`;
+      return `הרצת החיובים הסתיימה לתקופה ${formatMonth(result.period.start)}: ${String(result.charges_issued)} חיובים בסך ${formatMoney(result.total_amount ?? '0.00')} לפני מע"מ (${formatMoney(result.total_with_vat ?? '0.00')} כולל מע"מ), ${String(result.already_billed)} מקורות שכבר חויבו, ${String(result.problems.length)} שלא ניתן היה לחייב.`;
     });
   };
 
@@ -382,14 +419,27 @@ function BillingRunSheet({
     <BottomSheet
       visible
       title="הרצת חיובים"
-      explanation="אם לא בוחרים חודש — החודש הנוכחי. אפשר להריץ שוב בלי חשש: מה שכבר חויב לא יחויב פעמיים."
+      explanation="אם לא בוחרים חודש — החודש הנוכחי. לפני ההנפקה מוצג בדיוק מה יונפק, לאישור. אפשר להריץ שוב בלי חשש: מה שכבר חויב לא יחויב פעמיים."
       submitLabel="הרצת חיובים"
       cancelLabel="חזרה לכספים"
-      busy={action.busy}
+      busy={action.busy || previewBusy}
       submitDisabled={(periodStart !== '' && !isValidIsoDate(periodStart)) || scopeUnresolved}
-      onSubmit={run}
+      onSubmit={askFirst}
       onClose={onClose}
     >
+      <ConfirmDialog
+        visible={confirming !== null}
+        title="הרצת חיובים"
+        {...(confirming === null
+          ? {}
+          : {
+              message: `להנפיק חיובים עבור ${formatMonth(confirming.period.start)}? יונפקו ${String(confirming.charges_issued)} חיובים בסך ${formatMoney(confirming.total_amount ?? '0.00')} לפני מע"מ (${formatMoney(confirming.total_with_vat ?? '0.00')} כולל מע"מ). הפעולה לא ניתנת לביטול כאן.`,
+            })}
+        confirmLabel="אישור והנפקה"
+        busy={action.busy}
+        onConfirm={confirmRun}
+        onCancel={() => setConfirming(null)}
+      />
       {/* Any day of the month picks the month; cleared, it is the current month. */}
       <DateField
         label="חודש החיוב (כל תאריך בתוך החודש)"
@@ -411,6 +461,10 @@ function BillingRunSheet({
         disabled={action.busy}
       />
       <Note>מקור שלא ניתן היה לחייב מדווח בסיכום ההרצה ואינו נעלם בשקט.</Note>
+      {nothingToIssue ? <Note>אין חיובים להנפקה.</Note> : null}
+      {previewError === null ? null : (
+        <ErrorPanel message={previewError} reference={previewReference} />
+      )}
       {action.error === null ? null : (
         <ErrorPanel message={action.error} reference={action.reference} />
       )}
