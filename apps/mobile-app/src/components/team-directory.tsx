@@ -1,30 +1,34 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
-import { MessageCircle, Phone } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, MessageCircle, Phone } from 'lucide-react-native';
 
 import type { TeamDirectoryEntry } from '@argaman/api-client';
 import { whatsAppDigits } from '@argaman/business-rules';
+import { filterTeamDirectory, groupTeamDirectory } from '@argaman/client-core';
 import { OFFICE_PHONE, nativeFonts, palette, radii } from '@argaman/design-tokens';
 import {
   Card,
   ErrorPanel,
   Loading,
   Note,
+  SearchField,
   createChunkedStore,
   createSecureSessionStore,
   useAsync,
   useSession,
   useUiProfile,
 } from '@argaman/mobile-core';
-import { EMPLOYEE_ROLE_LABELS, labelFor } from '@argaman/shared-types';
+import { EMPLOYEE_ROLE_LABELS, hebrewCount, labelFor } from '@argaman/shared-types';
 
 import { readTeamDirectory } from '@/lib/team-directory';
 
 /**
- * "הצוות" (owner instruction, 2026-09-28, item 12ב): the active employees'
- * name, role and telephone — the office's published number always first.
- * Pressing a row or its handset dials; the WhatsApp mark opens the number
- * there. Kept on the phone, so it answers offline (item 13).
+ * "הצוות" (owner instruction, 2026-09-28, item 12ב; grouped in the fix run
+ * of 2026-10-01, finding 2): the office's published number pinned first,
+ * the search across every category, and then the category rows — name,
+ * count, chevron — each opening to its people with dial and WhatsApp.
+ * Grouping is this side of the wire, off the role the read already
+ * carries; the cached copy answers offline exactly as before (item 13).
  *
  * One body for the staff and field surfaces; the portal never sees it.
  */
@@ -57,6 +61,23 @@ export function TeamDirectory() {
     );
   }
 
+  return <DirectoryBody fromCache={state.data.fromCache} entries={state.data.entries} />;
+}
+
+function DirectoryBody({
+  fromCache,
+  entries,
+}: {
+  fromCache: boolean;
+  entries: readonly TeamDirectoryEntry[];
+}) {
+  const profile = useUiProfile();
+  const [q, setQ] = useState('');
+  const [openRoles, setOpenRoles] = useState<readonly string[]>([]);
+  const searching = q.trim() !== '';
+  const groups = groupTeamDirectory(entries);
+  const matches = filterTeamDirectory(entries, q);
+
   return (
     <ScrollView
       contentContainerStyle={{
@@ -66,12 +87,73 @@ export function TeamDirectory() {
         flexGrow: 1,
       }}
     >
-      {state.data.fromCache ? (
+      {fromCache ? (
         <Note>אין קליטה — מוצגת הרשימה השמורה בטלפון. היא תתעדכן כשתחזור הרשת.</Note>
       ) : null}
-      {[OFFICE_ROW, ...state.data.entries].map((entry) => (
-        <DirectoryRow key={`${entry.role}:${entry.name}`} entry={entry} />
-      ))}
+      <DirectoryRow entry={OFFICE_ROW} />
+      <SearchField value={q} onChangeText={setQ} placeholder="חיפוש בכל הקטגוריות" />
+      {searching ? (
+        matches.length === 0 ? (
+          <Note>אין בצוות מי שעונה על החיפוש.</Note>
+        ) : (
+          matches.map((entry) => <DirectoryRow key={`${entry.role}:${entry.name}`} entry={entry} />)
+        )
+      ) : (
+        groups.map((group) => {
+          const open = openRoles.includes(group.role);
+          return (
+            <View key={group.role} style={{ gap: 10 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: open }}
+                onPress={() => {
+                  setOpenRoles((current) =>
+                    current.includes(group.role)
+                      ? current.filter((it) => it !== group.role)
+                      : [...current, group.role],
+                  );
+                }}
+                style={({ pressed }) => ({
+                  minHeight: 48,
+                  flexDirection: 'row-reverse',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingHorizontal: 14,
+                  borderRadius: radii.md,
+                  borderWidth: 1,
+                  borderColor: palette.line,
+                  backgroundColor: pressed ? palette.sky : palette.white,
+                })}
+              >
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: profile.text.label,
+                    fontFamily: nativeFonts.heading.bold,
+                    color: palette.ink,
+                    textAlign: 'right',
+                  }}
+                >
+                  {group.name}
+                  <Text
+                    style={{ fontFamily: nativeFonts.body.regular, color: palette.muted }}
+                  >{` · ${hebrewCount(group.entries.length, 'אדם אחד', 'אנשים')}`}</Text>
+                </Text>
+                {open ? (
+                  <ChevronUp color={palette.muted} size={18} />
+                ) : (
+                  <ChevronDown color={palette.muted} size={18} />
+                )}
+              </Pressable>
+              {open
+                ? group.entries.map((entry) => (
+                    <DirectoryRow key={`${entry.role}:${entry.name}`} entry={entry} />
+                  ))
+                : null}
+            </View>
+          );
+        })
+      )}
     </ScrollView>
   );
 }

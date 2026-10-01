@@ -28,5 +28,6 @@ export * from './sos-commitment.ts';
 export * from './sos-fee-notice.ts';
 export * from './sos-field.ts';
 export * from './sos-timeline.ts';
+export * from './team-directory.ts';
 export * from './versions.ts';
 export * from './visit-answers.ts';
