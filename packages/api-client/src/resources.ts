@@ -267,6 +267,8 @@ export interface SiteSummary {
    */
   owner_contact_name?: string | null;
   owner_contact_phone?: string | null;
+  /** An open emergency at the site (finding 8, 2026-10-01): the red dot. */
+  has_open_sos?: boolean;
   /**
    * "טכנאי קבוע" (added 2026-09-29): who the site's rolling visits go to.
    * Staff only — a customer's answer does not carry these three.

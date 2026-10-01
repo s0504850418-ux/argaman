@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { listEmployees, listVisits } from '@argaman/api-client';
+import { listEmployees, listSos, listVisits } from '@argaman/api-client';
 import type { EmployeeSummary, VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate, isValidIsoDate } from '@argaman/business-rules';
 import { groupRowsBySite } from '@argaman/client-core';
@@ -16,18 +16,24 @@ import {
   GroupedList,
   ListRow,
   Loading,
+  formatInstant,
   formatLocalTime,
   formatMinutes,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
-import { VISIT_STATUSES, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
+import {
+  SOS_STATUS_LABELS,
+  VISIT_STATUSES,
+  VISIT_STATUS_LABELS,
+  labelFor,
+} from '@argaman/shared-types';
 import type { IsoDate, VisitStatus } from '@argaman/shared-types';
 import type { ChipTone } from '@argaman/design-tokens';
 
 import { CustomerSitePicker } from '@/components/customer-site-picker';
 import { DayHeading } from '@/components/day-heading';
-import { OwnerOnly } from '@/components/staff-ui';
+import { Heading, OwnerOnly } from '@/components/staff-ui';
 import { serviceAreaOptions, siteRowRefFrom, technicianOptions } from '@/lib/filters';
 import { PAGE_LIMIT, useSites } from '@/lib/staff';
 
@@ -160,6 +166,17 @@ function VisitsBoard() {
     [api],
   );
   const employees = useAsync(employeesLoad, [api]);
+  // Open emergencies ride the board too (finding 7, 2026-10-01): display
+  // and navigation only — a call is not a visit, is counted nowhere as one,
+  // and its buttons live on its own screen. A refusal hides the strip.
+  const openSosLoad = useCallback(
+    () =>
+      listSos(api, { open_only: true })
+        .then((page) => page.items)
+        .catch(() => []),
+    [api],
+  );
+  const openSos = useAsync(openSosLoad, [api]);
 
   const window = rangeWindow(applied.range, today, { from: applied.from, to: applied.to });
   const status =
@@ -288,6 +305,25 @@ function VisitsBoard() {
           </>
         ) : null}
       </FilterSheet>
+
+      {(openSos.data ?? []).length === 0 ? null : (
+        <>
+          <Heading
+            title="קריאות חירום פתוחות"
+            description="לחיצה פותחת את מסך הקריאה, עם המצב והכפתורים שלה"
+          />
+          {(openSos.data ?? []).map((call) => (
+            <ListRow
+              key={call.id}
+              title={`קריאת חירום · ${call.site_name}`}
+              badge={labelFor(SOS_STATUS_LABELS, call.status)}
+              badgeTone="sos"
+              line2={`${call.site_address ?? ''} · יעד הגעה ${formatInstant(call.arrival_target_at)}`}
+              onPress={() => router.push(`/staff/sos/${call.id}`)}
+            />
+          ))}
+        </>
+      )}
 
       {state.loading ? (
         <Loading />

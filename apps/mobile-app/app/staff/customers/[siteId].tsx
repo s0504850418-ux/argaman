@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   createInternalNote,
@@ -211,6 +211,23 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
             </Pressable>
           }
         />
+        {site.has_open_sos === true ? (
+          <Row
+            label="קריאת חירום"
+            value={
+              <View
+                accessibilityLabel="קריאת חירום פתוחה"
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 5,
+                  backgroundColor: palette.errText,
+                  alignSelf: 'flex-end',
+                }}
+              />
+            }
+          />
+        ) : null}
         <Row label="אזור שירות" value={orDash(site.service_area)} />
         {site.contact_name == null || site.contact_name === '' ? null : (
           <Row label="איש קשר בסניף" value={site.contact_name} />

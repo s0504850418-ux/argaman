@@ -180,6 +180,7 @@ export function ListRow({
   line3,
   contextLines = 1,
   onPress,
+  dot = false,
 }: {
   title: string;
   badge?: string;
@@ -188,11 +189,27 @@ export function ListRow({
   line3?: string;
   contextLines?: 1 | 2;
   onPress?: () => void;
+  /**
+   * A small red circle before the title (finding 8, 2026-10-01): an open
+   * emergency rides this row's site. It vanishes when the call closes.
+   */
+  dot?: boolean;
 }) {
   const s = useEntityUi();
   const body = (
     <>
       <View style={s.listRow.top}>
+        {dot ? (
+          <View
+            accessibilityLabel="קריאת חירום פתוחה"
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: palette.errText,
+            }}
+          />
+        ) : null}
         <Text style={s.listRow.title} numberOfLines={1}>
           {title}
         </Text>

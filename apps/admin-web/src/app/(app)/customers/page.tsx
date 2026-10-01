@@ -17,6 +17,7 @@ import {
   FormSuccess,
   LinkButton,
   PageHeader,
+  RedDot,
   RowLink,
   Section,
   StatusBadge,
@@ -218,7 +219,12 @@ export default async function CustomersPage({
     },
     {
       header: 'סניף',
-      cell: (site) => <RowLink href={`/customers/${site.id}`} label={site.name} />,
+      cell: (site) => (
+        <span className="flex items-center gap-2">
+          <RowLink href={`/customers/${site.id}`} label={site.name} />
+          {site.has_open_sos === true ? <RedDot /> : null}
+        </span>
+      ),
     },
     { header: 'כתובת', cell: (site) => site.address },
     { header: 'אזור שירות', cell: (site) => orDash(site.service_area) },

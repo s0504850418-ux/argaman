@@ -43,6 +43,7 @@ import {
   ErrorPanel,
   FilterTabs,
   PageHeader,
+  RedDot,
   RowLink,
   Section,
   Stat,
@@ -760,16 +761,23 @@ async function AttentionBoard({
 
       <CardGrid>
         {sosRead.value !== null && (
-          <Stat
-            label="קריאות חירום פתוחות"
-            value={pageCount(sosRead.value)}
-            hint={
-              overdueCount === 0
-                ? 'כל הקריאות בתוך יעד ההגעה'
-                : `יעד הגעה שחלף: ${String(overdueCount)}`
-            }
-            href="/sos"
-          />
+          <div className="relative">
+            {pageCount(sosRead.value) !== '0' && (
+              <span className="absolute end-3 top-3 z-10">
+                <RedDot />
+              </span>
+            )}
+            <Stat
+              label="קריאות חירום פתוחות"
+              value={pageCount(sosRead.value)}
+              hint={
+                overdueCount === 0
+                  ? 'כל הקריאות בתוך יעד ההגעה'
+                  : `יעד הגעה שחלף: ${String(overdueCount)}`
+              }
+              href="/sos"
+            />
+          </div>
         )}
 
         {overagesRead.value !== null && (

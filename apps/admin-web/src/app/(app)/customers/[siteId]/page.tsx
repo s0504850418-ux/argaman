@@ -43,6 +43,7 @@ import {
   Note,
   PageHeader,
   PhoneLink,
+  RedDot,
   RowLink,
   Section,
   SelectField,
@@ -302,6 +303,7 @@ export default async function SitePage({
                 <RowLink href={`/customers/c/${site.customer_id}`} label={site.customer_name} />
               }
             />
+            {site.has_open_sos === true && <Field label="קריאת חירום" value={<RedDot />} />}
             <Field label="אזור שירות" value={orDash(site.service_area)} />
             {hasContact && <Field label="איש קשר בסניף" value={orDash(site.contact_name)} />}
             {hasContact && (

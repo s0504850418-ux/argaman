@@ -186,6 +186,7 @@ export const getCustomerRoute: RouteDefinition<never, never> = {
       default_technician_active: boolean | null;
       open_tickets: string;
       next_visit_date: string | null;
+      has_open_sos: boolean;
     }>(
       `select s.id, s.name, s.address, s.service_area, s.status::text as status,
               s.contact_name, s.contact_phone, s.default_technician_id,
@@ -194,6 +195,9 @@ export const getCustomerRoute: RouteDefinition<never, never> = {
               (select count(*) from public.tickets t
                 where t.site_id = s.id and t.deleted_at is null
                   and t.status in ('open', 'assigned_to_visit', 'in_progress'))::text as open_tickets,
+              exists (select 1 from public.sos_requests q
+                       where q.site_id = s.id and q.deleted_at is null
+                         and q.status in ('open', 'claimed', 'en_route', 'escalated')) as has_open_sos,
               (select min(v.scheduled_date)::text from public.visits v
                 where v.site_id = s.id and v.deleted_at is null and v.status = 'scheduled'
                   -- Today in Jerusalem, from the server's clock: the database's
@@ -229,6 +233,8 @@ export const getCustomerRoute: RouteDefinition<never, never> = {
             status: site.status,
             // The branch's contact, and for staff its regular technician —
             // what every other site read carries since round 2a.
+            // The red dot (finding 8): an open emergency at this branch.
+            has_open_sos: site.has_open_sos,
             contact_name: site.contact_name,
             contact_phone: site.contact_phone,
             ...(context.actor.kind === 'employee'

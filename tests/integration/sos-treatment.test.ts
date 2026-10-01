@@ -268,3 +268,35 @@ describe('POST /sos/:id/treatment', () => {
     expect(rows[0]?.vat_amount).toBe(rows[1]?.vat_amount);
   });
 });
+
+describe('the red dot fact (finding 8)', () => {
+  it('has_open_sos rises with an open call and falls when it closes', async () => {
+    const before = expectData<{ has_open_sos?: boolean }>(
+      await api.get(`/sites/${siteId}`, { as: office.authUserId, now: MORNING }),
+    );
+    expect(before.has_open_sos).toBe(false);
+
+    const call = await openCall();
+    const during = expectData<{ has_open_sos?: boolean }>(
+      await api.get(`/sites/${siteId}`, { as: office.authUserId, now: hours(MORNING, 0.5) }),
+    );
+    expect(during.has_open_sos).toBe(true);
+
+    await claimAndArrive(call.id, hours(MORNING, 1));
+    await api.post(
+      `/sos/${call.id}/departed`,
+      {},
+      { as: technician.authUserId, now: hours(MORNING, 2) },
+    );
+    await api.patch(
+      `/sos/${call.id}/status`,
+      { status: 'resolved', note: 'טופל' },
+      { as: technician.authUserId, now: hours(MORNING, 2.5) },
+    );
+
+    const after = expectData<{ has_open_sos?: boolean }>(
+      await api.get(`/sites/${siteId}`, { as: office.authUserId, now: hours(MORNING, 3) }),
+    );
+    expect(after.has_open_sos).toBe(false);
+  });
+});

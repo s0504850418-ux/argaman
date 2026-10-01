@@ -23,6 +23,7 @@ import {
   LinkButton,
   PageHeader,
   PhoneLink,
+  RedDot,
   RowLink,
   Section,
   StatusBadge,
@@ -196,7 +197,12 @@ export default async function CustomerPage({
     const columns: readonly Column<CustomerSiteSummary>[] = [
       {
         header: 'סניף',
-        cell: (site) => <RowLink href={`/customers/${site.id}`} label={site.name} />,
+        cell: (site) => (
+          <span className="flex items-center gap-2">
+            <RowLink href={`/customers/${site.id}`} label={site.name} />
+            {site.has_open_sos === true ? <RedDot /> : null}
+          </span>
+        ),
       },
       {
         header: 'מצב',

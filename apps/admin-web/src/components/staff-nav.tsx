@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ChevronDown, Search } from 'lucide-react';
 
+import { listSos } from '@argaman/api-client';
 import type { CurrentEmployee } from '@argaman/api-client';
 import { employeePermissionScope } from '@argaman/shared-types';
 
@@ -11,6 +12,8 @@ import {
   SidebarUser,
   SignOutForms,
 } from '@/components/shell';
+import { serverApiClient } from '@/lib/api';
+import { RedDot } from '@/components/ui';
 import { currentPath, isActivePath } from '@/lib/current-path';
 import { EMPLOYEE_ROLE_LABELS } from '@/lib/labels';
 import { SECURITY_SETTINGS_PATH } from '@/lib/mfa-flow';
@@ -43,6 +46,15 @@ export async function StaffNavLinks({ employee }: { employee: CurrentEmployee | 
     employee !== null && employeePermissionScope(employee.role, 'global_search', 'read') !== 'none';
 
   const path = await currentPath();
+
+  // The red dot (finding 8, 2026-10-01): an open emergency, re-read with
+  // the page like everything else here. A refusal simply shows no dot.
+  const hasOpenSos =
+    employee === null
+      ? false
+      : await listSos(serverApiClient(), { open_only: true })
+          .then((page) => page.items.length > 0)
+          .catch(() => false);
 
   return (
     <>
@@ -108,7 +120,10 @@ export async function StaffNavLinks({ employee }: { employee: CurrentEmployee | 
                       isActivePath(path, item.href) ? MENU_LINK_ACTIVE_CLASS : MENU_LINK_CLASS
                     }
                   >
-                    {item.label}
+                    <span className="flex items-center gap-2">
+                      {item.label}
+                      {hasOpenSos && item.href === '/sos' ? <RedDot /> : null}
+                    </span>
                   </Link>
                 </li>
               ))}

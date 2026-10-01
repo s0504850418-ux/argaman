@@ -1429,6 +1429,20 @@ export function ContactAction({ href, label }: { href: string | null; label: str
  * whatever the computer uses. The number is shown as it was typed, left to
  * right; a value too short to be a number is shown as plain text.
  */
+/**
+ * A small red circle (finding 8, 2026-10-01): an open emergency rides the
+ * thing beside it. It vanishes when the call closes.
+ */
+export function RedDot() {
+  return (
+    <span
+      aria-label="קריאת חירום פתוחה"
+      title="קריאת חירום פתוחה"
+      className="inline-block h-2.5 w-2.5 shrink-0 rounded-pill bg-err-text"
+    />
+  );
+}
+
 export function PhoneLink({ phone }: { phone: string | null | undefined }) {
   if (phone == null || phone.trim() === '') return <>—</>;
   const href = telephoneHref(phone);

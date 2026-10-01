@@ -235,6 +235,7 @@ function CustomerBody({
               <ListRow
                 key={site.id}
                 title={site.name}
+                dot={site.has_open_sos === true}
                 badge={labelFor(SITE_STATUS_LABELS, site.status)}
                 line2={site.address}
                 line3={`${String(site.open_tickets)} תקלות פתוחות · הביקור הבא ${
@@ -380,6 +381,7 @@ function OnlySiteSection({
       {site === null ? (
         <ListRow
           title={summary.name}
+          dot={summary.has_open_sos === true}
           badge={labelFor(SITE_STATUS_LABELS, summary.status)}
           line2={summary.address}
           onPress={() => onOpen(siteId)}

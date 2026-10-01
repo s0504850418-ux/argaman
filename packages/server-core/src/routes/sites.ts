@@ -52,6 +52,8 @@ interface SiteListRow {
   contact_phone: string | null;
   owner_contact_name: string | null;
   owner_contact_phone: string | null;
+  /** An open emergency at the site (finding 8, 2026-10-01): the red dot. */
+  has_open_sos: boolean;
   default_technician_id: string | null;
   default_technician_name: string | null;
   default_technician_active: boolean | null;
@@ -63,6 +65,9 @@ interface SiteListRow {
 const SITE_COLUMNS = `s.id, s.customer_id, c.name as customer_name, s.name, s.address,
         s.service_area, s.status::text as status, s.contact_name, s.contact_phone,
         c.owner_contact_name, c.owner_contact_phone,
+        exists (select 1 from public.sos_requests q
+                 where q.site_id = s.id and q.deleted_at is null
+                   and q.status in ('open', 'claimed', 'en_route', 'escalated')) as has_open_sos,
         s.default_technician_id, dt.full_name as default_technician_name,
         (dt.status = 'active' and dt.deleted_at is null) as default_technician_active,
         lower(s.name) as sort_name`;
@@ -257,6 +262,9 @@ function serialiseSite(site: SiteListRow, context: RequestContext) {
     // the branch has none of its own. Same readers as the rest of the row.
     owner_contact_name: site.owner_contact_name,
     owner_contact_phone: site.owner_contact_phone,
+    // The red dot (finding 8): an open emergency at this site, for every
+    // reader the row already had — it vanishes when the call closes.
+    has_open_sos: site.has_open_sos,
     ...(context.actor.kind === 'employee'
       ? {
           default_technician_id: site.default_technician_id,

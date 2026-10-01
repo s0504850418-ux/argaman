@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react-native';
 
+import { listSos } from '@argaman/api-client';
 import { isAccountOwner } from '@argaman/client-core';
 import type { NavCategoryKey, NavSection } from '@argaman/client-core';
 import { nativeFonts, palette, radii } from '@argaman/design-tokens';
@@ -113,6 +114,11 @@ function SideMenuPanel({
   const offline = useOffline();
   const profile = useUiProfile();
   const { unread, refresh } = useUnread();
+  const { api } = useSession();
+  // The red dot (finding 8, 2026-10-01): an open emergency, re-read when
+  // the drawer opens, like the unread count. A refusal or no signal simply
+  // shows no dot.
+  const [hasOpenSos, setHasOpenSos] = useState(false);
   const text = profile.text;
 
   const employee = actor?.actor_type === 'employee' ? actor : null;
@@ -138,6 +144,13 @@ function SideMenuPanel({
     setOpenKeys(active === null ? [] : [active]);
     // The drawer just opened: the count on "התראות" should be today's.
     refresh();
+    listSos(api, { open_only: true })
+      .then((page) => {
+        setHasOpenSos(page.items.length > 0);
+      })
+      .catch(() => {
+        setHasOpenSos(false);
+      });
     // The menu lists are pure functions of the role; re-running on `shown`
     // and the path is exactly the "auto-open the active category" rule.
   }, [shown, pathname, refresh]);
@@ -279,6 +292,17 @@ function SideMenuPanel({
                           >
                             {item.label}
                           </Text>
+                          {hasOpenSos && item.href.endsWith('/sos') ? (
+                            <View
+                              accessibilityLabel="קריאת חירום פתוחה"
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: radii.pill,
+                                backgroundColor: palette.errText,
+                              }}
+                            />
+                          ) : null}
                           {item.href === inbox && unread > 0 ? (
                             <View
                               style={{
@@ -369,6 +393,17 @@ function SideMenuPanel({
                             >
                               {item.label}
                             </Text>
+                            {hasOpenSos && item.href.endsWith('/sos') ? (
+                              <View
+                                accessibilityLabel="קריאת חירום פתוחה"
+                                style={{
+                                  width: 10,
+                                  height: 10,
+                                  borderRadius: radii.pill,
+                                  backgroundColor: palette.errText,
+                                }}
+                              />
+                            ) : null}
                             {/* The unread count rides on the inbox row — never
                                 a badge on the hamburger (round 2c item 13). */}
                             {item.href === inbox && unread > 0 ? (

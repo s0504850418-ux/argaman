@@ -238,6 +238,7 @@ function SitesList({
           items.map((site) => (
             <ListRow
               key={site.id}
+              dot={site.has_open_sos === true}
               title={site.name}
               badge={labelFor(SITE_STATUS_LABELS, site.status)}
               badgeTone={statusTone(site.status)}

@@ -1,11 +1,11 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { generateVisits, listEmployees, listSites, listVisits } from '@argaman/api-client';
-import type { EmployeeSummary, SiteSummary, VisitSummary } from '@argaman/api-client';
+import { generateVisits, listEmployees, listSites, listSos, listVisits } from '@argaman/api-client';
+import type { EmployeeSummary, SiteSummary, SosSummary, VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import { groupRowsBySite } from '@argaman/client-core';
-import { VISIT_STATUSES, hebrewCount } from '@argaman/shared-types';
+import { SOS_STATUS_LABELS, VISIT_STATUSES, hebrewCount, labelFor } from '@argaman/shared-types';
 import type { VisitStatus } from '@argaman/shared-types';
 
 import {
@@ -28,7 +28,7 @@ import { CustomerSiteFormField } from '@/components/customer-site-field';
 import { FilterPanel, GroupHeading } from '@/components/entity-ui';
 import { currentActor, hasRole } from '@/lib/actor';
 import { serverApiClient } from '@/lib/api';
-import { formatDateLong, formatMinutes, formatTime } from '@/lib/format';
+import { formatDateLong, formatInstant, formatMinutes, formatTime } from '@/lib/format';
 import { customerSiteField, optionalTextField, runAction, withDone, withError } from '@/lib/forms';
 import { VISIT_STATUS_LABELS } from '@/lib/labels';
 
@@ -154,9 +154,10 @@ export default async function SchedulingPage({
   let visits: VisitSummary[];
   let sites: SiteSummary[];
   let employees: EmployeeSummary[];
+  let openCalls: SosSummary[];
 
   try {
-    const [visitPage, sitePage, employeeList] = await Promise.all([
+    const [visitPage, sitePage, employeeList, sosPage] = await Promise.all([
       // The technician filter is the server's own (round 2d item 1.2): only
       // visits the chosen employee actually holds a live assignment on.
       listVisits(client, { from, to, site_id: siteId, status, technician_id: tech, limit: 200 }),
@@ -165,9 +166,16 @@ export default async function SchedulingPage({
         meta: { request_id: '' },
       })),
       listEmployees(client).catch(() => [] as EmployeeSummary[]),
+      // Open emergencies ride the board too (finding 7, 2026-10-01):
+      // display and navigation only — a call is not a visit and is counted
+      // nowhere as one. A refusal hides the strip.
+      listSos(client, { open_only: true })
+        .then((page) => page.items)
+        .catch(() => [] as SosSummary[]),
     ]);
     visits = visitPage.items;
     sites = sitePage.items;
+    openCalls = sosPage;
     employees = employeeList;
   } catch (error) {
     return <ErrorPanel error={error} />;
@@ -357,6 +365,23 @@ export default async function SchedulingPage({
           </div>
         </FilterPanel>
       </div>
+
+      {openCalls.length > 0 && (
+        <section className="mb-4">
+          <h2 className="mb-2 rounded-md bg-err-bg px-3 py-2 font-heading text-base font-bold text-err-text">
+            קריאות חירום פתוחות
+          </h2>
+          <div className="space-y-2">
+            {openCalls.map((call) => (
+              <RowLink
+                key={call.id}
+                href={`/sos/${call.id}`}
+                label={`קריאת חירום · ${call.site_name} · ${labelFor(SOS_STATUS_LABELS, call.status)} · יעד הגעה ${formatInstant(call.arrival_target_at)}`}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {days.length === 0 ? (
         <EmptyState label="אין ביקורים בטווח התאריכים הזה." />

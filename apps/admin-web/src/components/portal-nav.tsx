@@ -12,6 +12,10 @@ import {
 } from '@/components/shell';
 import { currentPath, isActivePath } from '@/lib/current-path';
 import { CUSTOMER_USER_ROLE_LABELS } from '@/lib/labels';
+import { listSos } from '@argaman/api-client';
+
+import { RedDot } from '@/components/ui';
+import { serverApiClient } from '@/lib/api';
 import { portalNavigationFor } from '@/lib/portal-navigation';
 
 /**
@@ -38,6 +42,11 @@ export async function PortalNavLinks({
   owner: boolean;
 }) {
   const path = await currentPath();
+
+  // The red dot (finding 8, 2026-10-01): the customer's own open emergency.
+  const hasOpenSos = await listSos(serverApiClient(), { open_only: true })
+    .then((page) => page.items.length > 0)
+    .catch(() => false);
 
   return (
     <>
@@ -102,7 +111,10 @@ export async function PortalNavLinks({
                           : MENU_LINK_CLASS
                     }
                   >
-                    {item.label}
+                    <span className="flex items-center gap-2">
+                      {item.label}
+                      {hasOpenSos && item.href === '/portal/sos' ? <RedDot /> : null}
+                    </span>
                   </Link>
                 </li>
               ))}
