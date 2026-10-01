@@ -28,6 +28,7 @@ import type { IsoDate, VisitStatus } from '@argaman/shared-types';
 import type { ChipTone } from '@argaman/design-tokens';
 
 import { CustomerSitePicker } from '@/components/customer-site-picker';
+import { DayHeading } from '@/components/day-heading';
 import { OwnerOnly } from '@/components/staff-ui';
 import { serviceAreaOptions, siteRowRefFrom, technicianOptions } from '@/lib/filters';
 import { PAGE_LIMIT, useSites } from '@/lib/staff';
@@ -299,7 +300,9 @@ function VisitsBoard() {
       ) : (
         days.map((day) => (
           <View key={day.date} style={styles.day}>
-            <SectionTitle>{formatIsoDateLong(day.date)}</SectionTitle>
+            {/* A distinct band per day (finding 16): today says so, and the
+                count says how much of it there is. */}
+            <DayHeading date={day.date} count={day.visits.length} today={today} />
             <GroupedList
               groups={groupRowsBySite(day.visits, (visit) =>
                 siteRowRefFrom(sites.data, visit.site_id, visit.site_name),
@@ -326,5 +329,5 @@ function VisitsBoard() {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, backgroundColor: palette.base, paddingBottom: 32 },
   topRow: { flexDirection: 'row-reverse', alignItems: 'center' },
-  day: { gap: 4 },
+  day: { gap: 6 },
 });

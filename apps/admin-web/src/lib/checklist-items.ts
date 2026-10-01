@@ -1,22 +1,20 @@
 import type { ChecklistItem } from '@argaman/api-client';
+import { newChecklistItemKey } from '@argaman/client-core';
 
 /**
- * The checklist item editor's one piece of logic.
+ * The checklist item editor's logic, out of the screen so it can be tested.
  *
- * A checklist item is two fields — a stable key and a label a person reads —
- * and a plain HTML form cannot submit an array of objects. This interface has
- * no client-side editor by design, so the smallest honest input is one line
- * per item in the form `key: label`.
+ * Since the fix run of 2026-10-01 (finding 18) the identifier is internal:
+ * the office writes and edits DESCRIPTIONS, and the key an outcome is stored
+ * against is minted by the system and never shown. Editing a description
+ * keeps its key — so a result a technician recorded years ago keeps its
+ * item — and a removed item's key is simply never reused, because minted
+ * keys carry a time-and-random tail.
  *
- * The key matters more than it looks. An outcome recorded on a visit is stored
- * against the key, so a label can be reworded years later without orphaning
- * what a technician wrote down. Two items sharing a key would silently
- * overwrite one another's outcome, which is why a duplicate is refused here
- * rather than left for the server to notice.
- *
- * Lives outside the screen so it can be tested: it is the only part of the
- * Admin interface that transforms what a person typed into something the API
- * will store.
+ * The edit form submits, per existing item, `item_key` (hidden),
+ * `item_label__<key>`, `item_pos__<key>` and optionally `item_remove__<key>`;
+ * new descriptions arrive one per line in `new_items`. This function folds
+ * all of that back into the array the API stores.
  */
 
 export interface ParsedItems {
@@ -25,32 +23,35 @@ export interface ParsedItems {
   error: string | null;
 }
 
-const SEPARATOR = ':';
+export function assembleChecklistUpdate(formData: FormData): ParsedItems {
+  const keys = formData
+    .getAll('item_key')
+    .filter((value): value is string => typeof value === 'string');
 
-export function parseChecklistItems(text: string): ParsedItems {
-  const items: ChecklistItem[] = [];
-  const keys = new Set<string>();
+  const kept: { key: string; label: string; pos: number; index: number }[] = [];
+  for (const [index, key] of keys.entries()) {
+    if (formData.get(`item_remove__${key}`) !== null) continue;
+    const rawLabel = formData.get(`item_label__${key}`);
+    const label = typeof rawLabel === 'string' ? rawLabel.trim() : '';
+    if (label === '') return { items: [], error: 'VALIDATION_FAILED' };
+    const rawPos = formData.get(`item_pos__${key}`);
+    const pos = typeof rawPos === 'string' ? Number.parseFloat(rawPos) : Number.NaN;
+    kept.push({ key, label, pos: Number.isFinite(pos) ? pos : index + 1, index });
+  }
+  // The typed position decides; equal positions keep the original order.
+  kept.sort((left, right) => left.pos - right.pos || left.index - right.index);
 
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    // Blank lines are how people separate groups while typing. Ignoring them
-    // is kinder than refusing the whole list over one stray newline.
-    if (trimmed === '') continue;
-
-    const separator = trimmed.indexOf(SEPARATOR);
-    if (separator <= 0) return { items: [], error: 'VALIDATION_FAILED' };
-
-    const key = trimmed.slice(0, separator).trim();
-    // Only the first colon separates: a label may contain one.
-    const label = trimmed.slice(separator + 1).trim();
-
-    if (key === '' || label === '' || keys.has(key)) {
-      return { items: [], error: 'VALIDATION_FAILED' };
-    }
-
-    keys.add(key);
-    items.push({ key, label });
+  const rawNew = formData.get('new_items');
+  const taken = [...keys];
+  const added: ChecklistItem[] = [];
+  for (const line of (typeof rawNew === 'string' ? rawNew : '').split('\n')) {
+    const label = line.trim();
+    if (label === '') continue;
+    const key = newChecklistItemKey(taken);
+    taken.push(key);
+    added.push({ key, label });
   }
 
+  const items = [...kept.map(({ key, label }) => ({ key, label })), ...added];
   return items.length === 0 ? { items: [], error: 'VALIDATION_FAILED' } : { items, error: null };
 }

@@ -1,67 +1,120 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseChecklistItems } from '../../apps/admin-web/src/lib/checklist-items.ts';
+import { newChecklistItemKey, parseChecklistDescriptions } from '@argaman/client-core';
+
+import { assembleChecklistUpdate } from '../../apps/admin-web/src/lib/checklist-items.ts';
 
 /**
- * The one transformation the Admin interface performs on what a person typed.
- *
- * Everything else the screens do is display or a pass-through to the API. This
- * turns lines of text into checklist items, and the case that matters most is
- * the duplicate key: two items sharing one key would silently overwrite each
- * other's outcome on every visit that ever used the template.
+ * The checklist editor with the identifier out of sight (fix run 2026-10-01,
+ * finding 18, owner condition: hiding it must jam nothing). The office types
+ * descriptions; the system mints each item an internal key and keeps it for
+ * the item's whole life, so a result a technician recorded stays attached
+ * however the description is reworded, reordered, or neighboured by new and
+ * removed items.
  */
 
-describe('parsing checklist items', () => {
-  it('reads one item per line', () => {
-    const parsed = parseChecklistItems('filters: ניקוי מסננים\ngas: בדיקת לחץ גז');
+describe('newChecklistItemKey', () => {
+  it('never answers a key already in hand, and two mints differ', () => {
+    const first = newChecklistItemKey([]);
+    const second = newChecklistItemKey([first]);
+    expect(second).not.toBe(first);
+    expect(first).toMatch(/^it-/);
+    // Within the schema's bound for an item key.
+    expect(first.length).toBeLessThanOrEqual(64);
+  });
+});
 
+describe('parseChecklistDescriptions — a new checklist', () => {
+  it('turns one description per line into items, each with its own minted key', () => {
+    const parsed = parseChecklistDescriptions('ניקוי מסננים\nבדיקת לחץ גז');
     expect(parsed.error).toBeNull();
-    expect(parsed.items).toEqual([
-      { key: 'filters', label: 'ניקוי מסננים' },
-      { key: 'gas', label: 'בדיקת לחץ גז' },
-    ]);
+    expect(parsed.items.map((item) => item.label)).toEqual(['ניקוי מסננים', 'בדיקת לחץ גז']);
+    expect(new Set(parsed.items.map((item) => item.key)).size).toBe(2);
   });
 
-  it('ignores blank lines, which is how people group things while typing', () => {
-    const parsed = parseChecklistItems('\nfilters: מסננים\n\n\ngas: גז\n');
+  it('ignores blank lines, keeps a colon inside a description, refuses emptiness', () => {
+    const parsed = parseChecklistDescriptions('\nטמפרטורה: עד 4 מעלות\n\n');
+    expect(parsed.error).toBeNull();
+    expect(parsed.items[0]?.label).toBe('טמפרטורה: עד 4 מעלות');
+    expect(parseChecklistDescriptions('   \n\n').error).toBe('VALIDATION_FAILED');
+  });
+});
 
-    expect(parsed.items).toHaveLength(2);
+describe('assembleChecklistUpdate — the edit form', () => {
+  const form = (entries: [string, string][]) => {
+    const data = new FormData();
+    for (const [key, value] of entries) data.append(key, value);
+    return data;
+  };
+
+  it('a reworded description keeps its key: the recorded results keep their item', () => {
+    const parsed = assembleChecklistUpdate(
+      form([
+        ['item_key', 'filters'],
+        ['item_label__filters', 'ניקוי מסננים — כולל מסנן עליון'],
+        ['item_pos__filters', '1'],
+      ]),
+    );
+    expect(parsed.error).toBeNull();
+    expect(parsed.items).toEqual([{ key: 'filters', label: 'ניקוי מסננים — כולל מסנן עליון' }]);
   });
 
-  it('splits on the first colon only, so a label may contain one', () => {
-    const parsed = parseChecklistItems('temp: טמפרטורה: עד 4 מעלות');
-
-    expect(parsed.items[0]).toEqual({ key: 'temp', label: 'טמפרטורה: עד 4 מעלות' });
+  it('the typed position reorders without touching keys', () => {
+    const parsed = assembleChecklistUpdate(
+      form([
+        ['item_key', 'a'],
+        ['item_label__a', 'ראשון במקור'],
+        ['item_pos__a', '2'],
+        ['item_key', 'b'],
+        ['item_label__b', 'שני במקור'],
+        ['item_pos__b', '1'],
+      ]),
+    );
+    expect(parsed.items.map((item) => item.key)).toEqual(['b', 'a']);
   });
 
-  it('refuses two items sharing a key', () => {
-    const parsed = parseChecklistItems('gas: לחץ גז\ngas: דליפת גז');
-
-    // The outcome of a filled checklist is stored against the key. Two items
-    // on one key would overwrite each other quietly, on every visit.
-    expect(parsed.error).toBe('VALIDATION_FAILED');
-    expect(parsed.items).toEqual([]);
+  it('a removed item leaves; a new description arrives with a fresh key that collides with nothing', () => {
+    const parsed = assembleChecklistUpdate(
+      form([
+        ['item_key', 'gone'],
+        ['item_label__gone', 'יוסר'],
+        ['item_pos__gone', '1'],
+        ['item_remove__gone', '1'],
+        ['item_key', 'stays'],
+        ['item_label__stays', 'נשאר'],
+        ['item_pos__stays', '2'],
+        ['new_items', 'סעיף חדש\nעוד סעיף'],
+      ]),
+    );
+    expect(parsed.error).toBeNull();
+    const keys = parsed.items.map((item) => item.key);
+    expect(keys[0]).toBe('stays');
+    expect(keys).not.toContain('gone');
+    // The two minted keys are unique against everything submitted — the
+    // removed key included, so remove-and-re-add cannot collide.
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(parsed.items.map((item) => item.label)).toEqual(['נשאר', 'סעיף חדש', 'עוד סעיף']);
   });
 
-  it('refuses a line with no separator', () => {
-    expect(parseChecklistItems('ניקוי מסננים').error).toBe('VALIDATION_FAILED');
-  });
-
-  it('refuses a line with no key', () => {
-    expect(parseChecklistItems(': ניקוי מסננים').error).toBe('VALIDATION_FAILED');
-  });
-
-  it('refuses a line with no label', () => {
-    expect(parseChecklistItems('filters:   ').error).toBe('VALIDATION_FAILED');
-  });
-
-  it('refuses an empty list rather than creating a template with no items', () => {
-    expect(parseChecklistItems('   \n\n').error).toBe('VALIDATION_FAILED');
-  });
-
-  it('reports a code the screen already knows how to word', () => {
-    // The parser speaks the API's error vocabulary, so a client-side refusal
-    // and a server-side one read identically to the person who hit it.
-    expect(parseChecklistItems('nonsense').error).toBe('VALIDATION_FAILED');
+  it('refuses an emptied description and an emptied list, like the API would', () => {
+    expect(
+      assembleChecklistUpdate(
+        form([
+          ['item_key', 'a'],
+          ['item_label__a', '   '],
+          ['item_pos__a', '1'],
+        ]),
+      ).error,
+    ).toBe('VALIDATION_FAILED');
+    expect(
+      assembleChecklistUpdate(
+        form([
+          ['item_key', 'a'],
+          ['item_label__a', 'יחיד'],
+          ['item_pos__a', '1'],
+          ['item_remove__a', '1'],
+        ]),
+      ).error,
+    ).toBe('VALIDATION_FAILED');
   });
 });

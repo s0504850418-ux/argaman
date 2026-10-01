@@ -5,7 +5,7 @@ import { generateVisits, listEmployees, listSites, listVisits } from '@argaman/a
 import type { EmployeeSummary, SiteSummary, VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import { groupRowsBySite } from '@argaman/client-core';
-import { VISIT_STATUSES } from '@argaman/shared-types';
+import { VISIT_STATUSES, hebrewCount } from '@argaman/shared-types';
 import type { VisitStatus } from '@argaman/shared-types';
 
 import {
@@ -364,8 +364,15 @@ export default async function SchedulingPage({
         <div className="space-y-2">
           {days.map((day) => (
             <section key={day.date}>
-              <h2 className="mt-4 mb-1 border-b border-line pb-1 font-heading text-base font-bold text-blue-deep">
-                {formatDateLong(day.date)}
+              {/* A distinct band per day (finding 16, fix run 2026-10-01):
+                  today says so, and the count says how much of it there is. */}
+              <h2 className="mt-6 mb-2 rounded-md bg-sky px-3 py-2 font-heading text-base font-bold text-blue-deep">
+                {day.date === today
+                  ? `היום · ${formatDateLong(day.date)}`
+                  : formatDateLong(day.date)}
+                <span className="font-body text-detail font-normal text-muted">
+                  {` · ${hebrewCount(day.visits.length, 'ביקור אחד', 'ביקורים')}`}
+                </span>
               </h2>
               {groupRowsBySite(day.visits, (visit) => {
                 const site = siteById.get(visit.site_id);

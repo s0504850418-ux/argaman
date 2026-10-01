@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { listChecklistTemplates, updateChecklistTemplate } from '@argaman/api-client';
+import { newChecklistItemKey } from '@argaman/client-core';
 import type { ChecklistItem, ChecklistTemplate } from '@argaman/api-client';
 import {
   Button,
@@ -72,7 +73,6 @@ function ChecklistBody({ template, reload }: { template: ChecklistTemplate; relo
   const [name, setName] = useState(template.name);
   const [isActive, setIsActive] = useState(template.is_active);
   const [items, setItems] = useState<ChecklistItem[]>(template.items);
-  const [newKey, setNewKey] = useState('');
   const [newLabel, setNewLabel] = useState('');
 
   const setLabel = (index: number, label: string) => {
@@ -91,15 +91,14 @@ function ChecklistBody({ template, reload }: { template: ChecklistTemplate; relo
     setItems(next);
   };
   const add = () => {
-    const key = newKey.trim();
     const label = newLabel.trim();
-    if (key === '' || label === '' || items.some((item) => item.key === key)) return;
-    setItems([...items, { key, label }]);
-    setNewKey('');
+    if (label === '') return;
+    // The identifier is internal (finding 18): minted here, unique against
+    // the keys in hand, never shown and never typed.
+    setItems([...items, { key: newChecklistItemKey(items.map((item) => item.key)), label }]);
     setNewLabel('');
   };
 
-  const duplicateNewKey = newKey.trim() !== '' && items.some((item) => item.key === newKey.trim());
   const valid =
     name.trim() !== '' && items.length > 0 && items.every((item) => item.label.trim() !== '');
 
@@ -132,12 +131,11 @@ function ChecklistBody({ template, reload }: { template: ChecklistTemplate; relo
 
       <SectionTitle>הסעיפים</SectionTitle>
       <Text style={styles.hint}>
-        המזהה של סעיף נשאר קבוע גם אם התיאור ישתנה, וכך תוצאה שנרשמה בעבר אינה מאבדת את הסעיף שלה.
-        הסרת סעיף אינה נוגעת במה שכבר מולא בביקורים.
+        עריכת תיאור אינה נוגעת בתוצאות שכבר נרשמו — הסעיף נשאר אותו סעיף. הסרת סעיף אינה נוגעת במה
+        שכבר מולא בביקורים.
       </Text>
       {items.map((item, index) => (
         <View key={item.key} style={styles.itemRow}>
-          <Text style={styles.itemKey}>{item.key}</Text>
           <Field
             label="תיאור הסעיף"
             value={item.label}
@@ -172,18 +170,16 @@ function ChecklistBody({ template, reload }: { template: ChecklistTemplate; relo
 
       <SectionTitle>הוספת סעיף</SectionTitle>
       <Field
-        label="מזהה (באנגלית, נשאר קבוע)"
-        value={newKey}
-        onChangeText={setNewKey}
+        label="תיאור הסעיף"
+        value={newLabel}
+        onChangeText={setNewLabel}
         editable={!action.busy}
       />
-      <Field label="תיאור" value={newLabel} onChangeText={setNewLabel} editable={!action.busy} />
-      {duplicateNewKey ? <Text style={styles.invalid}>המזהה הזה כבר קיים ברשימה.</Text> : null}
       <Button
         label="הוספת הסעיף"
         tone="secondary"
         onPress={add}
-        disabled={action.busy || newKey.trim() === '' || newLabel.trim() === '' || duplicateNewKey}
+        disabled={action.busy || newLabel.trim() === ''}
       />
 
       {action.error === null ? null : (
@@ -205,14 +201,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: palette.line,
   },
-  itemKey: {
-    fontSize: T.help,
-    fontFamily: nativeFonts.body.semibold,
-    color: palette.muted,
-    textAlign: 'right',
-  },
   itemButtons: { flexDirection: 'row-reverse', gap: 8 },
-  invalid: { fontSize: T.help, textAlign: 'right', color: palette.errText },
   done: {
     fontSize: T.body,
     fontFamily: nativeFonts.body.semibold,

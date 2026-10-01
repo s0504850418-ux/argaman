@@ -30,8 +30,10 @@ import {
   TextField,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
+import { parseChecklistDescriptions } from '@argaman/client-core';
+
 import { currentActor, hasRole } from '@/lib/actor';
-import { parseChecklistItems } from '@/lib/checklist-items';
+import { assembleChecklistUpdate } from '@/lib/checklist-items';
 import { serverApiClient } from '@/lib/api';
 import { booleanField, runAction, textField, withDone, withError } from '@/lib/forms';
 
@@ -61,7 +63,7 @@ async function create(formData: FormData) {
   'use server';
 
   // A refusal reopens the form (`new=1`), so the reason is read beside it.
-  const parsed = parseChecklistItems(textField(formData, 'items'));
+  const parsed = parseChecklistDescriptions(textField(formData, 'items'));
   if (parsed.error !== null) {
     redirect(withError('/checklists?new=1', parsed.error));
   }
@@ -88,7 +90,9 @@ async function update(formData: FormData) {
 
   const id = textField(formData, 'template_id');
 
-  const parsed = parseChecklistItems(textField(formData, 'items'));
+  // Finding 18 (2026-10-01): descriptions and order are edited, keys are
+  // internal — kept for existing items, minted for new ones.
+  const parsed = assembleChecklistUpdate(formData);
   if (parsed.error !== null) {
     redirect(withError(`/checklists?edit=${id}`, parsed.error));
   }
@@ -177,9 +181,9 @@ export default async function ChecklistsPage({
             <TextField name="name" label="שם הרשימה" required />
             <TextAreaField name="items" label="פריטי הבדיקה" required rows={6} />
             <p className="text-xs text-muted">
-              פריט אחד בכל שורה, בתבנית <span className="font-mono">מזהה: תיאור</span> — למשל{' '}
-              <span className="font-mono">filters: ניקוי מסננים</span>. המזהה נשאר קבוע גם אם התיאור
-              ישתנה, וכך תוצאה שנרשמה בעבר אינה מאבדת את הפריט שלה. אין לחזור על אותו מזהה פעמיים.
+              פריט אחד בכל שורה — התיאור בלבד, למשל <span className="font-mono">ניקוי מסננים</span>.
+              המערכת שומרת לכל פריט מזהה פנימי קבוע, כך שתוצאה שנרשמה בעבר אינה מאבדת את הפריט שלה
+              גם כשהתיאור משתנה.
             </p>
             <SubmitButton label="יצירת רשימה" />
           </FormCard>
@@ -196,17 +200,37 @@ export default async function ChecklistsPage({
           >
             <HiddenField name="template_id" value={opened.id} />
             <TextField name="name" label="שם הרשימה" defaultValue={opened.name} />
-            <TextAreaField
-              name="items"
-              label="פריטי הבדיקה"
-              required
-              rows={Math.max(6, opened.items.length + 2)}
-              defaultValue={opened.items.map((item) => `${item.key}: ${item.label}`).join('\n')}
-            />
             <p className="text-xs text-muted">
-              פריט אחד בכל שורה, בתבנית <span className="font-mono">מזהה: תיאור</span>. שמרו את
-              המזהים של פריטים קיימים כפי שהם — כך תוצאות שכבר נרשמו נשארות מחוברות לפריט שלהן.
+              עריכת תיאור אינה נוגעת בתוצאות שכבר נרשמו — הפריט נשאר אותו פריט. המיקום קובע את הסדר
+              שהטכנאי רואה.
             </p>
+            {opened.items.map((item, index) => (
+              <div key={item.key} className="space-y-2 rounded-md border border-line bg-base p-3">
+                <HiddenField name="item_key" value={item.key} />
+                <TextField
+                  name={`item_label__${item.key}`}
+                  label={`פריט ${String(index + 1)} — תיאור`}
+                  required
+                  defaultValue={item.label}
+                />
+                <div className="flex items-end gap-4">
+                  <div className="w-24">
+                    <TextField
+                      name={`item_pos__${item.key}`}
+                      label="מיקום"
+                      type="number"
+                      defaultValue={String(index + 1)}
+                    />
+                  </div>
+                  <CheckboxField name={`item_remove__${item.key}`} value="1" label="הסרת הפריט" />
+                </div>
+              </div>
+            ))}
+            <TextAreaField
+              name="new_items"
+              label="פריטים חדשים — תיאור בכל שורה (לא חובה)"
+              rows={3}
+            />
             <CheckboxField
               name="is_active"
               value="1"

@@ -61,6 +61,7 @@ import { FinishOpenItems } from '@/components/finish-visit';
 import { SyncBanner } from '@/components/sync-banner';
 import { VisitChecklists } from '@/components/visit-checklists';
 import { VisitSuccess } from '@/components/visit-success';
+import { DayHeading } from '@/components/day-heading';
 import { telephoneHref, whatsAppHref } from '@/lib/crm-helpers';
 import { openNavigation } from '@/lib/maps';
 import { useOffline } from '@/lib/offline';
@@ -1195,17 +1196,13 @@ export default function DayViewScreen() {
                 {upcoming.map(({ date, visit }, index) => (
                   <View key={visit.id} style={{ gap: 6 }}>
                     {tab === 'later' && (index === 0 || upcoming[index - 1]!.date !== date) ? (
-                      <Text
-                        style={{
-                          fontSize: text.label,
-                          fontFamily: nativeFonts.heading.bold,
-                          color: palette.ink,
-                          textAlign: 'right',
-                          marginTop: 6,
-                        }}
-                      >
-                        {formatIsoDateLong(date)}
-                      </Text>
+                      /* A distinct band per day (finding 16), the same bar
+                         the staff board wears. */
+                      <DayHeading
+                        date={date}
+                        count={upcoming.filter((entry) => entry.date === date).length}
+                        today={today}
+                      />
                     ) : null}
                     <HourRow
                       visit={visit}

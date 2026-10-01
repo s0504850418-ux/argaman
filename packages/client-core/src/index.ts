@@ -11,6 +11,7 @@
 export * from './actor.ts';
 export * from './approvals.ts';
 export * from './charges.ts';
+export * from './checklist-editing.ts';
 export * from './contact.ts';
 export * from './grouped-rows.ts';
 export * from './hour-cost.ts';

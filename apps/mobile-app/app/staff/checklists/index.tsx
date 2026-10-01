@@ -15,8 +15,9 @@ import {
 } from '@argaman/mobile-core';
 import { hebrewCount } from '@argaman/shared-types';
 
+import { parseChecklistDescriptions } from '@argaman/client-core';
+
 import { Loaded, OwnerOnly } from '@/components/staff-ui';
-import { parseChecklistItems } from '@/lib/checklist-templates';
 import { useAction } from '@/lib/staff';
 
 import { fieldProfile, palette } from '@argaman/design-tokens';
@@ -104,9 +105,8 @@ function CreateTemplateSheet({
   const [name, setName] = useState('');
   const [items, setItems] = useState('');
 
-  // Parsed as typed, so the refusal the web gives after submitting is shown
-  // here before anything is sent, in the same words.
-  const parsed = parseChecklistItems(items);
+  // Descriptions alone (finding 18): the internal key is minted at parse.
+  const parsed = parseChecklistDescriptions(items);
   const canSubmit = name.trim() !== '' && parsed.error === null;
 
   const submit = () => {
@@ -137,9 +137,8 @@ function CreateTemplateSheet({
         editable={!action.busy}
       />
       <Text style={styles.hint}>
-        סעיף אחד בכל שורה, בתבנית <Text style={styles.mono}>מזהה: תיאור</Text> — למשל{' '}
-        <Text style={styles.mono}>filters: ניקוי מסננים</Text>. המזהה נשאר קבוע גם אם התיאור ישתנה,
-        וכך תוצאה שנרשמה בעבר אינה מאבדת את הסעיף שלה. אין לחזור על אותו מזהה פעמיים.
+        סעיף אחד בכל שורה — התיאור בלבד, למשל <Text style={styles.mono}>ניקוי מסננים</Text>. המערכת
+        שומרת לכל סעיף מזהה פנימי קבוע, כך שתוצאה שנרשמה בעבר אינה מאבדת את הסעיף שלה.
       </Text>
       {items.trim() !== '' && parsed.error !== null ? (
         <Text style={styles.invalid}>{ITEMS_INVALID}</Text>
