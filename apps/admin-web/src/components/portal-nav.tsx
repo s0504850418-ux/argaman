@@ -113,7 +113,11 @@ export async function PortalNavLinks({
 
       {customer === null ? null : (
         <>
-          <SidebarUser name={customer.full_name} role={CUSTOMER_USER_ROLE_LABELS[customer.role]} />
+          <SidebarUser
+            name={customer.full_name}
+            role={CUSTOMER_USER_ROLE_LABELS[customer.role]}
+            href="/portal/profile"
+          />
           <SignOutForms />
         </>
       )}

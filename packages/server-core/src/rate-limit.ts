@@ -178,6 +178,12 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
   // turn a support action into a mail flood.
   'POST /employees/invite': { bucket: 'identity.email', limit: 30, windowSeconds: HOUR },
   'POST /customer-users/invite': { bucket: 'identity.email', limit: 30, windowSeconds: HOUR },
+  'POST /profile/password-reset': {
+    bucket: 'profile.password_reset',
+    limit: 5,
+    windowSeconds: HOUR,
+    refusalHint: 'נשלחו כבר כמה קישורי איפוס. בדקו את תיבת הדוא״ל שלכם.',
+  },
   'POST /employees/:id/password-reset': {
     bucket: 'identity.email',
     limit: 30,

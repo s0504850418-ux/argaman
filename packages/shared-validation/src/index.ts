@@ -16,6 +16,7 @@ export * from './plan-templates.ts';
 export * from './plans.ts';
 export * from './preferences.ts';
 export * from './primitives.ts';
+export * from './profile.ts';
 export * from './quotes.ts';
 export * from './search.ts';
 export * from './service-areas.ts';

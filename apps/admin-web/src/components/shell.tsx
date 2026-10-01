@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { signOut, signOutEverywhere } from '@/lib/session-actions';
@@ -84,7 +85,11 @@ export function MobileMenu({ who, children }: { who: string; children: ReactNode
   );
 }
 
-/** The two ways of leaving, at the bottom of a menu. */
+/**
+ * The two ways of leaving, at the bottom of a menu — each explained in one
+ * line (finding 13, fix run 2026-10-01), so "מכל המכשירים" is understood
+ * before it is pressed. The actions themselves are unchanged.
+ */
 export function SignOutForms() {
   return (
     <div className="mt-6 border-t border-line pt-4">
@@ -96,6 +101,7 @@ export function SignOutForms() {
           יציאה
         </button>
       </form>
+      <p className="px-3 pb-1 text-xs text-placeholder">יציאה — מהמכשיר הזה בלבד.</p>
       <form action={signOutEverywhere}>
         <button
           type="submit"
@@ -104,6 +110,9 @@ export function SignOutForms() {
           יציאה מכל המכשירים
         </button>
       </form>
+      <p className="px-3 text-xs text-placeholder">
+        יציאה מכל המכשירים — ניתוק החשבון מכל מכשיר אחר שמחובר אליו, למשל אם הטלפון אבד.
+      </p>
     </div>
   );
 }
@@ -112,9 +121,9 @@ export function SignOutForms() {
  * The person at the bottom of the sidebar (OwnerHome.html): an initial in a
  * warm circle, the name, the role.
  */
-export function SidebarUser({ name, role }: { name: string; role: string }) {
-  return (
-    <div className="mt-6 flex items-center gap-2.5 border-t border-line px-1 pt-3.5">
+export function SidebarUser({ name, role, href }: { name: string; role: string; href?: string }) {
+  const body = (
+    <>
       <span
         aria-hidden="true"
         className="flex h-9 w-9 items-center justify-center rounded-pill bg-surface font-heading font-bold text-blue-deep"
@@ -125,7 +134,21 @@ export function SidebarUser({ name, role }: { name: string; role: string }) {
         <span className="truncate font-heading text-detail font-bold text-ink">{name}</span>
         <span className="truncate text-xs text-placeholder">{role}</span>
       </span>
-    </div>
+    </>
+  );
+  // "פרופיל" (finding 13): the person at the foot opens their own profile.
+  if (href !== undefined) {
+    return (
+      <Link
+        href={href}
+        className="mt-6 flex items-center gap-2.5 border-t border-line px-1 pt-3.5 hover:opacity-80"
+      >
+        {body}
+      </Link>
+    );
+  }
+  return (
+    <div className="mt-6 flex items-center gap-2.5 border-t border-line px-1 pt-3.5">{body}</div>
   );
 }
 

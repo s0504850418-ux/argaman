@@ -1015,6 +1015,17 @@ const CASES: readonly RouteCase[] = [
     build: () => ({ path: '/crm/dashboard' }),
   },
 
+  // --- the caller's own profile (finding 13, 2026-10-01) ----------------------------------
+  {
+    route: 'PATCH /profile',
+    guards: [E('own_profile', 'update'), C('own_profile', 'update')],
+    allow: ALL,
+    build: ({ role }) => ({
+      path: '/profile',
+      body: { full_name: `פרופיל של ${role}` },
+    }),
+  },
+
   // --- the caller's own devices and notifications -----------------------------------------
   {
     route: 'GET /device-tokens',
@@ -1105,6 +1116,14 @@ const CASES: readonly RouteCase[] = [
       path: `/customer-users/${t.siteEmployeeUserId}/password-reset`,
       body: {},
     }),
+  },
+  {
+    // The existing reset flow pointed at oneself (finding 13, 2026-10-01):
+    // a link to the caller's own address, every role on both sides.
+    route: 'POST /profile/password-reset',
+    guards: [E('own_profile', 'update'), C('own_profile', 'update')],
+    allow: ALL,
+    build: () => ({ path: '/profile/password-reset', body: {} }),
   },
 
   // --- search and staff records ----------------------------------------------------------------

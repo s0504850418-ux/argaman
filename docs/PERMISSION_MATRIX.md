@@ -51,6 +51,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `leads` (bulk CSV import from the temporary CRM; narrowed to `owner_admin`, distinct from the `leads` (C/U) row above) | ✔ | ✘ | ✘ | ✘ |
 | `lead_activities` (R, C) | ✔ | ✘ | ✔ | ✘ |
 | `device_tokens` (manage — register/revoke) | ✔* | ✔* | ✔* | ✔* |
+| `own_profile` (U — own name and phone; fix run 2026-10-01, finding 13) | ✔* | ✔* | ✔* | ✔* |
 | `charges` / `payments` (R, VF) | ✔ | ✘ | ✘ | ✘ |
 | `expenses` (R — changed 2026-09-27, `DECISIONS.md` §41) | ✔ (all, payroll included) | ✘ | ✔ (every category except payroll — excluded in the API and in the database) | ✘ |
 | `expenses` (C — changed 2026-09-27, `DECISIONS.md` §41) | ✔ | ✘ | ✔ (never into the payroll category) | ✘ |
@@ -86,6 +87,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `time_overages` (Ap — customer digital approval) | ✔ | ✘ (site_employee cannot approve spend) |
 | `customer_user_site_access` (manage own org's users) | ✔ | ✘ |
 | `device_tokens` (manage — register/revoke their own devices) | ✔* | ✔* |
+| `own_profile` (U — own name and phone; fix run 2026-10-01, finding 13) | ✔* | ✔* |
 | `leads` / `lead_activities` (any action) | ✘ | ✘ (CRM is pre-sales and internal; a lead is never anybody's customer record) |
 | `internal_notes` | ✘ | ✘ (never visible to any customer role — hard rule, not just default) |
 | `audit_log` | ✘ | ✘ |

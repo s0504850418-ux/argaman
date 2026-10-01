@@ -711,3 +711,37 @@ export async function listServiceAreas(
   const response = await client.get<{ items: ServiceArea[] }>('/service-areas', options);
   return response.data.items.map((area) => area.name);
 }
+
+// ---------------------------------------------------------------------------
+// The caller's own profile (fix run 2026-10-01, finding 13)
+// ---------------------------------------------------------------------------
+
+export interface UpdateOwnProfileBody {
+  full_name?: string | null;
+  /** Absent is unchanged; null clears. */
+  phone?: string | null;
+}
+
+export interface OwnProfileResult {
+  full_name: string;
+  phone: string | null;
+}
+
+/** The caller's own name and telephone — never anybody else's. */
+export async function updateOwnProfile(
+  client: ApiClient,
+  body: UpdateOwnProfileBody,
+  options: RequestOptions = {},
+): Promise<OwnProfileResult> {
+  const response = await client.patch<OwnProfileResult>('/profile', body, options);
+  return response.data;
+}
+
+/** The existing reset flow pointed at oneself: a link to the caller's own address. */
+export async function requestOwnPasswordReset(
+  client: ApiClient,
+  options: RequestOptions = {},
+): Promise<{ sent: boolean }> {
+  const response = await client.post<{ sent: boolean }>('/profile/password-reset', {}, options);
+  return response.data;
+}

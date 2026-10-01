@@ -451,6 +451,18 @@ function SideMenuPanel({
           setConfirmingSignOut(false);
         }}
       >
+        {/* Each way out explained in one line (finding 13, 2026-10-01). */}
+        <Text
+          style={{
+            fontSize: text.caption,
+            fontFamily: nativeFonts.body.regular,
+            color: palette.muted,
+            textAlign: 'right',
+            lineHeight: 17,
+          }}
+        >
+          יציאה — מהמכשיר הזה בלבד.
+        </Text>
         {/* The answer to a lost phone: every session the account holds ends,
             so a device nobody can reach stops working at its next refresh. */}
         <Button
@@ -461,6 +473,17 @@ function SideMenuPanel({
             void signOutEverywhere();
           }}
         />
+        <Text
+          style={{
+            fontSize: text.caption,
+            fontFamily: nativeFonts.body.regular,
+            color: palette.muted,
+            textAlign: 'right',
+            lineHeight: 17,
+          }}
+        >
+          יציאה מכל המכשירים — ניתוק החשבון מכל מכשיר אחר שמחובר אליו, למשל אם הטלפון אבד.
+        </Text>
       </ConfirmDialog>
     </>
   );

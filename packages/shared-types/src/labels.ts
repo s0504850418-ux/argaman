@@ -450,6 +450,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'customer_user.disabled': 'השבתת משתמש לקוח',
   'customer_user.enabled': 'הפעלת משתמש לקוח',
   'customer_user.access_changed': 'שינוי הרשאות סניפים',
+  'customer_user.updated': 'עדכון פרטי משתמש לקוח',
   'tenant_boundary.override_used': 'שימוש בגישת-על חריגה',
   'tenant_boundary.override_changed': 'הדלקה או כיבוי של גישת-על חריגה',
   'tenant_boundary.override_refused': 'ניסיון נדחה להדליק גישת-על חריגה',

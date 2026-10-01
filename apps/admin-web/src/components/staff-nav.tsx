@@ -131,7 +131,11 @@ export async function StaffNavLinks({ employee }: { employee: CurrentEmployee | 
 
       {employee === null ? null : (
         <>
-          <SidebarUser name={employee.full_name} role={EMPLOYEE_ROLE_LABELS[employee.role]} />
+          <SidebarUser
+            name={employee.full_name}
+            role={EMPLOYEE_ROLE_LABELS[employee.role]}
+            href="/profile"
+          />
           <SignOutForms />
         </>
       )}

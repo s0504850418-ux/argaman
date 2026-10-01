@@ -37,6 +37,13 @@ export const PERMISSION_RESOURCES = [
   'leads',
   'lead_activities',
   'device_tokens',
+  /**
+   * The caller's own name and telephone (fix run 2026-10-01, finding 13).
+   * Own-scope for every role on both sides, like the device registry: a
+   * person corrects their own card and nobody else's. The sign-in email is
+   * not part of it - it moves only through the office's identity operations.
+   */
+  'own_profile',
   'charges',
   'payments',
   'expenses',
@@ -469,6 +476,12 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     note: 'their own devices only, on both sides of the matrix',
   },
   {
+    resource: 'own_profile',
+    action: 'update',
+    scopes: { owner_admin: O, senior_technician: O, office_staff: O, technician: O },
+    note: 'their own name and phone only (finding 13, 2026-10-01); the sign-in email is identity-operations territory',
+  },
+  {
     resource: 'offline_reconciliation',
     action: 'create',
     scopes: { owner_admin: A, senior_technician: A, office_staff: A, technician: A },
@@ -849,6 +862,12 @@ export const CUSTOMER_PERMISSION_MATRIX: readonly CustomerPermissionEntry[] = [
     action: 'manage',
     scopes: { primary_account_owner: O, site_employee: O },
     note: 'their own devices only. An account owner has no authority over a colleague’s handset.',
+  },
+  {
+    resource: 'own_profile',
+    action: 'update',
+    scopes: { primary_account_owner: O, site_employee: O },
+    note: 'their own name and phone only (finding 13, 2026-10-01); the office changes the email',
   },
   {
     resource: 'leads',
