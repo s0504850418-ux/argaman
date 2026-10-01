@@ -273,6 +273,14 @@ async function fillBranch(
      values ($1, 'created', 'open')`,
     [sosId],
   );
+  // The treatment stage (finding 4, 2026-10-01): documented on this branch's
+  // own call, so the isolation matrix exercises the denormalised site_id.
+  await pool.query(
+    `insert into public.sos_treatments
+       (sos_request_id, site_id, treated_by_employee_id, completed, note)
+     values ($1, $2, $3, true, 'הוחלף מדחס')`,
+    [sosId, siteId, staff.technician],
+  );
 
   const overageId = await one(
     `insert into public.time_overages

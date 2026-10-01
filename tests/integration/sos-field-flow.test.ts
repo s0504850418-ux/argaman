@@ -10,6 +10,7 @@ import {
   listSos,
   markSosArrived,
   markSosDeparted,
+  recordSosTreatment,
   runBilling,
   updateSosStatus,
 } from '@argaman/api-client';
@@ -313,7 +314,9 @@ describe('a technician works an emergency from the phone', () => {
       arrived: gates.arrived.offered,
       resolve: gates.resolve.offered,
       escalate: gates.escalate.offered,
-    }).toEqual({ claim: false, en_route: true, arrived: true, resolve: true, escalate: true });
+      // Resolve waits for the treatment to be documented (finding 4,
+      // 2026-10-01): the card opens after arrival; only then closes the call.
+    }).toEqual({ claim: false, en_route: true, arrived: true, resolve: false, escalate: true });
 
     const onTheWay = await updateSosStatus(as(technician), raised.id, {
       status: 'en_route',
@@ -334,9 +337,20 @@ describe('a technician works an emergency from the phone', () => {
     expect(departed.technician_departed_at).not.toBeNull();
     expect(sosFieldActions(departed, actorOf(technician)).departed.offered).toBe(false);
 
+    // The treatment is documented before the call may close (finding 4,
+    // 2026-10-01): until it is, resolve stays off the screen and the server
+    // refuses it alike.
+    expect(sosFieldActions(departed, actorOf(technician)).resolve.offered).toBe(false);
+    const treated = await recordSosTreatment(as(technician), raised.id, {
+      completed: true,
+      note: 'המדחס הוחלף והמקרר חזר לקרר.',
+    });
+    expect(treated.treated_at).not.toBeNull();
+    expect(sosFieldActions(treated, actorOf(technician)).resolve.offered).toBe(true);
+
     const resolved = await updateSosStatus(as(technician), raised.id, {
       status: 'resolved',
-      expected_version: departed.version,
+      expected_version: treated.version,
     });
     expect(resolved.status).toBe('resolved');
     expect(
@@ -368,8 +382,10 @@ describe('a technician works an emergency from the phone', () => {
     expect(escalated.status).toBe('escalated');
 
     // The technician has handed it over: they can no longer take, move or
-    // escalate it. Closing it stays open to them, as the state machine allows
-    // from any state before resolved — the problem may yet be solved on site.
+    // escalate it. The state machine still lets them close it — the problem
+    // may yet be solved on site — but since finding 4 (2026-10-01) closing
+    // waits for a documented treatment, so with none recorded the button is
+    // off for them too, and the refusal names the missing documentation.
     const handedOver = sosFieldActions(escalated, actorOf(technician));
     expect({
       claim: handedOver.claim.offered,
@@ -377,7 +393,8 @@ describe('a technician works an emergency from the phone', () => {
       arrived: handedOver.arrived.offered,
       escalate: handedOver.escalate.offered,
       resolve: handedOver.resolve.offered,
-    }).toEqual({ claim: false, en_route: false, arrived: false, escalate: false, resolve: true });
+    }).toEqual({ claim: false, en_route: false, arrived: false, escalate: false, resolve: false });
+    expect(handedOver.resolve.reason).toContain('לתעד');
     expect(sosFieldActions(escalated, actorOf(colleague)).resolve.offered).toBe(false);
 
     const seniorQueues = sosFieldQueues(
@@ -391,6 +408,11 @@ describe('a technician works an emergency from the phone', () => {
     expect(sosFieldActions(taken, actorOf(senior)).escalate.offered).toBe(false);
 
     await markSosArrived(as(senior), raised.id);
+    // The senior documents the treatment before closing (finding 4).
+    await recordSosTreatment(as(senior), raised.id, {
+      completed: true,
+      note: 'הדליפה אותרה ונאטמה.',
+    });
     const resolved = await updateSosStatus(as(senior), raised.id, { status: 'resolved' });
     expect(resolved.status).toBe('resolved');
 

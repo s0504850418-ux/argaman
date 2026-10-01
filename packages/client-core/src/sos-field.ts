@@ -148,12 +148,29 @@ export function sosFieldActions(sos: SosSummary, actor: CurrentActor | null): So
           ? { offered: true, reason: null }
           : { offered: false, reason: 'רישום יציאה על ידי המטפל בקריאה.' };
 
+  /*
+   * Closing takes documentation (finding 4, 2026-10-01): the server refuses a
+   * resolve with no recorded treatment and no closing note. The phone's
+   * resolve button sends no note — the treatment card is its documentation —
+   * so it appears only once a treatment is recorded, exactly as the server
+   * would answer the bare request. Closing without service keeps its own
+   * path and its own required reason, untouched.
+   */
+  const resolveTransition = transition(sos, role, employeeId, 'resolved');
+  const resolve: SosActionGate =
+    resolveTransition.offered && sos.treated_at == null
+      ? {
+          offered: false,
+          reason: 'לסגירת הקריאה יש לתעד קודם את הטיפול: מה טופל, או סיבת אי-ההשלמה.',
+        }
+      : resolveTransition;
+
   return {
     claim: transition(sos, role, employeeId, 'claimed'),
     en_route: transition(sos, role, employeeId, 'en_route'),
     arrived,
     departed,
-    resolve: transition(sos, role, employeeId, 'resolved'),
+    resolve,
     escalate: transition(sos, role, employeeId, 'escalated'),
   };
 }

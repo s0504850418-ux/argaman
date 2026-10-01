@@ -241,6 +241,13 @@ describe('every list is bounded', () => {
         "one customer's sites with a balance line each, bounded by their contract, as the portal's finance home is",
       'app/staff/finance/sites/[siteId]/index.tsx':
         "the site money hub (round 2c): one page of the site's charges feeds the facts and the row counts; the full lists page properly behind the חיובים and תקבולים rows",
+      // The three below joined in the fix run of 2026-10-01 (findings 21, 5, 13).
+      'app/staff/customer-users/index.tsx':
+        'the customer-access screen groups every user under their business (finding 21), and a grouping cannot be cut mid-business: one page of users and of businesses at the server ceiling, with the search box as the road past it, as useSites is (PERFORMANCE.md §7)',
+      'app/staff/visits/index.tsx':
+        "the day screen's red strip (finding 5): the open emergency calls, bounded by what is burning right now, and the SOS screen behind it pages properly; the visits themselves are a date window, not a cursor",
+      'src/components/side-menu.tsx':
+        'the red dot beside קריאות חירום (finding 13): one page of open calls answers "is anything burning", and the screen behind the row pages properly',
     };
 
     const calls = new RegExp(`\\b(${paginated.join('|')})\\(`);

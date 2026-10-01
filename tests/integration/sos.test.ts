@@ -678,7 +678,13 @@ describe('reading', () => {
   it('filters to the calls still needing somebody', async () => {
     const sos = await openSos(accountOwner.authUserId);
     await api.post(`/sos/${sos.id}/claim`, {}, { as: technician.authUserId });
-    await api.patch(`/sos/${sos.id}/status`, { status: 'resolved' }, { as: technician.authUserId });
+    // Closing takes documentation since finding 4 (2026-10-01): the note is
+    // the treatment record here, as the staff screen supplies it.
+    await api.patch(
+      `/sos/${sos.id}/status`,
+      { status: 'resolved', note: 'הדליפה נסגרה והאזור יובש.' },
+      { as: technician.authUserId },
+    );
 
     const open = expectData<{ items: SosRecord[] }>(
       await api.get('/sos?open_only=true', { as: officeStaff.authUserId }),
