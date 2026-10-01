@@ -47,7 +47,13 @@ const OCT_2 = new Date('2026-10-02T08:00:00.000Z');
 
 interface RunResult {
   period: { start: string; end: string };
-  issued: { charge_type: string; source_id: string; amount: string; vat_amount: string }[];
+  issued: {
+    charge_type: string;
+    site_id: string;
+    source_id: string;
+    amount: string;
+    vat_amount: string;
+  }[];
   problems: { charge_type: string; source_id: string; reason: string }[];
 }
 
@@ -195,12 +201,15 @@ describe('the subscription: a month at the terms it started on', () => {
     );
     expect(errorCode(early)).toBe('VALIDATION_FAILED');
 
-    // No month named: the month in progress by the Israeli date — October.
+    // No month named: the month in progress by the Israeli date — October —
+    // and, since the owner's completion rule (finding 3א, 2026-10-01), a
+    // clock-anchored run also fills the unbilled month before it: September
+    // at its own old terms, first, then October at the new.
     const result = await run(FIRST_SECOND_NEW);
     expect(result.period.start).toBe('2026-10-01');
     expect(
       result.issued.filter((charge) => charge.charge_type === 'plan_monthly').map((c) => c.amount),
-    ).toEqual(['2400.00']);
+    ).toEqual(['3200.00', '2400.00']);
   });
 });
 
@@ -264,9 +273,13 @@ describe('the quota: a month at the version in force on its first day', () => {
     });
   });
 
-  it('a month that started with no plan has no quota, as it has no charge', async () => {
+  it('a month that started with no plan has no quota — and, since finding 3ב, a prorated first charge', async () => {
     // Staging's "משרדי אא": first plan from 30.09.2026. Until 2026-09-27 the
-    // quota granted it September's full hours from that plan.
+    // quota granted it September's full hours from that plan; the quota stays
+    // null (no version in force on the first), but since the owner approved
+    // proration (2026-10-01, finding 3ב) the run bills the site's first
+    // partial month — one day of 4,400 over 30 — beside the main site's full
+    // September at its old terms.
     const late = await createSite(pool, await createCustomer(pool, 'משרדי אא'), 'משרדי אא');
     await createSitePlan(pool, late, owner.employeeId, {
       validFrom: '2026-09-30',
@@ -277,9 +290,16 @@ describe('the quota: a month at the version in force on its first day', () => {
     );
     expect(september).toMatchObject({ plan: null, granted_minutes: null });
     const september2 = await run(T27, '2026-09-01');
-    expect(september2.issued.filter((charge) => charge.charge_type === 'plan_monthly')).toEqual([
-      expect.objectContaining({ source_id: oldPlan }),
-    ]);
+    const monthly = september2.issued.filter((charge) => charge.charge_type === 'plan_monthly');
+    expect(monthly).toHaveLength(2);
+    expect(monthly.find((charge) => charge.site_id === late)).toMatchObject({
+      amount: '146.67',
+      vat_amount: '26.40',
+    });
+    expect(monthly.find((charge) => charge.site_id !== late)).toMatchObject({
+      source_id: oldPlan,
+      amount: '3200.00',
+    });
   });
 });
 

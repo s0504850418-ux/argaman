@@ -80,5 +80,14 @@ create policy employee_salary_benefits_select_owner_admin
   for select to authenticated
   using (public.auth_is_employee('owner_admin'));
 
+-- Born after 20260927495000, so the restrictive live-session policy rides
+-- in the table's own migration, as every table since does.
+create policy live_session_required on public.employee_salaries
+  as restrictive for all to authenticated
+  using ((select public.auth_session_live_and_assured()));
+create policy live_session_required on public.employee_salary_benefits
+  as restrictive for all to authenticated
+  using ((select public.auth_session_live_and_assured()));
+
 grant select on public.employee_salaries to authenticated;
 grant select on public.employee_salary_benefits to authenticated;

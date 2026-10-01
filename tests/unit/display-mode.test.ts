@@ -29,7 +29,7 @@ describe('display mode is wired where the owner will look', () => {
     expect(profile).toContain('startDisplayAs');
 
     const offline = read('apps/mobile-app/src/lib/offline.tsx');
-    expect(offline).toContain('displayAs === null');
+    expect(offline).toContain('displayAs == null');
 
     const session = read('packages/mobile-core/src/session.tsx');
     expect(session).toContain('X-Display-As');

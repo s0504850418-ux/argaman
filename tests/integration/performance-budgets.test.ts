@@ -169,6 +169,10 @@ describe('every list is bounded', () => {
       '/device-tokens',
       '/service-areas',
       '/team/directory',
+      // Finding 19: the whole active staff with the record in force - the
+      // same closed set the directory is; the history behind a row is per
+      // employee and short by construction (append-only raises).
+      '/salaries',
     ]);
 
     const unbounded = allRoutes

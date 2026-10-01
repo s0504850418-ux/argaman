@@ -146,7 +146,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   // a mask is on, the offline layer is off, so nothing of the displayed
   // user ever enters this device's store and nothing mixes with the
   // owner's. The sync machinery itself is untouched.
-  const enabled = offlineEnabledFor(actor) && displayAs === null;
+  const enabled = offlineEnabledFor(actor) && displayAs == null;
 
   const [opened, setOpened] = useState<OpenStore | null>(null);
   // The handle the lifecycle acts on. State is what renders; the ref is what a

@@ -28,6 +28,7 @@ export const startImpersonationRoute: RouteDefinition<DisplayTargetInput, never>
   method: 'POST',
   pattern: '/impersonation/start',
   bodySchema: displayTargetSchema,
+  idempotent: true,
   handle: async ({ context, database, body, meta }) => {
     assertAuthorized({
       actor: context.actor,
@@ -69,6 +70,7 @@ export const stopImpersonationRoute: RouteDefinition<DisplayTargetInput, never> 
   method: 'POST',
   pattern: '/impersonation/stop',
   bodySchema: displayTargetSchema,
+  idempotent: true,
   handle: async ({ context, database, body, meta }) => {
     /*
      * The stop may arrive with the display header still on — the client
