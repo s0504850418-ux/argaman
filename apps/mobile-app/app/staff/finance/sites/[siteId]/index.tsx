@@ -115,6 +115,15 @@ function SiteMoneyBody({
           label="מועד החיוב הבא"
           value={nextBilling === null ? '—' : formatIsoDate(nextBilling)}
         />
+        {/* A first plan that began mid-month bills its first, partial month
+            pro rata (finding 3ב); said beside the date, not discovered on
+            the invoice. */}
+        {plan?.first_prorated_period != null && (
+          <Row
+            label="החיוב הראשון"
+            value={`חיוב יחסי על ${formatIsoDate(plan.first_prorated_period.start)} – ${formatIsoDate(plan.first_prorated_period.end)}`}
+          />
+        )}
       </FactsCard>
       <Text style={styles.hint}>
         {shown.inCredit
@@ -122,16 +131,38 @@ function SiteMoneyBody({
           : 'כל החיובים שלא שולמו כולל מע״מ, בניכוי הזיכויים — ולא רק מה שמוצג במסך הזה'}
       </Text>
 
-      <ActionRow
-        title={`חיובים · ${chargesCount}`}
-        explanation="כל מה שחויב הסניף, לפי חודש, עם סינון"
-        onPress={() => push(`/staff/finance/sites/${siteId}/charges`)}
-      />
-      <ActionRow
-        title={receiptsCount === null ? 'תקבולים' : `תקבולים · ${receiptsCount}`}
-        explanation="התשלומים שהתקבלו בפועל, כל אחד על החיוב ששולם"
-        onPress={() => push(`/staff/finance/sites/${siteId}/receipts`)}
-      />
+      {/* A site with nothing billed yet says so, and when the first charge
+          comes (finding 3.3) — a separate row shape so each explanation
+          stays one literal sentence. */}
+      {charges.items.length === 0 ? (
+        <ActionRow
+          title={`חיובים · ${chargesCount}`}
+          explanation="טרם הונפק חיוב לסניף הזה."
+          onPress={() => push(`/staff/finance/sites/${siteId}/charges`)}
+        />
+      ) : (
+        <ActionRow
+          title={`חיובים · ${chargesCount}`}
+          explanation="כל מה שחויב הסניף, לפי חודש, עם סינון"
+          onPress={() => push(`/staff/finance/sites/${siteId}/charges`)}
+        />
+      )}
+      {charges.items.length === 0 && nextBilling !== null && (
+        <Text style={styles.hint}>{`החיוב הראשון: ${formatIsoDate(nextBilling)}`}</Text>
+      )}
+      {paid !== null && paid.items.length === 0 ? (
+        <ActionRow
+          title={receiptsCount === null ? 'תקבולים' : `תקבולים · ${receiptsCount}`}
+          explanation="טרם התקבל תשלום מהסניף הזה."
+          onPress={() => push(`/staff/finance/sites/${siteId}/receipts`)}
+        />
+      ) : (
+        <ActionRow
+          title={receiptsCount === null ? 'תקבולים' : `תקבולים · ${receiptsCount}`}
+          explanation="התשלומים שהתקבלו בפועל, כל אחד על החיוב ששולם"
+          onPress={() => push(`/staff/finance/sites/${siteId}/receipts`)}
+        />
+      )}
       <ActionRow
         title="צפי חיובים"
         explanation="מה הרצת החיובים הבאה תנפיק לסניף הזה"

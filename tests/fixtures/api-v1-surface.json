@@ -3,6 +3,7 @@
     "DELETE /leads/:id",
     "DELETE /me/mfa/factors/:id",
     "GET /audit-log",
+    "GET /billing/preview",
     "GET /business-summary",
     "GET /charges",
     "GET /checklist-templates",

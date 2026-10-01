@@ -1,7 +1,7 @@
 import type { IsoDate, MoneyString } from '@argaman/shared-types';
 
 import { vatFor } from './finance.ts';
-import { money } from './money.ts';
+import { money, multiplyByRatio, toMoneyString } from './money.ts';
 import { addDaysToIsoDate, addMonthsToIsoDate, businessDate } from './time.ts';
 
 /**
@@ -31,6 +31,40 @@ export interface BillingPeriod {
 export function billingPeriodFor(date: IsoDate): BillingPeriod {
   const start = `${date.slice(0, 7)}-01` as IsoDate;
   return { start, end: addDaysToIsoDate(addMonthsToIsoDate(start, 1), -1) };
+}
+
+/**
+ * The prorated FIRST period of a site's FIRST plan (owner approval,
+ * 2026-10-01, finding 3ב): a plan that begins mid-month is billed from its
+ * start day to the month's end, inclusive of the start day —
+ * monthly price × days ÷ days-in-month, rounded to the agora by the same
+ * half-away-from-zero rule every money ratio here uses, VAT on top by the
+ * existing `chargeAmountsFor`. A plan that begins on the 1st is a full
+ * month and never comes here.
+ */
+export interface ProratedFirstPeriod extends BillingPeriod {
+  /** Days billed, the start day included. */
+  days: number;
+  daysInMonth: number;
+}
+
+export function proratedFirstPeriod(validFrom: IsoDate): ProratedFirstPeriod {
+  const whole = billingPeriodFor(validFrom);
+  const dayOfMonth = Number(validFrom.slice(8, 10));
+  const daysInMonth = Number(whole.end.slice(8, 10));
+  return {
+    start: validFrom,
+    end: whole.end,
+    days: daysInMonth - dayOfMonth + 1,
+    daysInMonth,
+  };
+}
+
+export function prorateMonthlyPrice(monthlyPrice: string, validFrom: IsoDate): MoneyString {
+  const period = proratedFirstPeriod(validFrom);
+  return toMoneyString(
+    multiplyByRatio(monthlyPrice, BigInt(period.days), BigInt(period.daysInMonth)),
+  );
 }
 
 /**

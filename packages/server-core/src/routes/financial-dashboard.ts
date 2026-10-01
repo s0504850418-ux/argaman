@@ -27,6 +27,8 @@ interface PlanInEffectRow {
   plan_id: string;
   site_id: string;
   site_name: string;
+  customer_id: string;
+  customer_name: string;
   plan_type: string;
   monthly_price: string;
   valid_from: string;
@@ -43,14 +45,17 @@ async function plansInEffectOn(
   onDate: IsoDate,
 ): Promise<PlanInEffectRow[]> {
   return database.query<PlanInEffectRow>(
-    `select p.id as plan_id, p.site_id, s.name as site_name, p.plan_type::text as plan_type,
+    `select p.id as plan_id, p.site_id, s.name as site_name,
+            c.id as customer_id, c.name as customer_name,
+            p.plan_type::text as plan_type,
             p.monthly_price::text as monthly_price, p.valid_from::text as valid_from
        from public.site_plans p
        join public.sites s on s.id = p.site_id
+       join public.customers c on c.id = s.customer_id
       where s.deleted_at is null${demoFilter(context, 's')}
         and s.status = 'active'
         and ${inEffectOnSql('p', '$1::date')}
-      order by s.name, p.site_id`,
+      order by c.name, s.name, p.site_id`,
     [onDate],
   );
 }
@@ -59,6 +64,10 @@ function expectedRows(rows: readonly PlanInEffectRow[]) {
   return rows.map((row) => ({
     site_id: row.site_id,
     site_name: row.site_name,
+    // The business beside its branch (finding 3.2): a forecast row a person
+    // can act on names who is billed, not only where.
+    customer_id: row.customer_id,
+    customer_name: row.customer_name,
     plan_id: row.plan_id,
     plan_type: row.plan_type,
     monthly_price: row.monthly_price,

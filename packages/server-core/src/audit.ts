@@ -163,15 +163,29 @@ export interface AuditEntry {
   newValue?: unknown;
 }
 
+/**
+ * A scheduled run acting as the platform: no person. Recorded exactly as the
+ * audit_log schema describes it — "Null for an action taken by a background
+ * job rather than a person" — with the run's own id as the correlation id.
+ */
+export interface JobActorContext {
+  requestId: string;
+  actor: null;
+  now: Date;
+}
+
 export async function writeAuditEntry(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: RequestContext | JobActorContext,
   entry: AuditEntry,
 ): Promise<void> {
-  const actorType = context.actor.kind;
-  const employeeId = context.actor.kind === 'employee' ? context.actor.employeeId : null;
+  const actorType = context.actor === null ? null : context.actor.kind;
+  const employeeId =
+    context.actor !== null && context.actor.kind === 'employee' ? context.actor.employeeId : null;
   const customerUserId =
-    context.actor.kind === 'customer_user' ? context.actor.customerUserId : null;
+    context.actor !== null && context.actor.kind === 'customer_user'
+      ? context.actor.customerUserId
+      : null;
   // The tenant-boundary override was removed (owner decision, 2026-09-24,
   // DECISIONS.md section 35): it opened nothing, since only management could
   // carry it and management already sees the whole tenant, so marking an entry

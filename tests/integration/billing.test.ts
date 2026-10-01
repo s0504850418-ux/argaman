@@ -769,13 +769,23 @@ describe('the next billing date the plan answers', () => {
     expect(await nextDateOf(siteC)).toBeNull();
     expect((await april(siteC)).charges_issued).toBe(0);
 
-    // A first version starting mid-April: April's run has nothing in force on
-    // its first, so the answer is May's first — and both runs agree.
+    // A first version starting mid-April: nothing in force on April's first,
+    // so the next first-of-month billing is May's — and since finding 3ב
+    // (owner approval, 2026-10-01) April's run already issues the prorated
+    // partial month, which the plan announces beside the date through
+    // `first_prorated_period` so the two facts cannot surprise each other.
     const customerD = await createCustomer(pool, 'Later');
     const siteD = await createSite(pool, customerD, 'Later branch');
     await createSitePlan(pool, siteD, ownerAdmin.employeeId, { validFrom: '2026-04-15' });
-    expect(await nextDateOf(siteD)).toBe('2026-05-01');
-    expect((await april(siteD)).charges_issued).toBe(0);
+    const planD = expectData<{
+      next_billing_date: string | null;
+      first_prorated_period: { start: string; end: string } | null;
+    }>(await api.get(`/sites/${siteD}/plan`, { as: ownerAdmin.authUserId, now: MARCH }));
+    expect(planD.next_billing_date).toBe('2026-05-01');
+    expect(planD.first_prorated_period).toEqual({ start: '2026-04-15', end: '2026-04-30' });
+    const aprilRun = await april(siteD);
+    expect(aprilRun.charges_issued).toBe(1);
+    expect(aprilRun.issued.map((charge) => charge.charge_type)).toEqual(['plan_monthly']);
     const may = expectData<BillingResult>(
       await api.post(
         '/billing/run',
@@ -784,5 +794,10 @@ describe('the next billing date the plan answers', () => {
       ),
     );
     expect(may.charges_issued).toBe(1);
+    // Once the partial month is billed, the announcement is gone.
+    const planAfter = expectData<{ first_prorated_period: unknown }>(
+      await api.get(`/sites/${siteD}/plan`, { as: ownerAdmin.authUserId, now: MAY }),
+    );
+    expect(planAfter.first_prorated_period).toBeNull();
   });
 });

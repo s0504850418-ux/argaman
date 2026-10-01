@@ -235,7 +235,11 @@ export default async function SiteChargesPage({
           <Stat
             label="מועד החיוב הבא"
             value={formatDate(plan.next_billing_date)}
-            hint="לפי תנאי הרצת החיובים — מסלול בתוקף באחד לחודש, מחיר לחיוב, סניף פעיל"
+            hint={
+              plan.first_prorated_period != null
+                ? `חיוב יחסי על ${formatDate(plan.first_prorated_period.start)} – ${formatDate(plan.first_prorated_period.end)}, ולצידו החודש המלא הבא`
+                : 'לפי תנאי הרצת החיובים — מסלול בתוקף באחד לחודש, מחיר לחיוב, סניף פעיל'
+            }
           />
         )}
       </CardGrid>
@@ -305,7 +309,15 @@ export default async function SiteChargesPage({
 
         {shown.length === 0 ? (
           <EmptyState
-            label={receipts ? 'טרם נרשמו תשלומים לסניף הזה.' : 'אין חיובים שעונים על הסינון הזה.'}
+            label={
+              receipts
+                ? 'טרם התקבל תשלום מהסניף הזה.'
+                : status === undefined && type === undefined
+                  ? plan?.next_billing_date != null
+                    ? `טרם הונפק חיוב לסניף הזה. החיוב הראשון: ${formatDate(plan.next_billing_date)}`
+                    : 'טרם הונפק חיוב לסניף הזה.'
+                  : 'אין חיובים שעונים על הסינון הזה.'
+            }
           />
         ) : (
           <div className="space-y-2">

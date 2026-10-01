@@ -1296,6 +1296,15 @@ const CASES: readonly RouteCase[] = [
     allow: OWNER,
     build: ({ t }) => ({ path: '/billing/run', body: { site_id: t.siteId } }),
   },
+  {
+    // The confirm dialog's read-only dry run (finding 14, 2026-10-01): it
+    // prices the same charges the run would issue, so it is gated exactly
+    // like the run button.
+    route: 'GET /billing/preview',
+    guards: [E('charges', 'create')],
+    allow: OWNER,
+    build: ({ t }) => ({ path: `/billing/preview?site_id=${t.siteId}` }),
+  },
 
   // --- expenses --------------------------------------------------------------------------------
   {

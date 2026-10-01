@@ -16,10 +16,13 @@ import {
   expoPushAdapter,
   inAppAdapter,
   mfaRequiredRolesFor,
+  monthlyBillingDue,
+  notifyBillingRunFailure,
   parseAllowedOrigins,
   parseNotificationDeliveryMode,
   rollVisitWindow,
   runMaintenance,
+  runMonthlyBilling,
   sessionIdOfVerifiedToken,
   sweepSosReminders,
   withJobRun,
@@ -496,6 +499,8 @@ function dispatchSoon(): void {
  */
 const JOB_PATH = '/jobs/notifications/dispatch';
 const MAINTENANCE_PATH = '/jobs/maintenance';
+/** The monthly billing run (owner approval 2026-10-01, finding 3א). */
+const BILLING_PATH = '/jobs/billing/monthly';
 /*
  * The platform credentials a scheduler or the deploy pipeline may present.
  *
@@ -750,7 +755,7 @@ async function handle(request: Request): Promise<Response> {
     }
   }
 
-  if (path === JOB_PATH || path === MAINTENANCE_PATH) {
+  if (path === JOB_PATH || path === MAINTENANCE_PATH || path === BILLING_PATH) {
     if (request.method !== 'POST')
       return json(405, {
         success: false,
@@ -775,7 +780,25 @@ async function handle(request: Request): Promise<Response> {
     const now = new Date();
     const steps: { name: string; outcome: Awaited<ReturnType<typeof withJobRun>> }[] = [];
 
-    if (path === JOB_PATH) {
+    if (path === BILLING_PATH && !monthlyBillingDue(now)) {
+      // Two cron entries cover winter and summer (03:00 and 04:00 UTC on the
+      // first, 20261001120000); the one that does not read 06:00 in Jerusalem
+      // answers here, recording no run.
+      return json(200, {
+        success: true,
+        data: { billing: { skipped: 'outside_billing_hour' } },
+        meta: { request_id: crypto.randomUUID() },
+      });
+    }
+
+    if (path === BILLING_PATH) {
+      steps.push({
+        name: JOB_NAMES.BILLING_MONTHLY,
+        outcome: await withJobRun(database, { jobName: JOB_NAMES.BILLING_MONTHLY, now }, () =>
+          runMonthlyBilling(database, { now }),
+        ),
+      });
+    } else if (path === JOB_PATH) {
       steps.push({
         name: JOB_NAMES.SOS_REMINDERS,
         outcome: await withJobRun(database, { jobName: JOB_NAMES.SOS_REMINDERS, now }, () =>
@@ -846,6 +869,22 @@ async function handle(request: Request): Promise<Response> {
         status: step.outcome.status,
         ...(step.outcome.result ?? {}),
       };
+    }
+
+    // The owner asked to hear that a billing run failed, not to find out
+    // (finding 3א). Best effort: failing to tell must not mask the status.
+    if (path === BILLING_PATH && failed) {
+      try {
+        await notifyBillingRunFailure(database, { now });
+      } catch (notifyError) {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            at: 'billing.notify_failure',
+            error: String(notifyError),
+          }),
+        );
+      }
     }
 
     const requestId = steps[steps.length - 1]?.outcome.runId ?? crypto.randomUUID();

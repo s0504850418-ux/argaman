@@ -256,6 +256,10 @@ export const BUSINESS_EVENT_TYPES = [
   'credit_note_issued',
   'plan_changed',
   'plan_frozen',
+  /** The monthly billing run finished; the owner reads the summary (finding 3א). */
+  'billing_run_completed',
+  /** The monthly billing run failed; the owner must hear, not find out (finding 3א). */
+  'billing_run_failed',
 ] as const;
 export type BusinessEventType = (typeof BUSINESS_EVENT_TYPES)[number];
 

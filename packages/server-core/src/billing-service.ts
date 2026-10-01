@@ -4,6 +4,8 @@ import {
   chargeAmountsFor,
   computeChargeDueDate,
   isBillableAmount,
+  prorateMonthlyPrice,
+  proratedFirstPeriod,
   describeSosDuration,
   sosBillableDuration,
   sosCallOutPrice,
@@ -20,6 +22,7 @@ import type {
 } from '@argaman/shared-types';
 
 import { AUDIT_ACTIONS, writeAuditEntry } from './audit.ts';
+import type { JobActorContext } from './audit.ts';
 import { loadContractTerms } from './contract-terms.ts';
 import { paymentTermsForCharge } from './customer-payment-terms.ts';
 import type { SqlExecutor } from './database.ts';
@@ -81,6 +84,13 @@ export const SOS_LIVE_CHARGE_EXISTS_SQL = `exists (
      and coalesce((select sum(cn.amount) from public.credit_notes cn where cn.related_charge_id = c.id), 0)
          < c.amount + c.vat_amount
 )`;
+
+/**
+ * Who a billing pass runs as: a person's request, or the scheduled monthly
+ * run, which acts as the platform and audits with no actor (audit.ts,
+ * JobActorContext).
+ */
+export type BillingContext = RequestContext | JobActorContext;
 
 export interface ChargeIssued {
   chargeId: string;
@@ -258,7 +268,7 @@ interface InsertChargeInput {
  */
 async function insertCharge(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: BillingContext,
   input: InsertChargeInput,
 ): Promise<ChargeIssued | null> {
   const amounts = chargeAmountsFor(input.netAmount);
@@ -348,20 +358,32 @@ async function insertCharge(
 }
 
 /**
- * The monthly subscription charge.
+ * The monthly subscription charges of one calendar month.
  *
  * One per site per month, at the plan version in force on the first day of the
  * period. A site that changes plan mid-month is billed once, at the terms it
- * started the month on — the schema has no proration and no document defines
- * one, and the thirty-day notice on a plan change means the office chooses the
- * date the new terms begin.
+ * started the month on — no document defines proration for a plan change, and
+ * the thirty-day notice means the office chooses the date the new terms begin.
+ *
+ * The one exception is a site's very FIRST plan (owner approval, 2026-10-01,
+ * finding 3ב): starting mid-month, its first month is billed pro rata from
+ * the start day to the month's end — `prorateMonthlyPrice`, the days
+ * inclusive of the start day — as a charge whose period begins on the plan's
+ * first day, never before it. A later version starting mid-month never takes
+ * this path, because an earlier one is in force on the first.
+ *
+ * In completion mode — the month before the one a run is anchored to, the
+ * owner's completion rule — a site whose month already carries a plan charge
+ * is passed over silently rather than counted "already billed": completing
+ * fills a hole, and most months have none to fill.
  */
 async function billPlans(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: BillingContext,
   period: BillingPeriod,
   siteFilter: string | null,
   outcome: BillingRunOutcome,
+  options: { completion: boolean } = { completion: false },
 ): Promise<void> {
   const sites = await sql.query<{ id: string }>(
     `select s.id
@@ -374,30 +396,88 @@ async function billPlans(
   );
 
   for (const site of sites) {
-    const plan = await planInForce(sql, site.id, period.start);
-    if (plan === null) continue;
+    if (options.completion) {
+      const billed = await sql.query<{ billed: boolean }>(
+        `select exists (
+           select 1 from public.charges c
+            where c.charge_type = 'plan_monthly' and c.site_id = $1
+              and date_trunc('month', c.billing_period_start::timestamp) = $2::date::timestamp
+         ) as billed`,
+        [site.id, period.start],
+      );
+      if (billed[0]?.billed === true) continue;
+    }
 
-    if (!isBillableAmount(plan.monthly_price)) {
-      // A frozen plan may legitimately be worth nothing. Nothing to invoice,
-      // and an invoice for zero is noise a customer has to read.
+    const plan = await planInForce(sql, site.id, period.start);
+    if (plan !== null) {
+      if (!isBillableAmount(plan.monthly_price)) {
+        // A frozen plan may legitimately be worth nothing. Nothing to invoice,
+        // and an invoice for zero is noise a customer has to read.
+        continue;
+      }
+
+      const issued = await insertCharge(sql, context, {
+        siteId: site.id,
+        chargeType: 'plan_monthly',
+        sourceId: plan.id,
+        netAmount: asBranded<MoneyString>(plan.monthly_price),
+        description: `מנוי חודשי ${period.start.slice(0, 7)}`,
+        plan,
+        period,
+      });
+
+      if (issued === null) {
+        await recordSkip(sql, outcome, {
+          chargeType: 'plan_monthly',
+          siteId: site.id,
+          sourceId: plan.id,
+          period,
+        });
+      } else outcome.issued.push(issued);
       continue;
     }
+
+    // Nothing in force on the first. The only billable thing left in this
+    // month is the first month of the site's first plan ever, pro rata from
+    // its start day (finding 3ב) — so ask when that first plan began, and
+    // whether it began inside this month.
+    const firstRows = await sql.query<{ valid_from: string | null }>(
+      `select min(valid_from)::text as valid_from from public.site_plans p where p.site_id = $1`,
+      [site.id],
+    );
+    const firstStart = firstRows[0]?.valid_from ?? null;
+    if (firstStart === null || firstStart <= period.start || firstStart > period.end) continue;
+
+    const firstPlan = await planInForce(sql, site.id, asBranded<IsoDate>(firstStart));
+    if (firstPlan === null) continue;
+
+    const prorated = proratedFirstPeriod(asBranded<IsoDate>(firstStart));
+    const netAmount = prorateMonthlyPrice(firstPlan.monthly_price, asBranded<IsoDate>(firstStart));
+    if (!isBillableAmount(netAmount)) continue;
 
     const issued = await insertCharge(sql, context, {
       siteId: site.id,
       chargeType: 'plan_monthly',
-      sourceId: plan.id,
-      netAmount: asBranded<MoneyString>(plan.monthly_price),
-      description: `מנוי חודשי ${period.start.slice(0, 7)}`,
-      plan,
-      period,
+      sourceId: firstPlan.id,
+      netAmount,
+      description: `מנוי חודשי ${period.start.slice(0, 7)} — חיוב יחסי מ-${firstStart} (${String(prorated.days)} מתוך ${String(prorated.daysInMonth)} ימים)`,
+      plan: firstPlan,
+      period: { start: prorated.start, end: prorated.end },
+      // What explains the figure, frozen with it: the full monthly price and
+      // the day count the ratio was built from.
+      details: {
+        prorated: true,
+        monthly_price: firstPlan.monthly_price,
+        days_billed: prorated.days,
+        days_in_month: prorated.daysInMonth,
+      },
     });
 
     if (issued === null) {
       await recordSkip(sql, outcome, {
         chargeType: 'plan_monthly',
         siteId: site.id,
-        sourceId: plan.id,
+        sourceId: firstPlan.id,
         period,
       });
     } else outcome.issued.push(issued);
@@ -415,7 +495,7 @@ async function billPlans(
  */
 async function billOverages(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: BillingContext,
   siteFilter: string | null,
   outcome: BillingRunOutcome,
 ): Promise<void> {
@@ -488,7 +568,7 @@ async function billOverages(
  */
 async function billQuotes(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: BillingContext,
   siteFilter: string | null,
   outcome: BillingRunOutcome,
 ): Promise<void> {
@@ -598,7 +678,7 @@ export type IssueSosChargeResult =
  */
 export async function issueSosCharge(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: BillingContext,
   sosId: string,
 ): Promise<IssueSosChargeResult> {
   const rows = await sql.query<SosCallForBilling>(
@@ -732,7 +812,7 @@ export async function issueSosCharge(
  */
 async function billSosCallOuts(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: BillingContext,
   siteFilter: string | null,
   outcome: BillingRunOutcome,
 ): Promise<void> {
@@ -773,6 +853,14 @@ async function billSosCallOuts(
 
 export interface BillingRunInput {
   period: BillingPeriod;
+  /**
+   * The calendar month before `period`, where the owner's completion rule
+   * (2026-10-01, finding 3א) may still fill a hole: a site whose plan was in
+   * force and never billed. Bounded to that one month, never before the
+   * plan's start, and never a month that already has a charge. Null or absent
+   * on a run for an explicitly named month.
+   */
+  completionPeriod?: BillingPeriod | null;
   /** One site, or every site the caller can reach. */
   siteId: string | null;
   /** Which sources to bill. Defaults to all of the ones that have a price. */
@@ -787,7 +875,7 @@ export interface BillingRunInput {
  */
 async function billSurcharges(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: BillingContext,
   siteFilter: string | null,
   outcome: BillingRunOutcome,
 ): Promise<void> {
@@ -867,7 +955,7 @@ export const BILLABLE_SOURCES: readonly ChargeType[] = [
  */
 export async function runBilling(
   sql: SqlExecutor,
-  context: RequestContext,
+  context: BillingContext,
   input: BillingRunInput,
 ): Promise<BillingRunOutcome> {
   const outcome: BillingRunOutcome = {
@@ -881,6 +969,11 @@ export async function runBilling(
   const sources = input.sources ?? BILLABLE_SOURCES;
 
   if (sources.includes('plan_monthly')) {
+    if (input.completionPeriod != null) {
+      await billPlans(sql, context, input.completionPeriod, input.siteId, outcome, {
+        completion: true,
+      });
+    }
     await billPlans(sql, context, input.period, input.siteId, outcome);
   }
   if (sources.includes('overage')) {

@@ -109,3 +109,15 @@ export const runBillingSchema = z.object({
 });
 
 export type RunBillingInput = z.infer<typeof runBillingSchema>;
+
+/**
+ * GET /billing/preview (owner approval 2026-10-01, finding 14): the same
+ * anchor rules as the run, read-only — what the confirm dialog shows before
+ * the office presses the button.
+ */
+export const previewBillingQuerySchema = z.object({
+  period_start: isoDateSchema.nullish(),
+  site_id: uuidSchema.nullish(),
+});
+
+export type PreviewBillingQuery = z.infer<typeof previewBillingQuerySchema>;

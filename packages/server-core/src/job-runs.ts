@@ -28,6 +28,8 @@ export const JOB_NAMES = {
   SOS_REMINDERS: 'sos.reminders',
   /** Runs with the daily maintenance: the six-month window, DECISIONS.md section 24. */
   VISIT_ROLL: 'visits.roll',
+  /** The automatic monthly billing run: 06:00 Jerusalem on the first (owner approval 2026-10-01, finding 3א). */
+  BILLING_MONTHLY: 'billing.monthly',
 } as const;
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES];

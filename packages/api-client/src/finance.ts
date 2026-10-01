@@ -230,6 +230,15 @@ export interface BillingRunBody {
 
 export interface BillingRunResult {
   period: { start: string; end: string };
+  /**
+   * The month before, completed alongside the run when the server clock chose
+   * the anchor (the owner's completion rule, finding 3א). Optional for a
+   * server older than the field.
+   */
+  completion_period?: { start: string; end: string } | null;
+  /** The issued charges summed, before VAT and with it (finding 14). */
+  total_amount?: string;
+  total_with_vat?: string;
   sources: string[];
   charges_issued: number;
   /** Sources skipped because they were billed already. A rerun says so. */
@@ -273,10 +282,38 @@ export async function runBilling(
   return response.data;
 }
 
+/** The preview's answer is the run's answer, marked read-only. */
+export interface BillingPreviewResult extends BillingRunResult {
+  preview: true;
+}
+
+/**
+ * What the run would issue right now, priced by the run itself and rolled
+ * back (finding 14) — the numbers the confirm dialog shows. Same permission
+ * as the run button.
+ */
+export async function previewBilling(
+  client: ApiClient,
+  params: { period_start?: string | null; site_id?: string | null } = {},
+  options: RequestOptions = {},
+): Promise<BillingPreviewResult> {
+  const query: Record<string, string> = {};
+  if (params.period_start != null) query['period_start'] = params.period_start;
+  if (params.site_id != null) query['site_id'] = params.site_id;
+  const response = await client.get<BillingPreviewResult>('/billing/preview', {
+    ...options,
+    query,
+  });
+  return response.data;
+}
+
 /** One active site's plan version in the expected billing. */
 export interface ExpectedBillingRow {
   site_id: string;
   site_name: string;
+  /** The business the branch belongs to (finding 3.2). Optional for an older payload. */
+  customer_id?: string;
+  customer_name?: string;
   plan_id: string;
   plan_type: string;
   monthly_price: string;

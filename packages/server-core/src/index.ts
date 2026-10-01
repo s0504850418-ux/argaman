@@ -1,4 +1,5 @@
 export * from './audit.ts';
+export * from './billing-monthly-job.ts';
 export * from './billing-service.ts';
 export * from './authorization.ts';
 export * from './context.ts';

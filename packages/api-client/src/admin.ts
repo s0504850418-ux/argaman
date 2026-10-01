@@ -401,6 +401,12 @@ export interface SitePlanHistory {
    * Optional: a server or a phone-cached payload from before the field.
    */
   next_billing_date?: string | null;
+  /**
+   * The unbilled first partial month of the site's first plan (finding 3ב):
+   * the next charge prorates over exactly this period. Null once billed, or
+   * for a plan that began on a first. Optional for an older payload.
+   */
+  first_prorated_period?: { start: string; end: string } | null;
   /** Every version, newest first, including the current and the upcoming one. */
   history: SitePlan[];
   /** The weekly rhythm of the current version — before a site's first starts, of the upcoming one. */

@@ -11,7 +11,10 @@ import {
   isBillablePeriod,
   nextPlanBillingDate,
   previousBillingPeriod,
+  prorateMonthlyPrice,
+  proratedFirstPeriod,
 } from './billing.ts';
+import { add, toMoneyString } from './money.ts';
 
 const date = (value: string): IsoDate => asBranded<IsoDate>(value);
 const price = (value: string): MoneyString => asBranded<MoneyString>(value);
@@ -246,5 +249,50 @@ describe('isBillablePeriod', () => {
     // month in progress and may be billed.
     const lateEvening = new Date('2026-03-31T21:30:00.000Z');
     expect(isBillablePeriod(billingPeriodFor(date('2026-04-01')), lateEvening)).toBe(true);
+  });
+});
+
+/**
+ * The prorated first month of a site's first plan (owner approval 2026-10-01,
+ * finding 3ב): monthly price × days from the start day to the month's end,
+ * the start day included, over the days of that month, rounded to the agora
+ * half away from zero, VAT on top by the same `chargeAmountsFor` every
+ * charge uses. The owner's own worked example is pinned first.
+ */
+describe('proratedFirstPeriod and prorateMonthlyPrice', () => {
+  it('bills a plan from 16/10 at 1,000 as 516.13, VAT 92.90, total 609.03', () => {
+    expect(proratedFirstPeriod(date('2026-10-16'))).toEqual({
+      start: '2026-10-16',
+      end: '2026-10-31',
+      days: 16,
+      daysInMonth: 31,
+    });
+    const net = prorateMonthlyPrice(price('1000.00'), date('2026-10-16'));
+    expect(net).toBe('516.13');
+    const amounts = chargeAmountsFor(net);
+    expect(amounts).toEqual({ amount: '516.13', vatAmount: '92.90' });
+    expect(toMoneyString(add(amounts.amount, amounts.vatAmount))).toBe('609.03');
+  });
+
+  it('counts February by its own year', () => {
+    expect(proratedFirstPeriod(date('2026-02-16'))).toMatchObject({ days: 13, daysInMonth: 28 });
+    expect(prorateMonthlyPrice(price('1000.00'), date('2026-02-16'))).toBe('464.29');
+    expect(proratedFirstPeriod(date('2028-02-16'))).toMatchObject({ days: 14, daysInMonth: 29 });
+    expect(prorateMonthlyPrice(price('1000.00'), date('2028-02-16'))).toBe('482.76');
+  });
+
+  it('a thirty-day month splits exactly', () => {
+    expect(proratedFirstPeriod(date('2026-09-16'))).toMatchObject({ days: 15, daysInMonth: 30 });
+    expect(prorateMonthlyPrice(price('1000.00'), date('2026-09-16'))).toBe('500.00');
+  });
+
+  it('from the first it is simply the whole month', () => {
+    expect(proratedFirstPeriod(date('2026-10-01'))).toMatchObject({ days: 31, daysInMonth: 31 });
+    expect(prorateMonthlyPrice(price('2400.00'), date('2026-10-01'))).toBe('2400.00');
+  });
+
+  it('the last day of the month is one day, rounded to the agora', () => {
+    expect(proratedFirstPeriod(date('2026-10-31'))).toMatchObject({ days: 1, daysInMonth: 31 });
+    expect(prorateMonthlyPrice(price('1000.00'), date('2026-10-31'))).toBe('32.26');
   });
 });

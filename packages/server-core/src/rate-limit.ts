@@ -118,6 +118,10 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
    * loop would produce.
    */
   'POST /billing/run': { bucket: 'jobs.heavy', limit: 6, windowSeconds: HOUR },
+  // The dialog's dry run (finding 14): the same pass rolled back, so it costs
+  // what a run costs — its own bucket, or every preview would eat the run's
+  // budget before the person confirms.
+  'GET /billing/preview': { bucket: 'jobs.preview', limit: 12, windowSeconds: HOUR },
   'POST /scheduling/generate': { bucket: 'jobs.heavy', limit: 6, windowSeconds: HOUR },
 
   // --- uploads ---------------------------------------------------------------

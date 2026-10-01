@@ -47,7 +47,12 @@ export interface JobExpectation {
  * beat and a slow run: the five-minute call is stale after three missed runs,
  * the daily one after a day and two hours.
  */
-export const JOB_EXPECTATIONS: Readonly<Record<JobName, JobExpectation>> = {
+// The monthly billing run is deliberately absent: "no success yet" reads as
+// stale below, and a monthly job would hold the deep health degraded for up
+// to a month on any fresh environment. Its run reports to the owner itself,
+// on success and on failure (billing-monthly-job.ts), which is the monitoring
+// the owner approved for it.
+export const JOB_EXPECTATIONS: Readonly<Partial<Record<JobName, JobExpectation>>> = {
   [JOB_NAMES.SOS_REMINDERS]: { everyMinutes: 5, staleAfterMinutes: 20 },
   [JOB_NAMES.NOTIFICATION_DISPATCH]: { everyMinutes: 5, staleAfterMinutes: 20 },
   [JOB_NAMES.VISIT_ROLL]: { everyMinutes: 1440, staleAfterMinutes: 1560 },
@@ -182,7 +187,7 @@ export async function deepHealth(
     const row = runs.find((candidate) => candidate.job_name === name);
     const lastSuccess = row?.last_success_at ?? null;
     const minutes = lastSuccess === null ? null : minutesBetween(now, lastSuccess);
-    const stale = minutes === null || minutes > JOB_EXPECTATIONS[name].staleAfterMinutes;
+    const stale = minutes === null || minutes > JOB_EXPECTATIONS[name]!.staleAfterMinutes;
     const lastRunFailed = row?.last_status === 'failed';
     const stuck = row?.stuck_runs ?? 0;
 

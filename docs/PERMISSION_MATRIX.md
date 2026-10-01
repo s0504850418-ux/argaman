@@ -52,7 +52,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `lead_activities` (R, C) | ✔ | ✘ | ✔ | ✘ |
 | `device_tokens` (manage — register/revoke) | ✔* | ✔* | ✔* | ✔* |
 | `own_profile` (U — own name and phone; fix run 2026-10-01, finding 13) | ✔* | ✔* | ✔* | ✔* |
-| `charges` / `payments` (R, VF) | ✔ | ✘ | ✘ | ✘ |
+| `charges` / `payments` (R, VF; C — the billing run, and since the fix run of 2026-10-01 also its read-only preview `GET /billing/preview` (finding 14): the dialog's dry run prices the same charges, so it carries the same authority as the run button. The scheduled monthly run (finding 3א) authenticates as the platform like the notification dispatcher and sits in no row) | ✔ | ✘ | ✘ | ✘ |
 | `expenses` (R — changed 2026-09-27, `DECISIONS.md` §41) | ✔ (all, payroll included) | ✘ | ✔ (every category except payroll — excluded in the API and in the database) | ✘ |
 | `expenses` (C — changed 2026-09-27, `DECISIONS.md` §41) | ✔ | ✘ | ✔ (never into the payroll category) | ✘ |
 | `expenses` (VF — totals and every figure built on expenses) | ✔ | ✘ | ✘ | ✘ |

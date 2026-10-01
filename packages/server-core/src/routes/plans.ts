@@ -5,13 +5,14 @@ import {
   defaultFreezeTerms,
   nextPlanBillingDate,
   nextVersionAfter,
+  proratedFirstPeriod,
   periodOfRow,
   versionInEffectOn,
   versionStatusOn,
 } from '@argaman/business-rules';
 import type { PlanTerms, PlanVersion } from '@argaman/business-rules';
 import { API_ERROR_CODES, asBranded } from '@argaman/shared-types';
-import type { IsoDate, MoneyString, PlanType, SiteId } from '@argaman/shared-types';
+import type { IsoDate, MoneyString, PlanType, RequestContext, SiteId } from '@argaman/shared-types';
 import { changePlanSchema, freezePlanSchema } from '@argaman/shared-validation';
 import type {
   ChangePlanInput,
@@ -198,6 +199,34 @@ export const getSitePlanRoute: RouteDefinition<never, never> = {
            */
           next_billing_date:
             site.status === 'active' ? nextPlanBillingDate(versions, today, periodOfRow) : null,
+          /*
+           * The site's very first month, when its first plan started mid-month
+           * and that partial month is still unbilled (finding 3ב): the next
+           * charge will be prorated over exactly this period, and the screens
+           * say so beside the date instead of letting the figure surprise.
+           */
+          first_prorated_period: await (async () => {
+            const firstVersion = versions[versions.length - 1];
+            if (
+              site.status !== 'active' ||
+              firstVersion === undefined ||
+              firstVersion.valid_from.endsWith('-01')
+            ) {
+              return null;
+            }
+            const billed = await database.query<{ billed: boolean }>(
+              `select exists (
+                 select 1 from public.charges c
+                  where c.charge_type = 'plan_monthly' and c.site_id = $1
+                    and date_trunc('month', c.billing_period_start::timestamp)
+                        = $2::date::timestamp
+               ) as billed`,
+              [siteId, `${firstVersion.valid_from.slice(0, 7)}-01`],
+            );
+            if (billed[0]?.billed === true) return null;
+            const prorated = proratedFirstPeriod(firstVersion.valid_from);
+            return { start: prorated.start, end: prorated.end };
+          })(),
           // Versioned reads, per API_CONTRACTS.md section 4: the history is
           // what makes a past charge explicable.
           history: versions.map((version) => serialisePlan(version, today)),
@@ -216,7 +245,7 @@ export const getSitePlanRoute: RouteDefinition<never, never> = {
  */
 async function applyPlanChange(
   tx: SqlExecutor,
-  context: Parameters<typeof writeAuditEntry>[1],
+  context: RequestContext,
   input: {
     siteId: string;
     current: SitePlanRow | null;
@@ -361,7 +390,7 @@ async function applyPlanChange(
  */
 export async function createFirstPlan(
   tx: SqlExecutor,
-  context: Parameters<typeof writeAuditEntry>[1],
+  context: RequestContext,
   input: { siteId: string; plan: InitialPlanInput },
 ): Promise<{ plan: ReturnType<typeof serialisePlan>; visitsCreated: number }> {
   const proposed: PlanTerms = {

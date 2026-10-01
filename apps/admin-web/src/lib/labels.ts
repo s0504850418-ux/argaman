@@ -199,6 +199,9 @@ export const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
   credit_note_issued: 'הונפק זיכוי',
   plan_changed: 'שונה מסלול',
   plan_frozen: 'הוקפא מסלול',
+  // The automatic monthly run (finding 3א, 2026-10-01).
+  billing_run_completed: 'הרצת החיובים החודשית הסתיימה',
+  billing_run_failed: 'הרצת החיובים האוטומטית נכשלה',
 };
 
 /**

@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { getFinancialDashboard } from '@argaman/api-client';
+import { sum, toMoneyString } from '@argaman/business-rules';
 import {
   Empty,
   ListRow,
@@ -47,14 +48,21 @@ function Forecast() {
       <Loaded state={state} notFound="צפי החיובים לא נטען.">
         {(dashboard) => {
           const next = dashboard.expected_billing.next_period;
-          const rows =
-            siteId === undefined || siteId === ''
-              ? next.by_site
-              : next.by_site.filter((row) => row.site_id === siteId);
+          const scoped = siteId !== undefined && siteId !== '';
+          const rows = scoped ? next.by_site.filter((row) => row.site_id === siteId) : next.by_site;
+          // The branch card promised "לסניף הזה", so a site-scoped opening
+          // shows that site's own figure, never the general one (finding 3.1).
+          // The general total belongs to the general money screen alone.
+          const total = scoped
+            ? toMoneyString(sum(rows.filter((row) => row.billable).map((row) => row.monthly_price)))
+            : next.monthly_total;
+          const siteName = rows[0]?.site_name;
           return (
             <>
               <Text style={styles.heading}>
-                {`צפי חיובים חודשי · ${formatMoney(next.monthly_total)}`}
+                {scoped
+                  ? `צפי חיובים לסניף ${siteName ?? ''} · ${formatMoney(total)} לפני מע״מ`
+                  : `צפי חיובים חודשי · ${formatMoney(total)} לפני מע״מ`}
               </Text>
               {/* The one short line (round 2c): what the run on the 1st issues. */}
               <Text style={styles.hint}>
@@ -72,9 +80,13 @@ function Forecast() {
                 rows.map((row) => (
                   <ListRow
                     key={row.plan_id}
-                    title={row.site_name}
+                    title={
+                      row.customer_name === undefined || row.customer_name === row.site_name
+                        ? row.site_name
+                        : `${row.customer_name} · ${row.site_name}`
+                    }
                     {...(row.billable ? {} : { badge: 'לא נספר — מחיר אפס' })}
-                    line2={`${labelFor(PLAN_TYPE_LABELS, row.plan_type)} · ${formatMoney(row.monthly_price)} לחודש`}
+                    line2={`${labelFor(PLAN_TYPE_LABELS, row.plan_type)} · ${formatMoney(row.monthly_price)} לחודש לפני מע״מ`}
                     line3={`בתוקף מ־${formatIsoDate(row.valid_from)}`}
                     onPress={() => router.push(`/staff/customers/${row.site_id}`)}
                   />
