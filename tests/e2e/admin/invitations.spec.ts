@@ -99,14 +99,22 @@ test.describe('invitations', () => {
     await signIn(page, 'owner');
 
     for (const entry of CUSTOMER_ROLES) {
-      // Finding 21 (fix run 2026-10-01): the first screen is the businesses;
-      // the invitation lives inside the business's own screen, with the
-      // business already chosen.
+      // Finding 21 (fix run 2026-10-01): the first screen is the businesses
+      // alone, so the business row is unambiguous with no search — searching
+      // here raced its own GET navigation against the row click, and the
+      // search's results page could win after the click and strand the test
+      // where no invite button lives. The search behaviour itself is pinned
+      // in the unit suite; this flow only needs the business opened.
       const customerName = TEST_CUSTOMER_NAME;
       await page.goto('/customer-users');
-      await page.getByRole('searchbox').fill(customerName);
-      await page.getByRole('searchbox').press('Enter');
-      await page.getByRole('link', { name: new RegExp(escapeRegExp(customerName)) }).first().click();
+      await page
+        .getByRole('link', { name: new RegExp(escapeRegExp(customerName)) })
+        .first()
+        .click();
+      // Landed on the business's own screen, with the invitation beside it.
+      await expect(
+        page.getByRole('heading', { name: new RegExp(escapeRegExp(customerName)) }),
+      ).toBeVisible();
       await page.getByRole('link', { name: 'הזמנת משתמש לקוח' }).click();
       const form = inviteForm(page, 'שליחת הזמנה');
 

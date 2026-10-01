@@ -69,6 +69,17 @@ test.describe('a customer uses the portal', () => {
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
 
     await page.goto('/portal/tickets');
+    // The form's default "מתי" joins the defect to the branch's next visit,
+    // so on a branch with one scheduled it folds under a closed "ביקור
+    // קרוב" row (finding 10) — and a closed fold's content is out of the
+    // accessibility tree entirely. Open every fold first; the defect is its
+    // own link inside, exactly as the owner asked. A defect with no visit
+    // is a plain link and the opening is a no-op.
+    await page
+      .locator('details > summary')
+      .evaluateAll((summaries) =>
+        summaries.forEach((summary) => summary.parentElement?.setAttribute('open', '')),
+      );
     await expect(page.getByRole('link', { name: title })).toBeVisible();
   });
 });
