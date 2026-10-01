@@ -57,6 +57,13 @@ export const PERMISSION_RESOURCES = [
    * operations, never money.
    */
   'ops_summary',
+  /**
+   * Employee salaries (owner approval 2026-10-01, finding 19): global
+   * monthly pay, car and benefits, append-only. The owner's alone — not the
+   * office, not a senior, not the employee their own — and never linked to
+   * the money tables: it records and displays, nothing more.
+   */
+  'employee_salaries',
   'internal_notes',
   'employees',
   /**
@@ -582,6 +589,18 @@ export const EMPLOYEE_PERMISSION_MATRIX: readonly EmployeePermissionEntry[] = [
     resource: 'financial_dashboard',
     action: 'view_financials',
     scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+  },
+  {
+    resource: 'employee_salaries',
+    action: 'read',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'finding 19 (2026-10-01): what each employee costs a month is the owner’s alone, like every financial figure',
+  },
+  {
+    resource: 'employee_salaries',
+    action: 'create',
+    scopes: { owner_admin: A, senior_technician: N, office_staff: N, technician: N },
+    note: 'a change is a new record with its own effective date; nothing is edited or deleted',
   },
   {
     resource: 'ops_summary',

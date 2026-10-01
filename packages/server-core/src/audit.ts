@@ -150,6 +150,8 @@ export const AUDIT_ACTIONS = {
   MAINTENANCE_PLAN_ROW_DISABLED: 'maintenance_plan.row_disabled',
   MAINTENANCE_PLAN_ROW_ENABLED: 'maintenance_plan.row_enabled',
   MAINTENANCE_PLAN_ROW_COMPLETED: 'maintenance_plan.row_completed',
+  /** A salary record written (finding 19, 2026-10-01). The entry names who and when, never the amounts. */
+  SALARY_RECORDED: 'salary.recorded',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

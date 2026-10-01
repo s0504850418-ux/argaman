@@ -79,7 +79,13 @@ const OWNER_ROUTES_BEFORE = new Set([
  * the one screen added to the menus after the grouping, for every staff role.
  */
 const ADDED_2026_09_28 = ['/staff/team'];
-const OWNER_ROUTES_NOW = new Set([...OWNER_ROUTES_BEFORE, ...ADDED_2026_09_28]);
+/** The fix run of 2026-10-01: salaries, the owner's own money screen (finding 19). */
+const ADDED_2026_10_01 = ['/staff/finance/salaries'];
+const OWNER_ROUTES_NOW = new Set([
+  ...OWNER_ROUTES_BEFORE,
+  ...ADDED_2026_09_28,
+  ...ADDED_2026_10_01,
+]);
 
 /**
  * The three the owner renamed at the grouping, plus the wording round
@@ -101,7 +107,7 @@ describe("the owner's menu", () => {
 
   it('offers, with search beside it, the routes the home offered before plus the team directory', () => {
     expect(OWNER_BLOCK_BEFORE).toHaveLength(19);
-    expect(OWNER_ROUTES_NOW.size).toBe(21);
+    expect(OWNER_ROUTES_NOW.size).toBe(22);
 
     const offered = [...hrefs(menu), OWNER_SEARCH.href];
     expect(new Set(offered)).toEqual(OWNER_ROUTES_NOW);
@@ -147,6 +153,7 @@ describe("the owner's menu", () => {
       customers: ['/staff/customers', '/staff/customer-users'],
       finance: [
         '/staff/finance',
+        '/staff/finance/salaries',
         '/staff/expenses',
         '/staff/expenses/imports',
         '/staff/plan-templates',

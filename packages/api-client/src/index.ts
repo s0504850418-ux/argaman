@@ -12,6 +12,7 @@ export * from './mfa.ts';
 export * from './plan-templates.ts';
 export * from './portal.ts';
 export * from './quotes.ts';
+export * from './salaries.ts';
 export * from './sos.ts';
 export * from './catalog-work.ts';
 export * from './mutations.ts';

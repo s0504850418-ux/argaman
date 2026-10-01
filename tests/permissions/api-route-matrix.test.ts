@@ -1306,6 +1306,34 @@ const CASES: readonly RouteCase[] = [
     build: ({ t }) => ({ path: `/billing/preview?site_id=${t.siteId}` }),
   },
 
+  // --- salaries (finding 19, 2026-10-01): the owner's alone, every path ---
+  {
+    route: 'GET /salaries',
+    guards: [E('employee_salaries', 'read')],
+    allow: OWNER,
+    build: () => ({ path: '/salaries' }),
+  },
+  {
+    route: 'GET /salaries/:employeeId',
+    guards: [E('employee_salaries', 'read')],
+    allow: OWNER,
+    build: ({ w }) => ({ path: `/salaries/${w.base.employees.technician.employeeId}` }),
+  },
+  {
+    route: 'POST /salaries',
+    guards: [E('employee_salaries', 'create')],
+    allow: OWNER,
+    build: ({ w }) => ({
+      path: '/salaries',
+      body: {
+        employee_id: w.base.employees.technician.employeeId,
+        monthly_salary: '9000.00',
+        car_provided: false,
+        effective_from: '2026-10-01',
+      },
+    }),
+  },
+
   // --- expenses --------------------------------------------------------------------------------
   {
     route: 'GET /expenses/totals',

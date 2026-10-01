@@ -133,6 +133,15 @@ export const OWNER_MENU: readonly MenuItem[] = [
     label: 'חיובים ותשלומים',
     description: 'החיובים, התשלומים והיתרות של הסניפים',
   },
+  // The owner's own money screen (finding 19, 2026-10-01). This menu is the
+  // owner's by construction (staffMenuFor), and the API and RLS refuse
+  // everyone else anyway.
+  {
+    category: 'finance',
+    href: '/staff/finance/salaries',
+    label: 'משכורות',
+    description: 'שכר חודשי גלובלי לעובד, רכב והטבות',
+  },
   {
     category: 'finance',
     href: '/staff/expenses',

@@ -145,6 +145,11 @@ const TABLES: Readonly<Record<string, Ownership>> = {
   expense_categories: { kind: 'none', why: 'Argaman’s own books' },
   excel_import_batches: { kind: 'none', why: 'Argaman’s own books' },
   technician_hour_cost_overrides: { kind: 'none', why: 'Argaman’s own books' },
+  employee_salaries: { kind: 'none', why: 'Argaman’s own books (finding 19); owner-only in RLS' },
+  employee_salary_benefits: {
+    kind: 'none',
+    why: 'Argaman’s own books (finding 19); owner-only in RLS',
+  },
   leads: { kind: 'none', why: 'pre-sales CRM; never a customer’s record' },
   lead_activities: { kind: 'none', why: 'pre-sales CRM' },
   lead_import_runs: { kind: 'none', why: 'pre-sales CRM' },

@@ -60,6 +60,7 @@ Legend: ✔ = full access to all records in tenant scope · ✔* = own-scope onl
 | `credit_notes` (R, C — issue a compensation/waiver credit) | ✔ | ✘ | ✘ | ✘ |
 | `expenses` import (C) | ✔ | ✘ | ✘ | ✘ |
 | Financial Dashboard (R, VF) | ✔ | ✘ | ✘ | ✘ |
+| `employee_salaries` (R, C — global monthly pay per employee, car and benefit lines, append-only history; added 2026-10-01, finding 19, "מאשר משכורות". The owner alone, in the API and in RLS — not the office, not a senior, and not the employee their own. Records and displays only: creates no expense, never touches the technician hour cost, the charges or any report, and enters no day data, offline cache or export) | ✔ | ✘ | ✘ | ✘ |
 | `ops_summary` (R — the operations dashboard on the home screen: technicians in the field now, active customers, visits planned/done by day and business month. Counts only, none of them money; added 2026-09-30, round 2d item 1.6, its own row rather than a widening of the Financial Dashboard, which stays owner-only. No customer role holds it) | ✔ | ✘ | ✔ | ✘ |
 | `internal_notes` (R, C) | ✔ | ✔ | ✔ | ✘ |
 | `employees` (R) | ✔ | ✔ | ✔ | ✘ |

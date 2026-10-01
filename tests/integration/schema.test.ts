@@ -106,6 +106,9 @@ describe('schema — tables from ERD.md', () => {
     'credit_notes',
     'expenses',
     'expense_categories',
+    // Salaries (finding 19, 2026-10-01): records and benefit lines, owner-only.
+    'employee_salaries',
+    'employee_salary_benefits',
     'excel_import_batches',
     'lead_import_runs',
     'maintenance_checklist_templates',
@@ -287,6 +290,9 @@ describe('schema — soft delete and append-only', () => {
     'payments',
     'credit_notes',
     'technician_hour_cost_overrides',
+    // Salaries (finding 19): a raise is a new record, never an edit.
+    'employee_salaries',
+    'employee_salary_benefits',
     // Round 2d part 2: a recorded mark is a fact; edits never touch it.
     'visit_maintenance_completions',
   ];

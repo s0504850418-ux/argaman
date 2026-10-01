@@ -250,6 +250,21 @@ const OFFERED_BEFORE: Readonly<Record<EmployeeRole, readonly string[]>> = {
   technician: ['/in-the-app'],
 };
 
+/**
+ * Added after the grouping snapshot, each by the owner's own word. The fix
+ * run of 2026-10-01: the salaries screen (finding 19), the owner's alone.
+ */
+const ADDED_SINCE: Readonly<
+  Record<string, { label: string; roles: readonly EmployeeRole[]; resource?: string }>
+> = {
+  '/finance/salaries': {
+    label: 'משכורות',
+    roles: ['owner_admin'],
+    resource: 'employee_salaries',
+  },
+};
+const CURRENT: typeof ADDED_SINCE = { ...BEFORE, ...ADDED_SINCE };
+
 /** The owner's seven categories and what goes under each, in order. */
 // The fix run of 2026-10-01: "התראות" stands alone (finding 5) and
 // "משתמשי לקוח" sits beside the customer list (finding 9).
@@ -259,7 +274,13 @@ const CATEGORY_ITEMS: Readonly<Record<NavCategoryKey, readonly string[]>> = {
   work: ['/scheduling', '/tickets', '/sos', '/approvals', '/checklists'],
   sales: ['/crm', '/quotes', '/crm/import'],
   customers: ['/customers', '/customer-users'],
-  finance: ['/finance', '/expenses', '/plan-templates', '/maintenance-catalog'],
+  finance: [
+    '/finance',
+    '/finance/salaries',
+    '/expenses',
+    '/plan-templates',
+    '/maintenance-catalog',
+  ],
   team: ['/team', '/employees'],
   system: ['/audit', '/reconciliation'],
 };
@@ -280,20 +301,23 @@ describe('the seven categories change nothing about who is offered what', () => 
     for (const role of EMPLOYEE_ROLES) {
       const offered = hrefsFor(role);
       expect(new Set(offered).size, `${role}: no screen twice`).toBe(offered.length);
-      expect(sorted(offered), role).toEqual(sorted(OFFERED_BEFORE[role]));
+      const added = Object.entries(ADDED_SINCE)
+        .filter(([, item]) => item.roles.includes(role))
+        .map(([href]) => href);
+      expect(sorted(offered), role).toEqual(sorted([...OFFERED_BEFORE[role], ...added]));
     }
   });
 
-  it('keeps every item, and adds none', () => {
-    expect(sorted(NAV_ITEMS.map((item) => item.href))).toEqual(sorted(Object.keys(BEFORE)));
+  it('keeps every item, adding only what the owner later asked for by name', () => {
+    expect(sorted(NAV_ITEMS.map((item) => item.href))).toEqual(sorted(Object.keys(CURRENT)));
     expect(sorted(NAV_GROUPS.flatMap((group) => group.items.map((item) => item.href)))).toEqual(
-      sorted(Object.keys(BEFORE)),
+      sorted(Object.keys(CURRENT)),
     );
   });
 
   it("keeps every item's roles and resource exactly as they were", () => {
     for (const item of NAV_ITEMS) {
-      const before = BEFORE[item.href]!;
+      const before = CURRENT[item.href]!;
       expect(sorted(item.roles), item.href).toEqual(sorted(before.roles));
       expect(item.resource, item.href).toBe(before.resource);
     }
@@ -303,7 +327,7 @@ describe('the seven categories change nothing about who is offered what', () => 
     // Round 2b items 3 and 10ו (2026-09-29): the approvals queue speaks of
     // extra time rather than "חריגת זמן", the checklists are "בדיקות תחזוקה",
     // and the sync vocabulary left the interface.
-    const renamed = NAV_ITEMS.filter((item) => item.label !== BEFORE[item.href]!.label).map(
+    const renamed = NAV_ITEMS.filter((item) => item.label !== CURRENT[item.href]!.label).map(
       (item) => [item.href, item.label],
     );
     expect(renamed).toEqual([

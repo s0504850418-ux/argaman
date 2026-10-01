@@ -477,3 +477,57 @@ describe('scope edges', () => {
     await pool.query(`delete from public.sites where id = $1`, [extraSiteId]);
   });
 });
+
+/*
+ * Employee salaries at the data layer (owner approval 2026-10-01, finding
+ * 19). The screen is the owner's alone, and so are the tables: any other
+ * signed-in role querying them directly, the way PostgREST would let them,
+ * sees no record and no benefit line — their own included.
+ */
+describe('employee salaries, read straight from the tables', () => {
+  let recordId: string;
+  let benefitId: string;
+
+  beforeAll(async () => {
+    const owner = world.employees.owner_admin.employeeId;
+    const technician = world.employees.technician.employeeId;
+    recordId = (
+      await pool.query<{ id: string }>(
+        `insert into public.employee_salaries
+           (employee_id, monthly_salary, car_provided, effective_from, created_by_employee_id)
+         values ($1, 9500, false, '2026-10-01', $2) returning id`,
+        [technician, owner],
+      )
+    ).rows[0]!.id;
+    benefitId = (
+      await pool.query<{ id: string }>(
+        `insert into public.employee_salary_benefits (salary_id, description, amount)
+         values ($1, 'טלפון', 150) returning id`,
+        [recordId],
+      )
+    ).rows[0]!.id;
+  });
+
+  for (const role of EMPLOYEE_ROLES) {
+    it(`${role} ${role === 'owner_admin' ? 'sees the record' : 'sees nothing, their own included'}`, async () => {
+      const authUserId = world.employees[role].authUserId;
+      const records = await visibleIds(pool, authUserId, 'employee_salaries', [recordId]);
+      const benefits = await visibleIds(pool, authUserId, 'employee_salary_benefits', [benefitId]);
+      if (role === 'owner_admin') {
+        expect(records).toEqual([recordId]);
+        expect(benefits).toEqual([benefitId]);
+      } else {
+        expect(records).toEqual([]);
+        expect(benefits).toEqual([]);
+      }
+    });
+  }
+
+  it('the customer roles see nothing either', async () => {
+    for (const person of [world.tenantA.accountOwner, world.tenantA.siteEmployee]) {
+      expect(await visibleIds(pool, person.authUserId, 'employee_salaries', [recordId])).toEqual(
+        [],
+      );
+    }
+  });
+});

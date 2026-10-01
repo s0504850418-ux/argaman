@@ -378,6 +378,7 @@ export const AUDIT_ACTOR_TYPE_LABELS: Readonly<Record<string, string>> = {
 export const AUDIT_ENTITY_LABELS: Readonly<Record<string, string>> = {
   sites: 'סניף',
   customers: 'לקוח',
+  employee_salaries: 'רשומת שכר',
   site_plans: 'מסלול של סניף',
   plan_templates: 'מסלול במחירון',
   maintenance_rate_tiers: 'תעריף אחזקה',
@@ -505,6 +506,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'maintenance_plan.row_disabled': 'הושבתה שורת תחזוקה מונעת',
   'maintenance_plan.row_enabled': 'הופעלה מחדש שורת תחזוקה מונעת',
   'maintenance_plan.row_completed': 'סומן ביצוע תחזוקה מונעת בביקור',
+  'salary.recorded': 'נרשמה רשומת שכר לעובד',
 };
 
 /**

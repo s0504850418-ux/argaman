@@ -107,6 +107,8 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
   // --- finance ---------------------------------------------------------------
   'POST /charges/:id/payment': { bucket: 'finance.write', limit: 120, windowSeconds: HOUR },
   'POST /credit-notes': { bucket: 'finance.write', limit: 60, windowSeconds: HOUR },
+  // Salary records (finding 19): the owner typing the staff in, not a loop.
+  'POST /salaries': { bucket: 'finance.write', limit: 60, windowSeconds: HOUR },
   'POST /expenses': { bucket: 'finance.write', limit: 300, windowSeconds: HOUR },
 
   /*

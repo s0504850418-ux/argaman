@@ -176,6 +176,19 @@ export const NAV_ITEMS: readonly NavItem[] = [
     roles: MANAGEMENT,
   },
   /*
+   * The owner's own money screen (finding 19, 2026-10-01): global monthly
+   * pay per employee, car and benefits. Offered to nobody else, and the API
+   * and RLS refuse them anyway.
+   */
+  {
+    href: '/finance/salaries',
+    label: 'משכורות',
+    category: 'finance',
+    description: 'שכר חודשי גלובלי לעובד, רכב והטבות. לעיני הבעלים בלבד.',
+    roles: MANAGEMENT,
+    resource: 'employee_salaries',
+  },
+  /*
    * The office records expenses and reads them, never payroll and never a
    * total (owner instruction 2026-09-27, part D; DECISIONS.md §41). The
    * same link, now offered to the role the matrix lets through.
