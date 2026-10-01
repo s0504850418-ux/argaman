@@ -343,3 +343,96 @@ describe('PATCH /sites/:id — contact and regular technician', () => {
     expect(errorCode(call)).toBe('VALIDATION_FAILED');
   });
 });
+
+describe('the business owner, and the derived branch name (fix run 2026-10-01, finding 1)', () => {
+  const ownerBody = () =>
+    wizardBody({
+      name: null,
+      contact_name: null,
+      contact_phone: null,
+      owner_contact_name: 'יוסי הבעלים',
+      owner_contact_phone: '052-7654321',
+    });
+
+  it('stores the owner on a NEW customer and names the first branch after the business', async () => {
+    const call = await api.post('/sites', ownerBody(), { as: owner.authUserId, now: NOW });
+    expect(call.status).toBe(201);
+    const site = expectData<
+      SiteShape & {
+        name: string;
+        owner_contact_name: string | null;
+        owner_contact_phone: string | null;
+      }
+    >(call);
+    expect(site.name).toBe('מאפיית הכיכר');
+    expect(site.owner_contact_name).toBe('יוסי הבעלים');
+    expect(site.owner_contact_phone).toBe('052-7654321');
+
+    const { rows } = await pool.query(
+      `select owner_contact_name, owner_contact_phone from public.customers where id = $1`,
+      [site.customer_id],
+    );
+    expect(rows[0]).toEqual({
+      owner_contact_name: 'יוסי הבעלים',
+      owner_contact_phone: '052-7654321',
+    });
+  });
+
+  it('refuses a SECOND nameless branch: two branches under one name tell nobody apart', async () => {
+    const first = expectData<SiteShape>(
+      await api.post('/sites', ownerBody(), { as: owner.authUserId, now: NOW }),
+    );
+    const second = await api.post(
+      '/sites',
+      wizardBody({ customer_id: first.customer_id, customer_name: null, name: null, plan: null }),
+      { as: owner.authUserId, now: NOW },
+    );
+    expect(errorCode(second)).toBe('VALIDATION_FAILED');
+  });
+
+  it("rides the technician's own day as the fallback contact, offline payload included", async () => {
+    const site = expectData<SiteShape & { id: string }>(
+      await api.post('/sites', ownerBody(), { as: owner.authUserId, now: NOW }),
+    );
+    const visits = await scheduledVisits(site.id);
+    const firstDate = visits[0]?.scheduled_date;
+    expect(firstDate).toBeTruthy();
+
+    const day = expectData<{
+      visits: {
+        contact_name: string | null;
+        owner_contact_name: string | null;
+        owner_contact_phone: string | null;
+      }[];
+    }>(
+      await api.get(`/technicians/${technician.employeeId}/day?date=${firstDate ?? ''}`, {
+        as: technician.authUserId,
+        now: NOW,
+      }),
+    );
+    expect(day.visits.length).toBeGreaterThan(0);
+    expect(day.visits[0]).toMatchObject({
+      contact_name: null,
+      owner_contact_name: 'יוסי הבעלים',
+      owner_contact_phone: '052-7654321',
+    });
+  });
+
+  it('lets the card correct the owner later, at customer level', async () => {
+    const site = expectData<SiteShape>(
+      await api.post('/sites', ownerBody(), { as: owner.authUserId, now: NOW }),
+    );
+    const patched = await api.patch(
+      `/customers/${site.customer_id}`,
+      { owner_contact_name: 'דליה הבעלים', owner_contact_phone: '050-9998877' },
+      { as: office.authUserId, now: NOW },
+    );
+    expect(patched.status).toBe(200);
+    const card = expectData<{
+      owner_contact_name: string | null;
+      owner_contact_phone: string | null;
+    }>(await api.get(`/customers/${site.customer_id}`, { as: office.authUserId, now: NOW }));
+    expect(card.owner_contact_name).toBe('דליה הבעלים');
+    expect(card.owner_contact_phone).toBe('050-9998877');
+  });
+});

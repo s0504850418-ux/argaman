@@ -229,6 +229,9 @@ export interface DayVisit extends VisitSummary {
    */
   contact_name?: string | null;
   contact_phone?: string | null;
+  /** The business owner, the fallback contact (finding 1, 2026-10-01). */
+  owner_contact_name?: string | null;
+  owner_contact_phone?: string | null;
   tickets: {
     id: string;
     title: string;

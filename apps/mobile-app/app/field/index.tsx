@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
-import { CircleCheck, MapPin, Phone, TriangleAlert } from 'lucide-react-native';
+import { CircleCheck, MapPin, MessageCircle, Phone, TriangleAlert } from 'lucide-react-native';
 
 import {
   getTechnicianDay,
@@ -48,7 +48,12 @@ import {
 import type { ChipTone } from '@argaman/design-tokens';
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 import type { TicketStatus, VisitStatus } from '@argaman/shared-types';
-import { minutesToArrivalTarget, sosFieldQueues } from '@argaman/client-core';
+import {
+  OWNER_CONTACT_LABEL,
+  contactToShow,
+  minutesToArrivalTarget,
+  sosFieldQueues,
+} from '@argaman/client-core';
 import { readThrough, recordKey, withQueuedDay } from '@argaman/offline-core';
 import type { QueuedChange } from '@argaman/offline-core';
 
@@ -56,7 +61,7 @@ import { FinishOpenItems } from '@/components/finish-visit';
 import { SyncBanner } from '@/components/sync-banner';
 import { VisitChecklists } from '@/components/visit-checklists';
 import { VisitSuccess } from '@/components/visit-success';
-import { telephoneHref } from '@/lib/crm-helpers';
+import { telephoneHref, whatsAppHref } from '@/lib/crm-helpers';
 import { openNavigation } from '@/lib/maps';
 import { useOffline } from '@/lib/offline';
 import { capturePhoto, preparePhoto } from '@/lib/photos';
@@ -311,9 +316,14 @@ export default function DayViewScreen() {
    * line says there is none otherwise — never a button that does nothing.
    * Absent on a day cached before the server sent them, which reads as none.
    */
-  const contactName = current?.contact_name ?? null;
-  const contactPhone = current?.contact_phone ?? null;
+  // The branch's own contact, or - owner decision, finding 1 (2026-10-01) -
+  // the BUSINESS OWNER as the fallback, labelled so, for the technician too.
+  const contact = contactToShow(current);
+  const contactName = contact?.name ?? null;
+  const contactPhone = contact?.phone ?? null;
+  const contactIsOwner = contact?.isOwner ?? false;
   const contactHref = telephoneHref(contactPhone);
+  const contactWhatsApp = whatsAppHref(contactPhone);
 
   const rest = visits.filter(({ visit }) => visit.id !== current?.id);
   const upcoming = rest.filter(({ visit }) => visit.status !== 'completed');
@@ -999,7 +1009,7 @@ export default function DayViewScreen() {
                 </Text>
                 {contactName === null && contactPhone === null ? null : (
                   <Text style={contactLine}>
-                    איש קשר:{' '}
+                    {contactIsOwner ? `${OWNER_CONTACT_LABEL}: ` : 'איש קשר: '}
                     {[contactName, contactPhone].filter((part) => part !== null).join(' · ')}
                   </Text>
                 )}
@@ -1047,6 +1057,18 @@ export default function DayViewScreen() {
                       icon={<Phone color={palette.blueDeep} size={18} />}
                       onPress={() => {
                         void Linking.openURL(contactHref);
+                      }}
+                    />
+                  )}
+                  {contactWhatsApp === null ? null : (
+                    <ActionLink
+                      label="וואטסאפ"
+                      accessibilityLabel={
+                        contactName === null ? 'וואטסאפ לאיש הקשר' : `וואטסאפ ל${contactName}`
+                      }
+                      icon={<MessageCircle color={palette.blueDeep} size={18} />}
+                      onPress={() => {
+                        void Linking.openURL(contactWhatsApp);
                       }}
                     />
                   )}

@@ -48,7 +48,20 @@ export const createSiteSchema = z
     customer_id: uuidSchema.nullish(),
     customer_name: optionalText(200),
     legal_name: optionalText(200),
-    name: nonEmptyText(200, 'שם הסניף'),
+    /**
+     * The business owner - the person deals are closed with (fix run
+     * 2026-10-01, finding 1). Stored on the customer; meaningful when a new
+     * customer is described and ignored when an existing one is reused.
+     */
+    owner_contact_name: optionalText(200),
+    owner_contact_phone: optionalText(40),
+    /**
+     * Optional since the fix run of 2026-10-01 (finding 1): a business's
+     * first branch is simply the business, so an empty name derives from the
+     * customer's. A branch added to a customer that already has one still
+     * needs its own name - the server refuses it without.
+     */
+    name: optionalText(200),
     address: nonEmptyText(500, 'כתובת'),
     service_area: optionalText(200),
     /** The contact person at the branch and their telephone (round 2a). */
@@ -120,6 +133,9 @@ export const updateCustomerSchema = z
   .object({
     name: optionalText(200),
     legal_name: optionalText(200).optional(),
+    /** The business owner's name and phone (fix run 2026-10-01, finding 1). */
+    owner_contact_name: optionalText(200).optional(),
+    owner_contact_phone: optionalText(40).optional(),
     notes: optionalText(2000).optional(),
     /**
      * Archive (true) or restore (false) the customer — round 2a item 4.
@@ -134,6 +150,8 @@ export const updateCustomerSchema = z
     (value) =>
       value.name !== null ||
       value.legal_name !== undefined ||
+      value.owner_contact_name !== undefined ||
+      value.owner_contact_phone !== undefined ||
       value.notes !== undefined ||
       value.archived !== undefined,
     { message: 'לא נשלח שום שדה לעדכון.' },

@@ -20,7 +20,12 @@ import type {
   SitePlan,
   SitePlanHistory,
 } from '@argaman/api-client';
-import { upcomingVersionLine, versionEndLabel, versionStatusLabel } from '@argaman/client-core';
+import {
+  OWNER_CONTACT_LABEL,
+  upcomingVersionLine,
+  versionEndLabel,
+  versionStatusLabel,
+} from '@argaman/client-core';
 import { VISIT_FREQUENCY_LABELS, hebrewCount } from '@argaman/shared-types';
 
 import { NavRow, NavRows } from '@/components/entity-ui';
@@ -301,6 +306,17 @@ export default async function SitePage({
             {hasContact && <Field label="איש קשר בסניף" value={orDash(site.contact_name)} />}
             {hasContact && (
               <Field label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone} />} />
+            )}
+            {/* No contact of the branch's own: the BUSINESS OWNER, labelled
+                so (owner decision, finding 1, 2026-10-01). */}
+            {!hasContact && site.owner_contact_name != null && (
+              <Field label={OWNER_CONTACT_LABEL} value={site.owner_contact_name} />
+            )}
+            {!hasContact && site.owner_contact_phone != null && (
+              <Field
+                label={`טלפון ${OWNER_CONTACT_LABEL}`}
+                value={<PhoneLink phone={site.owner_contact_phone} />}
+              />
             )}
             <Field
               label="טכנאי קבוע"

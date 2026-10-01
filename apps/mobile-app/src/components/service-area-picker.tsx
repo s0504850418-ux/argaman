@@ -3,20 +3,24 @@ import { StyleSheet, View } from 'react-native';
 
 import { listServiceAreas } from '@argaman/api-client';
 import { SERVICE_AREA_LABELS, serviceAreaChoices } from '@argaman/client-core';
-import { Chip, Field, useAsync, useSession } from '@argaman/mobile-core';
-
-import { FilterRow, Picker } from '@/components/staff-ui';
+import { ClosedSelect, Field, useAsync, useSession } from '@argaman/mobile-core';
 
 /**
- * "אזור שירות": one of the areas already in use, or a new one — the web's
- * `ServiceAreaField` on the phone (owner instruction, part E, 2026-09-27).
+ * "אזור שירות": one closed select that opens to the whole list (fix run
+ * 2026-10-01, finding 1 — the chip row is gone): the areas already in use,
+ * "ללא אזור", and "אזור חדש…" inside the same list, which opens the text
+ * field below.
  *
- * The areas come from `GET /service-areas`; "אזור חדש…" opens a text field.
- * `value` is what the form sends, and the server stores it in the spelling
- * already in use. The record's own area is always offered and preselected,
- * even before the list arrives or when it failed (client-core
- * `serviceAreaChoices`), so saving never clears it by accident.
+ * The areas come from `GET /service-areas`; `value` is what the form sends,
+ * and the server stores it in the spelling already in use. The record's own
+ * area is always offered and preselected, even before the list arrives or
+ * when it failed (client-core `serviceAreaChoices`), so saving never clears
+ * it by accident.
  */
+
+/** The in-list marker for "אזור חדש…" — never sent; typing replaces it. */
+const NEW_AREA = '__new__';
+
 export function ServiceAreaPicker({
   label = 'אזור שירות',
   value,
@@ -36,36 +40,26 @@ export function ServiceAreaPicker({
 
   return (
     <View style={styles.block}>
-      <Picker
+      <ClosedSelect
         label={label}
-        options={options.map((area) => ({ value: area, label: area }))}
-        value={selected === '' ? null : selected}
+        options={[
+          { value: '', label: SERVICE_AREA_LABELS.none },
+          ...options.map((area) => ({ value: area, label: area })),
+          { value: NEW_AREA, label: SERVICE_AREA_LABELS.new },
+        ]}
+        value={typing ? NEW_AREA : selected}
         onChange={(next) => {
+          if (next === NEW_AREA) {
+            setTyping(true);
+            onChange('');
+            return;
+          }
           setTyping(false);
           onChange(next ?? '');
         }}
+        placeholder={SERVICE_AREA_LABELS.none}
         disabled={disabled}
       />
-      <FilterRow>
-        <Chip
-          label={SERVICE_AREA_LABELS.none}
-          active={!typing && selected === ''}
-          disabled={disabled}
-          onPress={() => {
-            setTyping(false);
-            onChange('');
-          }}
-        />
-        <Chip
-          label={SERVICE_AREA_LABELS.new}
-          active={typing}
-          disabled={disabled}
-          onPress={() => {
-            setTyping(true);
-            onChange('');
-          }}
-        />
-      </FilterRow>
       {typing ? (
         <Field
           label={SERVICE_AREA_LABELS.typed}

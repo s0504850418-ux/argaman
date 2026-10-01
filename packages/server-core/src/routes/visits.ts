@@ -101,6 +101,8 @@ interface VisitListRow {
 interface DayVisitRow extends VisitListRow {
   contact_name: string | null;
   contact_phone: string | null;
+  owner_contact_name: string | null;
+  owner_contact_phone: string | null;
 }
 
 interface DayTicketRow {
@@ -315,9 +317,11 @@ export const technicianDayRoute: RouteDefinition<
       `select v.id, v.site_id, s.name as site_name, s.address as site_address,
               v.scheduled_date, v.scheduled_start_time, v.planned_duration_minutes,
               v.status::text as status, v.version, v.actual_start_at, v.actual_end_at,
-              s.contact_name, s.contact_phone
+              s.contact_name, s.contact_phone,
+              c.owner_contact_name, c.owner_contact_phone
          from public.visits v
          join public.sites s on s.id = v.site_id
+         join public.customers c on c.id = s.customer_id
          join public.visit_assignments va on va.visit_id = v.id
         where va.employee_id = $1
           and va.deleted_at is null
@@ -348,6 +352,11 @@ export const technicianDayRoute: RouteDefinition<
             ...serialiseVisit(visit),
             contact_name: visit.contact_name,
             contact_phone: visit.contact_phone,
+            // The business owner, the fallback contact (finding 1): only the
+            // owner of THIS visit's business, inside a day that is already
+            // the technician's own - no other customer data widens.
+            owner_contact_name: visit.owner_contact_name,
+            owner_contact_phone: visit.owner_contact_phone,
             customer_response: responses.get(visit.id) ?? null,
             tickets: tickets
               .filter((ticket) => ticket.visit_id === visit.id)

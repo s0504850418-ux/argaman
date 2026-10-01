@@ -35,7 +35,20 @@ export interface CreateSiteWithCustomerInput {
   /** Required when no customer is reused. */
   customerName: string | null;
   legalName: string | null;
-  siteName: string;
+  /**
+   * The business owner - the person the deal was closed with (fix run
+   * 2026-10-01, finding 1). Written on the customer when a new one is
+   * created; ignored when an existing customer is reused (their owner is
+   * already on record, edited on the customer card).
+   */
+  ownerContactName: string | null;
+  ownerContactPhone: string | null;
+  /**
+   * Empty means "the business is its branch": the site takes the customer's
+   * name. A branch added to a customer that already has one must be named
+   * (fix run 2026-10-01, finding 1).
+   */
+  siteName: string | null;
   address: string;
   serviceArea: string | null;
   /** Where the record came from, for the audit trail. */
@@ -84,10 +97,10 @@ export async function createSiteWithCustomer(
     }
 
     const rows = await tx.query<{ id: string }>(
-      `insert into public.customers (name, legal_name, status)
-       values ($1, $2, 'active')
+      `insert into public.customers (name, legal_name, owner_contact_name, owner_contact_phone, status)
+       values ($1, $2, $3, $4, 'active')
        returning id`,
-      [input.customerName, input.legalName],
+      [input.customerName, input.legalName, input.ownerContactName, input.ownerContactPhone],
     );
     customerId = rows[0]!.id;
     createdCustomer = true;
@@ -106,11 +119,33 @@ export async function createSiteWithCustomer(
   // One spelling per area: "ירושלים " is stored as the "ירושלים" already in use.
   const serviceArea = await canonicalServiceArea(tx, input.serviceArea);
 
+  // An empty branch name derives from the business (finding 1): the first
+  // branch IS the business, so nobody types "אין" to get past a field. A
+  // second branch must be named - two branches under one name would be
+  // indistinguishable everywhere.
+  let siteName = input.siteName?.trim() ?? '';
+  if (siteName === '') {
+    const existing = await tx.query<{ n: string; customer_name: string }>(
+      `select count(*)::text as n,
+              (select name from public.customers where id = $1) as customer_name
+         from public.sites where customer_id = $1 and deleted_at is null`,
+      [customerId],
+    );
+    if (Number(existing[0]?.n ?? '0') > 0) {
+      throw new ApiError(
+        API_ERROR_CODES.VALIDATION_FAILED,
+        'ללקוח כבר יש סניף: סניף נוסף צריך שם משלו.',
+        { field: 'name' },
+      );
+    }
+    siteName = existing[0]?.customer_name ?? input.customerName ?? '';
+  }
+
   const siteRows = await tx.query<{ id: string }>(
     `insert into public.sites (customer_id, name, address, service_area, status)
      values ($1, $2, $3, $4, 'active')
      returning id`,
-    [customerId, input.siteName, input.address, serviceArea],
+    [customerId, siteName, input.address, serviceArea],
   );
   const siteId = siteRows[0]!.id;
 
@@ -120,7 +155,7 @@ export async function createSiteWithCustomer(
     entityId: siteId,
     siteId: asBranded<SiteId>(siteId),
     newValue: {
-      name: input.siteName,
+      name: siteName,
       ...(input.origin.fromLeadId ? { from_lead_id: input.origin.fromLeadId } : {}),
     },
   });

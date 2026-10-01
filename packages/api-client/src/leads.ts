@@ -239,6 +239,9 @@ export interface ConvertLeadBody {
   customer_id?: string | null;
   customer_name?: string | null;
   legal_name?: string | null;
+  /** The business owner, stored on a NEW customer (finding 1, 2026-10-01). */
+  owner_contact_name?: string | null;
+  owner_contact_phone?: string | null;
   site_name?: string | null;
   site_address: string;
   service_area?: string | null;

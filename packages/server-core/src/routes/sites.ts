@@ -50,6 +50,8 @@ interface SiteListRow {
   status: string;
   contact_name: string | null;
   contact_phone: string | null;
+  owner_contact_name: string | null;
+  owner_contact_phone: string | null;
   default_technician_id: string | null;
   default_technician_name: string | null;
   default_technician_active: boolean | null;
@@ -60,6 +62,7 @@ interface SiteListRow {
 
 const SITE_COLUMNS = `s.id, s.customer_id, c.name as customer_name, s.name, s.address,
         s.service_area, s.status::text as status, s.contact_name, s.contact_phone,
+        c.owner_contact_name, c.owner_contact_phone,
         s.default_technician_id, dt.full_name as default_technician_name,
         (dt.status = 'active' and dt.deleted_at is null) as default_technician_active,
         lower(s.name) as sort_name`;
@@ -250,6 +253,10 @@ function serialiseSite(site: SiteListRow, context: RequestContext) {
     status: site.status,
     contact_name: site.contact_name,
     contact_phone: site.contact_phone,
+    // The business owner (finding 1, 2026-10-01): the fallback contact when
+    // the branch has none of its own. Same readers as the rest of the row.
+    owner_contact_name: site.owner_contact_name,
+    owner_contact_phone: site.owner_contact_phone,
     ...(context.actor.kind === 'employee'
       ? {
           default_technician_id: site.default_technician_id,
@@ -319,6 +326,8 @@ export const createSiteRoute: RouteDefinition<CreateSiteInput, never> = {
         customerId: body.customer_id ?? null,
         customerName: body.customer_name,
         legalName: body.legal_name,
+        ownerContactName: body.owner_contact_name,
+        ownerContactPhone: body.owner_contact_phone,
         siteName: body.name,
         address: body.address,
         serviceArea: body.service_area,

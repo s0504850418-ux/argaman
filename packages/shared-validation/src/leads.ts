@@ -180,6 +180,13 @@ export const convertLeadSchema = z.object({
   /** Defaults to the lead's business name. */
   customer_name: optionalText(200),
   legal_name: optionalText(200),
+  /**
+   * The business owner - the person the deal was closed with (fix run
+   * 2026-10-01, finding 1). Stored on the customer; meaningful when a new
+   * customer is created and ignored when an existing one is reused.
+   */
+  owner_contact_name: optionalText(200),
+  owner_contact_phone: phoneSchema,
   site_name: optionalText(200),
   site_address: nonEmptyText(500, 'כתובת'),
   service_area: optionalText(200),

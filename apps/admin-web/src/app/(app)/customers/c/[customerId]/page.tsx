@@ -22,6 +22,7 @@ import {
   HiddenField,
   LinkButton,
   PageHeader,
+  PhoneLink,
   RowLink,
   Section,
   StatusBadge,
@@ -69,6 +70,8 @@ async function update(formData: FormData) {
     await updateCustomer(serverApiClient(), customerId, {
       name: optionalTextField(formData, 'name'),
       legal_name: optionalTextField(formData, 'legal_name'),
+      owner_contact_name: optionalTextField(formData, 'owner_contact_name'),
+      owner_contact_phone: optionalTextField(formData, 'owner_contact_phone'),
       notes: optionalTextField(formData, 'notes'),
     });
   });
@@ -297,6 +300,11 @@ export default async function CustomerPage({
           <FieldGrid>
             <Field label="שם" value={customer.name} />
             <Field label="שם משפטי" value={orDash(customer.legal_name)} />
+            <Field label="בעל העסק" value={orDash(customer.owner_contact_name)} />
+            <Field
+              label="טלפון בעל העסק"
+              value={<PhoneLink phone={customer.owner_contact_phone ?? null} />}
+            />
             <Field label="לקוח מאז" value={formatDate(customer.created_at.slice(0, 10))} />
             <Field label="הערות" value={orDash(customer.notes)} />
           </FieldGrid>
@@ -316,6 +324,16 @@ export default async function CustomerPage({
                 label="שם משפטי"
                 defaultValue={customer.legal_name ?? ''}
                 hint="זה השם שיופיע על החשבונית."
+              />
+              <TextField
+                name="owner_contact_name"
+                label="בעל העסק — שם"
+                defaultValue={customer.owner_contact_name ?? ''}
+              />
+              <TextField
+                name="owner_contact_phone"
+                label="טלפון בעל העסק"
+                defaultValue={customer.owner_contact_phone ?? ''}
               />
               <TextAreaField
                 name="notes"

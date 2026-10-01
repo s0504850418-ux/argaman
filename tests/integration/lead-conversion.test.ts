@@ -227,6 +227,18 @@ describe('what conversion creates', () => {
       address: 'רחוב עזה 12, ירושלים',
       customer_id: result.customer_id,
     });
+
+    // Finding 1 (fix run 2026-10-01): with no owner named in the body, the
+    // lead's own contact becomes the business owner on the new customer -
+    // the person the deal was closed with.
+    const owner = await pool.query<{ owner_contact_name: string; owner_contact_phone: string }>(
+      `select owner_contact_name, owner_contact_phone from public.customers where id = $1`,
+      [result.customer_id],
+    );
+    expect(owner.rows[0]).toEqual({
+      owner_contact_name: 'רונית כהן',
+      owner_contact_phone: '052-5551234',
+    });
   });
 
   it('opens a branch under an existing customer when one is named', async () => {

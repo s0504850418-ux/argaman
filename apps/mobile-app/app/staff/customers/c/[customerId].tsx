@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getCustomer, getSite, updateCustomer } from '@argaman/api-client';
+import { OWNER_CONTACT_LABEL, contactToShow } from '@argaman/client-core';
 import type { CustomerDetail, SiteSummary } from '@argaman/api-client';
 import {
   ActionRow,
@@ -137,6 +138,8 @@ function CustomerBody({
   const edit = useAction();
   const [name, setName] = useState(customer.name);
   const [legalName, setLegalName] = useState(customer.legal_name ?? '');
+  const [ownerName, setOwnerName] = useState(customer.owner_contact_name ?? '');
+  const [ownerPhone, setOwnerPhone] = useState(customer.owner_contact_phone ?? '');
   const [notes, setNotes] = useState(customer.notes ?? '');
 
   const save = () => {
@@ -144,6 +147,8 @@ function CustomerBody({
       await updateCustomer(api, customer.id, {
         name: optional(name),
         legal_name: optional(legalName),
+        owner_contact_name: optional(ownerName),
+        owner_contact_phone: optional(ownerPhone),
         notes: optional(notes),
       });
       setSheet(null);
@@ -202,6 +207,11 @@ function CustomerBody({
       <FactsCard>
         <Row label="שם" value={customer.name} />
         <Row label="שם משפטי" value={orDash(customer.legal_name)} />
+        <Row label="בעל העסק" value={orDash(customer.owner_contact_name)} />
+        <Row
+          label="טלפון בעל העסק"
+          value={<PhoneLink phone={customer.owner_contact_phone ?? null} />}
+        />
         <Row label="לקוח מאז" value={formatIsoDate(customer.created_at.slice(0, 10))} />
         <Row label="הערות" value={orDash(customer.notes)} />
       </FactsCard>
@@ -317,6 +327,18 @@ function CustomerBody({
         />
         <Text style={styles.hint}>זה השם שיופיע על החשבונית.</Text>
         <Field
+          label="בעל העסק — שם"
+          value={ownerName}
+          onChangeText={setOwnerName}
+          editable={!edit.busy}
+        />
+        <Field
+          label="טלפון בעל העסק"
+          value={ownerPhone}
+          onChangeText={setOwnerPhone}
+          editable={!edit.busy}
+        />
+        <Field
           label="הערות"
           value={notes}
           onChangeText={setNotes}
@@ -366,8 +388,23 @@ function OnlySiteSection({
         <FactsCard onPress={() => onOpen(siteId)}>
           <Row label="כתובת" value={site.address} />
           <Row label="אזור שירות" value={orDash(site.service_area)} />
-          <Row label="איש קשר בסניף" value={orDash(site.contact_name)} />
-          <Row label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone ?? null} />} />
+          {contactToShow(site)?.isOwner === true ? (
+            <>
+              <Row label={OWNER_CONTACT_LABEL} value={orDash(site.owner_contact_name)} />
+              <Row
+                label={`טלפון ${OWNER_CONTACT_LABEL}`}
+                value={<PhoneLink phone={site.owner_contact_phone ?? null} />}
+              />
+            </>
+          ) : (
+            <>
+              <Row label="איש קשר בסניף" value={orDash(site.contact_name)} />
+              <Row
+                label="טלפון איש הקשר"
+                value={<PhoneLink phone={site.contact_phone ?? null} />}
+              />
+            </>
+          )}
           <Row label="טכנאי קבוע" value={site.default_technician_name ?? 'לא נקבע'} />
         </FactsCard>
       )}

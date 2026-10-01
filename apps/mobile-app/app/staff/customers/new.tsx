@@ -233,8 +233,11 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
   const [name, setName] = useState(params.name ?? '');
   const [address, setAddress] = useState(params.address ?? '');
   const [serviceArea, setServiceArea] = useState(params.service_area ?? '');
-  const [contactName, setContactName] = useState(params.contact_name ?? '');
-  const [contactPhone, setContactPhone] = useState(params.contact_phone ?? '');
+  // The business owner - the person the deal was closed with (fix run
+  // 2026-10-01, finding 1). A lead's contact prefills them; the branch's own
+  // contact person moved OUT of set-up to the site card, optional.
+  const [ownerName, setOwnerName] = useState(params.contact_name ?? '');
+  const [ownerPhone, setOwnerPhone] = useState(params.contact_phone ?? '');
   // Step 2: the plan.
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [validFrom, setValidFrom] = useState<string>(today);
@@ -283,7 +286,7 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
 
   const stepOneReady =
     (useExistingCustomer ? customerId !== null : customerName.trim() !== '') &&
-    name.trim() !== '' &&
+    (!useExistingCustomer || name.trim() !== '') &&
     address.trim() !== '' &&
     serviceArea.trim() !== '';
   const stepTwoReady = template !== null && /^\d{4}-\d{2}-\d{2}$/.test(validFrom);
@@ -304,11 +307,12 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             customer_id: useExistingCustomer ? customerId : null,
             customer_name: useExistingCustomer ? null : optional(customerName),
             legal_name: useExistingCustomer ? null : optional(legalName),
-            name: name.trim(),
+            owner_contact_name: useExistingCustomer ? null : optional(ownerName),
+            owner_contact_phone: useExistingCustomer ? null : optional(ownerPhone),
+            // Empty: the first branch takes the business's name (finding 1).
+            name: optional(name),
             address: address.trim(),
             service_area: optional(serviceArea),
-            contact_name: optional(contactName),
-            contact_phone: optional(contactPhone),
             default_technician_id: technicianId,
             plan,
             maintenance_rows:
@@ -328,11 +332,11 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             customer_id: useExistingCustomer ? customerId : null,
             customer_name: useExistingCustomer ? null : optional(customerName),
             legal_name: useExistingCustomer ? null : optional(legalName),
-            site_name: name.trim(),
+            owner_contact_name: useExistingCustomer ? null : optional(ownerName),
+            owner_contact_phone: useExistingCustomer ? null : optional(ownerPhone),
+            site_name: optional(name),
             site_address: address.trim(),
             service_area: optional(serviceArea),
-            contact_name: optional(contactName),
-            contact_phone: optional(contactPhone),
             default_technician_id: technicianId,
             plan,
             maintenance_rows:
@@ -408,17 +412,21 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
             <>
               <Field label="שם הלקוח" value={customerName} onChangeText={setCustomerName} />
               <Field label="שם משפטי (לא חובה)" value={legalName} onChangeText={setLegalName} />
+              <Field label="בעל העסק — שם" value={ownerName} onChangeText={setOwnerName} />
+              <Field label="טלפון בעל העסק" value={ownerPhone} onChangeText={setOwnerPhone} />
             </>
           )}
-          <Field label="שם הסניף" value={name} onChangeText={setName} />
+          {useExistingCustomer ? (
+            <Field label="שם הסניף" value={name} onChangeText={setName} />
+          ) : (
+            <Note>הסניף הראשון נקרא על שם הלקוח. איש קשר בסניף מוזן בכרטיס הסניף, לא חובה.</Note>
+          )}
           <Field label="כתובת" value={address} onChangeText={setAddress} />
           <ServiceAreaPicker
             label="אזור שירות (חובה)"
             value={serviceArea}
             onChange={setServiceArea}
           />
-          <Field label="איש קשר בסניף" value={contactName} onChangeText={setContactName} />
-          <Field label="טלפון איש הקשר" value={contactPhone} onChangeText={setContactPhone} />
           <Button label="המשך — מסלול" onPress={() => setStep(1)} disabled={!stepOneReady} />
         </Card>
       ) : null}
@@ -527,7 +535,7 @@ function SetupWizard({ lead }: { lead: LeadDetail | null }) {
           <Note>
             הביקורים המתגלגלים של הסניף משובצים לטכנאי הקבוע אוטומטית. המשרד יכול לשנות ביקור בודד.
           </Note>
-          <Row label="סניף" value={`${name} · ${address}`} />
+          <Row label="סניף" value={`${name.trim() === '' ? customerName : name} · ${address}`} />
           <Row label="מסלול" value={template?.name ?? '—'} />
           <Row
             label="תחזוקה מונעת"

@@ -100,6 +100,12 @@ interface StepOne {
   name: string;
   address: string;
   serviceArea: string | null;
+  /**
+   * The business owner (fix run 2026-10-01, finding 1) - the carried
+   * contact_name/contact_phone params, kept under their old names so a lead
+   * card's prefill link keeps working. The branch's own contact person is
+   * typed later on the site card, optionally.
+   */
   contactName: string | null;
   contactPhone: string | null;
 }
@@ -138,7 +144,9 @@ function stepOneProblems(step: StepOne): string[] {
   if (step.existing ? step.customerId === null : step.customerName === null) {
     problems.push(step.existing ? 'יש לבחור לקוח.' : 'שם הלקוח הוא שדה חובה.');
   }
-  if (step.name === '') problems.push('שם הסניף הוא שדה חובה.');
+  // A first branch takes the business's name (finding 1): only a branch
+  // added beside an existing customer needs a name of its own.
+  if (step.existing && step.name === '') problems.push('שם הסניף הוא שדה חובה.');
   if (step.address === '') problems.push('כתובת היא שדה חובה.');
   if (step.serviceArea === null) problems.push('אזור שירות הוא שדה חובה.');
   return problems;
@@ -366,9 +374,10 @@ async function finish(formData: FormData) {
       customer_id: optionalTextField(formData, 'customer_id'),
       customer_name: optionalTextField(formData, 'customer_name'),
       legal_name: optionalTextField(formData, 'legal_name'),
+      // The business owner (finding 1); the branch contact left set-up.
+      owner_contact_name: optionalTextField(formData, 'contact_name'),
+      owner_contact_phone: optionalTextField(formData, 'contact_phone'),
       service_area: optionalTextField(formData, 'service_area'),
-      contact_name: optionalTextField(formData, 'contact_name'),
-      contact_phone: optionalTextField(formData, 'contact_phone'),
       default_technician_id: technician === '' || technician === 'none' ? null : technician,
       plan,
       maintenance_rows: maintenanceRows.length > 0 ? maintenanceRows : null,
@@ -377,7 +386,12 @@ async function finish(formData: FormData) {
     if (leadId === '') {
       const created = await createSite(
         client,
-        { ...shared, name: textField(formData, 'name'), address: textField(formData, 'address') },
+        {
+          ...shared,
+          // Empty: the first branch takes the business's name (finding 1).
+          name: optionalTextField(formData, 'name'),
+          address: textField(formData, 'address'),
+        },
         { idempotencyKey },
       );
       siteId = created.id;
@@ -387,7 +401,7 @@ async function finish(formData: FormData) {
         leadId,
         {
           ...shared,
-          site_name: textField(formData, 'name'),
+          site_name: optionalTextField(formData, 'name'),
           site_address: textField(formData, 'address'),
         },
         { idempotencyKey },
@@ -640,9 +654,24 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
                 hint="זה השם שיופיע על החשבונית."
                 defaultValue={stepOne.legalName ?? ''}
               />
+              <TextField
+                name="contact_name"
+                label="בעל העסק — שם"
+                defaultValue={stepOne.contactName ?? ''}
+              />
+              <TextField
+                name="contact_phone"
+                label="טלפון בעל העסק"
+                hint="האיש שאיתו סוגרים עניינים. איש קשר בסניף מוזן בכרטיס הסניף, לא חובה."
+                defaultValue={stepOne.contactPhone ?? ''}
+              />
             </>
           )}
-          <TextField name="name" label="שם הסניף" required defaultValue={stepOne.name} />
+          {stepOne.existing ? (
+            <TextField name="name" label="שם הסניף" required defaultValue={stepOne.name} />
+          ) : (
+            <p className="text-sm text-muted">הסניף הראשון נקרא על שם הלקוח.</p>
+          )}
           <TextField name="address" label="כתובת" required defaultValue={stepOne.address} />
           <ServiceAreaField
             name="service_area"
@@ -650,16 +679,6 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
             areas={areas}
             current={stepOne.serviceArea}
             required
-          />
-          <TextField
-            name="contact_name"
-            label="איש קשר בסניף"
-            defaultValue={stepOne.contactName ?? ''}
-          />
-          <TextField
-            name="contact_phone"
-            label="טלפון איש הקשר"
-            defaultValue={stepOne.contactPhone ?? ''}
           />
           {leadId !== '' && (
             <Link
@@ -688,11 +707,16 @@ export default async function NewCustomerPage({ searchParams }: { searchParams: 
             stepOne.existing ? (chosenCustomer?.name ?? 'לקוח קיים') : (stepOne.customerName ?? '')
           }
         />
-        <Field label="סניף" value={stepOne.name} />
+        <Field
+          label="סניף"
+          value={
+            stepOne.name || (stepOne.existing ? '' : (stepOne.customerName ?? '')) || 'על שם הלקוח'
+          }
+        />
         <Field label="כתובת" value={stepOne.address} />
         <Field label="אזור שירות" value={stepOne.serviceArea ?? ''} />
         <Field
-          label="איש קשר"
+          label="בעל העסק"
           value={
             [stepOne.contactName, stepOne.contactPhone]
               .filter((part) => part !== null)

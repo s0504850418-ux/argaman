@@ -262,6 +262,12 @@ export interface SiteSummary {
   contact_name?: string | null;
   contact_phone?: string | null;
   /**
+   * The business owner (finding 1, 2026-10-01): the fallback contact when
+   * the branch has none of its own, shown labelled "בעל העסק".
+   */
+  owner_contact_name?: string | null;
+  owner_contact_phone?: string | null;
+  /**
    * "טכנאי קבוע" (added 2026-09-29): who the site's rolling visits go to.
    * Staff only — a customer's answer does not carry these three.
    */
@@ -442,6 +448,9 @@ export interface CustomerSummary {
   id: string;
   name: string;
   legal_name: string | null;
+  /** The business owner - the person deals are closed with (finding 1). */
+  owner_contact_name?: string | null;
+  owner_contact_phone?: string | null;
   status: string;
   notes: string | null;
   site_count: number;
@@ -500,6 +509,9 @@ export interface UpdateCustomerResult extends CustomerSummary {
 export interface UpdateCustomerBody {
   name?: string | null;
   legal_name?: string | null;
+  /** The business owner (finding 1, 2026-10-01); absent is unchanged. */
+  owner_contact_name?: string | null;
+  owner_contact_phone?: string | null;
   notes?: string | null;
   /**
    * Archive (true, with `archive_reason`) or restore (false) the customer —
@@ -604,7 +616,11 @@ export interface CreateSiteBody {
   customer_id?: string | null;
   customer_name?: string | null;
   legal_name?: string | null;
-  name: string;
+  /** The business owner, stored on a NEW customer (finding 1, 2026-10-01). */
+  owner_contact_name?: string | null;
+  owner_contact_phone?: string | null;
+  /** Empty: the first branch takes the business's name (finding 1). */
+  name?: string | null;
   address: string;
   service_area?: string | null;
   contact_name?: string | null;

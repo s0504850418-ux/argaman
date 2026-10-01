@@ -6,6 +6,7 @@ import { CircleCheck, MapPin } from 'lucide-react-native';
 import { createTicket, getVisit } from '@argaman/api-client';
 import type { MaintenanceDueEntry } from '@argaman/api-client';
 import { businessDate, evaluateVisitTransition } from '@argaman/business-rules';
+import { OWNER_CONTACT_LABEL, contactToShow } from '@argaman/client-core';
 import { recordKey, visitFromDays, withQueuedVisit } from '@argaman/offline-core';
 import type { QueuedChange } from '@argaman/offline-core';
 import type { IsoDate } from '@argaman/shared-types';
@@ -377,8 +378,11 @@ export default function VisitScreen() {
       });
   };
 
-  const contactName = visit.contact_name ?? null;
-  const contactPhone = visit.contact_phone ?? null;
+  // The branch's own contact, or the business owner labelled so (finding 1).
+  const contact = contactToShow(visit);
+  const contactName = contact?.name ?? null;
+  const contactPhone = contact?.phone ?? null;
+  const contactIsOwner = contact?.isOwner ?? false;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -427,7 +431,8 @@ export default function VisitScreen() {
         </Pressable>
         {contactName === null && contactPhone === null ? null : (
           <Text style={styles.contextLine}>
-            איש קשר: {[contactName, contactPhone].filter((part) => part !== null).join(' · ')}
+            {contactIsOwner ? `${OWNER_CONTACT_LABEL}: ` : 'איש קשר: '}
+            {[contactName, contactPhone].filter((part) => part !== null).join(' · ')}
           </Text>
         )}
         {/* No add-contact action: the permission matrix gives a technician no

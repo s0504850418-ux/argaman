@@ -993,6 +993,10 @@ export const convertLeadRoute: RouteDefinition<ConvertLeadInput, never> = {
         customerId: body.customer_id ?? null,
         customerName: body.customer_name ?? lead.business_name,
         legalName: body.legal_name,
+        // The person the deal was closed with (finding 1): the wizard sends
+        // them; an older caller falls back to the lead's own contact.
+        ownerContactName: body.owner_contact_name ?? lead.contact_name,
+        ownerContactPhone: body.owner_contact_phone ?? lead.phone,
         siteName: body.site_name ?? body.customer_name ?? lead.business_name,
         address: body.site_address,
         serviceArea: body.service_area ?? lead.service_area,

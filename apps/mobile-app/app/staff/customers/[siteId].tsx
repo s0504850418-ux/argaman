@@ -19,6 +19,7 @@ import type {
   SiteSummary,
 } from '@argaman/api-client';
 import {
+  OWNER_CONTACT_LABEL,
   upcomingVersionLine,
   versionPeriodLabel,
   versionStatusLabel,
@@ -216,6 +217,17 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         )}
         {site.contact_phone == null || site.contact_phone === '' ? null : (
           <Row label="טלפון איש הקשר" value={<PhoneLink phone={site.contact_phone} />} />
+        )}
+        {/* No contact of the branch's own: the BUSINESS OWNER, labelled so
+            (owner decision, finding 1, 2026-10-01). */}
+        {hasContact || site.owner_contact_name == null ? null : (
+          <Row label={OWNER_CONTACT_LABEL} value={site.owner_contact_name} />
+        )}
+        {hasContact || site.owner_contact_phone == null ? null : (
+          <Row
+            label={`טלפון ${OWNER_CONTACT_LABEL}`}
+            value={<PhoneLink phone={site.owner_contact_phone} />}
+          />
         )}
         <Row
           label="טכנאי קבוע"

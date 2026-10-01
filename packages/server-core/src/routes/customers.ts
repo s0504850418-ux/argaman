@@ -42,6 +42,8 @@ interface CustomerRow {
   id: string;
   name: string;
   legal_name: string | null;
+  owner_contact_name: string | null;
+  owner_contact_phone: string | null;
   status: string;
   notes: string | null;
   created_at: Date;
@@ -52,7 +54,8 @@ interface CustomerRow {
   sort_name: string;
 }
 
-const CUSTOMER_COLUMNS = `c.id, c.name, c.legal_name, c.status::text as status, c.notes, c.created_at,
+const CUSTOMER_COLUMNS = `c.id, c.name, c.legal_name, c.owner_contact_name, c.owner_contact_phone,
+        c.status::text as status, c.notes, c.created_at,
         c.archived_at, c.archived_reason,
         (select e.full_name from public.employees e where e.id = c.archived_by_employee_id)
           as archived_by_name,
@@ -74,6 +77,8 @@ function serialiseCustomer(row: CustomerRow, context: RequestContext) {
     id: row.id,
     name: row.name,
     legal_name: row.legal_name,
+    owner_contact_name: row.owner_contact_name,
+    owner_contact_phone: row.owner_contact_phone,
     status: row.status,
     notes: row.notes,
     site_count: Number(row.site_count),
@@ -370,7 +375,12 @@ export const updateCustomerRoute: RouteDefinition<UpdateCustomerInput, never> = 
   bodySchema: updateCustomerSchema,
   handle: async ({ context, database, body, params, meta }) => {
     const archiving = body.archived !== undefined;
-    const details = body.name !== null || body.legal_name !== undefined || body.notes !== undefined;
+    const details =
+      body.name !== null ||
+      body.legal_name !== undefined ||
+      body.owner_contact_name !== undefined ||
+      body.owner_contact_phone !== undefined ||
+      body.notes !== undefined;
     // The details are `sites` (U), as they always were. The archive, either
     // way, is `sites` (D), which the matrix gives to management alone — the
     // office is refused it however the request is shaped.
@@ -391,13 +401,19 @@ export const updateCustomerRoute: RouteDefinition<UpdateCustomerInput, never> = 
           `update public.customers
               set name = coalesce($2, name),
                   legal_name = case when $3::boolean then $4 else legal_name end,
-                  notes = case when $5::boolean then $6 else notes end
+                  owner_contact_name = case when $5::boolean then $6 else owner_contact_name end,
+                  owner_contact_phone = case when $7::boolean then $8 else owner_contact_phone end,
+                  notes = case when $9::boolean then $10 else notes end
             where id = $1`,
           [
             before.id,
             body.name,
             body.legal_name !== undefined,
             body.legal_name ?? null,
+            body.owner_contact_name !== undefined,
+            body.owner_contact_name ?? null,
+            body.owner_contact_phone !== undefined,
+            body.owner_contact_phone ?? null,
             body.notes !== undefined,
             body.notes ?? null,
           ],
@@ -407,8 +423,20 @@ export const updateCustomerRoute: RouteDefinition<UpdateCustomerInput, never> = 
           action: AUDIT_ACTIONS.CUSTOMER_UPDATED,
           entityType: 'customers',
           entityId: before.id,
-          previousValue: { name: before.name, legal_name: before.legal_name, notes: before.notes },
-          newValue: { name: body.name, legal_name: body.legal_name, notes: body.notes },
+          previousValue: {
+            name: before.name,
+            legal_name: before.legal_name,
+            owner_contact_name: before.owner_contact_name,
+            owner_contact_phone: before.owner_contact_phone,
+            notes: before.notes,
+          },
+          newValue: {
+            name: body.name,
+            legal_name: body.legal_name,
+            owner_contact_name: body.owner_contact_name,
+            owner_contact_phone: body.owner_contact_phone,
+            notes: body.notes,
+          },
         });
       }
 
