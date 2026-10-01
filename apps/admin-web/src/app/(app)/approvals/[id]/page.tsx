@@ -210,8 +210,8 @@ export default async function OveragePage({
             />
             {overage.ticket_id !== null && (
               <Field
-                label="הקריאה"
-                value={<RowLink href={`/tickets/${overage.ticket_id}`} label="פתיחת הקריאה" />}
+                label="התקלה"
+                value={<RowLink href={`/tickets/${overage.ticket_id}`} label="פתיחת התקלה" />}
               />
             )}
             {overage.visit_id !== null && (

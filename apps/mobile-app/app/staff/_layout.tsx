@@ -35,9 +35,9 @@ export default function StaffLayout() {
             <Stack.Screen name="profile" options={{ title: 'פרופיל' }} />
             <Stack.Screen name="team" options={{ title: 'הצוות' }} />
 
-            <Stack.Screen name="tickets/index" options={{ title: 'קריאות' }} />
-            <Stack.Screen name="tickets/new" options={{ title: 'פתיחת קריאה' }} />
-            <Stack.Screen name="tickets/[id]" options={{ title: 'קריאה' }} />
+            <Stack.Screen name="tickets/index" options={{ title: 'תקלות' }} />
+            <Stack.Screen name="tickets/new" options={{ title: 'פתיחת תקלה' }} />
+            <Stack.Screen name="tickets/[id]" options={{ title: 'תקלה' }} />
 
             <Stack.Screen name="visits/index" options={{ title: 'לוח ביקורים' }} />
             <Stack.Screen name="visits/[id]" options={{ title: 'ביקור' }} />

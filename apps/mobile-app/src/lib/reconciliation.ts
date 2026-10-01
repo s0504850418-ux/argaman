@@ -49,7 +49,7 @@ export function describeOfflineItem(item: ItemShape): string {
   if (kind === 'ticket_status' && status !== null) {
     const reason = text(operation?.incomplete_reason);
     const suffix = reason === null ? '' : ` (סיבה: ${reason})`;
-    return `שינוי סטטוס קריאה: ${labelFor(TICKET_STATUS_LABELS, status)}${suffix}`;
+    return `שינוי סטטוס תקלה: ${labelFor(TICKET_STATUS_LABELS, status)}${suffix}`;
   }
   if (kind === 'visit_status' && status !== null) {
     return `שינוי סטטוס ביקור: ${labelFor(VISIT_STATUS_LABELS, status)}`;

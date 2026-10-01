@@ -201,7 +201,7 @@ export default async function CustomerPage({
           <StatusBadge status={site.status} label={labelFor(STATUS_LABELS, site.status)} />
         ),
       },
-      { header: 'קריאות פתוחות', cell: (site) => String(site.open_tickets), numeric: true },
+      { header: 'תקלות פתוחות', cell: (site) => String(site.open_tickets), numeric: true },
       {
         header: 'הביקור הבא',
         cell: (site) => (site.next_visit_date === null ? '—' : formatDate(site.next_visit_date)),
@@ -268,7 +268,7 @@ export default async function CustomerPage({
           <Section title="ארכוב לקוח">
             <FormCard
               title={`העברת ${customer.name} לארכיון`}
-              description="הלקוח וכל הסניפים שלו יעברו לארכיון, והביקורים העתידיים שלהם יבוטלו עם הסיבה. דבר אינו נמחק: החיובים, התשלומים, הקריאות וההיסטוריה נשמרים, ואפשר להחזיר את הלקוח מהארכיון."
+              description="הלקוח וכל הסניפים שלו יעברו לארכיון, והביקורים העתידיים שלהם יבוטלו עם הסיבה. דבר אינו נמחק: החיובים, התשלומים, התקלות וההיסטוריה נשמרים, ואפשר להחזיר את הלקוח מהארכיון."
               action={archive}
             >
               <HiddenField name="customer_id" value={customer.id} />
@@ -332,7 +332,7 @@ export default async function CustomerPage({
         {onlySite === null ? (
           <Section
             title="הסניפים של הלקוח"
-            description="כל סניף הוא יחידת העבודה: המסלול, הביקורים, הקריאות והחיובים שייכים לו. שם הסניף פותח את הכרטיס שלו."
+            description="כל סניף הוא יחידת העבודה: המסלול, הביקורים, התקלות והחיובים שייכים לו. שם הסניף פותח את הכרטיס שלו."
           >
             <DataTable
               columns={columns}
@@ -358,7 +358,7 @@ export default async function CustomerPage({
                   }
                 />
                 <Field label="המסלול" value={planLine(onlyPlan)} />
-                <Field label="קריאות פתוחות" value={String(onlySite.open_tickets)} />
+                <Field label="תקלות פתוחות" value={String(onlySite.open_tickets)} />
                 <Field
                   label="הביקור הבא"
                   value={
@@ -371,8 +371,8 @@ export default async function CustomerPage({
               <NavRows>
                 <NavRow
                   href={`/tickets?new=1&site_id=${onlySite.id}`}
-                  title="קריאה חדשה"
-                  explanation="פתיחת קריאה על שם הלקוח, עם הסניף הזה כבר נבחר."
+                  title="תקלה חדשה"
+                  explanation="פתיחת תקלה על שם הלקוח, עם הסניף הזה כבר נבחר."
                 />
                 <NavRow
                   href={`/scheduling?site_id=${onlySite.id}`}

@@ -133,8 +133,8 @@ function OverageBody({
       />
       {overage.ticket_id === null ? null : (
         <ActionRow
-          title="פתיחת הקריאה"
-          explanation="הקריאה שהזמן הנוסף דווח עליה"
+          title="פתיחת התקלה"
+          explanation="התקלה שהזמן הנוסף דווח עליה"
           onPress={() => router.push(`/staff/tickets/${overage.ticket_id ?? ''}`)}
         />
       )}

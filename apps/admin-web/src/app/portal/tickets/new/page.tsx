@@ -102,10 +102,10 @@ export default async function NewTicketPage({
   if (sites.length === 0) {
     return (
       <>
-        <PageHeader title="פתיחת קריאה" backHref="/portal/tickets" backLabel="חזרה לקריאות" />
+        <PageHeader title="פתיחת תקלה" backHref="/portal/tickets" backLabel="חזרה לתקלות" />
         <BlockedNotice
           title="לא נמצאו סניפים המשויכים לחשבון שלכם."
-          detail="קריאה נפתחת על סניף, ולחשבון הזה לא משויך סניף. פנו למשרד ארגמן."
+          detail="תקלה נפתחת על סניף, ולחשבון הזה לא משויך סניף. פנו למשרד ארגמן."
         />
       </>
     );
@@ -115,13 +115,13 @@ export default async function NewTicketPage({
 
   return (
     <>
-      <PageHeader title="פתיחת קריאה" backHref="/portal/tickets" backLabel="חזרה לקריאות" />
+      <PageHeader title="פתיחת תקלה" backHref="/portal/tickets" backLabel="חזרה לתקלות" />
 
       <FormError code={error} />
 
       <FormCard
         title="במה מדובר"
-        description="הקריאה תשויך לביקור הקרוב בסניף. לתקלה שאינה יכולה להמתין פתחו קריאת חירום."
+        description="התקלה תשויך לביקור הקרוב בסניף. לתקלה שאינה יכולה להמתין פתחו קריאת חירום."
         action={openTicket}
       >
         <HiddenField name="client_change_id" value={newChangeId()} />
@@ -144,7 +144,7 @@ export default async function NewTicketPage({
 
           <TextField
             name="title"
-            label="נושא הקריאה"
+            label="נושא התקלה"
             required
             placeholder="לדוגמה: תקלה במקרר"
             hint="עד 200 תווים"
@@ -162,7 +162,7 @@ export default async function NewTicketPage({
           {/* SOS is not a priority a customer sets on a ticket: it is a separate
             request with its own arrival commitment, opened from its own flow. */}
           <TicketWhenField />
-          <TicketWhenSubmit label="פתיחת הקריאה" />
+          <TicketWhenSubmit label="פתיחת התקלה" />
         </div>
       </FormCard>
     </>

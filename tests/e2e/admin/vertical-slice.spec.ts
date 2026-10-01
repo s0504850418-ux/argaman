@@ -29,7 +29,7 @@ test.describe('the office works a ticket', () => {
     await signIn(page, 'office');
 
     await page.goto('/tickets');
-    await expect(page.getByRole('heading', { name: 'קריאות' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'תקלות' })).toBeVisible();
     // Round 2c principle 10: creation lives on the site card, so the list has
     // no trigger any more — the step itself stays a URL the card links to.
     await page.goto('/tickets?new=1');
@@ -38,9 +38,9 @@ test.describe('the office works a ticket', () => {
     // Scoped to the form: the filter panel's site select is also labelled
     // "סניף" and sits in the DOM inside the closed <details>.
     const form = page.locator('form').filter({
-      has: page.getByRole('button', { name: 'פתיחת קריאה' }),
+      has: page.getByRole('button', { name: 'פתיחת תקלה' }),
     });
-    await form.getByLabel('נושא הקריאה').fill(title);
+    await form.getByLabel('נושא התקלה').fill(title);
     // The site is a demonstration site — option values are site ids, and the
     // demonstration month's sites all carry the fixed prefix de000002-
     // (supabase/migrations/20260927300100) — so the inherit trigger marks the
@@ -57,12 +57,12 @@ test.describe('the office works a ticket', () => {
     ).toBeGreaterThan(0);
     const demoSiteId = await demoOptions.first().getAttribute('value');
     await siteSelect.selectOption(demoSiteId!);
-    await form.getByRole('button', { name: 'פתיחת קריאה' }).click();
+    await form.getByRole('button', { name: 'פתיחת תקלה' }).click();
 
     // A server action redirects back to the list on success. The list is a
     // grouped single rendering now (round 2c principle 1), open tickets
     // first, so the fresh ticket is on the first page.
-    await expect(page.getByText('הקריאה נפתחה.')).toBeVisible();
+    await expect(page.getByText('התקלה נפתחה.')).toBeVisible();
     await expect(page.locator('main').getByText(title)).toBeVisible();
   });
 

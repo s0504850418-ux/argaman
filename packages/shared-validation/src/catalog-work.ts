@@ -37,7 +37,7 @@ export const requestSurchargeSchema = z
     (value) =>
       [value.ticket_id, value.visit_id, value.sos_request_id].filter((id) => id != null).length ===
       1,
-    { message: 'יש לציין עבודה אחת בדיוק: קריאה, ביקור או קריאת חירום.', path: ['ticket_id'] },
+    { message: 'יש לציין עבודה אחת בדיוק: תקלה, ביקור או קריאת חירום.', path: ['ticket_id'] },
   );
 
 export type RequestSurchargeInput = z.infer<typeof requestSurchargeSchema>;

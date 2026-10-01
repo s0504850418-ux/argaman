@@ -84,7 +84,7 @@ const ENTITY_GROUP_KEYS: readonly { label: string; keys: readonly string[] }[] =
     ],
   },
   {
-    label: 'קריאות וביקורים',
+    label: 'תקלות, ביקורים וחירום',
     keys: [
       'tickets',
       'visits',

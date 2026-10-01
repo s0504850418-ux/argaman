@@ -87,9 +87,9 @@ export default function PortalVisitScreen() {
         )}
       </Card>
 
-      <SectionTitle>הקריאות שטופלו בביקור</SectionTitle>
+      <SectionTitle>התקלות שטופלו בביקור</SectionTitle>
       {visit.tickets.length === 0 ? (
-        <Note>לא היו קריאות משויכות לביקור הזה.</Note>
+        <Note>לא היו תקלות משויכות לביקור הזה.</Note>
       ) : (
         visit.tickets.map((ticket) => (
           <ListRow

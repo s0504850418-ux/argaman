@@ -114,17 +114,17 @@ function ticketActorRule(input: TicketTransitionInput): RuleResult {
       // The customer may cancel their own request while it is still theirs to
       // cancel — before work has started, and inside the window.
       if (from !== 'open' && from !== 'assigned_to_visit') {
-        return notPermitted('לא ניתן לבטל קריאה שכבר בטיפול. פנו למשרד.');
+        return notPermitted('לא ניתן לבטל תקלה שכבר בטיפול. פנו למשרד.');
       }
       return canCustomerCancelTicket({ visitDate: input.visitDate, now: input.now });
     }
     // Office and management cancel at any time; a technician never cancels.
     if (actor.role === 'owner_admin' || actor.role === 'office_staff') return RULE_OK;
-    return notPermitted('ביטול קריאה מתבצע על ידי המשרד או ההנהלה בלבד.');
+    return notPermitted('ביטול תקלה מתבצע על ידי המשרד או ההנהלה בלבד.');
   }
 
   if (actor.kind === 'customer_user') {
-    return notPermitted('שינוי סטטוס הקריאה מתבצע על ידי הצוות בלבד.');
+    return notPermitted('שינוי סטטוס התקלה מתבצע על ידי הצוות בלבד.');
   }
 
   if (from === 'incomplete' && to === 'assigned_to_visit') {
@@ -132,14 +132,14 @@ function ticketActorRule(input: TicketTransitionInput): RuleResult {
     // matrix gives office_staff no ticket status authority, so moving an
     // incomplete ticket forward stays with owner_admin.
     if (actor.role !== 'owner_admin') {
-      return notPermitted('העברת קריאה שלא הושלמה לביקור אחר מתבצעת על ידי ההנהלה.');
+      return notPermitted('העברת תקלה שלא הושלמה לביקור אחר מתבצעת על ידי ההנהלה.');
     }
     return RULE_OK;
   }
 
   if (to === 'assigned_to_visit') {
     if (actor.role !== 'owner_admin' && actor.role !== 'office_staff') {
-      return notPermitted('שיוך קריאה לביקור מתבצע על ידי המשרד או ההנהלה.');
+      return notPermitted('שיוך תקלה לביקור מתבצע על ידי המשרד או ההנהלה.');
     }
     return RULE_OK;
   }
@@ -149,19 +149,19 @@ function ticketActorRule(input: TicketTransitionInput): RuleResult {
   if (actor.role === 'owner_admin') return RULE_OK;
   if (actor.role === 'technician' || actor.role === 'senior_technician') {
     if (!actor.isAssignedToRecord) {
-      return notPermitted('ניתן לעדכן רק קריאות שהוקצו לך.');
+      return notPermitted('ניתן לעדכן רק תקלות שהוקצו לך.');
     }
     return RULE_OK;
   }
 
-  return notPermitted('אין לך הרשאה לעדכן את סטטוס הקריאה.');
+  return notPermitted('אין לך הרשאה לעדכן את סטטוס התקלה.');
 }
 
 function ticketPreconditionRule(input: TicketTransitionInput): RuleResult {
   if (input.to === 'done' && !input.hasAfterPhoto && input.hasClosureNote !== true) {
     return ruleFailure(
       API_ERROR_CODES.TICKET_PHOTO_REQUIRED,
-      'יש לצרף תמונה של העבודה שבוצעה או הערת סיכום לפני סגירת הקריאה.',
+      'יש לצרף תמונה של העבודה שבוצעה או הערת סיכום לפני סגירת התקלה.',
       'attachments',
     );
   }
@@ -169,7 +169,7 @@ function ticketPreconditionRule(input: TicketTransitionInput): RuleResult {
   if (input.to === 'incomplete' && (input.incompleteReason ?? '').trim().length === 0) {
     return ruleFailure(
       API_ERROR_CODES.INCOMPLETE_REASON_REQUIRED,
-      'יש לציין מדוע הקריאה לא הושלמה.',
+      'יש לציין מדוע התקלה לא הושלמה.',
       'incomplete_reason',
     );
   }
@@ -177,7 +177,7 @@ function ticketPreconditionRule(input: TicketTransitionInput): RuleResult {
   if (input.to === 'assigned_to_visit' && input.targetVisitId === null) {
     return ruleFailure(
       API_ERROR_CODES.TICKET_REQUIRES_VISIT,
-      'יש לבחור ביקור שאליו תשויך הקריאה.',
+      'יש לבחור ביקור שאליו תשויך התקלה.',
       'visit_id',
     );
   }
@@ -222,7 +222,7 @@ export function evaluateVisitTransition(input: VisitTransitionInput): RuleResult
   if (input.to === 'completed' && !input.allTicketsTerminal) {
     return ruleFailure(
       API_ERROR_CODES.INVALID_STATUS_TRANSITION,
-      'לא ניתן לסגור ביקור כל עוד יש בו קריאות פתוחות.',
+      'לא ניתן לסגור ביקור כל עוד יש בו תקלות פתוחות.',
       'status',
     );
   }

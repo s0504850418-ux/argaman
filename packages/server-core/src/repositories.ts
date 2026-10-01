@@ -117,7 +117,7 @@ export async function loadTicket(sql: SqlExecutor, ticketId: string): Promise<Ti
 
   const ticket = rows[0];
   if (ticket === undefined) {
-    throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'הקריאה לא נמצאה.');
+    throw new ApiError(API_ERROR_CODES.NOT_FOUND, 'התקלה לא נמצאה.');
   }
   return ticket;
 }

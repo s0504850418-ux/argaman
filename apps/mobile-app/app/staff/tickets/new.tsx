@@ -102,14 +102,14 @@ function NewTicketForm() {
         { idempotencyKey: changeId },
       );
       router.replace(`/staff/tickets/${ticket.id}`);
-    }, 'הקריאה נפתחה.');
+    }, 'התקלה נפתחה.');
   };
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>קריאה חדשה</Text>
+      <Text style={styles.heading}>תקלה חדשה</Text>
       <Text style={styles.hint}>
-        ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה.
+        ללקוח שהתקשר. התקלה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה.
       </Text>
 
       <ClosedSelect
@@ -124,12 +124,7 @@ function NewTicketForm() {
 
       {siteId === null ? null : (
         <>
-          <Field
-            label="נושא הקריאה"
-            value={title}
-            onChangeText={setTitle}
-            editable={!action.busy}
-          />
+          <Field label="נושא התקלה" value={title} onChangeText={setTitle} editable={!action.busy} />
           <Field
             label="תיאור (לא חובה)"
             value={description}
@@ -168,7 +163,7 @@ function NewTicketForm() {
           )}
           <Button
             label={
-              action.busy ? 'שולח…' : when === 'emergency' ? 'המשך לקריאת חירום' : 'פתיחת קריאה'
+              action.busy ? 'שולח…' : when === 'emergency' ? 'המשך לקריאת חירום' : 'פתיחת תקלה'
             }
             tone={when === 'emergency' ? 'danger' : 'primary'}
             onPress={submit}

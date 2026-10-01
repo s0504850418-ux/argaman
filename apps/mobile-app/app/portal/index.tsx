@@ -211,7 +211,7 @@ export default function HomeScreen() {
               />
             ) : null}
 
-            <Button label="פתיחת קריאה חדשה" onPress={() => router.push('/portal/tickets/new')} />
+            <Button label="פתיחת תקלה חדשה" onPress={() => router.push('/portal/tickets/new')} />
 
             <SectionTitle>מסמכים אחרונים</SectionTitle>
             {state.data?.documents == null ? (
@@ -237,9 +237,9 @@ export default function HomeScreen() {
               onPress={() => router.push('/portal/documents')}
             />
 
-            <SectionTitle>הקריאות האחרונות</SectionTitle>
+            <SectionTitle>התקלות האחרונות</SectionTitle>
             {state.data === null || state.data.tickets.length === 0 ? (
-              <Note>עדיין לא נפתחו קריאות.</Note>
+              <Note>עדיין לא נפתחו תקלות.</Note>
             ) : (
               state.data.tickets.map((ticket) => (
                 <ListRow
@@ -251,7 +251,7 @@ export default function HomeScreen() {
               ))
             )}
             <Button
-              label="כל הקריאות"
+              label="כל התקלות"
               tone="secondary"
               onPress={() => router.push('/portal/tickets')}
             />

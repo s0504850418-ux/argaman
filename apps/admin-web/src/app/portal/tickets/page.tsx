@@ -92,9 +92,9 @@ export default async function PortalTicketsPage({
   return (
     <>
       <PageHeader
-        title="הקריאות שלי"
-        description="כל הקריאות בסניפים שלכם, מהחדשה לישנה."
-        actions={<LinkButton href="/portal/tickets/new" label="פתיחת קריאה חדשה" />}
+        title="התקלות שלי"
+        description="כל התקלות בסניפים שלכם, מהחדשה לישנה."
+        actions={<LinkButton href="/portal/tickets/new" label="פתיחת תקלה חדשה" />}
       />
 
       <FilterTabs options={tabs} />
@@ -120,7 +120,7 @@ export default async function PortalTicketsPage({
         columns={columns}
         rows={rows}
         rowKey={(ticket) => ticket.id}
-        empty={showAll ? 'אין קריאות להצגה.' : 'אין קריאות פתוחות.'}
+        empty={showAll ? 'אין תקלות להצגה.' : 'אין תקלות פתוחות.'}
       />
     </>
   );

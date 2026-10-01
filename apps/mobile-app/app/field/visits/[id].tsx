@@ -80,7 +80,7 @@ const TERMINAL_TICKET = new Set<TicketStatus>(['done', 'incomplete', 'cancelled'
 
 /** Adding an item opens a ticket at the office immediately, so it needs a network. */
 const ADD_ITEM_NEEDS_NETWORK =
-  'הוספת פריט דורשת רשת — הקריאה נפתחת במשרד מיד. כשתחזור הרשת אפשר יהיה להוסיף.';
+  'הוספת פריט דורשת רשת — התקלה נפתחת במשרד מיד. כשתחזור הרשת אפשר יהיה להוסיף.';
 
 const WEEKDAY_LETTERS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'] as const;
 
@@ -505,7 +505,7 @@ export default function VisitScreen() {
       {online ? (
         <ActionRow
           title="+ הוספת פריט"
-          explanation="תקלה שמצאת בשטח · נפתחת כקריאה על הביקור הזה"
+          explanation="תקלה שמצאת בשטח · נפתחת על הביקור הזה"
           onPress={() => {
             setAddError(null);
             setAdding(true);
@@ -688,7 +688,7 @@ export default function VisitScreen() {
       <BottomSheet
         visible={adding}
         title="הוספת פריט"
-        explanation="הפריט נפתח כקריאה על הביקור הזה ומופיע במשרד מיד; צילומים מוסיפים מתוך הפריט."
+        explanation="הפריט נפתח כתקלה על הביקור הזה ומופיע במשרד מיד; צילומים מוסיפים מתוך הפריט."
         submitLabel="פתיחת הפריט"
         cancelLabel="חזרה לביקור"
         busy={addBusy}

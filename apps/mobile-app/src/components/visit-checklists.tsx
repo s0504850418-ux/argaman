@@ -55,7 +55,7 @@ function baseOf(row: ChecklistRowView): ChecklistBase {
 }
 
 /** Adding a defect to the repairs opens a ticket at the office immediately. */
-const ADD_TO_REPAIRS_NEEDS_NETWORK = 'ההוספה לתיקונים דורשת רשת — הקריאה נפתחת במשרד מיד.';
+const ADD_TO_REPAIRS_NEEDS_NETWORK = 'ההוספה לתיקונים דורשת רשת — התקלה נפתחת במשרד מיד.';
 
 /**
  * The checklists on one visit, filled in one item at a time.

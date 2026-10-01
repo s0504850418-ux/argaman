@@ -163,7 +163,7 @@ export default function TeamMemberScreen() {
           </View>
 
           {selection.length === 0 ? (
-            <Note>ללא סניפים, העובד לא יראה ביקורים או קריאות כלל.</Note>
+            <Note>ללא סניפים, העובד לא יראה ביקורים או תקלות כלל.</Note>
           ) : null}
 
           {error === null ? null : <ErrorPanel message={error} reference={reference} />}

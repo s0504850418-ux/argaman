@@ -194,7 +194,7 @@ function TicketsList() {
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.topRow}>
         <View style={styles.search}>
-          <SearchField value={q} onChangeText={setQ} placeholder="חיפוש קריאה, סניף או לקוח" />
+          <SearchField value={q} onChangeText={setQ} placeholder="חיפוש תקלה, סניף או לקוח" />
         </View>
         <FilterButton activeCount={countActive(applied)} onPress={() => setSheetOpen(true)} />
       </View>
@@ -265,17 +265,13 @@ function TicketsList() {
         />
       </FilterSheet>
 
-      <PagedList
-        state={state}
-        empty="אין קריאות שעונות על הסינון הזה."
-        notLoaded="הקריאות לא נטענו."
-      >
+      <PagedList state={state} empty="אין תקלות שעונות על הסינון הזה." notLoaded="התקלות לא נטענו.">
         {(tickets) => (
           <GroupedList
             groups={groupRowsBySite(shown(tickets), (ticket) =>
               siteRowRefFrom(sites.data, ticket.site_id),
             )}
-            empty="אין קריאות שעונות על הסינון הזה."
+            empty="אין תקלות שעונות על הסינון הזה."
             renderItem={(ticket) => (
               <ListRow
                 key={ticket.id}

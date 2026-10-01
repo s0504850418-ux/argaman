@@ -110,8 +110,8 @@ test.describe('screen timings', () => {
 
     const screens: { label: string; url: string | null }[] = [
       { label: 'לוח בקרה', url: '/dashboard' },
-      { label: 'רשימת קריאות', url: '/tickets' },
-      { label: 'פרטי קריאה', url: ticket },
+      { label: 'רשימת תקלות', url: '/tickets' },
+      { label: 'פרטי תקלה', url: ticket },
       { label: 'לוח ביקורים', url: '/scheduling' },
       { label: 'ביקור', url: visit },
       { label: 'לקוחות', url: '/customers' },

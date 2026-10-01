@@ -447,7 +447,7 @@ describe('the business cycle, notifications to the sink', () => {
       await api.get('/notifications', { as: customer }),
     );
     expect(inbox.items).toContainEqual(
-      expect.objectContaining({ title: 'הקריאה הושלמה', related_entity_id: ticket.id }),
+      expect.objectContaining({ title: 'התקלה הושלמה', related_entity_id: ticket.id }),
     );
 
     // Nothing left the system. The ticket cycle notifies in-app only (the

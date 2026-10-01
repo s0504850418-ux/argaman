@@ -228,7 +228,7 @@ type TierGapTicket = NonNullable<BusinessSummary['tickets_tier_gap']>[number];
 
 const TIER_GAP_COLUMNS: readonly Column<TierGapTicket>[] = [
   {
-    header: 'קריאה',
+    header: 'תקלה',
     cell: (ticket) => <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />,
   },
   { header: 'סניף', cell: (ticket) => ticket.site_name },
@@ -543,7 +543,7 @@ function BusinessAtAGlance({
           />
         )}
         <Stat
-          label="קריאות פתוחות"
+          label="תקלות פתוחות"
           value={String(openTickets)}
           hint={`${String(tickets.open)} ממתינות לשיבוץ · ${String(tickets.assigned_to_visit)} משויכות לביקור · ${String(tickets.in_progress)} בביצוע`}
           href="/tickets"
@@ -783,7 +783,7 @@ async function AttentionBoard({
 
         {openTicketsRead.value !== null && (
           <Stat
-            label="קריאות פתוחות"
+            label="תקלות פתוחות"
             value={pageCount(openTicketsRead.value)}
             hint="טרם שויכו לביקור"
             href="/tickets?status=open"
@@ -792,7 +792,7 @@ async function AttentionBoard({
 
         {assignedTicketsRead.value !== null && (
           <Stat
-            label="קריאות משויכות לביקור"
+            label="תקלות משויכות לביקור"
             value={pageCount(assignedTicketsRead.value)}
             hint="ממתינות לביצוע בביקור"
             href="/tickets?status=assigned_to_visit"

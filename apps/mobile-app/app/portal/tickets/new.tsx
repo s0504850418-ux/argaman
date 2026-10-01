@@ -208,7 +208,7 @@ export default function NewTicketScreen() {
       <TicketWhenPicker value={when} onChange={setWhen} disabled={busy} />
 
       <Button
-        label={busy ? 'שולח…' : when === 'emergency' ? 'המשך לקריאת חירום' : 'פתיחת הקריאה'}
+        label={busy ? 'שולח…' : when === 'emergency' ? 'המשך לקריאת חירום' : 'פתיחת התקלה'}
         tone={when === 'emergency' ? 'danger' : 'primary'}
         onPress={submit}
         disabled={busy || actor === null}

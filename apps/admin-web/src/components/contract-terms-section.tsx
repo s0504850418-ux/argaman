@@ -122,7 +122,7 @@ export async function ContractTermsSection({ siteId, back }: { siteId: string; b
       <div className="mt-3">
         <FormCard
           title="גרסה חדשה של תנאי החוזה"
-          description="הגרסה האחרונה נסגרת ביום שהחדשה מתחילה. קריאות שכבר נפתחו נשארות בתנאים שבהם נפתחו."
+          description="הגרסה האחרונה נסגרת ביום שהחדשה מתחילה. תקלות וקריאות חירום שכבר נפתחו נשארות בתנאים שבהם נפתחו."
           action={createContractTermsAction}
         >
           <HiddenField name="back" value={back} />

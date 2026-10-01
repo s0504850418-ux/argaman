@@ -197,7 +197,7 @@ export default async function PortalHomePage({
         {...(customer.customer_name === null ? {} : { description: customer.customer_name })}
         actions={
           <>
-            <LinkButton href="/portal/tickets/new" label="פתיחת קריאה חדשה" />
+            <LinkButton href="/portal/tickets/new" label="פתיחת תקלה חדשה" />
             <LinkButton href="/portal/sos/new" label="קריאת חירום" tone="danger" />
           </>
         }
@@ -251,14 +251,14 @@ export default async function PortalHomePage({
       </Section>
 
       <Section
-        title="הקריאות האחרונות"
-        actions={<RowLink href="/portal/tickets" label="כל הקריאות" />}
+        title="התקלות האחרונות"
+        actions={<RowLink href="/portal/tickets" label="כל התקלות" />}
       >
         <DataTable
           columns={ticketColumns}
           rows={tickets}
           rowKey={(ticket) => ticket.id}
-          empty="עדיין לא נפתחו קריאות."
+          empty="עדיין לא נפתחו תקלות."
         />
       </Section>
 

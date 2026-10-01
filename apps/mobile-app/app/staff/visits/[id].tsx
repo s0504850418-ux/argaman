@@ -105,9 +105,9 @@ const TERMINAL_TICKET = new Set(['done', 'incomplete', 'cancelled']);
 function blockingLine(visit: VisitDetail): string | null {
   if (visit.status !== 'in_progress' || visit.all_tickets_terminal) return null;
   const open = visit.tickets.filter((ticket) => !TERMINAL_TICKET.has(ticket.status)).length;
-  if (open === 1) return 'נותרה קריאה אחת ללא תוצאה.';
-  if (open > 1) return `נותרו ${String(open)} קריאות ללא תוצאה.`;
-  return 'נותרו קריאות ללא תוצאה.';
+  if (open === 1) return 'נותרה תקלה אחת ללא תוצאה.';
+  if (open > 1) return `נותרו ${String(open)} תקלות ללא תוצאה.`;
+  return 'נותרו תקלות ללא תוצאה.';
 }
 
 type Sheet = 'assign' | 'status' | 'cancel' | null;
@@ -209,7 +209,7 @@ function VisitBody({
         />
         <Row label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
         <Row label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
-        <Row label="כל הקריאות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
+        <Row label="כל התקלות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
         {visit.status === 'cancelled' ? (
           <>
             <Row label="בוטל" value={formatInstant(visit.cancelled_at ?? null)} />
@@ -296,7 +296,7 @@ function VisitBody({
       <SectionTitle>העבודה בביקור</SectionTitle>
       {blocked === null ? null : <Note>{blocked}</Note>}
       {visit.tickets.length === 0 ? (
-        <Text style={styles.hint}>אין קריאות משויכות לביקור הזה.</Text>
+        <Text style={styles.hint}>אין תקלות משויכות לביקור הזה.</Text>
       ) : (
         visit.tickets.map((ticket) => (
           <ListRow
@@ -385,7 +385,7 @@ function VisitBody({
       ) : (
         <ActionRow
           title="בחירת טכנאים לביקור"
-          explanation="השינוי חל על הביקור ועל הקריאות שבו"
+          explanation="השינוי חל על הביקור ועל התקלות שבו"
           onPress={() => openSheet('assign')}
         />
       )}
@@ -407,7 +407,7 @@ function VisitBody({
       <BottomSheet
         visible={sheet === 'assign'}
         title="בחירת טכנאים לביקור"
-        explanation="השינוי חל על הביקור ועל הקריאות שבו. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
+        explanation="השינוי חל על הביקור ועל התקלות שבו. טכנאי שתסירו ממנו את הסימון יוסר מהביקור."
         submitLabel="שמירת השיבוץ"
         cancelLabel="חזרה לביקור"
         busy={assign.busy}

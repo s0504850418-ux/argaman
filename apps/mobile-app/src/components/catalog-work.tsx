@@ -319,7 +319,7 @@ function ContractTermsForm({
   return (
     <FormCard
       title="גרסה חדשה של תנאי החוזה"
-      description="הגרסה הנוכחית נסגרת ביום שהחדשה מתחילה. קריאות שכבר נפתחו נשארות בתנאים שבהם נפתחו."
+      description="הגרסה הנוכחית נסגרת ביום שהחדשה מתחילה. תקלות וקריאות חירום שכבר נפתחו נשארות בתנאים שבהם נפתחו."
       action={save}
       submitLabel="שמירת גרסה חדשה"
       disabled={!/^\d{4}-\d{2}-\d{2}$/.test(validFrom.trim())}

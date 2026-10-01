@@ -44,7 +44,7 @@ test.describe('a customer uses the portal', () => {
     await signIn(page, 'customer');
 
     await page.goto('/portal/tickets/new');
-    await expect(page.getByRole('heading', { name: 'פתיחת קריאה' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'פתיחת תקלה' })).toBeVisible();
 
     const title = `בדיקה אוטומטית ${String(Date.now())}`;
 
@@ -53,7 +53,7 @@ test.describe('a customer uses the portal', () => {
     //
     // By the select's `name` attribute, not `getByLabel('סניף')`: the "מתי"
     // radio (`ticket-when-field.tsx`) wraps its description in its label, and
-    // "הקריאה מצטרפת לביקור הבא של הסניף." contains "סניף", so the label text
+    // "התקלה מצטרפת לביקור הבא של הסניף." contains "סניף", so the label text
     // matches the radio too — and for a single-site account it matches *only*
     // the radio, which `selectOption` cannot drive. The single-site form
     // carries site_id as a hidden `<input>`, so `select[name=...]` still
@@ -61,8 +61,8 @@ test.describe('a customer uses the portal', () => {
     const site = page.locator('select[name="site_id"]');
     if ((await site.count()) > 0) await site.selectOption({ index: 0 });
 
-    await page.getByLabel('נושא הקריאה').fill(title);
-    await page.getByRole('button', { name: 'פתיחת הקריאה' }).click();
+    await page.getByLabel('נושא התקלה').fill(title);
+    await page.getByRole('button', { name: 'פתיחת התקלה' }).click();
 
     // The server action redirects to the new ticket; the title is the heading.
     await expect(page).toHaveURL(/\/portal\/tickets\/[0-9a-f-]+$/);

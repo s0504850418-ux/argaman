@@ -194,7 +194,7 @@ export default async function ReconciliationPage({
                     <NavRow
                       href={offlineItemHref(opened) ?? BACK}
                       title="מעבר למסך"
-                      explanation="הקריאה או הביקור שהשינוי שייך אליהם — שם מבצעים אותו אם הוא עדיין נכון."
+                      explanation="התקלה או הביקור שהשינוי שייך אליהם — שם מבצעים אותו אם הוא עדיין נכון."
                     />
                   )}
                   {opened.status === 'pending' && (

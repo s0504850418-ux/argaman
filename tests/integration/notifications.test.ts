@@ -323,7 +323,7 @@ describe('what the business operations queue', () => {
 
     const { items } = await inbox(officeStaff.authUserId);
 
-    expect(items.map((item) => item.title)).toEqual(['נפתחה קריאה חדשה']);
+    expect(items.map((item) => item.title)).toEqual(['נפתחה תקלה חדשה']);
     expect(items[0]!.event_type).toBe('ticket_created');
     expect(items[0]!.related_entity_type).toBe('tickets');
   });

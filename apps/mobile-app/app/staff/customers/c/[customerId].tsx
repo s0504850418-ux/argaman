@@ -40,7 +40,7 @@ const T = fieldProfile.text;
  *
  * A customer with ONE site is flattened (principle 9): no list of one — the
  * customer's details stay, and beneath them the branch's own facts card with
- * "קריאה חדשה" and "הביקורים של הסניף", so the everyday acts are one tap
+ * "תקלה חדשה" and "הביקורים של הסניף", so the everyday acts are one tap
  * from the name. From the second site on, the screen becomes the site list.
  *
  * "העברה לארכיון" (the round's word — nothing is ever deleted) takes its
@@ -227,7 +227,7 @@ function CustomerBody({
                 title={site.name}
                 badge={labelFor(SITE_STATUS_LABELS, site.status)}
                 line2={site.address}
-                line3={`${String(site.open_tickets)} קריאות פתוחות · הביקור הבא ${
+                line3={`${String(site.open_tickets)} תקלות פתוחות · הביקור הבא ${
                   site.next_visit_date === null ? '—' : formatIsoDate(site.next_visit_date)
                 }`}
                 onPress={() => router.push(`/staff/customers/${site.id}`)}
@@ -372,8 +372,8 @@ function OnlySiteSection({
         </FactsCard>
       )}
       <ActionRow
-        title="קריאה חדשה"
-        explanation="פתיחת קריאת שירות לסניף הזה"
+        title="תקלה חדשה"
+        explanation="פתיחת תקלה לסניף הזה"
         onPress={() => onNewTicket(siteId)}
       />
       <ActionRow

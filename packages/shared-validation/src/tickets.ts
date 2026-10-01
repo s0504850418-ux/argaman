@@ -81,11 +81,11 @@ export const updateTicketStatusSchema = z
     client_change_id: clientChangeIdSchema.nullish(),
   })
   .refine((value) => value.status !== 'incomplete' || (value.incomplete_reason ?? '').length > 0, {
-    message: 'יש לציין מדוע הקריאה לא הושלמה.',
+    message: 'יש לציין מדוע התקלה לא הושלמה.',
     path: ['incomplete_reason'],
   })
   .refine((value) => value.status !== 'assigned_to_visit' || value.visit_id != null, {
-    message: 'יש לבחור ביקור שאליו תשויך הקריאה.',
+    message: 'יש לבחור ביקור שאליו תשויך התקלה.',
     path: ['visit_id'],
   });
 

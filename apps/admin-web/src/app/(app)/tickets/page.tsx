@@ -296,23 +296,23 @@ export default async function TicketsPage({
 
   return (
     <>
-      <PageHeader title="קריאות" description="כל הקריאות במערכת. הפתוחות והדחופות קודם." />
+      <PageHeader title="תקלות" description="כל התקלות במערכת. הפתוחות והדחופות קודם." />
 
       <FormError code={params.error} />
-      <FormSuccess message={params.done === '1' ? 'הקריאה נפתחה.' : undefined} />
+      <FormSuccess message={params.done === '1' ? 'התקלה נפתחה.' : undefined} />
 
-      {/* Reached from the site card's "פתיחת קריאה" (`/tickets?new=1&site_id=…`,
+      {/* Reached from the site card's "תקלה חדשה" (`/tickets?new=1&site_id=…`,
           principle 10). The page itself no longer offers a trigger. */}
       {mayOpen && adding && (
-        <Section title="פתיחת קריאה על שם לקוח">
+        <Section title="פתיחת תקלה על שם לקוח">
           {sitesRead.value === null ? (
             // The form cannot be filled in without a site to put on it, so the
             // reason the sites did not come stands where the form would be.
             <ErrorPanel error={sitesRead.error} />
           ) : (
             <FormCard
-              title="קריאה חדשה"
-              description="ללקוח שהתקשר. הקריאה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה."
+              title="תקלה חדשה"
+              description="ללקוח שהתקשר. התקלה תשויך לביקור הקרוב בסניף, או תישאר פתוחה עד שהמשרד ישבץ אותה."
               action={openTicket}
             >
               <HiddenField name="client_change_id" value={newChangeId()} />
@@ -327,7 +327,7 @@ export default async function TicketsPage({
                 />
                 <TextField
                   name="title"
-                  label="נושא הקריאה"
+                  label="נושא התקלה"
                   required
                   placeholder="לדוגמה: תקלה במקרר"
                 />
@@ -342,7 +342,7 @@ export default async function TicketsPage({
                   }))}
                 />
                 <TicketWhenField />
-                <TicketWhenSubmit label="פתיחת קריאה" />
+                <TicketWhenSubmit label="פתיחת תקלה" />
               </div>
             </FormCard>
           )}
@@ -421,7 +421,7 @@ export default async function TicketsPage({
       {ticketsRead.value === null ? (
         <ErrorPanel error={ticketsRead.error} />
       ) : grouped.length === 0 ? (
-        <EmptyState label="אין קריאות שעונות על הסינון הזה." />
+        <EmptyState label="אין תקלות שעונות על הסינון הזה." />
       ) : (
         <div className="space-y-1">
           {grouped.map((business) => (
@@ -453,7 +453,7 @@ export default async function TicketsPage({
           {nextCursor !== null && (
             <RowLink
               href={ticketsHref({ ...filters, cursor: nextCursor })}
-              label="לקריאות ישנות יותר"
+              label="לתקלות ישנות יותר"
             />
           )}
         </p>

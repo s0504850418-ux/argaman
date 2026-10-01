@@ -259,7 +259,7 @@ export default async function VisitPage({
 
     const ticketColumns: readonly Column<VisitTicket>[] = [
       {
-        header: 'קריאה',
+        header: 'תקלה',
         cell: (ticket) => <RowLink href={`/tickets/${ticket.id}`} label={ticket.title} />,
       },
       {
@@ -299,7 +299,7 @@ export default async function VisitPage({
             <Field label="משך מתוכנן" value={formatMinutes(visit.planned_duration_minutes)} />
             <Field label="התחלה בפועל" value={formatInstant(visit.actual_start_at)} />
             <Field label="סיום בפועל" value={formatInstant(visit.actual_end_at)} />
-            <Field label="כל הקריאות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
+            <Field label="כל התקלות נסגרו" value={visit.all_tickets_terminal ? 'כן' : 'לא'} />
             {visit.status === 'cancelled' && (
               <>
                 <Field label="בוטל" value={formatInstant(visit.cancelled_at ?? null)} />
@@ -352,7 +352,7 @@ export default async function VisitPage({
             columns={ticketColumns}
             rows={visit.tickets}
             rowKey={(ticket) => ticket.id}
-            empty="אין קריאות משויכות לביקור הזה."
+            empty="אין תקלות משויכות לביקור הזה."
           />
         </Section>
 

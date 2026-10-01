@@ -128,14 +128,14 @@ export default async function PortalTicketPage({
         <PageHeader
           title={ticket.title}
           backHref="/portal/tickets"
-          backLabel="חזרה לקריאות"
+          backLabel="חזרה לתקלות"
           actions={
             <StatusBadge status={ticket.status} label={TICKET_STATUS_LABELS[ticket.status]} />
           }
         />
 
         <FormError code={error} />
-        <FormSuccess message={done === '1' ? 'הקריאה בוטלה.' : undefined} />
+        <FormSuccess message={done === '1' ? 'התקלה בוטלה.' : undefined} />
 
         <Card>
           <FieldGrid>
@@ -179,7 +179,7 @@ export default async function PortalTicketPage({
 
         <Section title="הביקור המשויך">
           {ticket.visit_scheduled_date === null ? (
-            <Note>הקריאה עדיין לא שויכה לביקור. המשרד ישבץ אותה לביקור הקרוב.</Note>
+            <Note>התקלה עדיין לא שויכה לביקור. המשרד ישבץ אותה לביקור הקרוב.</Note>
           ) : (
             <Card>
               <FieldGrid>
@@ -198,25 +198,25 @@ export default async function PortalTicketPage({
           {canCancel && step !== 'cancel' && (
             <LinkButton
               href={`${ticketHref(ticket.id)}?step=cancel`}
-              label="ביטול הקריאה"
+              label="ביטול התקלה"
               tone="danger"
             />
           )}
           {canCancel && step === 'cancel' && (
             <FormCard
-              title="ביטול הקריאה"
-              description="הביטול נרשם מיד ואינו ניתן לשחזור. קריאה חדשה אפשר לפתוח בכל עת."
+              title="ביטול התקלה"
+              description="הביטול נרשם מיד ואינו ניתן לשחזור. תקלה חדשה אפשר לפתוח בכל עת."
               action={cancel}
             >
               <HiddenField name="ticket_id" value={ticket.id} />
               <HiddenField name="client_change_id" value={newChangeId()} />
-              <SubmitButton label="ביטול הקריאה" tone="danger" />
+              <SubmitButton label="ביטול התקלה" tone="danger" />
               <CancelLink href={ticketHref(ticket.id)} />
             </FormCard>
           )}
           {!canCancel &&
             (isTerminal ? (
-              <Note>הקריאה הסתיימה ואינה ניתנת לביטול.</Note>
+              <Note>התקלה הסתיימה ואינה ניתנת לביטול.</Note>
             ) : cancellationWindow.ok ? null : (
               // The window has closed. Saying so, with the reason, is more
               // useful than a button that refuses.

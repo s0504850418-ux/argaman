@@ -199,7 +199,7 @@ export default async function TicketPage({
         <PageHeader
           title={ticket.title}
           backHref="/tickets"
-          backLabel="חזרה לרשימת הקריאות"
+          backLabel="חזרה לרשימת התקלות"
           actions={
             <StatusBadge status={ticket.status} label={TICKET_STATUS_LABELS[ticket.status]} />
           }
@@ -273,13 +273,13 @@ export default async function TicketPage({
                 <NavRow
                   href={stepHref('status')}
                   title="שינוי סטטוס"
-                  explanation="בחירת המצב החדש של הקריאה, עם הערה לתיעוד."
+                  explanation="בחירת המצב החדש של התקלה, עם הערה לתיעוד."
                 />
                 {visit !== null && technicians.length > 0 && (
                   <NavRow
                     href={stepHref('assign')}
                     title="שיבוץ טכנאים"
-                    explanation="מי יהיה בביקור שהקריאה משויכת אליו."
+                    explanation="מי יהיה בביקור שהתקלה משויכת אליו."
                   />
                 )}
                 {mayRaiseOverage && (
@@ -291,8 +291,8 @@ export default async function TicketPage({
                 )}
                 <NavRow
                   href={stepHref('cancel')}
-                  title="ביטול הקריאה"
-                  explanation="הקריאה תיסגר כמבוטלת. הסיבה נשמרת ביומן."
+                  title="ביטול התקלה"
+                  explanation="התקלה תיסגר כמבוטלת. הסיבה נשמרת ביומן."
                   danger
                 />
               </NavRows>
@@ -300,8 +300,8 @@ export default async function TicketPage({
 
             {step === null && visit === null && (
               <p className="mt-3 text-sm text-muted">
-                הקריאה אינה משויכת לביקור, ולכן אין למי לשבץ טכנאים. שיוך לביקור מתבצע בעת פתיחת
-                הקריאה או בלוח הביקורים.
+                התקלה אינה משויכת לביקור, ולכן אין למי לשבץ טכנאים. שיוך לביקור מתבצע בעת פתיחת
+                התקלה או בלוח הביקורים.
               </p>
             )}
 
@@ -326,7 +326,7 @@ export default async function TicketPage({
                   />
                   <TextAreaField
                     name="incomplete_reason"
-                    label="סיבת אי-השלמה (נדרשת רק כאשר הקריאה לא הושלמה)"
+                    label="סיבת אי-השלמה (נדרשת רק כאשר התקלה לא הושלמה)"
                     rows={2}
                   />
                   <TextAreaField name="note" label="הערה לתיעוד" rows={2} />
@@ -369,13 +369,13 @@ export default async function TicketPage({
             {step === 'cancel' && (
               <>
                 <FormCard
-                  title="ביטול הקריאה"
-                  description="אם אי אפשר לבטל את הקריאה, תופיע הודעה שמסבירה למה."
+                  title="ביטול התקלה"
+                  description="אם אי אפשר לבטל את התקלה, תופיע הודעה שמסבירה למה."
                   action={cancel}
                 >
                   <HiddenField name="ticket_id" value={ticket.id} />
                   <TextAreaField name="reason" label="סיבת הביטול" rows={2} />
-                  <SubmitButton label="ביטול הקריאה" tone="danger" />
+                  <SubmitButton label="ביטול התקלה" tone="danger" />
                 </FormCard>
                 <CancelLink href={here} />
               </>
@@ -421,7 +421,7 @@ function Attachments({ attachments }: { attachments: TicketAttachmentSummary[] }
       columns={columns}
       rows={attachments}
       rowKey={(attachment) => attachment.id}
-      empty="אין קבצים מצורפים לקריאה זו."
+      empty="אין קבצים מצורפים לתקלה זו."
     />
   );
 }

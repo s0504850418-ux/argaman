@@ -48,7 +48,7 @@ const hrefs = (sections: readonly NavSection<MenuItem>[]) =>
 /** The owner's "כל האזורים" at e779272, in its order, with its labels; every button secondary. */
 const OWNER_BLOCK_BEFORE: readonly (readonly [string, string])[] = [
   ['/staff/search', 'חיפוש'],
-  ['/staff/tickets', 'קריאות'],
+  ['/staff/tickets', 'תקלות'],
   ['/staff/visits', 'לוח ביקורים'],
   ['/staff/customers', 'לקוחות'],
   ['/staff/finance', 'כספים'],

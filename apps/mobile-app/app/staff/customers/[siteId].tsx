@@ -243,8 +243,8 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
 
       {/* The deeper screens, as rows: each is a full screen of its own. */}
       <ActionRow
-        title="קריאה חדשה"
-        explanation="פתיחת קריאת שירות לסניף הזה"
+        title="תקלה חדשה"
+        explanation="פתיחת תקלה לסניף הזה"
         onPress={() => router.push(`/staff/tickets/new?site_id=${site.id}`)}
       />
       <ActionRow
@@ -258,8 +258,8 @@ function SiteBody({ page, reload }: { page: SitePage; reload: () => void }) {
         onPress={() => router.push(`/staff/visits?site_id=${site.id}`)}
       />
       <ActionRow
-        title="הקריאות של הסניף"
-        explanation="רשימת הקריאות, מסוננת לסניף הזה"
+        title="התקלות של הסניף"
+        explanation="רשימת התקלות, מסוננת לסניף הזה"
         onPress={() => router.push(`/staff/tickets?site_id=${site.id}`)}
       />
       <ActionRow

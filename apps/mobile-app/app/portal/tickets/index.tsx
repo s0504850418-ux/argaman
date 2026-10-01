@@ -46,7 +46,7 @@ export default function TicketsScreen() {
   return (
     <View style={styles.screen}>
       {/* The primary action comes first, before the filters and the list (owner instruction, part F). */}
-      <Button label="פתיחת קריאה חדשה" onPress={() => router.push('/portal/tickets/new')} />
+      <Button label="פתיחת תקלה חדשה" onPress={() => router.push('/portal/tickets/new')} />
 
       <FilterButton
         activeCount={status === null ? 0 : 1}
@@ -65,7 +65,7 @@ export default function TicketsScreen() {
           data={state.items}
           keyExtractor={(ticket) => ticket.id}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={<Empty label="אין קריאות להצגה." />}
+          ListEmptyComponent={<Empty label="אין תקלות להצגה." />}
           ListFooterComponent={<LoadMore state={state} />}
           renderItem={({ item }) => (
             <ListRow
@@ -93,7 +93,7 @@ export default function TicketsScreen() {
         }}
       >
         <ClosedSelect
-          label="מצב הקריאה"
+          label="מצב התקלה"
           value={statusDraft}
           onChange={(next) => {
             setStatusDraft(next as TicketStatus);

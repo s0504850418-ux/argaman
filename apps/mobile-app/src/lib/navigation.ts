@@ -98,8 +98,8 @@ export const OWNER_MENU: readonly MenuItem[] = [
   {
     category: 'work',
     href: '/staff/tickets',
-    label: 'קריאות',
-    description: 'קריאות שירות פתוחות וסגורות',
+    label: 'תקלות',
+    description: 'תקלות פתוחות וסגורות',
   },
   {
     category: 'work',

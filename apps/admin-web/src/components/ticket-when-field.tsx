@@ -29,8 +29,8 @@ export function TicketWhenField() {
         value: option.value,
         label: option.label,
         ...(option.value === 'emergency'
-          ? { description: 'עוברים לטופס קריאת החירום. לא נפתחת קריאה רגילה.' }
-          : { description: 'הקריאה מצטרפת לביקור הבא של הסניף.' }),
+          ? { description: 'עוברים לטופס קריאת החירום. לא נפתחת תקלה רגילה.' }
+          : { description: 'התקלה מצטרפת לביקור הבא של הסניף.' }),
       }))}
       hint={TICKET_WHEN_EXPLANATION}
     />

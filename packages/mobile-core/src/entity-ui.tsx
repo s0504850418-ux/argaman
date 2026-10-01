@@ -36,7 +36,7 @@ function useEntityUi() {
  * The one window a short action opens into: anchored to the bottom of the
  * screen, a grab handle, the action's name, ONE explanation sentence, the
  * action's fields, and two buttons that both say what they do — "חזרה
- * לקריאה" beside "ביטול הקריאה", never a generic confirmation. Both labels
+ * לתקלה" beside "ביטול התקלה", never a generic confirmation. Both labels
  * are required for that reason. `danger` colours the title and the submit
  * for an act that needs a reason and leaves a mark.
  *
@@ -59,9 +59,9 @@ export function BottomSheet({
   title: string;
   /** One sentence: what happens, and what it costs. */
   explanation: string;
-  /** Names the act ("שמירת השיבוץ", "ביטול הקריאה") — never "אישור". */
+  /** Names the act ("שמירת השיבוץ", "ביטול התקלה") — never "אישור". */
   submitLabel: string;
-  /** Names the way back ("חזרה לקריאה") — never "ביטול" alone beside a cancel act. */
+  /** Names the way back ("חזרה לתקלה") — never "ביטול" alone beside a cancel act. */
   cancelLabel: string;
   onSubmit: () => void;
   onClose: () => void;

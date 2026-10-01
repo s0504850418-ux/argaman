@@ -198,7 +198,7 @@ export const createTicketRoute: RouteDefinition<CreateTicketInput, never> = {
       const staff = await findNotifiableStaff(tx, siteId);
       await queueNotifications(tx, {
         businessEventId: eventId,
-        title: 'נפתחה קריאה חדשה',
+        title: 'נפתחה תקלה חדשה',
         body: created.title,
         recipients: staff.map((employee) => ({
           type: 'employee' as const,
@@ -234,7 +234,7 @@ async function resolveVisitForNewTicket(
     }
     if (visit.status === 'completed' || visit.status === 'cancelled') {
       // New work cannot be attached to a visit that is already finished.
-      throw new ApiError(API_ERROR_CODES.CONFLICT, 'לא ניתן לשייך קריאה לביקור שהסתיים.', {
+      throw new ApiError(API_ERROR_CODES.CONFLICT, 'לא ניתן לשייך תקלה לביקור שהסתיים.', {
         field: 'visit_id',
       });
     }
@@ -419,7 +419,7 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
     if (body.expected_version != null && ticket.version !== body.expected_version) {
       throw new ApiError(
         API_ERROR_CODES.VERSION_CONFLICT,
-        'הקריאה עודכנה במקום אחר. רעננו ונסו שוב.',
+        'התקלה עודכנה במקום אחר. רעננו ונסו שוב.',
         {
           current: serialiseTicket(ticket),
           cause: `expected version ${String(body.expected_version)}, server has ${String(ticket.version)}`,
@@ -532,7 +532,7 @@ export const updateTicketStatusRoute: RouteDefinition<UpdateTicketStatusInput, n
         // above and this statement.
         throw new ApiError(
           API_ERROR_CODES.VERSION_CONFLICT,
-          'הקריאה עודכנה במקום אחר. רעננו ונסו שוב.',
+          'התקלה עודכנה במקום אחר. רעננו ונסו שוב.',
           {
             current: serialiseTicket(ticket),
             cause: `expected version ${String(body.expected_version)} for ticket ${ticket.id}`,
@@ -819,7 +819,7 @@ export const setTicketTierRoute: RouteDefinition<SetTicketTierInput, never> = {
     ) {
       throw new ApiError(
         API_ERROR_CODES.INVALID_STATUS_TRANSITION,
-        'הקריאה כבר נסגרה; התעריף שלה נשאר כפי שהיה.',
+        'התקלה כבר נסגרה; התעריף שלה נשאר כפי שהיה.',
       );
     }
 
@@ -857,12 +857,12 @@ const BUSINESS_EVENT_BY_STATUS: Readonly<Record<TicketStatus, BusinessEventType>
 };
 
 const NOTIFICATION_TITLE_BY_STATUS: Readonly<Record<TicketStatus, string>> = {
-  open: 'עדכון בקריאה',
-  assigned_to_visit: 'עדכון בקריאה',
-  in_progress: 'עדכון בקריאה',
-  done: 'הקריאה הושלמה',
-  incomplete: 'הקריאה לא הושלמה',
-  cancelled: 'הקריאה בוטלה',
+  open: 'עדכון בתקלה',
+  assigned_to_visit: 'עדכון בתקלה',
+  in_progress: 'עדכון בתקלה',
+  done: 'התקלה הושלמה',
+  incomplete: 'התקלה לא הושלמה',
+  cancelled: 'התקלה בוטלה',
 };
 
 /**

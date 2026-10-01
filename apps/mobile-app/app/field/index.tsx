@@ -1067,7 +1067,7 @@ export default function DayViewScreen() {
 
                     {docChooser ? (
                       <View style={{ gap: 6 }}>
-                        <Text style={hintLine}>לאיזו קריאה שייך התיעוד?</Text>
+                        <Text style={hintLine}>לאיזו תקלה שייך התיעוד?</Text>
                         <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
                           {current.tickets.map((ticket) => (
                             <Chip

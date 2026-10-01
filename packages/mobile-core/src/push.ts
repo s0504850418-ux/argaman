@@ -105,7 +105,7 @@ export const PUSH_CHANNELS: readonly PushChannelDefinition[] = [
   {
     id: 'updates',
     name: 'עדכונים',
-    description: 'קריאות שירות, ביקורים, אישורים ועדכונים שוטפים.',
+    description: 'תקלות, ביקורים, אישורים ועדכונים שוטפים.',
     importance: 'default',
     vibrationPattern: null,
   },

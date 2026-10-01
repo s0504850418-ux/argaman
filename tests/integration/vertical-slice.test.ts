@@ -259,7 +259,7 @@ describe('the complete flow, customer to technician and back', () => {
         where e.related_entity_id = $1 and d.recipient_customer_user_id is not null`,
       [ticket.id],
     );
-    expect(notifications.rows.map((row) => row.title)).toContain('הקריאה הושלמה');
+    expect(notifications.rows.map((row) => row.title)).toContain('התקלה הושלמה');
   });
 });
 

@@ -320,8 +320,8 @@ export default async function SitePage({
           <NavRows>
             <NavRow
               href={`/tickets?new=1&site_id=${site.id}`}
-              title="קריאה חדשה"
-              explanation="פתיחת קריאה על שם הלקוח, עם הסניף הזה כבר נבחר."
+              title="תקלה חדשה"
+              explanation="פתיחת תקלה על שם הלקוח, עם הסניף הזה כבר נבחר."
             />
             <NavRow
               href={`/scheduling?site_id=${site.id}`}
@@ -330,8 +330,8 @@ export default async function SitePage({
             />
             <NavRow
               href={`/tickets?site_id=${site.id}`}
-              title="הקריאות של הסניף"
-              explanation="כל הקריאות שנפתחו על הסניף, מהחדשה לישנה."
+              title="התקלות של הסניף"
+              explanation="כל התקלות שנפתחו על הסניף, מהחדשה לישנה."
             />
             <NavRow
               href={`/finance/sites/${site.id}`}

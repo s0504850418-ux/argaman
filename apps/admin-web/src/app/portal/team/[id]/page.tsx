@@ -137,7 +137,7 @@ export default async function PortalTeamMemberPage({
             // reading who sees what never puts a live form under the finger.
             <FormCard
               title="לאילו סניפים העובד נכנס"
-              description="ללא סניפים, העובד לא יראה ביקורים או קריאות כלל. סניף שלא מסומן — הגישה אליו מוסרת."
+              description="ללא סניפים, העובד לא יראה ביקורים או תקלות כלל. סניף שלא מסומן — הגישה אליו מוסרת."
               action={saveAccess}
             >
               <HiddenField name="user_id" value={user.id} />

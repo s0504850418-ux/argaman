@@ -108,7 +108,7 @@ export default function TicketScreen() {
     return (
       <View style={styles.padded}>
         <ErrorPanel
-          message={state.error ?? 'הקריאה לא נמצאה.'}
+          message={state.error ?? 'התקלה לא נמצאה.'}
           reference={state.errorReference}
           onRetry={state.reload}
         />
@@ -200,7 +200,7 @@ export default function TicketScreen() {
         setClosureNote('');
 
         if (report !== null && report.conflicted > 0) {
-          setActionError('הקריאה עודכנה במשרד בזמן שהייתם מנותקים. פרטים ב׳עבודה שממתינה לשליחה׳.');
+          setActionError('התקלה עודכנה במשרד בזמן שהייתם מנותקים. פרטים ב׳עבודה שממתינה לשליחה׳.');
         } else if (report !== null && report.rejected > 0) {
           setActionError('העדכון נדחה. פרטים ב׳עבודה שממתינה לשליחה׳.');
         } else if (report === null || report.applied + report.alreadyApplied === 0) {

@@ -42,7 +42,7 @@ export default async function PortalVisitPage({ params }: { params: Promise<{ id
 
     const ticketColumns: readonly Column<VisitTicket>[] = [
       {
-        header: 'קריאה',
+        header: 'תקלה',
         cell: (ticket) => <RowLink href={`/portal/tickets/${ticket.id}`} label={ticket.title} />,
       },
       {
@@ -89,12 +89,12 @@ export default async function PortalVisitPage({ params }: { params: Promise<{ id
           </FieldGrid>
         </Card>
 
-        <Section title="הקריאות שטופלו בביקור">
+        <Section title="התקלות שטופלו בביקור">
           <DataTable
             columns={ticketColumns}
             rows={visit.tickets}
             rowKey={(ticket) => ticket.id}
-            empty="לא היו קריאות משויכות לביקור הזה."
+            empty="לא היו תקלות משויכות לביקור הזה."
           />
         </Section>
       </>

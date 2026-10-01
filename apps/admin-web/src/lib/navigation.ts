@@ -72,7 +72,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: '/in-the-app',
     label: 'העבודה שלי — באפליקציה',
     category: 'home',
-    description: 'הביקורים, הקריאות ורשימות הבדיקה שלך נמצאים באפליקציה בטלפון.',
+    description: 'הביקורים, התקלות ורשימות הבדיקה שלך נמצאים באפליקציה בטלפון.',
     roles: TECHNICIAN,
   },
   {
@@ -125,9 +125,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     href: '/tickets',
-    label: 'קריאות',
+    label: 'תקלות',
     category: 'work',
-    description: 'כל הקריאות במערכת, מהחדשה לישנה.',
+    description: 'כל התקלות במערכת, מהחדשה לישנה.',
     roles: OFFICE_AND_SENIOR,
   },
   {

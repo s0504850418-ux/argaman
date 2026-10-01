@@ -28,9 +28,9 @@ export default function PortalLayout() {
           >
             <Stack.Screen name="index" options={{ title: 'ארגמן' }} />
             <Stack.Screen name="profile" options={{ title: 'פרופיל' }} />
-            <Stack.Screen name="tickets/index" options={{ title: 'הקריאות שלי' }} />
-            <Stack.Screen name="tickets/new" options={{ title: 'פתיחת קריאה' }} />
-            <Stack.Screen name="tickets/[id]" options={{ title: 'פרטי קריאה' }} />
+            <Stack.Screen name="tickets/index" options={{ title: 'התקלות שלי' }} />
+            <Stack.Screen name="tickets/new" options={{ title: 'פתיחת תקלה' }} />
+            <Stack.Screen name="tickets/[id]" options={{ title: 'פרטי תקלה' }} />
             <Stack.Screen name="visits/index" options={{ title: 'ביקורים' }} />
             <Stack.Screen name="visits/[id]" options={{ title: 'ביקור' }} />
             <Stack.Screen name="documents" options={{ title: 'מסמכים' }} />

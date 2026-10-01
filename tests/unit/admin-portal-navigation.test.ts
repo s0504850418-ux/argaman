@@ -26,7 +26,7 @@ import {
 
 const BEFORE: Readonly<Record<string, { label: string; ownerOnly: boolean }>> = {
   '/portal': { label: 'ראשי', ownerOnly: false },
-  '/portal/tickets': { label: 'הקריאות שלי', ownerOnly: false },
+  '/portal/tickets': { label: 'התקלות שלי', ownerOnly: false },
   '/portal/visits': { label: 'ביקורים', ownerOnly: false },
   '/portal/sos': { label: 'קריאות חירום', ownerOnly: false },
   '/portal/notifications': { label: 'הודעות', ownerOnly: false },

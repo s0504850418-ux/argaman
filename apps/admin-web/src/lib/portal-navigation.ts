@@ -49,9 +49,9 @@ export const PORTAL_NAV_ITEMS: readonly PortalNavItem[] = [
   // 🔧 עבודה
   {
     href: '/portal/tickets',
-    label: 'הקריאות שלי',
+    label: 'התקלות שלי',
     category: 'work',
-    description: 'כל הקריאות בסניפים שלכם, מהחדשה לישנה.',
+    description: 'כל התקלות בסניפים שלכם, מהחדשה לישנה.',
   },
   {
     href: '/portal/visits',

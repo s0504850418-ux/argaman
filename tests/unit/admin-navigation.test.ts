@@ -162,7 +162,7 @@ const BEFORE: Readonly<
   '/in-the-app': { label: 'העבודה שלי — באפליקציה', roles: ['technician'] },
   '/dashboard': { label: 'לוח בקרה', roles: OFFICE_AND_SENIOR_BEFORE },
   '/scheduling': { label: 'לוח ביקורים', roles: OFFICE_AND_SENIOR_BEFORE },
-  '/tickets': { label: 'קריאות', roles: OFFICE_AND_SENIOR_BEFORE },
+  '/tickets': { label: 'תקלות', roles: OFFICE_AND_SENIOR_BEFORE },
   '/sos': { label: 'קריאות חירום', roles: OFFICE_AND_SENIOR_BEFORE },
   '/approvals': { label: 'אישורי חריגת זמן', roles: OFFICE_BEFORE, resource: 'time_overages' },
   '/quotes': { label: 'הצעות מחיר', roles: OFFICE_BEFORE },

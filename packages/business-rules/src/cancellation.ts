@@ -128,7 +128,7 @@ export function canCustomerCancelTicket(input: {
   if (input.now.getTime() >= deadline.getTime()) {
     return ruleFailure(
       API_ERROR_CODES.CANCELLATION_WINDOW_CLOSED,
-      `ניתן לבטל קריאה עד השעה ${TICKET_CUSTOMER_CANCELLATION_CUTOFF_LOCAL_HOUR}:00 ביום שלפני הביקור. פנו למשרד לביטול מאוחר יותר.`,
+      `ניתן לבטל תקלה עד השעה ${TICKET_CUSTOMER_CANCELLATION_CUTOFF_LOCAL_HOUR}:00 ביום שלפני הביקור. פנו למשרד לביטול מאוחר יותר.`,
     );
   }
 

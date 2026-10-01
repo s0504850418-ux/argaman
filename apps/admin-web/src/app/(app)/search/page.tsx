@@ -147,7 +147,7 @@ export default async function SearchPage({
 
       {total === 0 && (
         <Section>
-          <EmptyState label="לא נמצאו לקוחות, סניפים, לידים, קריאות או ביקורים שמתאימים לחיפוש." />
+          <EmptyState label="לא נמצאו לקוחות, סניפים, לידים, תקלות או ביקורים שמתאימים לחיפוש." />
         </Section>
       )}
 
@@ -213,7 +213,7 @@ export default async function SearchPage({
       )}
 
       {results.tickets.length > 0 && (
-        <Section title={`קריאות · ${String(results.tickets.length)}`}>
+        <Section title={`תקלות · ${String(results.tickets.length)}`}>
           <HitList>
             {results.tickets.map((row: TicketHit) => (
               <HitRow

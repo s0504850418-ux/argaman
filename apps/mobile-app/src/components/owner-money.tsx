@@ -36,7 +36,7 @@ export async function softRead<T>(work: () => Promise<T>): Promise<SoftRead<T>> 
   try {
     return { value: await work(), error: null };
   } catch (error: unknown) {
-    return { value: null, error: error instanceof Error ? error.message : 'הקריאה נכשלה.' };
+    return { value: null, error: error instanceof Error ? error.message : 'הטעינה נכשלה.' };
   }
 }
 

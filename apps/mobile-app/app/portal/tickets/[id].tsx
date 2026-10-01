@@ -100,7 +100,7 @@ export default function TicketDetailScreen() {
     return (
       <View style={styles.padded}>
         <ErrorPanel
-          message={state.error ?? 'הקריאה לא נמצאה.'}
+          message={state.error ?? 'התקלה לא נמצאה.'}
           reference={state.errorReference}
           onRetry={state.reload}
         />
@@ -184,7 +184,7 @@ export default function TicketDetailScreen() {
 
       <SectionTitle>הביקור המשויך</SectionTitle>
       {ticket.visit_scheduled_date === null ? (
-        <Note>הקריאה עדיין לא שויכה לביקור. המשרד ישבץ אותה לביקור הקרוב.</Note>
+        <Note>התקלה עדיין לא שויכה לביקור. המשרד ישבץ אותה לביקור הקרוב.</Note>
       ) : (
         <Card>
           <Row label="מועד" value={formatIsoDateLong(ticket.visit_scheduled_date)} />
@@ -200,7 +200,7 @@ export default function TicketDetailScreen() {
 
       {canCancel ? (
         <Button
-          label={busy ? 'מבטל…' : 'ביטול הקריאה'}
+          label={busy ? 'מבטל…' : 'ביטול התקלה'}
           tone="danger"
           onPress={confirmCancel}
           disabled={busy}
@@ -219,9 +219,9 @@ export default function TicketDetailScreen() {
 
       <ConfirmDialog
         visible={confirmingCancel}
-        title="ביטול הקריאה"
-        message="לבטל את הקריאה?"
-        confirmLabel="ביטול הקריאה"
+        title="ביטול התקלה"
+        message="לבטל את התקלה?"
+        confirmLabel="ביטול התקלה"
         tone="danger"
         busy={busy}
         onConfirm={() => {

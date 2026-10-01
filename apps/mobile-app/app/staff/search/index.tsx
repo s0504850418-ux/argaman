@@ -95,7 +95,7 @@ function Search() {
       <SearchField
         value={draft}
         onChangeText={setDraft}
-        placeholder="חיפוש לקוח, סניף, קריאה…"
+        placeholder="חיפוש לקוח, סניף, תקלה…"
         onSubmitEditing={() => setTerm(draft.trim())}
       />
 
@@ -179,7 +179,7 @@ function Results({ term }: { term: string }) {
               )}
             </Group>
 
-            <Group title="קריאות" rows={results.tickets} empty="אין קריאות שמתאימות לחיפוש.">
+            <Group title="תקלות" rows={results.tickets} empty="אין תקלות שמתאימות לחיפוש.">
               {(row) => (
                 <ListRow
                   key={row.id}

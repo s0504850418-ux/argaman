@@ -159,7 +159,7 @@ export default function SyncStatusScreen() {
   // colon before the state's own name, never "ל־בביצוע".
   const describe = (operation: QueuedOperation): string => {
     if (operation.kind === 'ticket_status') {
-      return `שינוי סטטוס קריאה: ${labelFor(TICKET_STATUS_LABELS, operation.status)}`;
+      return `שינוי סטטוס תקלה: ${labelFor(TICKET_STATUS_LABELS, operation.status)}`;
     }
     if (operation.kind === 'visit_status') {
       return `שינוי סטטוס ביקור: ${labelFor(VISIT_STATUS_LABELS, operation.status)}`;
@@ -172,7 +172,7 @@ export default function SyncStatusScreen() {
 
   /** What the change is about, for the row's context line. */
   const subjectOf = (entity: string): string =>
-    entity === 'ticket' ? 'קריאה' : entity === 'visit' ? 'ביקור' : 'בדיקות תחזוקה בביקור';
+    entity === 'ticket' ? 'תקלה' : entity === 'visit' ? 'ביקור' : 'בדיקות תחזוקה בביקור';
 
   const nothingWaiting = changes.length === 0 && photos.length === 0 && conflicts.length === 0;
   const unsent = changes.length + photos.length;
@@ -272,7 +272,7 @@ export default function SyncStatusScreen() {
           {photos.map((photo) => (
             <ListRow
               key={photo.id}
-              title="תיעוד לקריאה"
+              title="תיעוד לתקלה"
               badge={photo.status === 'failed' ? 'דורש טיפול' : 'ממתין להעלאה'}
               badgeTone={photo.status === 'failed' ? 'cancelled' : 'planned'}
               line2={

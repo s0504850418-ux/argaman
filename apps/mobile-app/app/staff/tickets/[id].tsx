@@ -109,7 +109,7 @@ function TicketDetail() {
   const state = useAsync(load, [api, id]);
 
   return (
-    <Loaded state={state} notFound="הקריאה לא נמצאה.">
+    <Loaded state={state} notFound="התקלה לא נמצאה.">
       {(page) => <TicketBody page={page} reload={state.reload} onCancelled={() => router.back()} />}
     </Loaded>
   );
@@ -234,7 +234,7 @@ function TicketBody({
       await cancelTicket(api, ticket.id, { reason: optional(cancelReason) });
       setSheet(null);
       onCancelled();
-    }, 'הקריאה בוטלה.');
+    }, 'התקלה בוטלה.');
   };
 
   const submitDecision = () => {
@@ -249,7 +249,7 @@ function TicketBody({
       });
       setSheet(null);
       reload();
-    }, 'הקריאה חזרה להמתין לביקור הבא.');
+    }, 'התקלה חזרה להמתין לביקור הבא.');
   };
 
   return (
@@ -367,13 +367,13 @@ function TicketBody({
       {/* 5. Everything else: rows, each opening one sheet. Danger last. */}
       <SectionTitle>עוד פעולות</SectionTitle>
       <ActionRow
-        title="עדכון מצב הקריאה"
+        title="עדכון מצב התקלה"
         explanation="כל מצב מוצע; אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
         onPress={() => openSheet('status')}
       />
       <RaiseOverage source={{ kind: 'ticket', id: ticket.id }} isOwnWork entry="row" />
       <ActionRow
-        title="ביטול הקריאה"
+        title="ביטול התקלה"
         explanation="סיבה חובה · נרשם ביומן"
         danger
         onPress={() => openSheet('cancel')}
@@ -383,10 +383,10 @@ function TicketBody({
 
       <BottomSheet
         visible={sheet === 'status'}
-        title="עדכון מצב הקריאה"
+        title="עדכון מצב התקלה"
         explanation="בחרו את המצב החדש. אם המעבר אינו אפשרי, תופיע הודעה שמסבירה למה."
         submitLabel="שמירת המצב"
-        cancelLabel="חזרה לקריאה"
+        cancelLabel="חזרה לתקלה"
         busy={status.busy}
         submitDisabled={nextStatus === ticket.status}
         onSubmit={submitStatus}
@@ -406,7 +406,7 @@ function TicketBody({
           disabled={status.busy}
         />
         <Field
-          label="סיבת אי-השלמה (נדרשת רק כאשר הקריאה לא הושלמה)"
+          label="סיבת אי-השלמה (נדרשת רק כאשר התקלה לא הושלמה)"
           value={incompleteReason}
           onChangeText={setIncompleteReason}
           multiline
@@ -426,11 +426,11 @@ function TicketBody({
 
       <BottomSheet
         visible={sheet === 'decision'}
-        title="החלטה על קריאה שלא הושלמה"
-        explanation="לביקור הבא — הקריאה חוזרת להמתין לשיבוץ; ביטול — עם סיבה שנרשמת ביומן."
+        title="החלטה על תקלה שלא הושלמה"
+        explanation="לביקור הבא — התקלה חוזרת להמתין לשיבוץ; ביטול — עם סיבה שנרשמת ביומן."
         tone={decision === 'cancel' ? 'danger' : 'primary'}
-        submitLabel={decision === 'cancel' ? 'ביטול הקריאה' : 'החזרה לביקור הבא'}
-        cancelLabel="חזרה לקריאה"
+        submitLabel={decision === 'cancel' ? 'ביטול התקלה' : 'החזרה לביקור הבא'}
+        cancelLabel="חזרה לתקלה"
         busy={status.busy || cancel.busy}
         submitDisabled={decision === 'cancel' && cancelReason.trim() === ''}
         onSubmit={submitDecision}
@@ -440,7 +440,7 @@ function TicketBody({
           label="ההחלטה"
           options={[
             { value: 'next_visit', label: 'לביקור הבא' },
-            { value: 'cancel', label: 'ביטול הקריאה' },
+            { value: 'cancel', label: 'ביטול התקלה' },
           ]}
           value={decision}
           onChange={(next) => setDecision(next === 'cancel' ? 'cancel' : 'next_visit')}
@@ -465,11 +465,11 @@ function TicketBody({
 
       <BottomSheet
         visible={sheet === 'cancel'}
-        title="ביטול הקריאה"
-        explanation="יש לציין סיבה. הביטול נרשם ביומן, והלקוח רואה את הקריאה כבוטלה."
+        title="ביטול התקלה"
+        explanation="יש לציין סיבה. הביטול נרשם ביומן, והלקוח רואה את התקלה כבוטלה."
         tone="danger"
-        submitLabel="ביטול הקריאה"
-        cancelLabel="חזרה לקריאה"
+        submitLabel="ביטול התקלה"
+        cancelLabel="חזרה לתקלה"
         busy={cancel.busy}
         submitDisabled={cancelReason.trim() === ''}
         onSubmit={submitCancel}
