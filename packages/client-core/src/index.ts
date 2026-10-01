@@ -22,6 +22,7 @@ export * from './navigation-links.ts';
 export * from './overages.ts';
 export * from './owner-attention.ts';
 export * from './plan.ts';
+export * from './portal-ticket-groups.ts';
 export * from './service-areas.ts';
 export * from './site-access.ts';
 export * from './site-setup.ts';

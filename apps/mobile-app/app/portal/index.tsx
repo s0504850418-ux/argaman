@@ -40,8 +40,10 @@ import {
 import { TICKET_STATUS_LABELS, VISIT_STATUS_LABELS, labelFor } from '@argaman/shared-types';
 
 import {
-  HOME_DOCUMENTS_SHOWN,
   asCustomer,
+  foldedLineLabel,
+  groupTicketsForPortal,
+  HOME_DOCUMENTS_SHOWN,
   isAccountOwner,
   visitAnswerOptions,
   visitAnswerSummary,
@@ -49,7 +51,6 @@ import {
 } from '@argaman/client-core';
 
 import { PortalDocumentCard } from '@/components/portal-documents';
-import { openNavigation } from '@/lib/maps';
 
 /**
  * The customer's home (Portal.html): the greeting, the next visit as one
@@ -60,7 +61,7 @@ import { openNavigation } from '@/lib/maps';
  *
  * Round 2a item 8 (owner instruction, 2026-09-29): the next-visit card
  * carries "אישור" and "שינוי מועד", each asked in the app's own dialog, and
- * "ניווט" beside the address; "מסמכים אחרונים" takes the place of the recent
+ * the address as text (finding 12: navigation left the portal); "מסמכים אחרונים" takes the place of the recent
  * tickets, which move to the row below.
  *
  * Every read is scoped server-side to the sites this customer user may
@@ -99,11 +100,15 @@ export default function HomeScreen() {
 
   const load = useCallback(
     async () => {
-      const [visits, tickets, documents, balance] = await Promise.all([
+      const [visits, tickets, documents, balance, namedSites] = await Promise.all([
         listVisits(api, { from: today, to: horizon, status: 'scheduled', limit: 1 }),
         listTickets(api, { limit: 3 }).catch(() => null),
         listPortalDocuments(api, { limit: HOME_DOCUMENTS_SHOWN }).catch(() => null),
         mayApprove ? readBalance() : Promise.resolve(null),
+        // The branch names for the grouped defects (findings 10-11).
+        listSites(api, { limit: 200 })
+          .then((page) => page.items)
+          .catch(() => []),
       ]);
 
       async function readBalance(): Promise<{ total: string; partial: boolean } | null> {
@@ -127,6 +132,7 @@ export default function HomeScreen() {
         tickets: tickets?.items ?? [],
         documents: documents?.items ?? null,
         balance,
+        sites: namedSites,
       };
     },
     // The dates are derived from today and change only when the day does.
@@ -238,16 +244,49 @@ export default function HomeScreen() {
             />
 
             <SectionTitle>התקלות האחרונות</SectionTitle>
+            {/* Findings 10-11: split by branch, defects of the same upcoming
+                visit folded into one "ביקור קרוב" row; the full opened view
+                lives on "כל התקלות". */}
             {state.data === null || state.data.tickets.length === 0 ? (
               <Note>עדיין לא נפתחו תקלות.</Note>
             ) : (
-              state.data.tickets.map((ticket) => (
-                <ListRow
-                  key={ticket.id}
-                  title={ticket.title}
-                  badge={labelFor(TICKET_STATUS_LABELS, ticket.status)}
-                  onPress={() => router.push(`/portal/tickets/${ticket.id}`)}
-                />
+              groupTicketsForPortal(
+                state.data.tickets,
+                new Map((state.data.sites ?? []).map((site) => [site.id, site.name])),
+                today,
+              ).map((section) => (
+                <View key={section.siteId} style={{ gap: 8 }}>
+                  {(state.data?.sites ?? []).length > 1 ? (
+                    <Text
+                      accessibilityRole="header"
+                      style={{
+                        fontSize: text.label,
+                        fontFamily: nativeFonts.heading.bold,
+                        color: palette.ink,
+                        textAlign: 'right',
+                        marginTop: 4,
+                      }}
+                    >
+                      {section.siteName === '' ? 'סניף' : section.siteName}
+                    </Text>
+                  ) : null}
+                  {section.upcoming.map((group) => (
+                    <ListRow
+                      key={group.visitId}
+                      title={`ביקור קרוב · ${formatIsoDate(group.date)}`}
+                      line2={group.lines.map(foldedLineLabel).join(' · ')}
+                      onPress={() => router.push('/portal/tickets')}
+                    />
+                  ))}
+                  {section.rest.map((ticket) => (
+                    <ListRow
+                      key={ticket.id}
+                      title={ticket.title}
+                      badge={labelFor(TICKET_STATUS_LABELS, ticket.status)}
+                      onPress={() => router.push(`/portal/tickets/${ticket.id}`)}
+                    />
+                  ))}
+                </View>
               ))
             )}
             <Button
@@ -525,14 +564,9 @@ function NextVisitCard({
       ) : null}
       {options.changeClosedMessage === null ? null : <Note>{options.changeClosedMessage}</Note>}
 
-      {/* "ניווט" (round 2a item 6): Waze first, then the phone's own chooser. */}
-      <Button
-        label="ניווט"
-        tone="secondary"
-        onPress={() => {
-          void openNavigation(visit.site_address);
-        }}
-      />
+      {/* The address stays as text (finding 12, 2026-10-01): the customer
+          knows where their own branch is; navigation stays with the
+          technician and the office. */}
       <Button label="כל הביקורים" tone="secondary" onPress={onAll} />
 
       <ConfirmDialog

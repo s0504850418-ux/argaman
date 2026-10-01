@@ -1,7 +1,8 @@
 -- rollback-of: 20261001100000_customer_owner_contact.sql
 -- policy: reversible
--- loses-column: customers.owner_contact_name (every owner name typed)
--- loses-column: customers.owner_contact_phone (every owner phone typed)
+-- loses-column: public.customers.owner_contact_name
+-- loses-column: public.customers.owner_contact_phone
+-- (the loss: every owner name and phone typed)
 --
 -- ARGAMAN - drops the business-owner contact columns whole. Nothing else
 -- references them; sites and their own contact columns stand untouched.

@@ -53,6 +53,9 @@ describe('the state of an emergency call', () => {
       'claimed',
       'en_route',
       'arrived',
+      // The treatment stage (finding 4, fix run 2026-10-01): "הקריאה טופלה"
+      // reads from the documented treatment, between arrival and departure.
+      'treated',
       // The departure is its own step: it is what the call is billed to (DECISIONS.md §39).
       'departed',
       'resolved',

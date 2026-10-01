@@ -180,7 +180,7 @@ export const RATE_LIMIT_POLICIES: Readonly<Record<string, RateLimitPolicy>> = {
   'POST /customer-users/invite': { bucket: 'identity.email', limit: 30, windowSeconds: HOUR },
   'POST /profile/password-reset': {
     bucket: 'profile.password_reset',
-    limit: 5,
+    limit: 6,
     windowSeconds: HOUR,
     refusalHint: 'נשלחו כבר כמה קישורי איפוס. בדקו את תיבת הדוא״ל שלכם.',
   },

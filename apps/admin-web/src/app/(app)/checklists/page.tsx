@@ -13,15 +13,16 @@ import {
   Badge,
   CancelLink,
   Card,
+  CheckboxField,
   DataTable,
   ErrorPanel,
   FormCard,
   FormError,
   FormSuccess,
   HiddenField,
-  CheckboxField,
   LinkButton,
   Note,
+  NumberField,
   PageHeader,
   RowLink,
   Section,
@@ -215,10 +216,11 @@ export default async function ChecklistsPage({
                 />
                 <div className="flex items-end gap-4">
                   <div className="w-24">
-                    <TextField
+                    <NumberField
                       name={`item_pos__${item.key}`}
                       label="מיקום"
-                      type="number"
+                      kind="integer"
+                      min={1}
                       defaultValue={String(index + 1)}
                     />
                   </div>

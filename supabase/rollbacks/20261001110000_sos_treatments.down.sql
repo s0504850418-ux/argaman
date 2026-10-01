@@ -1,6 +1,7 @@
 -- rollback-of: 20261001110000_sos_treatments.sql
 -- policy: reversible
--- loses-table: sos_treatments (every treatment record written)
+-- loses-table: public.sos_treatments
+-- (the loss: every treatment record written)
 --
 -- ARGAMAN - drops the emergency-call treatment record whole. Nothing else
 -- references it; sos_requests, its events, its times and its billing stand

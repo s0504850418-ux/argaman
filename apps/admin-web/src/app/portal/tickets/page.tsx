@@ -1,10 +1,11 @@
-import { listTickets } from '@argaman/api-client';
-import type { TicketSummary } from '@argaman/api-client';
-import { TICKET_MACHINE, isTerminal } from '@argaman/business-rules';
+import { listSites, listTickets } from '@argaman/api-client';
+import type { SiteSummary, TicketSummary } from '@argaman/api-client';
+import { TICKET_MACHINE, businessDate, isTerminal } from '@argaman/business-rules';
+import { foldedLineLabel, groupTicketsForPortal } from '@argaman/client-core';
 import { TICKET_STATUSES } from '@argaman/shared-types';
 import type { TicketStatus } from '@argaman/shared-types';
 
-import { FilterPanel } from '@/components/entity-ui';
+import { FilterPanel, GroupHeading } from '@/components/entity-ui';
 import {
   DataTable,
   ErrorPanel,
@@ -48,9 +49,15 @@ export default async function PortalTicketsPage({
   const showAll = params.view === 'all' || status !== undefined;
 
   let tickets: TicketSummary[];
+  let sites: SiteSummary[] = [];
   try {
-    const page = await listTickets(serverApiClient(), { status, limit: 50 });
+    const client = serverApiClient();
+    const [page, sitePage] = await Promise.all([
+      listTickets(client, { status, limit: 50 }),
+      listSites(client, { limit: 200 }).catch(() => null),
+    ]);
     tickets = page.items;
+    sites = sitePage?.items ?? [];
   } catch (error) {
     return <ErrorPanel error={error} />;
   }
@@ -61,6 +68,10 @@ export default async function PortalTicketsPage({
   const rows = showAll
     ? tickets
     : tickets.filter((ticket) => !isTerminal(TICKET_MACHINE, ticket.status));
+
+  const siteNames = new Map(sites.map((site) => [site.id, site.name]));
+  const multiSite = sites.length > 1;
+  const sections = groupTicketsForPortal(rows, siteNames, businessDate(new Date()));
 
   const columns: readonly Column<TicketSummary>[] = [
     {
@@ -116,12 +127,60 @@ export default async function PortalTicketsPage({
         </FilterPanel>
       </div>
 
-      <DataTable
-        columns={columns}
-        rows={rows}
-        rowKey={(ticket) => ticket.id}
-        empty={showAll ? 'אין תקלות להצגה.' : 'אין תקלות פתוחות.'}
-      />
+      {/* Findings 10-11 (fix run 2026-10-01): split by branch for a
+          multi-branch customer, and defects of the same upcoming visit fold
+          into one "ביקור קרוב" item. Opening it shows each defect on its
+          own — every one stays its own record, closed on its own. */}
+      {sections.length === 0 ? (
+        <p className="text-sm text-muted">{showAll ? 'אין תקלות להצגה.' : 'אין תקלות פתוחות.'}</p>
+      ) : (
+        sections.map((section) => (
+          <div key={section.siteId} className="mb-5">
+            {multiSite && <GroupHeading title={section.siteName} level="site" />}
+            {section.upcoming.map((group) => (
+              <details key={group.visitId} className="mb-2 rounded-md border border-line bg-white">
+                <summary className="flex min-h-[48px] cursor-pointer list-none flex-col justify-center gap-0.5 px-3.5 py-2 hover:bg-base [&::-webkit-details-marker]:hidden">
+                  <span className="font-heading text-sm font-bold text-ink">
+                    {`ביקור קרוב · ${formatDate(group.date)}${
+                      group.startTime === null ? '' : ` ${formatTime(group.startTime)}`
+                    }`}
+                  </span>
+                  <span className="text-xs text-muted">
+                    {group.lines.map(foldedLineLabel).join(' · ')}
+                  </span>
+                </summary>
+                <ul className="space-y-1 border-t border-line p-2">
+                  {group.tickets.map((ticket) => (
+                    <li
+                      key={ticket.id}
+                      className="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-base"
+                    >
+                      <span className="min-w-0">
+                        <RowLink href={`/portal/tickets/${ticket.id}`} label={ticket.title} />
+                        <span className="block text-xs text-placeholder">
+                          {`נפתחה ${formatInstant(ticket.created_at)}`}
+                        </span>
+                      </span>
+                      <StatusBadge
+                        status={ticket.status}
+                        label={TICKET_STATUS_LABELS[ticket.status]}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+            {section.rest.length > 0 && (
+              <DataTable
+                columns={columns}
+                rows={section.rest}
+                rowKey={(ticket) => ticket.id}
+                empty=""
+              />
+            )}
+          </div>
+        ))
+      )}
     </>
   );
 }

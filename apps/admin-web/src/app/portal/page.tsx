@@ -1,3 +1,4 @@
+import { GroupHeading } from '@/components/entity-ui';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
@@ -5,20 +6,22 @@ import {
   listNotifications,
   listOverages,
   listPortalDocuments,
+  listSites,
   listTickets,
   listVisits,
   respondToVisit,
 } from '@argaman/api-client';
-import type { PortalDocument, TicketSummary, VisitSummary } from '@argaman/api-client';
+import type { PortalDocument, SiteSummary, TicketSummary, VisitSummary } from '@argaman/api-client';
 import { addDaysToIsoDate, businessDate } from '@argaman/business-rules';
 import {
+  foldedLineLabel,
+  groupTicketsForPortal,
   HOME_DOCUMENTS_SHOWN,
   isAccountOwner,
   portalDocumentHref,
   visitAnswerOptions,
   visitAnswerSummary,
   visitResolutionSummary,
-  wazeWebUrl,
 } from '@argaman/client-core';
 
 import {
@@ -44,7 +47,6 @@ import {
   StatusBadge,
   SubmitButton,
   TextAreaField,
-  buttonClass,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { serverApiClient } from '@/lib/api';
@@ -124,11 +126,12 @@ export default async function PortalHomePage({
   let visits: VisitSummary[];
   let tickets: TicketSummary[];
   let documents: PortalDocument[] | null;
+  let homeSites: SiteSummary[] = [];
   let unread: number;
   let waiting: number;
 
   try {
-    const [visitPage, ticketPage, documentPage, inbox, approvals] = await Promise.all([
+    const [visitPage, ticketPage, documentPage, inbox, approvals, sitePage] = await Promise.all([
       listVisits(client, { from: today, to: horizon, status: 'scheduled', limit: 5 }),
       listTickets(client, { limit: 5 }),
       // Its own failure costs its own section, not the page.
@@ -137,7 +140,10 @@ export default async function PortalHomePage({
       mayApprove
         ? listOverages(client, { status: 'pending_customer_approval', limit: 50 }).catch(() => null)
         : Promise.resolve(null),
+      // The branch names for the grouped defects (findings 10-11).
+      listSites(client, { limit: 200 }).catch(() => null),
     ]);
+    homeSites = sitePage?.items ?? [];
     visits = visitPage.items;
     tickets = ticketPage.items;
     documents = documentPage?.items ?? null;
@@ -175,6 +181,10 @@ export default async function PortalHomePage({
       numeric: true,
     },
   ];
+
+  const siteNames = new Map(homeSites.map((site) => [site.id, site.name]));
+  const multiSite = homeSites.length > 1;
+  const ticketSections = groupTicketsForPortal(tickets, siteNames, today);
 
   const ticketColumns: readonly Column<TicketSummary>[] = [
     {
@@ -254,12 +264,54 @@ export default async function PortalHomePage({
         title="התקלות האחרונות"
         actions={<RowLink href="/portal/tickets" label="כל התקלות" />}
       >
-        <DataTable
-          columns={ticketColumns}
-          rows={tickets}
-          rowKey={(ticket) => ticket.id}
-          empty="עדיין לא נפתחו תקלות."
-        />
+        {/* Findings 10-11: split by branch, and defects of the same
+            upcoming visit fold into one "ביקור קרוב" item. */}
+        {ticketSections.length === 0 ? (
+          <p className="text-sm text-muted">עדיין לא נפתחו תקלות.</p>
+        ) : (
+          ticketSections.map((section) => (
+            <div key={section.siteId} className="mb-3">
+              {multiSite && <GroupHeading title={section.siteName} level="site" />}
+              {section.upcoming.map((group) => (
+                <details
+                  key={group.visitId}
+                  className="mb-2 rounded-md border border-line bg-white"
+                >
+                  <summary className="flex min-h-[44px] cursor-pointer list-none flex-col justify-center gap-0.5 px-3.5 py-2 hover:bg-base [&::-webkit-details-marker]:hidden">
+                    <span className="font-heading text-sm font-bold text-ink">
+                      {`ביקור קרוב · ${formatDate(group.date)}`}
+                    </span>
+                    <span className="text-xs text-muted">
+                      {group.lines.map(foldedLineLabel).join(' · ')}
+                    </span>
+                  </summary>
+                  <ul className="space-y-1 border-t border-line p-2">
+                    {group.tickets.map((ticket) => (
+                      <li
+                        key={ticket.id}
+                        className="flex items-center justify-between gap-3 px-2 py-1"
+                      >
+                        <RowLink href={`/portal/tickets/${ticket.id}`} label={ticket.title} />
+                        <StatusBadge
+                          status={ticket.status}
+                          label={TICKET_STATUS_LABELS[ticket.status]}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
+              {section.rest.length > 0 && (
+                <DataTable
+                  columns={ticketColumns}
+                  rows={section.rest}
+                  rowKey={(ticket) => ticket.id}
+                  empty=""
+                />
+              )}
+            </div>
+          ))
+        )}
       </Section>
 
       {!mayApprove && (
@@ -322,23 +374,10 @@ function NextVisit({
           <Field label="סניף" value={visit.site_name} />
           <Field label="מועד" value={formatDateLong(visit.scheduled_date)} />
           <Field label="שעה" value={formatTime(visit.scheduled_start_time)} />
-          <Field
-            label="כתובת"
-            value={
-              <>
-                {visit.site_address}{' '}
-                {/* "ניווט" (round 2a item 6): Waze's own link, which opens the app when it is there. */}
-                <a
-                  href={wazeWebUrl(visit.site_address)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={buttonClass('secondary', 'sm')}
-                >
-                  ניווט
-                </a>
-              </>
-            }
-          />
+          {/* The address alone (finding 12, 2026-10-01): the customer
+              knows where their own branch is; navigation stays with the
+              technician and the office. */}
+          <Field label="כתובת" value={visit.site_address} />
         </FieldGrid>
 
         {response !== null && (
