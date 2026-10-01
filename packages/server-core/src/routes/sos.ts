@@ -22,6 +22,7 @@ import {
   escalateSosSchema,
   listSosQuerySchema,
   markSosArrivedSchema,
+  recordSosTreatmentSchema,
   markSosDepartedSchema,
   updateSosStatusSchema,
 } from '@argaman/shared-validation';
@@ -121,6 +122,12 @@ interface SosRow {
   charge_fully_credited: boolean | null;
   /** A test call: every notification of it goes to the sink (release gates item 25). */
   test_mode: boolean;
+  /** The latest treatment record (finding 4, 2026-10-01), if one exists. */
+  treated_at: Date | null;
+  treatment_completed: boolean | null;
+  treatment_note: string | null;
+  treatment_incomplete_reason: string | null;
+  treated_by_name: string | null;
   version: number;
 }
 
@@ -149,6 +156,19 @@ const SOS_COLUMNS = `s.id, s.site_id, si.name as site_name, si.address as site_a
            from public.charges c
           where c.charge_type = 'sos' and c.source_id = s.id) as charge_fully_credited,
         s.test_mode,
+        (select t.treated_at from public.sos_treatments t where t.sos_request_id = s.id
+          order by t.treated_at desc, t.created_at desc limit 1) as treated_at,
+        (select t.completed from public.sos_treatments t where t.sos_request_id = s.id
+          order by t.treated_at desc, t.created_at desc limit 1) as treatment_completed,
+        (select t.note from public.sos_treatments t where t.sos_request_id = s.id
+          order by t.treated_at desc, t.created_at desc limit 1) as treatment_note,
+        (select t.incomplete_reason from public.sos_treatments t where t.sos_request_id = s.id
+          order by t.treated_at desc, t.created_at desc limit 1) as treatment_incomplete_reason,
+        (select e.full_name from public.employees e
+          where e.id = (select t.treated_by_employee_id from public.sos_treatments t
+                         where t.sos_request_id = s.id
+                         order by t.treated_at desc, t.created_at desc limit 1))
+          as treated_by_name,
         s.version`;
 
 async function loadSos(sql: SqlExecutor, id: string): Promise<SosRow> {
@@ -530,6 +550,25 @@ async function transitionSos(
     throw new ApiError(verdict.code, verdict.message, {
       ...(verdict.field ? { field: verdict.field } : {}),
     });
+  }
+
+  /*
+   * Closing takes documentation (finding 4, 2026-10-01), the same evidence
+   * rule a ticket's closure has: a recorded treatment, or the closing note
+   * itself. A closure WITHOUT service keeps its own required reason and is
+   * untouched - nobody did the work, so there is no treatment to document.
+   */
+  if (
+    input.to === 'resolved' &&
+    input.closure !== true &&
+    request.treated_at === null &&
+    (input.note === null || input.note.trim() === '')
+  ) {
+    throw new ApiError(
+      API_ERROR_CODES.VALIDATION_FAILED,
+      'יש לתעד את הטיפול לפני סגירת הקריאה: מה טופל, או סיבת אי-ההשלמה.',
+      { field: 'note' },
+    );
   }
 
   const employeeId = context.actor.kind === 'employee' ? context.actor.employeeId : null;
@@ -980,6 +1019,13 @@ function serialiseSos(request: SosRow, audience: 'staff' | 'customer' = 'staff')
     departure_recorded_by_name: request.departure_recorded_by_name,
     sos_trigger_reason_id: request.sos_trigger_reason_id,
     sos_trigger_reason_name: request.sos_trigger_reason_name,
+    // The treatment stage (finding 4): the fact and its time for everyone
+    // who reads the call; the words are the staff's.
+    treated_at: request.treated_at === null ? null : toIsoString(request.treated_at),
+    treatment_completed: request.treatment_completed,
+    treatment_note: audience === 'staff' ? request.treatment_note : null,
+    treatment_incomplete_reason: audience === 'staff' ? request.treatment_incomplete_reason : null,
+    treated_by_name: audience === 'staff' ? request.treated_by_name : null,
     billing_status: billingStatusOf(request),
     billing_waived_at:
       request.billing_waived_at === null ? null : toIsoString(request.billing_waived_at),
@@ -1386,6 +1432,88 @@ export const decideSosBillingRoute: RouteDefinition<DecideSosBillingInput, never
   },
 };
 
+/**
+ * The treatment stage (fix run 2026-10-01, finding 4): what was done on
+ * site, documented by the handler after the arrival and before the call is
+ * closed — the flow the owner fixed: opened, claimed, en route, arrived,
+ * TREATMENT, departed, closed. Append-only: a correction is a newer record.
+ * Deliberately outside the billing path and the event clock — the recorded
+ * events and their times are untouched, and the charge still runs from
+ * arrival to departure.
+ */
+export const recordSosTreatmentRoute: RouteDefinition<
+  z.infer<typeof recordSosTreatmentSchema>,
+  never
+> = {
+  method: 'POST',
+  pattern: '/sos/:id/treatment',
+  bodySchema: recordSosTreatmentSchema,
+  idempotent: true,
+  handle: async ({ context, database, body, params, meta }) => {
+    const request = await loadSos(database, params['id']!);
+
+    assertAuthorized({
+      actor: context.actor,
+      tenant: context.tenant,
+      resource: 'sos_requests',
+      // Working the call one holds is the "claim" authority, exactly as the
+      // arrival and the departure are.
+      action: 'claim',
+      siteId: asBranded<SiteId>(request.site_id),
+      ownership: { isOwnRecord: isHandler(context, request) },
+    });
+
+    if (context.actor.kind !== 'employee') {
+      throw new ApiError(API_ERROR_CODES.ROLE_NOT_PERMITTED, 'תיעוד הטיפול נרשם על ידי הצוות.');
+    }
+    if (isSosClosed(request.status)) {
+      throw new ApiError(
+        API_ERROR_CODES.INVALID_STATUS_TRANSITION,
+        'הקריאה כבר נסגרה; הטיפול מתועד לפני הסגירה.',
+      );
+    }
+    if (request.technician_arrived_at === null) {
+      throw new ApiError(API_ERROR_CODES.VALIDATION_FAILED, 'הטיפול מתועד אחרי רישום ההגעה לסניף.');
+    }
+
+    const employeeId = context.actor.employeeId;
+    const updated = await database.transaction(async (tx) => {
+      await tx.query(
+        `insert into public.sos_treatments
+           (sos_request_id, site_id, treated_by_employee_id, completed, note,
+            incomplete_reason, client_change_id)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         on conflict (client_change_id) where client_change_id is not null do nothing`,
+        [
+          request.id,
+          request.site_id,
+          employeeId,
+          body.completed,
+          body.note,
+          body.incomplete_reason,
+          body.client_change_id ?? null,
+        ],
+      );
+
+      await writeAuditEntry(tx, context, {
+        action: AUDIT_ACTIONS.SOS_TREATED,
+        entityType: 'sos_requests',
+        entityId: request.id,
+        siteId: asBranded<SiteId>(request.site_id),
+        newValue: {
+          completed: body.completed,
+          ...(body.note === null ? {} : { note: body.note }),
+          ...(body.incomplete_reason === null ? {} : { incomplete_reason: body.incomplete_reason }),
+        },
+      });
+
+      return loadSos(tx, request.id);
+    });
+
+    return { status: 200, body: success(serialiseSos(updated), meta) };
+  },
+};
+
 export const sosRoutes = [
   createSosRoute,
   listSosRoute,
@@ -1395,6 +1523,7 @@ export const sosRoutes = [
   assignSosRoute,
   markSosArrivedRoute,
   markSosDepartedRoute,
+  recordSosTreatmentRoute,
   decideSosBillingRoute,
   updateSosStatusRoute,
   closeSosRoute,

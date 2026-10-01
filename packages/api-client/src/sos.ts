@@ -78,6 +78,15 @@ export interface SosSummary {
    * no_arrival · awaiting_management_decision (closed with no departure) ·
    * billable · charged · waived.
    */
+  /**
+   * The treatment stage (finding 4, 2026-10-01): the latest record, when one
+   * exists. The fact and its time for everyone; the words are staff-only.
+   */
+  treated_at?: string | null;
+  treatment_completed?: boolean | null;
+  treatment_note?: string | null;
+  treatment_incomplete_reason?: string | null;
+  treated_by_name?: string | null;
   billing_status?: SosBillingStatus;
   billing_waived_at?: string | null;
   /** Staff only; null for a customer. */
@@ -281,6 +290,22 @@ export async function markSosArrived(
  * separate from closing the call: the call is billed from arrival to
  * departure. Only while the call is open.
  */
+/** The treatment stage (finding 4): what was done on site, after arrival. */
+export async function recordSosTreatment(
+  client: ApiClient,
+  sosId: string,
+  body: {
+    completed: boolean;
+    note?: string | null;
+    incomplete_reason?: string | null;
+    client_change_id?: string | null;
+  },
+  options: RequestOptions = {},
+): Promise<SosSummary> {
+  const response = await client.post<SosSummary>(`/sos/${sosId}/treatment`, body, options);
+  return response.data;
+}
+
 export async function markSosDeparted(
   client: ApiClient,
   sosId: string,

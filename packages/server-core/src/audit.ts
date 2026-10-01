@@ -87,6 +87,7 @@ export const AUDIT_ACTIONS = {
   MFA_RESET: 'mfa.reset',
   SOS_ASSIGNED: 'sos.assigned',
   SOS_DEPARTED: 'sos.departed',
+  SOS_TREATED: 'sos.treated',
   SOS_BILLING_DECIDED: 'sos.billing_decided',
   CONTRACT_TERMS_CREATED: 'contract_terms.created',
   CUSTOMER_PAYMENT_TERMS_CREATED: 'customer_payment_terms.created',

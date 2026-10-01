@@ -46,6 +46,7 @@ export interface TenantFixture {
   ticketId: string;
   sosRequestId: string;
   sosEscalationLogId: string;
+  sosTreatmentId: string;
   chargeId: string;
   paymentId: string;
   creditNoteId: string;
@@ -154,6 +155,14 @@ async function buildTenant(
     [sosRequestId],
   );
 
+  // The treatment stage (finding 4, 2026-10-01): one documented treatment.
+  const sosTreatment = await pool.query<{ id: string }>(
+    `insert into public.sos_treatments
+       (sos_request_id, site_id, treated_by_employee_id, completed, note)
+     values ($1, $2, $3, true, 'הוחלף מדחס') returning id`,
+    [sosRequestId, siteId, technicianEmployeeId],
+  );
+
   const overage = await pool.query<{ id: string }>(
     `insert into public.time_overages
        (visit_id, site_id, estimated_extra_minutes, estimated_extra_cost, reason,
@@ -257,6 +266,7 @@ async function buildTenant(
     ticketStatusHistoryId: statusHistory.rows[0]!.id,
     sosRequestId,
     sosEscalationLogId: escalationLog.rows[0]!.id,
+    sosTreatmentId: sosTreatment.rows[0]!.id,
     chargeId: charge.rows[0]!.id,
     paymentId: payment.rows[0]!.id,
     creditNoteId: creditNote.rows[0]!.id,

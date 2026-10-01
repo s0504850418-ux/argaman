@@ -377,6 +377,20 @@ export default async function SosDetailPage({
             {call.sos_trigger_reason_name != null && (
               <Field label="סיבת הקריאה" value={call.sos_trigger_reason_name} />
             )}
+            {/* The treatment stage (finding 4, 2026-10-01): management
+                reads what the handler documented, never writes it. */}
+            {call.treated_at != null && (
+              <Field
+                label={call.treatment_completed === true ? 'הטיפול — טופל' : 'הטיפול — לא הושלם'}
+                value={`${formatInstant(call.treated_at)}${
+                  call.treated_by_name == null ? '' : ` · ${call.treated_by_name}`
+                }`}
+              />
+            )}
+            {call.treatment_note != null && <Field label="מה טופל" value={call.treatment_note} />}
+            {call.treatment_incomplete_reason != null && (
+              <Field label="סיבת אי-ההשלמה" value={call.treatment_incomplete_reason} />
+            )}
             {call.billing_status !== undefined && call.billing_status !== 'not_applicable' && (
               <Field
                 label="חיוב"

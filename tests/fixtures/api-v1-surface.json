@@ -138,6 +138,7 @@
     "POST /sos/:id/close",
     "POST /sos/:id/departed",
     "POST /sos/:id/escalate",
+    "POST /sos/:id/treatment",
     "POST /surcharge-applications",
     "POST /surcharge-applications/:id/cancel",
     "POST /surcharge-applications/:id/customer-decision",

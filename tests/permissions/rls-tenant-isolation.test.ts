@@ -98,6 +98,8 @@ const TABLES: Readonly<Record<string, Ownership>> = {
   ticket_status_history: { kind: 'site', site: via('tickets', 'ticket_id') },
   sos_requests: { kind: 'site', site: 'x.site_id' },
   sos_escalation_log: { kind: 'site', site: via('sos_requests', 'sos_request_id') },
+  // The treatment stage (finding 4, 2026-10-01): denormalised site_id.
+  sos_treatments: { kind: 'site', site: 'x.site_id' },
   time_overages: { kind: 'site', site: 'x.site_id' },
   overage_approvals: { kind: 'site', site: via('time_overages', 'time_overage_id') },
   quotes: { kind: 'site', site: 'x.site_id' },

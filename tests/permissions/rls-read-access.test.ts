@@ -142,6 +142,16 @@ const RESOURCE_CASES: readonly ResourceCase[] = [
     siteEmployee: 'none',
   },
   {
+    // The treatment stage (finding 4, 2026-10-01): staff read through the
+    // site, the technician through the sites of their assignments; the
+    // customer reads the fact off the call's API answer, never this table.
+    table: 'sos_treatments',
+    rowId: (tenant) => tenant.sosTreatmentId,
+    employees: TECHNICIAN_OWN_SCOPE,
+    accountOwner: 'none',
+    siteEmployee: 'none',
+  },
+  {
     table: 'site_plans',
     rowId: (tenant) => tenant.sitePlanId,
     employees: OFFICE_AND_OWNER,

@@ -101,6 +101,30 @@ export const markSosArrivedSchema = z.object({
 });
 
 /**
+ * The treatment stage (fix run 2026-10-01, finding 4): what was done on
+ * site, documented by the handler after arrival — the same evidence rule a
+ * regular ticket's closure has. Completed takes a note saying what was
+ * treated; not completed takes the reason.
+ */
+export const recordSosTreatmentSchema = z
+  .object({
+    completed: z.boolean(),
+    note: optionalText(2000),
+    incomplete_reason: optionalText(1000),
+    client_change_id: clientChangeIdSchema.nullish(),
+  })
+  .refine((value) => !value.completed || value.note !== null, {
+    message: 'יש לתעד מה טופל.',
+    path: ['note'],
+  })
+  .refine((value) => value.completed || value.incomplete_reason !== null, {
+    message: 'יש לציין מדוע הטיפול לא הושלם.',
+    path: ['incomplete_reason'],
+  });
+
+export type RecordSosTreatmentInput = z.infer<typeof recordSosTreatmentSchema>;
+
+/**
  * Attaching a technician to a request nobody was routed to.
  *
  * Added with the frozen decision on a site with no previous technician: such a

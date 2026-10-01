@@ -29,6 +29,18 @@ export function sosTimeline(sos: SosSummary): TimelineStep[] {
     { key: 'en_route', label: 'הטכנאי בדרך', at: sos.en_route_at },
     { key: 'escalated', label: 'הקריאה הועברה לטכנאי בכיר', at: sos.escalated_at },
     { key: 'arrived', label: 'הטכנאי הגיע', at: sos.technician_arrived_at },
+    /*
+     * The treatment stage (finding 4, 2026-10-01): "הקריאה טופלה" reads from
+     * the DOCUMENTED treatment, between the arrival and the departure — the
+     * owner's flow — and no longer sits as "not yet" after the technician
+     * left. An incomplete treatment keeps the step pending: the record says
+     * why, on the staff screens.
+     */
+    {
+      key: 'treated',
+      label: 'הקריאה טופלה',
+      at: sos.treatment_completed === true ? (sos.treated_at ?? null) : null,
+    },
     // The departure is what the call is billed to (DECISIONS.md section 39).
     { key: 'departed', label: 'הטכנאי יצא מהסניף', at: sos.technician_departed_at ?? null },
     sos.status === 'closed_without_service'
@@ -38,7 +50,7 @@ export function sosTimeline(sos: SosSummary): TimelineStep[] {
           label: 'הקריאה נסגרה מנהלית ללא ביצוע',
           at: sos.closed_at ?? null,
         }
-      : { key: 'resolved', label: 'הקריאה טופלה', at: sos.resolved_at },
+      : { key: 'resolved', label: 'הקריאה נסגרה', at: sos.resolved_at },
   ].filter(
     // Escalation is shown only when it happened: listing it as a pending step
     // on every call would read as something that is expected to occur.

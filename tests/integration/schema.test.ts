@@ -97,6 +97,7 @@ describe('schema — tables from ERD.md', () => {
     'ticket_status_history',
     'sos_requests',
     'sos_escalation_log',
+    'sos_treatments',
     'time_overages',
     'overage_approvals',
     'quotes',
@@ -279,6 +280,8 @@ describe('schema — soft delete and append-only', () => {
     'audit_log',
     'ticket_status_history',
     'sos_escalation_log',
+    // The treatment stage (finding 4, 2026-10-01): a record is history.
+    'sos_treatments',
     'overage_approvals',
     'business_events',
     'payments',

@@ -733,6 +733,19 @@ const CASES: readonly RouteCase[] = [
     technicianOwn: true,
   },
   {
+    // The treatment stage (finding 4, 2026-10-01): the handler documents
+    // what was done, after arrival — the same "claim" authority as working
+    // the call.
+    route: 'POST /sos/:id/treatment',
+    guards: [E('sos_requests', 'claim')],
+    allow: ['senior_technician', 'technician'],
+    build: ({ t }) => ({
+      path: `/sos/${t.sosArrivedId}/treatment`,
+      body: { completed: true, note: 'הוחלף מדחס' },
+    }),
+    technicianOwn: true,
+  },
+  {
     route: 'POST /sos/:id/departed',
     guards: [E('sos_requests', 'claim')],
     allow: ['senior_technician', 'technician'],

@@ -486,6 +486,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'mfa.reset': 'איפוס אימות דו-שלבי לעובד',
   'sos.assigned': 'שיוך טכנאי לקריאת חירום',
   'sos.departed': 'רישום יציאת טכנאי מקריאת חירום',
+  'sos.treated': 'תיעוד טיפול בקריאת חירום',
   'sos.billing_decided': 'החלטת הנהלה על חיוב קריאת חירום',
   'contract_terms.created': 'גרסה חדשה של תנאי חוזה',
   'customer_payment_terms.created': 'גרסה חדשה של תנאי תשלום',

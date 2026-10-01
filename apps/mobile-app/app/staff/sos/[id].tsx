@@ -325,6 +325,28 @@ function SosBody({
 
       <SurchargesBlock kind="sos" sourceId={call.id} isOwnWork={isOwnWork} entry="row" />
 
+      {/* The treatment stage (finding 4): management reads, never writes. */}
+      {call.treated_at == null ? (
+        call.technician_arrived_at !== null && !isSosClosed(call.status) ? (
+          <Note>הטיפול טרם תועד על ידי הטכנאי.</Note>
+        ) : null
+      ) : (
+        <Card>
+          <Heading title="טיפול" description="תועד על ידי המטפל בקריאה. לקריאה בלבד." />
+          <Row
+            label={call.treatment_completed === true ? 'טופל' : 'לא הושלם'}
+            value={formatInstant(call.treated_at)}
+          />
+          {call.treated_by_name == null ? null : (
+            <Row label="תועד על ידי" value={call.treated_by_name} />
+          )}
+          {call.treatment_note == null ? null : <Row label="מה טופל" value={call.treatment_note} />}
+          {call.treatment_incomplete_reason == null ? null : (
+            <Row label="סיבת אי-ההשלמה" value={call.treatment_incomplete_reason} />
+          )}
+        </Card>
+      )}
+
       <Heading title="יומן הקריאה" description="מה קרה, ומתי. היומן אינו ניתן לעריכה." />
       {call.events.length === 0 ? (
         <Text style={styles.hint}>אין רישומים ליומן הזה.</Text>

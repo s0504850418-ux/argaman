@@ -11,11 +11,13 @@ import {
   getTeamDirectory,
   markSosArrived,
   markSosDeparted,
+  recordSosTreatment,
   updateSosStatus,
 } from '@argaman/api-client';
 import type { SosSummary, TeamDirectoryEntry } from '@argaman/api-client';
 import {
   SOS_LIVE_ONLY_MESSAGE,
+  isCurrentSosHandler,
   missedArrivalTarget,
   minutesToArrivalTarget,
   resolveConfirmation,
@@ -39,6 +41,7 @@ import {
   errorReference,
   formatInstant,
   isOffline,
+  newClientChangeId,
   useAsync,
   useSession,
 } from '@argaman/mobile-core';
@@ -94,6 +97,12 @@ export default function FieldSosScreen() {
   // The app's own windows (round 2b item 5), never the system's Alert.
   const [confirmingResolve, setConfirmingResolve] = useState(false);
   const [confirmingEscalate, setConfirmingEscalate] = useState(false);
+  // The treatment stage (finding 4, 2026-10-01): opens by itself with the
+  // arrival; a later correction reopens it and appends a newer record.
+  const [treatNote, setTreatNote] = useState('');
+  const [treatOutcome, setTreatOutcome] = useState<'done' | 'incomplete'>('done');
+  const [treatReason, setTreatReason] = useState('');
+  const [editingTreatment, setEditingTreatment] = useState(false);
 
   const load = useCallback(() => getSos(api, sosId), [api, sosId]);
   const state = useAsync(load, [api, sosId]);
@@ -285,6 +294,100 @@ export default function FieldSosScreen() {
           onPress={() => act('ההגעה נרשמה.', () => markSosArrived(api, sos.id))}
           disabled={disabled}
         />
+      ) : null}
+
+      {/* The treatment stage (finding 4): opens by itself with the arrival,
+          in the ticket-closure shape - what was treated, or why it was not
+          completed. Closing without it is refused by the server too. */}
+      {sos.technician_arrived_at !== null &&
+      !isSosClosed(sos.status) &&
+      actor !== null &&
+      isCurrentSosHandler(sos, actor.id) ? (
+        sos.treated_at == null || editingTreatment ? (
+          <Card>
+            <SectionTitle>טיפול</SectionTitle>
+            <ClosedSelect
+              label="תוצאת הטיפול"
+              options={[
+                { value: 'done', label: 'טופל — מה טופל מתועד למטה' },
+                { value: 'incomplete', label: 'לא הושלם — עם סיבה' },
+              ]}
+              value={treatOutcome}
+              onChange={(next) => {
+                if (next === 'done' || next === 'incomplete') setTreatOutcome(next);
+              }}
+              disabled={disabled}
+            />
+            <Field
+              label={treatOutcome === 'done' ? 'מה טופל (חובה)' : 'מה כן נעשה (לא חובה)'}
+              value={treatNote}
+              onChangeText={setTreatNote}
+              multiline
+              editable={!disabled}
+            />
+            {treatOutcome === 'incomplete' ? (
+              <Field
+                label="מדוע הטיפול לא הושלם (חובה)"
+                value={treatReason}
+                onChangeText={setTreatReason}
+                multiline
+                editable={!disabled}
+              />
+            ) : null}
+            <Button
+              label={busy ? 'שומר…' : 'שמירת הטיפול'}
+              onPress={() => {
+                const changeId = newClientChangeId();
+                act('הטיפול תועד.', () =>
+                  recordSosTreatment(
+                    api,
+                    sos.id,
+                    {
+                      completed: treatOutcome === 'done',
+                      note: treatNote.trim() === '' ? null : treatNote.trim(),
+                      incomplete_reason:
+                        treatOutcome === 'incomplete' && treatReason.trim() !== ''
+                          ? treatReason.trim()
+                          : null,
+                      client_change_id: changeId,
+                    },
+                    { idempotencyKey: changeId },
+                  ),
+                );
+                setEditingTreatment(false);
+              }}
+              disabled={
+                disabled ||
+                (treatOutcome === 'done' ? treatNote.trim() === '' : treatReason.trim() === '')
+              }
+            />
+          </Card>
+        ) : (
+          <Card>
+            <SectionTitle>טיפול</SectionTitle>
+            <Row
+              label={sos.treatment_completed === true ? 'טופל' : 'לא הושלם'}
+              value={formatInstant(sos.treated_at)}
+            />
+            {sos.treatment_note == null ? null : (
+              <Text style={styles.body}>{sos.treatment_note}</Text>
+            )}
+            {sos.treatment_incomplete_reason == null ? null : (
+              <Text style={styles.body}>{`סיבה: ${sos.treatment_incomplete_reason}`}</Text>
+            )}
+            <Button
+              label="עדכון הטיפול"
+              tone="secondary"
+              onPress={() => {
+                setTreatNote(sos.treatment_note ?? '');
+                setTreatOutcome(sos.treatment_completed === true ? 'done' : 'incomplete');
+                setTreatReason(sos.treatment_incomplete_reason ?? '');
+                setEditingTreatment(true);
+              }}
+              disabled={disabled}
+            />
+          </Card>
+        )
       ) : null}
 
       {/* Its own signature, before closing: the call is billed to it (DECISIONS.md §39). */}
