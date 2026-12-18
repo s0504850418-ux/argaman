@@ -1,129 +1,101 @@
-# ARGAMAN
+# ARGAMAN · Field service management
 
-Field-service management system: one web application for staff and customers,
-one role-aware mobile app, and a Supabase backend behind both.
+ARGAMAN connects customers who report service issues, office staff who schedule visits,
+and technicians who work on site, sometimes without connectivity. A Next.js web app
+and an Expo mobile app share a versioned TypeScript API backed by Supabase and PostgreSQL.
 
-> **Picking this up in a new session, human or otherwise? Read
-> [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md) first.** It is short, it
-> says where the project actually stands, and it carries a start prompt to paste
-> into a fresh assistant session.
+**Project status** — The [project status report](docs/CURRENT_STATUS.md) records staging
+checks for sign-in across six roles, ticket and visit workflows, billing, and photo uploads.
+Physical-device and production verification remain open in that report.
 
-The binding specification lives in [`docs/`](docs/) and was frozen before any
-code was written. Those documents are the contract, not a sketch: where code
-and document disagree, the document wins and the code is wrong.
+## My contribution and use of AI
 
-| Document                                                                       | What it fixes                                                  |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| [`docs/ERD.md`](docs/ERD.md)                                                   | Tables, keys, constraints, tenant ownership, soft-delete rules |
-| [`docs/STATE_MACHINES.md`](docs/STATE_MACHINES.md)                             | Every legal status transition, and the terminal states         |
-| [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md)                               | Response envelope, error codes, idempotency, pagination        |
-| [`docs/PERMISSION_MATRIX.md`](docs/PERMISSION_MATRIX.md)                       | Role x resource x action, both Argaman-side and customer-side  |
-| [`docs/OFFLINE_SYNC_SPEC.md`](docs/OFFLINE_SYNC_SPEC.md)                       | The full offline algorithm, conflict resolution, edge cases    |
-| [`docs/PRE_IMPLEMENTATION_CHECKLIST.md`](docs/PRE_IMPLEMENTATION_CHECKLIST.md) | Frozen stack, environments, secrets, migrations, test strategy |
+I defined the requirements, designed the system, selected the technologies, and built
+the initial infrastructure and API foundation myself. I used AI extensively to write
+the remaining implementation, following that foundation and my design. I supervised
+the work and tested the resulting behavior.
 
-Those six are frozen. The documents below track what has happened since, and
-are kept current:
+## Backend walkthrough
 
-| Document                                                               | What it records                                                       |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md)                   | Orientation for a new session, and the rules it must work under       |
-| [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md)                     | Where the project stands today, and the two readiness verdicts        |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md)                               | Every frozen business and technical decision. Not to be reopened      |
-| [`docs/MASTER_PLAN.md`](docs/MASTER_PLAN.md)                           | The execution roadmap after the freeze: what comes next, in order     |
-| [`docs/TESTING_STATUS.md`](docs/TESTING_STATUS.md)                     | What is tested, against what, and what must be green before each gate |
-| [`docs/STAGING_RUNBOOK.md`](docs/STAGING_RUNBOOK.md)                   | The Staging procedure, step by step                                   |
-| [`docs/EXTERNAL_SETUP_CHECKLIST.md`](docs/EXTERNAL_SETUP_CHECKLIST.md) | What must be created or connected outside this repository             |
-| [`docs/CHANGELOG_IMPLEMENTATION.md`](docs/CHANGELOG_IMPLEMENTATION.md) | Engineering history: milestones, review findings, rule changes        |
+Consider a technician who marks a ticket complete while offline. Before the device
+reconnects, the office cancels the ticket. How should the API handle the queued update?
 
-## Layout
+1. The client sends `PATCH /api/v1/tickets/:id/status` with an `Idempotency-Key`.
+   The [router](packages/server-core/src/router.ts) validates the request and handles
+   retries so that replaying the same operation does not apply it twice.
+2. The [ticket handler](packages/server-core/src/routes/tickets.ts) checks the actor,
+   tenant, site, and relationship to the ticket. Cancellation has its own permission.
+3. When the client supplies `expected_version`, the handler compares it with the
+   stored version **before** checking the requested status transition. A mismatch
+   returns `VERSION_CONFLICT` with the current ticket, so the device can show the
+   office's change without another fetch.
+4. If the version matches, the handler evaluates the transition against the
+   [state machine](docs/STATE_MACHINES.md). This distinguishes a stale offline update
+   from a transition the actor cannot make in the current state.
 
-```
-apps/
-  admin-web/         Next.js — staff screens, and the customer portal under /portal
-  mobile-app/        Expo — one app, three surfaces: field (works offline), portal, staff
-packages/
-  shared-types/      Domain types, enums, error codes, the permission matrix as data
-  shared-validation/ Zod schemas shared by server validation and client forms
-  business-rules/    State machines, money, plan versioning, scheduling. Pure, no I/O
-  client-core/       Customer-portal logic shared by the web portal and the mobile portal surface
-  api-client/        Typed client for /api/v1, used by both apps
-  server-core/       Routing, auth middleware, services. Runs on Deno and under Vitest
-supabase/
-  migrations/        The single source of schema truth
-  functions/         Edge Functions — the business-logic-sensitive API surface
-  seed.sql           Development and staging fixtures, with no password. Never runs against production
-  bootstrap/         The one-off SQL that gives a new environment its first owner_admin
-tests/               Integration, permission-matrix, state-machine and offline suites
-docs/                The frozen specification
-```
+## Architecture and repository layout
 
-Workspace packages are consumed as TypeScript source rather than build output,
-so there is no intermediate build step to keep in sync and one definition of
-every type reaches the server, the web app and the mobile app.
+Business-sensitive writes go through Supabase Edge Functions running on Deno.
+The [API contract](docs/API_CONTRACTS.md) also allows simple reads directly through
+Supabase when PostgreSQL row-level security (RLS) enforces the required access.
 
-## Getting started
+- [apps/admin-web](apps/admin-web) contains the Next.js staff interface and customer portal.
+- [apps/mobile-app](apps/mobile-app) contains the Expo field, customer, and staff views.
+- [packages/api-client](packages/api-client) provides typed calls to `/api/v1`.
+  [client-core](packages/client-core) shares portal logic between web and mobile.
+- [packages/server-core](packages/server-core/src) contains the [route registry](packages/server-core/src/routes/index.ts),
+  authorization checks, services, and database access.
+- [packages/business-rules](packages/business-rules) isolates state transitions,
+  scheduling, and money calculations from database and network I/O.
+- [shared-types](packages/shared-types) and [shared-validation](packages/shared-validation)
+  provide domain types, permission data, and Zod schemas across the workspace.
+- [supabase/functions](supabase/functions) hosts the API entry points.
+  [supabase/migrations](supabase/migrations) defines the database schema and RLS policies.
 
-Requires Node 20+ and pnpm 9 (`corepack enable`).
+## Local development
 
-```bash
+Use Node.js 20.11 or later, pnpm 9, and Docker for the local Supabase stack.
+From the repository root, install dependencies and create local configuration files
+if they do not already exist.
+
+```sh
 pnpm install
-cp .env.example .env.local
-cp apps/admin-web/.env.example apps/admin-web/.env.local
-```
-
-Start the local backend, which applies every migration and the seed data:
-
-```bash
+cp -n .env.example .env.local
+cp -n apps/admin-web/.env.example apps/admin-web/.env.local
 pnpm db:start
+```
+
+Set the local Supabase values in the environment files. The following reset
+**recreates the local database** and loads seed data. Use it only on a disposable
+development instance. The login script assigns local credentials to seeded users.
+
+```sh
 pnpm db:reset
-pnpm db:local-logins   # local only: gives the seeded accounts a password, printed once
-```
-
-The seed itself sets no password, because the same file seeds Staging.
-`db:local-logins` generates one (or takes `ARGAMAN_LOCAL_PASSWORD`, 12+
-characters) and refuses any database that is not on this machine.
-
-Then run whichever surface you are working on:
-
-```bash
+pnpm db:local-logins
 pnpm --filter @argaman/admin-web dev
-pnpm --filter @argaman/mobile-app start
 ```
 
-## Checks
+Start the mobile app separately with `pnpm --filter @argaman/mobile-app start`.
+Keep service-role credentials out of both clients.
 
-```bash
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm verify          # all of the above, in the order CI runs them
-```
+## Testing
 
-Test suites map onto the gates in the checklist:
+Run `pnpm run verify` for formatting, linting, type checking, Vitest, and application
+builds. For a focused review, run the [test suites](tests) one at a time.
 
-```bash
-pnpm test:unit           # pure business logic
-pnpm test:integration    # real Postgres, real migrations, real RLS
-pnpm test:permissions    # generated from the permission matrix
-pnpm test:offline        # the offline sync scenarios
-```
+- `pnpm test:unit` checks business rules in isolation.
+- `pnpm test:integration` exercises migrations and database behavior on PostgreSQL.
+- `pnpm test:permissions` checks access against the [permission matrix](docs/PERMISSION_MATRIX.md).
+- `pnpm test:offline` covers scenarios in the [offline sync specification](docs/OFFLINE_SYNC_SPEC.md).
 
-The integration and permission suites need a real PostgreSQL. They use
-`TEST_DATABASE_URL` or `SUPABASE_DB_URL` when either is set, which is how CI
-runs them against local Supabase. With neither set they start a throwaway
-PostgreSQL 17 of their own, so the suites still run on a machine without
-Docker. Both paths use the real RLS engine; nothing about authorization is
-simulated. They refuse to run against a non-local host.
+The database suites use a local `TEST_DATABASE_URL` or `SUPABASE_DB_URL`, falling back
+to disposable PostgreSQL 17 when neither is set. Concurrent runs can interfere with
+shared fixtures. See the [testing record](docs/TESTING_STATUS.md) for scope and results.
 
-## Environments
+## Planning and operations
 
-Development, staging and production are three separate Supabase projects with
-separate databases, auth instances, storage buckets and keys. Client apps only
-ever receive the anon key; the service role key never leaves the Edge Functions
-runtime. Nothing secret is committed — `.env.example` files document the shape,
-values live in `.env.local` and in Supabase project secrets.
+The [documentation directory](docs/) collects the specifications and implementation history.
 
-Schema changes are migrations, reviewed like code and applied through the
-pipeline. There is no ad hoc production SQL access, and seed data never runs
-against production.
+- **Design** — [Data model and ERD](docs/ERD.md) · [Pre-implementation checklist](docs/PRE_IMPLEMENTATION_CHECKLIST.md) · [Decisions](docs/DECISIONS.md)
+- **Delivery** — [Master plan](docs/MASTER_PLAN.md) · [Implementation changelog](docs/CHANGELOG_IMPLEMENTATION.md) · [Session handoff](docs/SESSION_HANDOFF.md)
+- **Environments** — [External setup](docs/EXTERNAL_SETUP_CHECKLIST.md) · [Staging runbook](docs/STAGING_RUNBOOK.md)
